@@ -1,5 +1,5 @@
-title: A registry anyone can write to, a pipeline token that can do everything and runtime detection that was switched
-  off
+title: A pipeline token that can do everything, a build cache that untrusted builds can poison and runtime detection
+  that was switched off
 slug: academy-devsecops-supplychain-007-automation-pipeline-hardening
 technology: devsecops-supplychain
 category: Automation
@@ -12,93 +12,102 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A registry anyone can write to, a pipeline token that can do everything and runtime detection
-  that was switched off.
+description: 'CONTEXT: A pipeline token that can do everything, a build cache that untrusted builds can poison and
+  runtime detection that was switched off.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
   pipeline. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A released tag now points to an image nobody built.
-  (2) A fork''s pull request was able to push to the repository. (3) An attacker opened a root shell in a pod and
-  nothing fired.
+  TICKET: Three problems were reported on this project. (1) A fork''s pull request was able to push to the repository.
+  (2) A pull request planted a wheel that later release builds installed. (3) An attacker opened a root shell in
+  a pod and nothing fired.
 
 
-  OBJECTIVE: Repair a registry anyone can write to, a pipeline token that can do everything and runtime detection
-  that was switched off in the project files.
+  OBJECTIVE: Repair a pipeline token that can do everything, a build cache that untrusted builds can poison and
+  runtime detection that was switched off in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The registry requires authentication, keeps tags immutable and scans pushes
 - Untrusted pull requests build with a read-only token that is not left behind
+- Only trusted pushes write the cache and it is restored by exact lock-file hash
 - Shells and privilege escalation in containers raise alerts
-initial_state: Three problems were reported on this project. (1) A released tag now points to an image nobody built.
-  (2) A fork's pull request was able to push to the repository. (3) An attacker opened a root shell in a pod and
-  nothing fired.
+initial_state: Three problems were reported on this project. (1) A fork's pull request was able to push to the repository.
+  (2) A pull request planted a wheel that later release builds installed. (3) An attacker opened a root shell in
+  a pod and nothing fired.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: A released tag now points
-    to an image nobody built. A fork''s pull request was able to push to the repository. An attacker opened a root
-    shell in a pod and nothing fired.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: A fork''s pull request was
+    able to push to the repository. A pull request planted a wheel that later release builds installed. An attacker
+    opened a root shell in a pod and nothing fired.'
 - order: 2
   cost: 10
-  content: Where to look. In registry/policy.json, check access, mutability and scanning. In .github/workflows/build.yml,
-    check the trigger, permissions and checkout options. In runtime/falco_rules.yaml, check enabled flags, priorities
-    and the escalation condition.
+  content: Where to look. In .github/workflows/build.yml, check the trigger, permissions and checkout options. In
+    ci/cache.yaml, check cache key, fallbacks and who may save. In runtime/falco_rules.yaml, check enabled flags,
+    priorities and the escalation condition.
 - order: 3
   cost: 20
-  content: Background. Mutable tags turn a registry into an update channel for attackers. pull_request_target runs
-    with the base repository's privileges. Runtime detection is the last layer after build controls.
+  content: Background. pull_request_target runs with the base repository's privileges. A shared cache is an input
+    to your build. Runtime detection is the last layer after build controls.
 - order: 4
   cost: 35
-  content: 'Start with registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush.
-    Then .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-    false. For runtime/falco_rules.yaml, apply the same thinking to enabled flags, priorities and the escalation
-    condition.'
+  content: 'Start with .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and
+    persist-credentials: false. Then ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and
+    save only on push. For runtime/falco_rules.yaml, apply the same thinking to enabled flags, priorities and the
+    escalation condition.'
 - order: 5
   cost: 50
-  content: 'Full solution. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush.
-    .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-    false. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su).
-    Run `ci` until all three pass, then press Check.'
+  content: 'Full solution. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read
+    and persist-credentials: false. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and
+    save only on push. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name
+    in (sudo, su). Run `ci` until all three pass, then press Check.'
 solution:
-  summary: 'registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush. .github/workflows/build.yml:
-    trigger on pull_request, set permissions contents: read and persist-credentials: false. runtime/falco_rules.yaml:
+  summary: '.github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
+    false. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. runtime/falco_rules.yaml:
     enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su).'
   files_changed:
-  - registry/policy.json
   - .github/workflows/build.yml
+  - ci/cache.yaml
   - runtime/falco_rules.yaml
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
-solution_explanation: '1. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush.
-  Why: Mutable tags turn a registry into an update channel for attackers.
+solution_explanation: '1. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and
+  persist-credentials: false. Why: pull_request_target runs with the base repository''s privileges.
 
-  2. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-  false. Why: pull_request_target runs with the base repository''s privileges.
+  2. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. Why: A shared
+  cache is an input to your build.
 
   3. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su). Why:
   Runtime detection is the last layer after build controls.'
 what_you_will_learn:
-- Mutable tags turn a registry into an update channel for attackers.
 - pull_request_target runs with the base repository's privileges.
+- A shared cache is an input to your build.
 - Runtime detection is the last layer after build controls.
-summary: Repair a registry anyone can write to, a pipeline token that can do everything and runtime detection that
-  was switched off in the project files.
-consoles:
-- secops
+summary: Repair a pipeline token that can do everything, a build cache that untrusted builds can poison and runtime
+  detection that was switched off in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
-- registry
 - workflow
+- cache
 - falco
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -107,18 +116,18 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The registry requires authentication, keeps tags immutable and scans pushes
-    instruction: 'Edit registry/policy.json: access, mutability and scanning. Press Check this task when you are
-      done.'
-    expected_output: The registry requires authentication, keeps tags immutable and scans pushes
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: Untrusted pull requests build with a read-only token that is not left behind
     instruction: 'Edit .github/workflows/build.yml: the trigger, permissions and checkout options. Press Check this
       task when you are done.'
     expected_output: Untrusted pull requests build with a read-only token that is not left behind
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
+      done.'
+    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
   - step: 3
     task: t3
     command: '# task:t3'
@@ -129,13 +138,13 @@ guided_mode:
     expected_output: Shells and privilege escalation in containers raise alerts
 tasks:
 - id: task_1
-  title: A registry anyone can write to, a pipeline token that can do everything and runtime detection that was
-    switched off
-  description: Repair a registry anyone can write to, a pipeline token that can do everything and runtime detection
-    that was switched off in the project files.
-  background: Three problems were reported on this project. (1) A released tag now points to an image nobody built.
-    (2) A fork's pull request was able to push to the repository. (3) An attacker opened a root shell in a pod and
-    nothing fired.
+  title: A pipeline token that can do everything, a build cache that untrusted builds can poison and runtime detection
+    that was switched off
+  description: Repair a pipeline token that can do everything, a build cache that untrusted builds can poison and
+    runtime detection that was switched off in the project files.
+  background: Three problems were reported on this project. (1) A fork's pull request was able to push to the repository.
+    (2) A pull request planted a wheel that later release builds installed. (3) An attacker opened a root shell
+    in a pod and nothing fired.
   validation:
     type: custom_script
     script: check.sh
@@ -144,12 +153,3 @@ limitations:
 - The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
   nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

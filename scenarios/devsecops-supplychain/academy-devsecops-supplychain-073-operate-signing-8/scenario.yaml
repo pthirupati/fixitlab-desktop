@@ -1,5 +1,5 @@
-title: Images published without a verifiable signature, long-lived cloud keys in the pipeline and release code that
-  skips review
+title: Images published without a verifiable signature, admission that accepts any signer and internal packages
+  that can come from the public registry
 slug: academy-devsecops-supplychain-073-operate-signing-8
 technology: devsecops-supplychain
 category: Operations
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Images published without a verifiable signature, long-lived cloud keys in the pipeline and
-  release code that skips review.
+description: 'CONTEXT: Images published without a verifiable signature, admission that accepts any signer and internal
+  packages that can come from the public registry.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
@@ -21,84 +21,94 @@ description: 'CONTEXT: Images published without a verifiable signature, long-liv
 
 
   TICKET: Three problems were reported on this project. (1) Signature verification cannot prove which build produced
-  :latest. (2) Admin access keys for the cloud account are in the repository. (3) An unreviewed commit under a spoofed
-  author was released.
+  :latest. (2) An image signed from a contributor''s fork was admitted to production. (3) A public package with
+  our internal name and a huge version was installed.
 
 
-  OBJECTIVE: Repair images published without a verifiable signature, long-lived cloud keys in the pipeline and release
-  code that skips review in the project files.
+  OBJECTIVE: Repair images published without a verifiable signature, admission that accepts any signer and internal
+  packages that can come from the public registry in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Images are pushed under a unique tag and signed keyless by digest with a log entry
-- The pipeline gets short-lived, narrowly scoped credentials through OIDC
-- main requires two fresh reviews and signed commits with no bypass
+- Only images signed by the release workflow on main are admitted
+- Python packages resolve only from the internal index with TLS and hashes
 initial_state: Three problems were reported on this project. (1) Signature verification cannot prove which build
-  produced :latest. (2) Admin access keys for the cloud account are in the repository. (3) An unreviewed commit
-  under a spoofed author was released.
+  produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A public package
+  with our internal name and a huge version was installed.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: Signature verification cannot
-    prove which build produced :latest. Admin access keys for the cloud account are in the repository. An unreviewed
-    commit under a spoofed author was released.'
+    prove which build produced :latest. An image signed from a contributor''s fork was admitted to production. A
+    public package with our internal name and a huge version was installed.'
 - order: 2
   cost: 10
-  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In ci/cloud-auth.yaml, check
-    the authentication method, role and lifetime. In repo/rules.json, check review, signing and bypass settings.
+  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In policy/verify.yaml, check
+    enforcement mode, issuer and subject. In config/pip.conf, check which indexes pip consults.
 - order: 3
   cost: 20
-  content: Background. Signing a tag signs whatever it pointed to at that instant. Federated tokens expire on their
-    own. Source integrity starts the chain of custody.
+  content: Background. Signing a tag signs whatever it pointed to at that instant. A valid signature says nothing
+    until you say whose it must be. Two indexes means attackers can win by version number.
 - order: 4
   cost: 35
   content: 'Start with ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. Then ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys. For repo/rules.json, apply the same thinking to review, signing and bypass
-    settings.'
+    without a key file or tlog opt-out. Then policy/verify.yaml: Enforce, scope to registry.local/*, and set the
+    GitHub Actions issuer and the release.yml@refs/heads/main subject. For config/pip.conf, apply the same thinking
+    to which indexes pip consults.'
 - order: 5
   cost: 50
   content: 'Full solution. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews
-    and empty the bypass list. Run `ci` until all three pass, then press Check.'
+    without a key file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub
+    Actions issuer and the release.yml@refs/heads/main subject. config/pip.conf: set index-url to the internal index,
+    drop extra-index-url and trusted-host, set require-hashes = true. Run `ci` until all three pass, then press
+    Check.'
 solution:
   summary: 'ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
-    file or tlog opt-out. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews
-    and empty the bypass list.'
+    file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer
+    and the release.yml@refs/heads/main subject. config/pip.conf: set index-url to the internal index, drop extra-index-url
+    and trusted-host, set require-hashes = true.'
   files_changed:
   - ci/sign.sh
-  - ci/cloud-auth.yaml
-  - repo/rules.json
+  - policy/verify.yaml
+  - config/pip.conf
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
 solution_explanation: '1. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
   without a key file or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
-  2. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main, 900 seconds,
-  and delete the keys. Why: Federated tokens expire on their own.
+  2. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+  subject. Why: A valid signature says nothing until you say whose it must be.
 
-  3. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews and empty the bypass list. Why: Source
-  integrity starts the chain of custody.'
+  3. config/pip.conf: set index-url to the internal index, drop extra-index-url and trusted-host, set require-hashes
+  = true. Why: Two indexes means attackers can win by version number.'
 what_you_will_learn:
 - Signing a tag signs whatever it pointed to at that instant.
-- Federated tokens expire on their own.
-- Source integrity starts the chain of custody.
-summary: Repair images published without a verifiable signature, long-lived cloud keys in the pipeline and release
-  code that skips review in the project files.
-consoles:
-- secops
+- A valid signature says nothing until you say whose it must be.
+- Two indexes means attackers can win by version number.
+summary: Repair images published without a verifiable signature, admission that accepts any signer and internal
+  packages that can come from the public registry in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
 - sign
-- oidc
-- branch
+- verify
+- confusion
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -114,27 +124,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The pipeline gets short-lived, narrowly scoped credentials through OIDC
-    instruction: 'Edit ci/cloud-auth.yaml: the authentication method, role and lifetime. Press Check this task when
-      you are done.'
-    expected_output: The pipeline gets short-lived, narrowly scoped credentials through OIDC
+    title: Only images signed by the release workflow on main are admitted
+    instruction: 'Edit policy/verify.yaml: enforcement mode, issuer and subject. Press Check this task when you
+      are done.'
+    expected_output: Only images signed by the release workflow on main are admitted
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: main requires two fresh reviews and signed commits with no bypass
-    instruction: 'Edit repo/rules.json: review, signing and bypass settings. Press Check this task when you are
-      done.'
-    expected_output: main requires two fresh reviews and signed commits with no bypass
+    title: Python packages resolve only from the internal index with TLS and hashes
+    instruction: 'Edit config/pip.conf: which indexes pip consults. Press Check this task when you are done.'
+    expected_output: Python packages resolve only from the internal index with TLS and hashes
 tasks:
 - id: task_1
-  title: Images published without a verifiable signature, long-lived cloud keys in the pipeline and release code
-    that skips review
-  description: Repair images published without a verifiable signature, long-lived cloud keys in the pipeline and
-    release code that skips review in the project files.
+  title: Images published without a verifiable signature, admission that accepts any signer and internal packages
+    that can come from the public registry
+  description: Repair images published without a verifiable signature, admission that accepts any signer and internal
+    packages that can come from the public registry in the project files.
   background: Three problems were reported on this project. (1) Signature verification cannot prove which build
-    produced :latest. (2) Admin access keys for the cloud account are in the repository. (3) An unreviewed commit
-    under a spoofed author was released.
+    produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A public package
+    with our internal name and a huge version was installed.
   validation:
     type: custom_script
     script: check.sh
@@ -143,12 +152,3 @@ limitations:
 - The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
   nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

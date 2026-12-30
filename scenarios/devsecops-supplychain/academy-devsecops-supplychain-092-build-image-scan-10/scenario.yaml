@@ -1,5 +1,5 @@
-title: An end-of-life unpinned base image, a build cache that untrusted builds can poison and release code that
-  skips review
+title: An end-of-life unpinned base image, an ignore file that silences the scanner and workloads allowed to run
+  privileged
 slug: academy-devsecops-supplychain-092-build-image-scan-10
 technology: devsecops-supplychain
 category: Build Lab
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: An end-of-life unpinned base image, a build cache that untrusted builds can poison and release
-  code that skips review.
+description: 'CONTEXT: An end-of-life unpinned base image, an ignore file that silences the scanner and workloads
+  allowed to run privileged.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
@@ -21,82 +21,93 @@ description: 'CONTEXT: An end-of-life unpinned base image, a build cache that un
 
 
   TICKET: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root container.
-  (2) A pull request planted a wheel that later release builds installed. (3) An unreviewed commit under a spoofed
-  author was released.
+  (2) The image scan has been green for months despite known critical CVEs. (3) A compromised container took over
+  the node.
 
 
-  OBJECTIVE: Repair an end-of-life unpinned base image, a build cache that untrusted builds can poison and release
-  code that skips review in the project files.
+  OBJECTIVE: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and workloads allowed
+  to run privileged in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The image builds on a supported digest-pinned base and runs unprivileged
-- Only trusted pushes write the cache and it is restored by exact lock-file hash
-- main requires two fresh reviews and signed commits with no bypass
+- HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+- The pod runs an exact image with a locked-down security context
 initial_state: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
-  container. (2) A pull request planted a wheel that later release builds installed. (3) An unreviewed commit under
-  a spoofed author was released.
+  container. (2) The image scan has been green for months despite known critical CVEs. (3) A compromised container
+  took over the node.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: The scanner reports an end-of-life
-    base and a root container. A pull request planted a wheel that later release builds installed. An unreviewed
-    commit under a spoofed author was released.'
+    base and a root container. The image scan has been green for months despite known critical CVEs. A compromised
+    container took over the node.'
 - order: 2
   cost: 10
-  content: Where to look. In Dockerfile, check the FROM line and the runtime user. In ci/cache.yaml, check cache
-    key, fallbacks and who may save. In repo/rules.json, check review, signing and bypass settings.
+  content: Where to look. In Dockerfile, check the FROM line and the runtime user. In security/trivy.yaml, check
+    severity, exit code and the ignore list. In deploy/pod.yaml, check host settings, image reference and securityContext.
 - order: 3
   cost: 20
-  content: Background. A digest names exactly one image; a tag can move. A shared cache is an input to your build.
-    Source integrity starts the chain of custody.
+  content: Background. A digest names exactly one image; a tag can move. A wildcard exception disables the control.
+    privileged removes the container boundary.
 - order: 4
   cost: 35
   content: 'Start with Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. Then ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save
-    only on push. For repo/rules.json, apply the same thinking to review, signing and bypass settings.'
+    and add USER 10001. Then security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. For deploy/pod.yaml, apply the same thinking to host settings, image reference
+    and securityContext.'
 - order: 5
   cost: 50
   content: 'Full solution. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only
-    on push. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews and empty the bypass list.
-    Run `ci` until all three pass, then press Check.'
+    and add USER 10001. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. deploy/pod.yaml: drop hostNetwork, deploy registry.local/shop by digest (sha256:4f4f4f4f4f4...)
+    and set non-root, no escalation, read-only root and drop ALL. Run `ci` until all three pass, then press Check.'
 solution:
   summary: 'Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only
-    on push. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews and empty the bypass list.'
+    and add USER 10001. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. deploy/pod.yaml: drop hostNetwork, deploy registry.local/shop by digest (sha256:4f4f4f4f4f4...)
+    and set non-root, no escalation, read-only root and drop ALL.'
   files_changed:
   - Dockerfile
-  - ci/cache.yaml
-  - repo/rules.json
+  - security/trivy.yaml
+  - deploy/pod.yaml
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
 solution_explanation: '1. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
   and add USER 10001. Why: A digest names exactly one image; a tag can move.
 
-  2. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. Why: A shared
-  cache is an input to your build.
+  2. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained single CVE
+  entries. Why: A wildcard exception disables the control.
 
-  3. repo/rules.json: require 2 reviews, signed commits, dismiss stale reviews and empty the bypass list. Why: Source
-  integrity starts the chain of custody.'
+  3. deploy/pod.yaml: drop hostNetwork, deploy registry.local/shop by digest (sha256:4f4f4f4f4f4...) and set non-root,
+  no escalation, read-only root and drop ALL. Why: privileged removes the container boundary.'
 what_you_will_learn:
 - A digest names exactly one image; a tag can move.
-- A shared cache is an input to your build.
-- Source integrity starts the chain of custody.
-summary: Repair an end-of-life unpinned base image, a build cache that untrusted builds can poison and release code
-  that skips review in the project files.
-consoles:
-- secops
+- A wildcard exception disables the control.
+- privileged removes the container boundary.
+summary: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and workloads allowed
+  to run privileged in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
 - base
-- cache
-- branch
+- trivy
+- podsec
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -112,27 +123,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
-    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
-      done.'
-    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    title: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+    instruction: 'Edit security/trivy.yaml: severity, exit code and the ignore list. Press Check this task when
+      you are done.'
+    expected_output: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: main requires two fresh reviews and signed commits with no bypass
-    instruction: 'Edit repo/rules.json: review, signing and bypass settings. Press Check this task when you are
-      done.'
-    expected_output: main requires two fresh reviews and signed commits with no bypass
+    title: The pod runs an exact image with a locked-down security context
+    instruction: 'Edit deploy/pod.yaml: host settings, image reference and securityContext. Press Check this task
+      when you are done.'
+    expected_output: The pod runs an exact image with a locked-down security context
 tasks:
 - id: task_1
-  title: An end-of-life unpinned base image, a build cache that untrusted builds can poison and release code that
-    skips review
-  description: Repair an end-of-life unpinned base image, a build cache that untrusted builds can poison and release
-    code that skips review in the project files.
+  title: An end-of-life unpinned base image, an ignore file that silences the scanner and workloads allowed to run
+    privileged
+  description: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and workloads
+    allowed to run privileged in the project files.
   background: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
-    container. (2) A pull request planted a wheel that later release builds installed. (3) An unreviewed commit
-    under a spoofed author was released.
+    container. (2) The image scan has been green for months despite known critical CVEs. (3) A compromised container
+    took over the node.
   validation:
     type: custom_script
     script: check.sh
@@ -141,12 +152,3 @@ limitations:
 - The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
   nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

@@ -1,5 +1,5 @@
-title: A key baked into an image layer, images published without a verifiable signature and long-lived cloud keys
-  in the pipeline
+title: Images published without a verifiable signature, admission that accepts any signer and a pipeline token that
+  can do everything
 slug: academy-devsecops-supplychain-043-operate-signing-5
 technology: devsecops-supplychain
 category: Operations
@@ -12,137 +12,92 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A key baked into an image layer, images published without a verifiable signature and long-lived
-  cloud keys in the pipeline.
+description: 'CONTEXT: Images published without a verifiable signature, admission that accepts any signer and a
+  pipeline token that can do everything.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
   pipeline. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
-  from the worker image. (2) Signature verification cannot prove which build produced :latest. (3) Admin access
-  keys for the cloud account are in the repository.
+  TICKET: Three problems were reported on this project. (1) Signature verification cannot prove which build produced
+  :latest. (2) An image signed from a contributor''s fork was admitted to production. (3) A fork''s pull request
+  was able to push to the repository.
 
 
-  OBJECTIVE: Repair a key baked into an image layer, images published without a verifiable signature and long-lived
-  cloud keys in the pipeline in the project files.
+  OBJECTIVE: Repair images published without a verifiable signature, admission that accepts any signer and a pipeline
+  token that can do everything in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The build reads the deploy key from a secret mount and never stores it
 - Images are pushed under a unique tag and signed keyless by digest with a log entry
-- The pipeline gets short-lived, narrowly scoped credentials through OIDC
-initial_state: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
-  from the worker image. (2) Signature verification cannot prove which build produced :latest. (3) Admin access
-  keys for the cloud account are in the repository.
+- Only images signed by the release workflow on main are admitted
+- Untrusted pull requests build with a read-only token that is not left behind
+initial_state: Three problems were reported on this project. (1) Signature verification cannot prove which build
+  produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A fork's pull
+  request was able to push to the repository.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: docker history shows the
-    deploy key can be recovered from the worker image. Signature verification cannot prove which build produced
-    :latest. Admin access keys for the cloud account are in the repository.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: Signature verification cannot
+    prove which build produced :latest. An image signed from a contributor''s fork was admitted to production. A
+    fork''s pull request was able to push to the repository.'
 - order: 2
   cost: 10
-  content: Where to look. In build/Dockerfile.worker, check how the key enters the build. In ci/sign.sh, check tags,
-    signing target and signing flags. In ci/cloud-auth.yaml, check the authentication method, role and lifetime.
+  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In policy/verify.yaml, check
+    enforcement mode, issuer and subject. In .github/workflows/build.yml, check the trigger, permissions and checkout
+    options.
 - order: 3
   cost: 20
-  content: Background. Every layer is kept; rm in a later layer hides nothing. Signing a tag signs whatever it pointed
-    to at that instant. Federated tokens expire on their own.
+  content: Background. Signing a tag signs whatever it pointed to at that instant. A valid signature says nothing
+    until you say whose it must be. pull_request_target runs with the base repository's privileges.
 - order: 4
   cost: 35
-  content: 'Start with build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
-    Then ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
-    file or tlog opt-out. For ci/cloud-auth.yaml, apply the same thinking to the authentication method, role and
-    lifetime.'
+  content: 'Start with ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. Then policy/verify.yaml: Enforce, scope to registry.local/*, and set the
+    GitHub Actions issuer and the release.yml@refs/heads/main subject. For .github/workflows/build.yml, apply the
+    same thinking to the trigger, permissions and checkout options.'
 - order: 5
   cost: 50
-  content: 'Full solution. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key
-    /src/fetch.sh. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without
-    a key file or tlog opt-out. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys. Run `ci` until all three pass, then press Check.'
+  content: 'Full solution. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+    without a key file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub
+    Actions issuer and the release.yml@refs/heads/main subject. .github/workflows/build.yml: trigger on pull_request,
+    set permissions contents: read and persist-credentials: false. Run `ci` until all three pass, then press Check.'
 solution:
-  summary: 'build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
-    ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file
-    or tlog opt-out. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys.'
+  summary: 'ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
+    file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer
+    and the release.yml@refs/heads/main subject. .github/workflows/build.yml: trigger on pull_request, set permissions
+    contents: read and persist-credentials: false.'
   files_changed:
-  - build/Dockerfile.worker
   - ci/sign.sh
-  - ci/cloud-auth.yaml
+  - policy/verify.yaml
+  - .github/workflows/build.yml
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
-solution_explanation: '1. build/Dockerfile.worker: copy only src and run RUN --mount=type=secret,id=deploy_key /src/fetch.sh.
-  Why: Every layer is kept; rm in a later layer hides nothing.
+solution_explanation: '1. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
+  without a key file or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
-  2. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file
-  or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
+  2. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+  subject. Why: A valid signature says nothing until you say whose it must be.
 
-  3. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main, 900 seconds,
-  and delete the keys. Why: Federated tokens expire on their own.'
+  3. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
+  false. Why: pull_request_target runs with the base repository''s privileges.'
 what_you_will_learn:
-- Every layer is kept; rm in a later layer hides nothing.
 - Signing a tag signs whatever it pointed to at that instant.
-- Federated tokens expire on their own.
-summary: Repair a key baked into an image layer, images published without a verifiable signature and long-lived
-  cloud keys in the pipeline in the project files.
-consoles:
-- secops
+- A valid signature says nothing until you say whose it must be.
+- pull_request_target runs with the base repository's privileges.
+summary: Repair images published without a verifiable signature, admission that accepts any signer and a pipeline
+  token that can do everything in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
-- layersecret
 - sign
-- oidc
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The build reads the deploy key from a secret mount and never stores it
-    instruction: 'Edit build/Dockerfile.worker: how the key enters the build. Press Check this task when you are
-      done.'
-    expected_output: The build reads the deploy key from a secret mount and never stores it
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
-    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
-    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The pipeline gets short-lived, narrowly scoped credentials through OIDC
-    instruction: 'Edit ci/cloud-auth.yaml: the authentication method, role and lifetime. Press Check this task when
-      you are done.'
-    expected_output: The pipeline gets short-lived, narrowly scoped credentials through OIDC
-tasks:
-- id: task_1
-  title: A key baked into an image layer, images published without a verifiable signature and long-lived cloud keys
-    in the pipeline
-  description: Repair a key baked into an image layer, images published without a verifiable signature and long-lived
-    cloud keys in the pipeline in the project files.
-  background: Three problems were reported on this project. (1) docker history shows the deploy key can be recovered
-    from the worker image. (2) Signature verification cannot prove which build produced :latest. (3) Admin access
-    keys for the cloud account are in the repository.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
-  nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- verify
+- workflow
 environment:
   nodes:
   - role: primary
@@ -152,3 +107,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
+    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
+    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only images signed by the release workflow on main are admitted
+    instruction: 'Edit policy/verify.yaml: enforcement mode, issuer and subject. Press Check this task when you
+      are done.'
+    expected_output: Only images signed by the release workflow on main are admitted
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Untrusted pull requests build with a read-only token that is not left behind
+    instruction: 'Edit .github/workflows/build.yml: the trigger, permissions and checkout options. Press Check this
+      task when you are done.'
+    expected_output: Untrusted pull requests build with a read-only token that is not left behind
+tasks:
+- id: task_1
+  title: Images published without a verifiable signature, admission that accepts any signer and a pipeline token
+    that can do everything
+  description: Repair images published without a verifiable signature, admission that accepts any signer and a pipeline
+    token that can do everything in the project files.
+  background: Three problems were reported on this project. (1) Signature verification cannot prove which build
+    produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A fork's pull
+    request was able to push to the repository.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
