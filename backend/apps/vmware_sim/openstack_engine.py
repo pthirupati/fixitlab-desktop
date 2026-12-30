@@ -305,7 +305,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                 bridge = res.pop("bridge", None)
                 _event(state, res.get("message") or action, "success" if action != "probe" else "info")
                 _save(session_id, entry)
-                _bridge(session_id, state, bridge)
+                _bridge(session_id, state, bridge, payload)
             return res
 
     if action == "create_instance":
@@ -532,7 +532,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     return {"ok": False, "error": f"Unknown action '{action}'"}
 
 
-def _bridge(session_id: str, state: dict, bridge: dict | None) -> None:
+def _bridge(session_id: str, state: dict, bridge: dict | None, payload: dict) -> None:
     """Mirror the Horizon/CLI change into the Linux lab terminal (lsblk, free, power) for the primary server."""
     if not bridge:
         return

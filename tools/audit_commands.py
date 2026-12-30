@@ -34,6 +34,9 @@ ROOT = verify_labs.ROOT
 BASELINE = ROOT / "tools" / "audit_commands_baseline.txt"
 TECHS = ("linux shell-script rhel-linux docker kubernetes service-mesh gpu amd ai-infra networking netapp dellemc "
          "commvault vmware datacenter baremetal grafana prometheus opentelemetry").split()
+# Run with --extended until their failures are fixed or listed in the baseline; then move them into TECHS.
+EXTRA_TECHS = ("aws azure gcp openstack terraform ansible devops gitops devsecops-supplychain security soc cybersecurity "
+               "windows nmap wireshark peoplesoft database mysql postgresql sqlite").split()
 
 # Programs a text can tell the learner to run. A backticked span or a walkthrough line is a command when it starts with one.
 PROGRAMS = set("""
@@ -61,6 +64,8 @@ cifs qos nfs export-policy iscsi fcp vol
 otelcol otelcol-contrib grafana-cli prometheus alertmanager node_exporter snapmirror vserver volume aggr lun network
 storage security system cluster qtree igroup snapshot event job symcli naviseccli svc esxcfg-nics esxcfg-vswitch vim-cmd
 vmkfstools vmkping govc qaoperation qoperation qlogin qlist
+az gcloud gsutil bq aws terraform openstack ansible ansible-playbook ansible-lint ansible-inventory ansible-vault argocd flux
+pipeline reconcile ci audit detect review tshark mysql psql sqlite3 psadmin pwsh
 """.split())
 # Words that are ordinary English or YAML keys on their own; a command only with arguments.
 AMBIGUOUS = set("""alias cd cron date declare env event export file find free groups head host job kill last less lun
@@ -419,6 +424,7 @@ def report(results: list[dict]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tech", action="append")
+    ap.add_argument("--extended", action="store_true", help="also the technologies in EXTRA_TECHS")
     ap.add_argument("--slug", action="append")
     ap.add_argument("--part", type=int, nargs=2, metavar=("I", "N"))
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
@@ -431,7 +437,7 @@ def main() -> int:
         return worker(args)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     scenarios = verify_labs.load_yaml()
-    techs = args.tech or TECHS
+    techs = args.tech or TECHS + (EXTRA_TECHS if args.extended else [])
     wanted = args.slug or sorted(s for s, d in scenarios.items() if d["_tech"] in techs)
     if args.part:
         wanted = wanted[args.part[0]::args.part[1]]

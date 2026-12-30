@@ -99,6 +99,16 @@ class JourneyDetailView(RetrieveAPIView):
         ctx["course_titles"] = self._course_titles(single_slugs)
         ctx["cert_titles"] = cert_titles
         ctx["completed_scenarios"] = self._completed_scenarios(scen_slugs)
+        if getattr(self.request.user, "is_authenticated", False):
+            # The same definition of "finished" the dashboard's next step uses.
+            refs = _journey_refs([journey])
+            courses = _course_tutorial_slugs(refs["tutorial_course"])
+            done = _completed_index(self.request.user, refs, courses)
+            ctx["completed_refs"] = {
+                "project": done["project"],
+                "certification": done["certification"],
+                "tutorial_course": {c for c, slugs in courses.items() if slugs and done["tutorials"].issuperset(slugs)},
+            }
         return ctx
 
     def _course_titles(self, single_slugs):

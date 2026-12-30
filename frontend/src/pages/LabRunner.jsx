@@ -8,7 +8,7 @@ import { useLabStore } from '../store/labStore'
 import { useAuthStore } from '../store/authStore'
 import {
   Clock, CheckCircle2, XCircle, Lightbulb, StopCircle,
-  ChevronRight, Trophy, Target, Eye, FileText, AlertTriangle,
+  ChevronRight, Trophy, Target, Eye, FileText, AlertTriangle, Pause,
   PanelLeftClose, PanelLeftOpen, Sparkles, Timer, Keyboard, ExternalLink, Terminal, Wand2,
   Ticket as TicketIcon, Lock, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, ArrowLeft,
   Bookmark, BookmarkPlus
@@ -79,6 +79,8 @@ import useLabShortcuts from '../hooks/useLabShortcuts'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import RuntimeBadge, { labRuntime } from '../desktop/RuntimeBadge'
 import LabTopology from '../desktop/LabTopology'
+import ExamClock from '../components/ExamClock'
+import ReportProblem from '../components/ReportProblem'
 import useHintFeedback from '../hooks/useHintFeedback'
 import { scenarioTagHaystack } from '../utils/scenarioTags'
 import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative'
@@ -103,6 +105,14 @@ function LabTimerBadge({ variant = 'desktop' }) {
   const timeRemaining = useLabStore((s) => s.timeRemaining)
   const isTimeLow = timeRemaining < 120 && timeRemaining > 0
   const isTimeCritical = timeRemaining < 60 && timeRemaining > 0
+  const untimed = useLabStore((s) => s.untimed)
+
+  if (untimed) {
+    // Nothing counts down, so say so once rather than show a frozen clock.
+    return variant === 'desktop'
+      ? <span className="px-2 py-1 rounded-lg text-xs text-surface-400 border border-surface-700" title="Practice labs have no time limit">Untimed</span>
+      : null
+  }
 
   if (variant === 'mobile-bar') {
     return (
@@ -366,6 +376,9 @@ export default function LabRunner() {
   const startTimer = useLabStore((s) => s.startTimer)
   const stopTimer = useLabStore((s) => s.stopTimer)
   const clearSession = useLabStore((s) => s.clearSession)
+  const untimed = useLabStore((s) => s.untimed)
+  const setUntimed = useLabStore((s) => s.setUntimed)
+  const [pausing, setPausing] = useState(false)
 
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -765,9 +778,22 @@ export default function LabRunner() {
     const loadSession = async () => {
       try {
         // Use lightweight single-session endpoint instead of fetching all sessions
-        const lab = await labApi.getSessionStatus(sessionId)
+        let lab = await labApi.getSessionStatus(sessionId)
         if (cancelled) return
         networkErrors = 0
+
+        // Opening a paused lab resumes it.
+        if (lab?.paused) {
+          try {
+            await labApi.resumeLab(sessionId)
+          } catch (err) {
+            toast.error(err?.response?.data?.error || 'The lab could not be resumed.', { duration: 10000, ...TOAST })
+            navigate(getLabExitPath(lab, lab.scenario?.slug, techSlugRef, scenarioSlugRef))
+            return
+          }
+          lab = { ...lab, paused: false }
+          if (cancelled) return
+        }
 
         if (!lab) {
           toast.error('Lab session not found')
@@ -863,7 +889,8 @@ export default function LabRunner() {
               })
           }
 
-          if (lab.time_remaining > 0) {
+          setUntimed(Boolean(lab.untimed))
+          if (lab.time_remaining > 0 && !lab.untimed) {
             const expireForSession = sessionId
             startTimer(lab.time_remaining, async () => {
               // Guard: never stop/redirect if the user already moved to another lab.
@@ -966,7 +993,8 @@ export default function LabRunner() {
 
   // Idle timeout: auto-terminate after 30 minutes of no terminal input
   useEffect(() => {
-    if (!session) return
+    // Not on the learner's own computer: a break or a read of the docs must not end the lab.
+    if (!session || IS_DESKTOP) return
 
     const IDLE_TIMEOUT = 30 * 60 * 1000 // 30 minutes
     let idleTimer = null
@@ -1237,6 +1265,33 @@ export default function LabRunner() {
     setCollapsedHints(prev => ({ ...prev, [order]: !prev[order] }))
   }
 
+
+  const handlePauseLab = async () => {
+    if (pausing) return
+    setPausing(true)
+    try {
+      await labApi.pauseLab(sessionId)
+      toast.success('Lab paused. Resume it from Lab History or the lab\'s page.', TOAST)
+      stopTimer()
+      navigate('/history')
+    } catch (err) {
+      toast.error(err?.response?.data?.error || 'The lab could not be paused.', TOAST)
+    } finally {
+      setPausing(false)
+    }
+  }
+
+  const pauseButton = untimed && (
+    <button
+      type="button"
+      onClick={handlePauseLab}
+      disabled={pausing}
+      title="Set this lab aside and come back to it later"
+      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-700 text-surface-300 hover:text-white text-xs disabled:opacity-50"
+    >
+      <Pause size={13} /> {pausing ? 'Pausing…' : 'Pause'}
+    </button>
+  )
 
   const handleExtendLab = async () => {
     if (extending) return
@@ -1952,7 +2007,7 @@ export default function LabRunner() {
     onHints: () => { setSidebarTab('hints'); setSidebarOpen(true) },
     onCheck: handleValidate,
     onStop: () => setShowStopConfirm(true),
-    onExtend: handleExtendLab,
+    onExtend: untimed ? undefined : handleExtendLab,
     hintsLabel: `Hints (${hints.hints_used}/${hints.total_hints})`,
     checkDisabled: validating || solved || isPracticeLab,
     extendDisabled: extending || extensionsUsed >= EXTENSION_CAP,
@@ -2330,6 +2385,7 @@ export default function LabRunner() {
           <Lightbulb size={13} /> Hints ({hints.hints_used}/{hints.total_hints})
         </button>
       )}
+      {!untimed && (
       <button
         type="button"
         onClick={handleExtendLab}
@@ -2345,9 +2401,10 @@ export default function LabRunner() {
       >
         <Clock size={13} /> +30m
       </button>
+      )}
       <Link
         to={getLabExitPath(session, '', techSlugRef, scenarioSlugRef)}
-        title="Back to this technology's labs — the lab keeps running and the timer keeps counting"
+        title={untimed ? "Back to this technology's labs. The lab stays as it is" : "Back to this technology's labs — the lab keeps running and the timer keeps counting"}
         className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan text-xs"
       >
         <ArrowLeft size={13} /> Labs
@@ -2390,6 +2447,7 @@ export default function LabRunner() {
           </div>
           <div className="flex items-center gap-2">
             <LabTimerBadge variant="desktop" />
+            {pauseButton}
             {browserLabHeaderControls}
             <button
               onClick={() => setShowStopConfirm(true)}
@@ -2405,6 +2463,8 @@ export default function LabRunner() {
           </div>
         )}
         {isPracticeLab && <PracticeBanner />}
+      <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
         {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyPromptPlayground}
@@ -2453,6 +2513,7 @@ export default function LabRunner() {
           </div>
           <div className="flex items-center gap-2">
             <LabTimerBadge variant="desktop" />
+            {pauseButton}
             {browserLabHeaderControls}
             <button
               onClick={() => setShowStopConfirm(true)}
@@ -2468,6 +2529,8 @@ export default function LabRunner() {
           </div>
         )}
         {isPracticeLab && <PracticeBanner />}
+      <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
         {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyCodingIDE}
@@ -2513,6 +2576,8 @@ export default function LabRunner() {
         </div>
       )}
       {isPracticeLab && <PracticeBanner />}
+      <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
       {isPracticeLab && (
         // Full-screen consoles cover the banner above, so keep a label on top of them too.
         <div className="fixed bottom-1 left-1 z-[95] pointer-events-none rounded border border-amber-500/40 bg-surface-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
@@ -2564,6 +2629,7 @@ export default function LabRunner() {
 
         <div className="flex items-center gap-2">
           <LabTimerBadge variant="desktop" />
+          {pauseButton}
           {/* Save-for-later, right where the learner forms the intent (L2339).
               Deliberately not in the mobile bar — that row is already tight and
               this is a non-essential control. */}
@@ -2748,7 +2814,7 @@ export default function LabRunner() {
                       <StopCircle size={14} className="text-accent-amber mt-0.5 shrink-0" />
                       <div>
                         <p className="text-xs font-medium text-accent-amber">Please stop the lab once you are done</p>
-                        <p className="text-[11px] text-surface-500 mt-0.5">Click the "Stop" button when finished to free up resources. Labs auto-terminate after the time limit expires.</p>
+                        <p className="text-[11px] text-surface-500 mt-0.5">{untimed ? 'No time limit. Pause the lab to come back to it, or Stop it when you are finished.' : 'Click the "Stop" button when finished to free up resources. Labs auto-terminate after the time limit expires.'}</p>
                       </div>
                     </div>
                   </div>
@@ -3826,7 +3892,7 @@ export default function LabRunner() {
             )}
             Check
           </button>
-          {extensionsUsed < EXTENSION_CAP && (
+          {!untimed && extensionsUsed < EXTENSION_CAP && (
             <button
               onClick={handleExtendLab}
               disabled={extending}

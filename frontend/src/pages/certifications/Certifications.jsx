@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import LoadFailed from '../../components/LoadFailed'
 import { Link } from 'react-router-dom'
 import { Award, ArrowRight, Layers, ShieldCheck } from 'lucide-react'
 import MarketingPageShell from '../../components/MarketingPageShell'
@@ -40,6 +41,8 @@ function TrackCard({ t }) {
 export default function Certifications() {
   const [tracks, setTracks] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   usePageTitle(
     'Certification Prep Tracks',
@@ -49,19 +52,20 @@ export default function Certifications() {
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    setFailed(false)
     certApi
       .list()
       .then((data) => {
         if (!cancelled) setTracks(data?.tracks || [])
       })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setFailed(true) })
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [attempt])
 
   return (
     <>
@@ -88,10 +92,12 @@ export default function Certifications() {
               <div key={i} className="fx-panel p-5 h-44 animate-pulse bg-surface-900/40" />
             ))}
           </div>
+        ) : failed ? (
+          <LoadFailed what="The certification tracks" onRetry={() => setAttempt((n) => n + 1)} />
         ) : tracks.length === 0 ? (
           <div className="text-center py-16 text-surface-500">
             <Award size={32} className="mx-auto mb-3 opacity-50" />
-            <p>Certification tracks are coming soon.</p>
+            <p>There are no certification tracks in this version.</p>
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">

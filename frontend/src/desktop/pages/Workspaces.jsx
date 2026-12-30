@@ -74,6 +74,17 @@ function Workspace({ ws, labs, onChange, onDelete }) {
   )
 }
 
+/** Every past session, not just the newest page, so any lab's files can be copied. */
+async function allLabSessions() {
+  const rows = []
+  for (let page = 1, pages = 1; page <= pages && page <= 100; page += 1) {
+    const data = await authApi.getLabHistory({ page, page_size: 100 })
+    rows.push(...(data.history ?? []))
+    pages = data.total_pages ?? 1
+  }
+  return rows
+}
+
 export default function Workspaces() {
   usePageTitle('Workspaces', 'Your project folders on this computer')
   const [data, setData] = useState(null)
@@ -92,7 +103,7 @@ export default function Workspaces() {
 
   useEffect(() => {
     load()
-    authApi.getLabHistory().then((d) => setLabs(d.history ?? []))
+    allLabSessions().then(setLabs)
       .catch(() => setError('Your lab history could not be loaded, so labs cannot be copied right now.'))
   }, [load])
 

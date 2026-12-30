@@ -50,7 +50,7 @@ def personalized_study_links(snapshot: dict, weak_topics: list[str]) -> list[dic
 
     plan: list[dict] = [
         {"title": "Practice scenarios", "url": f"/technologies/{slug}"},
-        {"title": "Simulation labs", "url": "/scenarios?mode=simulation"},
+        {"title": "Simulation labs", "url": f"/scenarios?technology={slug}"},
         {"title": "Review round transcript", "url": ""},
     ]
     topic_labels = {
@@ -69,7 +69,7 @@ def personalized_study_links(snapshot: dict, weak_topics: list[str]) -> list[dic
         label = topic_labels.get(topic, topic.replace("_", " ").title())
         plan.insert(1, {
             "title": f"Strengthen: {label}",
-            "url": f"/technologies/{slug}?topic={topic}",
+            "url": f"/scenarios?search={topic.replace('_', '+')}",
         })
     plan[2]["url"] = plan[2]["url"] or "/interviews"
     return plan[:6]

@@ -10,6 +10,8 @@ class LabSessionSerializer(serializers.ModelSerializer):
     scenario_detail = ScenarioListSerializer(source="scenario", read_only=True)
     time_remaining = serializers.IntegerField(read_only=True)
     is_expired = serializers.BooleanField(read_only=True)
+    untimed = serializers.BooleanField(source="is_untimed", read_only=True)
+    paused = serializers.BooleanField(source="is_paused", read_only=True)
     jira_issue_url = serializers.SerializerMethodField()
     host_platform = serializers.SerializerMethodField()
     hosted_as = serializers.SerializerMethodField()
@@ -78,7 +80,7 @@ class LabSessionSerializer(serializers.ModelSerializer):
             "provider", "container_id", "container_name",
             "instance_id", "ssh_host",
             "started_at", "ended_at", "duration_limit",
-            "time_remaining", "is_expired",
+            "time_remaining", "is_expired", "untimed", "paused",
             "score", "hints_used", "validation_passed",
             "jira_issue_key", "jira_issue_url", "lab_hosts",
             "host_platform", "hosted_as",

@@ -28,6 +28,8 @@ from apps.question_bank.serializers import (
 )
 from apps.labs.companions import has_vcenter
 from apps.labs.crosstech import consoles_for
+from apps.certifications.views import exam_covers
+from apps.labs import pause
 from apps.labs.models import LabSession
 from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
@@ -210,6 +212,18 @@ def _mark_accessible(scenario_data_list, subscribed_tech_ids, user=None):
             item["is_accessible"] = tech_id in subscribed_tech_ids
 
 
+def _task_validator(task):
+    """The scenario whose pass a task needs, or None when the learner marks it done themselves."""
+    if task.validation_scenario_id:
+        return task.validation_scenario
+    if task.stage_id:
+        stage_lab = task.stage.lab_scenario
+        # Only gate on the stage lab if it actually has a validator.
+        if stage_lab and (stage_lab.validation_script or "").strip():
+            return stage_lab
+    return None
+
+
 def _serialize_project_stages(project):
     """Return the ordered stages for a project (empty list for flat projects).
 
@@ -251,11 +265,22 @@ def _serialize_projects(tech, user):
         for upp in UserProjectProgress.objects.filter(user=user, project__technology=tech):
             progress_map[upp.project_id] = {"status": upp.status, "started_at": str(upp.started_at)}
         for utp in UserTaskProgress.objects.filter(user=user, task__project__technology=tech):
-            task_progress_map[utp.task_id] = {"status": utp.status}
+            task_progress_map[utp.task_id] = {
+                "status": utp.status,
+                "notes": utp.notes or "",
+                "screenshot_url": utp.screenshot.url if utp.screenshot else None,
+            }
+    passed_ids = set()
+    if user and user.is_authenticated:
+        passed_ids = set(
+            LabSession.objects.filter(user=user, validation_passed=True).values_list("scenario_id", flat=True)
+        )
     result = []
     for p in projects:
         tasks_data = []
-        for t in p.tasks.all():
+        for t in p.tasks.all().select_related("validation_scenario", "stage__lab_scenario"):
+            mine = task_progress_map.get(t.id, {})
+            validator = _task_validator(t)
             task_item = {
                 "id": t.id,
                 "jira_key": t.jira_key,
@@ -266,7 +291,16 @@ def _serialize_projects(tech, user):
                 "depends_on": t.depends_on_id,
                 "stage_id": t.stage_id,
                 "validation_scenario_id": t.validation_scenario_id,
-                "user_status": task_progress_map.get(t.id, {}).get("status", "todo"),
+                "user_status": mine.get("status", "todo"),
+                "hint": t.hint,
+                "notes": mine.get("notes", ""),
+                "screenshot_url": mine.get("screenshot_url"),
+                # The lab that has to be passed before this task can be marked done.
+                "check_lab": (
+                    {"id": validator.id, "slug": validator.slug, "title": validator.title,
+                     "passed": validator.id in passed_ids}
+                    if validator is not None else None
+                ),
             }
             tasks_data.append(task_item)
         stages_data = _serialize_project_stages(p)
@@ -1054,8 +1088,10 @@ class StartLabView(APIView):
             # have already created a session.  Re-evaluate both limits using the
             # now-locked queryset so we don't exceed them under load.
 
-            # Re-check concurrent-session limit using the locked queryset
-            locked_active_count = existing_sessions.count()
+            # Re-check concurrent-session limit using the locked queryset. A lab the
+            # learner paused is set aside: it neither counts nor gets replaced.
+            replaceable = [s for s in existing_sessions if (s.metadata or {}).get("paused_by") != "user"]
+            locked_active_count = len(replaceable)
             if locked_active_count >= max_concurrent:
                 return Response(
                     {
@@ -1117,7 +1153,7 @@ class StartLabView(APIView):
             # resource teardown is deferred, and via `transaction.on_commit` rather
             # than a bare `.delay()` — a start that rolls back after this point must
             # not destroy a lab the user still has running.
-            for existing in existing_sessions:
+            for existing in replaceable:
                 existing.mark_terminated()
                 logger.info(f"Auto-terminated session {existing.id} for new lab start")
                 _schedule_lab_teardown(existing)
@@ -1133,6 +1169,9 @@ class StartLabView(APIView):
             if is_desktop_mode() and scenario.technology.slug == "datacenter":
                 session_metadata = {"score_window": duration_limit}
                 duration_limit = max(duration_limit, DESKTOP_DATACENTER_MIN_SECONDS)
+
+            if is_desktop_mode() and str(request.data.get("timed")).lower() in ("true", "1"):
+                session_metadata["timed"] = True
 
             # Create a fresh session — always, regardless of prior completion
             session = LabSession.objects.create(
@@ -1251,6 +1290,33 @@ class StopLabView(APIView):
             "is_cloud": is_cloud,
             "message": "Lab stopped and resources cleaned up successfully",
         })
+
+
+class PauseLabView(APIView):
+    """POST — set an untimed lab aside; it stays as it is until resumed."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_id):
+        session = get_object_or_404(LabSession, pk=session_id, user=request.user, status="RUNNING")
+        try:
+            pause.pause(session, by="user")
+        except pause.PauseError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response({"session_id": str(session.id), "paused": True})
+
+
+class ResumeLabView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_id):
+        session = get_object_or_404(LabSession, pk=session_id, user=request.user, status="RUNNING")
+        try:
+            pause.resume(session)
+        except pause.EnvironmentLost as exc:
+            return Response({"error": str(exc), "code": "ENVIRONMENT_LOST"}, status=409)
+        except pause.PauseError as exc:
+            return Response({"error": str(exc)}, status=503)
+        return Response({"session_id": str(session.id), "paused": False})
 
 
 class ExtendLabView(APIView):
@@ -2268,6 +2334,8 @@ class LabSessionStatusView(APIView):
             "container_id": session.container_id or "",
             "time_remaining": session.time_remaining,
             "duration_limit": session.duration_limit,
+            "untimed": session.is_untimed,
+            "paused": session.is_paused,
             "started_at": session.started_at.isoformat() if session.started_at else None,
             "scenario": {
                 "id": session.scenario.id,
@@ -2411,6 +2479,9 @@ class LabHintsView(APIView):
         session = get_object_or_404(
             LabSession, pk=session_id, user=request.user, status="RUNNING"
         )
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
         if getattr(session.scenario, "interview_mode", False):
             return Response(
                 {
@@ -2461,6 +2532,9 @@ class LabAiHintView(APIView):
         session = get_object_or_404(
             LabSession, pk=session_id, user=request.user, status="RUNNING"
         )
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
         scenario = session.scenario
         interview_mode = bool(getattr(scenario, "interview_mode", False))
 
@@ -3054,7 +3128,10 @@ class ExpiredSessionSolutionView(APIView):
             session.status = "EXPIRED"
             session.ended_at = timezone.now()
             session.save()
-        elif not _solution_unlock_allowed(session):
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
+        if not _solution_unlock_allowed(session):
             return Response(
                 {"error": "Solution only available after session ends, time expires, or hints are exhausted"},
                 status=status.HTTP_403_FORBIDDEN,
@@ -3565,6 +3642,10 @@ class ProjectDetailView(APIView):
             "slug": project.technology.slug,
             "name": project.technology.name,
         }
+        stage = None
+        if request.user.is_authenticated:
+            stage = _current_project_stage(project, request.user)
+        match["current_stage_id"] = stage.id if stage else None
         match["has_lab"] = bool(project.lab_scenario_id)
         match["lab_scenario_slug"] = project.lab_scenario.slug if project.lab_scenario_id else None
         return Response(match)
@@ -3636,6 +3717,13 @@ class ProjectStartView(APIView):
             # Never fail Start because of stage resolution — fall back to flat.
             logger.warning(f"Stage resolution failed for project {project.id}: {e}")
             current_stage = None
+        # The learner may go back to any stage up to the current one.
+        wanted = str(request.data.get("stage_id") or "")
+        if current_stage is not None and wanted:
+            stage = project.stages.filter(order__lte=current_stage.order, id__in=[int(wanted)] if wanted.isdigit() else []).first()
+            if stage is None:
+                return Response({"error": "Finish the earlier stages first."}, status=400)
+            current_stage, lab_scenario = stage, project.lab_scenario
         # A staged project opens the current stage's lab. If that stage has no
         # lab of its own (e.g. a postmortem/doc stage), fall back to the
         # project-level lab_scenario so Start still yields a workspace.
@@ -3693,12 +3781,7 @@ class ProjectTaskUpdateView(APIView):
         # falls back to self-attest — it must never 500.
         if new_status == "done":
             try:
-                validator_scenario = task.validation_scenario
-                if validator_scenario is None and task.stage_id:
-                    stage_lab = task.stage.lab_scenario
-                    # Only gate on the stage lab if it actually has a validator.
-                    if stage_lab and (stage_lab.validation_script or "").strip():
-                        validator_scenario = stage_lab
+                validator_scenario = _task_validator(task)
                 if validator_scenario is not None and not _user_passed_scenario(
                     request.user, validator_scenario
                 ):
@@ -3746,13 +3829,19 @@ class ProjectTaskUpdateView(APIView):
         all_done = not project.tasks.exclude(
             id__in=UserTaskProgress.objects.filter(user=request.user, status="done").values_list("task_id", flat=True)
         ).exists()
-        if all_done:
-            UserProjectProgress.objects.filter(user=request.user, project=project).update(
-                status="completed", completed_at=tz.now()
-            )
+        overall, _ = UserProjectProgress.objects.get_or_create(
+            user=request.user, project=project, defaults={"status": "in_progress"},
+        )
+        if all_done and overall.status != "completed":
+            overall.status, overall.completed_at = "completed", tz.now()
+            overall.save(update_fields=["status", "completed_at"])
+        elif not all_done and overall.status == "completed":  # a task was reopened
+            overall.status, overall.completed_at = "in_progress", None
+            overall.save(update_fields=["status", "completed_at"])
 
         return Response({
             "task_id": task.id,
+            "project_status": overall.status,
             "status": utp.status,
             "screenshot_url": utp.screenshot.url if utp.screenshot else None,
         })

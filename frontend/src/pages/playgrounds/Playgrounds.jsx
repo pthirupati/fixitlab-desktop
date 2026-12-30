@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import LoadFailed from '../../components/LoadFailed'
 import { Link } from 'react-router-dom'
 import { Play, FlaskConical, Zap, ShieldCheck, BookOpen, ArrowRight } from 'lucide-react'
 import MarketingPageShell from '../../components/MarketingPageShell'
@@ -45,21 +46,24 @@ function PlaygroundCard({ p }) {
 export default function Playgrounds() {
   const [playgrounds, setPlaygrounds] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   usePageTitle(
-    'Free Online Playgrounds',
-    'Try Linux, Python, JavaScript, Docker, Kubernetes, SQL and Ansible instantly in your browser — free, no signup, nothing to install.',
+    'Playgrounds',
+    'Try Linux, Python, JavaScript, Docker, Kubernetes, SQL and Ansible on this computer.',
   )
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    setFailed(false)
     playgroundApi.list()
       .then((data) => { if (!cancelled) setPlaygrounds(data?.playgrounds || []) })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setFailed(true) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [attempt])
 
   const byCategory = useMemo(() => {
     const groups = {}
@@ -78,7 +82,7 @@ export default function Playgrounds() {
       <MarketingPageShell
         eyebrow="Try it instantly"
         title="Playgrounds"
-        subtitle="Run real commands and code in your browser — no account, no install, nothing to clean up. Every playground is free and resets itself when you're done."
+        subtitle="Run commands and code on this computer with nothing to set up. Each playground resets itself when you are done."
       >
         {/* Feature strip */}
         <div className="grid sm:grid-cols-3 gap-3 mb-10">
@@ -103,6 +107,8 @@ export default function Playgrounds() {
               <div key={i} className="fx-panel p-5 h-40 animate-pulse bg-surface-900/40" />
             ))}
           </div>
+        ) : failed ? (
+          <LoadFailed what="The playgrounds" onRetry={() => setAttempt((n) => n + 1)} />
         ) : (
           <div className="space-y-10">
             {byCategory.map(([category, items]) => (

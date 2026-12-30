@@ -1,3 +1,4 @@
+import { IS_DESKTOP } from '../../desktop/env'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
@@ -106,7 +107,10 @@ export default function InterviewCampaign() {
           <Award className="text-emerald-400" size={24} />
           <div>
             <p className="text-sm font-medium text-emerald-300">All rounds cleared!</p>
-            <p className="text-xs text-surface-400">Certificate: {campaign.certificate_id}</p>
+            <p className="text-xs text-surface-400">
+              Certificate: {campaign.certificate_id}{' '}
+              <Link to={`/certificate/interview/${campaign.certificate_id}`} className="text-emerald-300 underline">View</Link>
+            </p>
           </div>
         </div>
       )}
@@ -156,7 +160,7 @@ export default function InterviewCampaign() {
                   <p className="text-xs text-surface-500 mt-1">
                     {round.duration_minutes} min · {round.persona_name} · {round.status}
                   </p>
-                  {round.schedule_deadline && round.status === 'schedulable' && (
+                  {!IS_DESKTOP && round.schedule_deadline && round.status === 'schedulable' && (
                     <p className="text-xs text-amber-400 mt-1">
                       Schedule within 48h (by {new Date(round.schedule_deadline).toLocaleString()})
                     </p>

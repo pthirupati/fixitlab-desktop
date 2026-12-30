@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import uuid
+from decimal import Decimal, InvalidOperation
 
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -75,7 +76,7 @@ def _dump(obj, names) -> dict:
         value = getattr(obj, name)
         if hasattr(value, "isoformat"):
             value = value.isoformat()
-        elif isinstance(value, uuid.UUID):
+        elif isinstance(value, (uuid.UUID, Decimal)):
             value = str(value)
         out[name] = value
     return out
@@ -103,6 +104,12 @@ def _coerce(field, value):
         if out is None:
             return _MISSING
         return timezone.make_aware(out) if timezone.is_naive(out) else out
+    if kind == "DecimalField":
+        try:
+            out = Decimal(str(value))
+        except InvalidOperation:
+            return _MISSING
+        return out if out.is_finite() and 0 <= out < 10 ** (field.max_digits - field.decimal_places) else _MISSING
     if kind == "UUIDField":
         return _uuid(value) or _MISSING
     if kind == "JSONField":

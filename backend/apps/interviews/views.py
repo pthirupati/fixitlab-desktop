@@ -363,7 +363,7 @@ class InterviewSampleView(APIView):
                 ent = get_entitlement_payload(request.user)
                 if ent.get("sample_interview_used"):
                     return Response(
-                        {"error": "Free sample already used. Subscribe for full interviews.", "code": "SAMPLE_USED"},
+                        {"error": "Free sample already used. Start a full interview instead.", "code": "SAMPLE_USED"},
                         status=403,
                     )
                 return Response({"error": "Sample not available", "code": "SAMPLE_UNAVAILABLE"}, status=403)
@@ -403,7 +403,7 @@ SAMPLE_INSTRUCTIONS = [
     "Allow microphone and camera when prompted; both must stay on during the session.",
     "You have about 10 minutes for 3–4 quick technical questions.",
     "Answer by voice (mic button) or type in the answer box — same as a paid interview.",
-    "At the end you get mini feedback and scores; subscribe for full 3–5 round cycles and certificates.",
+    "At the end you get mini feedback and scores. Full interviews have 3–5 rounds and a certificate.",
 ]
 
 
@@ -589,7 +589,11 @@ class InterviewRoundScheduleView(APIView):
         else:
             round_obj.scheduled_at = timezone.now() + timedelta(hours=1)
 
-        if round_obj.schedule_deadline and round_obj.scheduled_at > round_obj.schedule_deadline:
+        from apps.billing.subscription_utils import is_desktop_mode
+
+        # One learner, one computer: there is nobody to hold a slot for.
+        if (not is_desktop_mode() and round_obj.schedule_deadline
+                and round_obj.scheduled_at > round_obj.schedule_deadline):
             return Response({"error": "Schedule within 48 hours of previous round pass"}, status=400)
 
         round_obj.status = "scheduled"

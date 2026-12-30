@@ -1913,7 +1913,7 @@ def _study_plan(round_obj: InterviewRound, memory: dict | None = None) -> list:
     plan = personalized_study_links(snap, weak[:4])
     for item in plan:
         if item.get("title") == "Review round transcript" or not item.get("url"):
-            item["url"] = f"/interviews/round/{round_obj.id}/report"
+            item["url"] = f"/interviews/round/{round_obj.id}/report#transcript"
     return plan
 
 

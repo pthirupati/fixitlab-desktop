@@ -178,7 +178,7 @@ def start_docker(state: dict, o) -> bool:
     d = ensure(state)
     u = unit(state, "docker")
     errs, cfg = validate(state)
-    if not containerd_up(state):
+    if not containerd_up(state) and not unit(state, "containerd").get("masked"):
         # dockerd starts containerd as a dependency (Wants=); a masked/failed one still lets the daemon come up
         unit(state, "containerd").update(active="active", since=rtm.rt(state).get("clock", 0))
     if errs:
@@ -295,6 +295,7 @@ def status_text(state: dict, name: str) -> str:
         head = "inactive (dead)"
         when = f"since {_uptime_text(state, u.get('since', 0))}"
     lines = [f"{'●' if act == 'active' else '×' if act == 'failed' else '○'} {svc} - {desc}",
+             f"     Loaded: masked (Reason: Unit {svc} is masked.)" if u.get("masked") else
              f"     Loaded: loaded (/lib/systemd/system/{svc}; {'enabled' if u.get('enabled') else 'disabled'}; preset: enabled)",
              f"     Active: {head} {when}"]
     if name == "docker":
@@ -323,7 +324,7 @@ def systemctl(state: dict, args: list[str], o, sudo: bool) -> None:
         for n, desc in (("containerd.service", "containerd container runtime"), ("docker.service", "Docker Application Container Engine"),
                         ("docker.socket", "Docker Socket for the API")):
             u = unit(state, n.replace(".service", ""))
-            o.p(f"{n:<20} loaded {u['active']:<6} {'running' if u['active'] == 'active' else 'dead':<7} {desc}")
+            o.p(f"{n:<20} {'masked' if u.get('masked') else 'loaded'} {u['active']:<6} {'running' if u['active'] == 'active' else 'dead':<7} {desc}")
         return
     if not targets:
         o.err(f"systemctl: {verb} requires a unit name", 1)
@@ -344,15 +345,35 @@ def systemctl(state: dict, args: list[str], o, sudo: bool) -> None:
             o.p(u["active"])
             o.code = 0 if u["active"] == "active" else 3
         elif verb == "is-enabled":
-            o.p("enabled" if u.get("enabled") else "disabled")
-            o.code = 0 if u.get("enabled") else 1
+            o.p("masked" if u.get("masked") else "enabled" if u.get("enabled") else "disabled")
+            o.code = 0 if u.get("enabled") and not u.get("masked") else 1
         elif verb == "cat":
             o.p(UNIT_FILE if name == "docker" else f"# /lib/systemd/system/{t}\n[Service]\nExecStart=/usr/bin/{name}")
         elif verb in ("start", "stop", "restart", "reload", "enable", "disable", "reset-failed", "try-restart", "mask", "unmask"):
             if not sudo:
                 o.err(f"Failed to {verb} {t}: Interactive authentication required.\nSee system logs and 'systemctl status {t}' for details.", 1)
                 continue
-            if verb == "enable":
+            link = f"/etc/systemd/system/{name if name == 'docker.socket' else name + '.service'}"
+            if verb == "mask":
+                # a running unit keeps running; --now stops it as well
+                if not u.get("masked"):
+                    u["masked"] = True
+                    o.p(f"Created symlink {link} → /dev/null.")
+                if "--now" in flags:
+                    if name == "docker":
+                        stop_docker(state)
+                    elif name == "containerd":
+                        stop_containerd(state)
+                    else:
+                        u["active"] = "inactive"
+            elif verb == "unmask":
+                if u.pop("masked", False):
+                    o.p(f'Removed "{link}".')
+            elif u.get("masked") and verb in ("start", "restart", "reload"):
+                o.err(f"Failed to {verb} {link.rsplit('/', 1)[1]}: Unit {link.rsplit('/', 1)[1]} is masked.", 1)
+            elif u.get("masked") and verb == "enable":
+                o.err(f"Failed to enable unit: Unit file {link} is masked.", 1)
+            elif verb == "enable":
                 u["enabled"] = True
                 if "--now" in flags and u["active"] != "active":
                     if name == "docker":

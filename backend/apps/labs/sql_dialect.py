@@ -1399,6 +1399,10 @@ class Engine(object):
             self.xact = True
             self.con.execute("BEGIN")
             return self._ok(0, None, "Query OK, 0 rows affected")
+        back = re.match(r"(?is)^\s*ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+(\w+)", sql)
+        if back:  # undo to the savepoint only; the transaction stays open
+            self.con.execute("ROLLBACK TO " + back.group(1))
+            return self._ok(0, None, "Query OK, 0 rows affected")
         if re.match(r"(?is)^\s*(COMMIT|ROLLBACK)\b", sql):
             self.xact = False
             self.con.execute(sql.split()[0])
@@ -1953,6 +1957,10 @@ class Engine(object):
             self.xact = True
             self.con.execute("BEGIN")
             return self._ok(0, "BEGIN")
+        back = re.match(r"(?is)^\s*ROLLBACK(?:\s+(?:WORK|TRANSACTION))?\s+TO(?:\s+SAVEPOINT)?\s+(\w+)", raw)
+        if back:  # undo to the savepoint only; the transaction stays open
+            self.con.execute("ROLLBACK TO " + back.group(1))
+            return self._ok(0, "ROLLBACK")
         if re.match(r"(?is)^\s*(COMMIT|END|ROLLBACK|ABORT)\b", raw):
             self.xact = False
             if self.con.in_transaction:

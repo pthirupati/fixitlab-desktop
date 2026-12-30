@@ -1,14 +1,12 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { itsmApi } from '../api/itsm'
+import CiDetail from '../components/company/CiDetail'
+import { kindLabel, locationText, matches } from '../components/company/estate'
 import { useCompany } from '../components/company/useCompany'
 import { usePageTitle } from '../hooks/usePageTitle'
 
-const KINDS = [
-  ['', 'All'], ['service', 'Services'], ['vm', 'Virtual machines'], ['hypervisor', 'ESXi hosts'],
-  ['k8s_cluster', 'Clusters'], ['k8s_node', 'Kubernetes nodes'], ['datastore', 'Datastores'],
-  ['storage', 'Storage'], ['backup', 'Backup'],
-]
+const PAGE = 100
 
 const STATUS_COLOUR = { up: 'text-accent-green', degraded: 'text-accent-amber' }
 
@@ -29,8 +27,13 @@ const changeText = (e) => {
 export default function CompanyCmdb() {
   usePageTitle('Company CMDB')
   const { data, error, load } = useCompany()
+  const [params] = useSearchParams()
   const [kind, setKind] = useState('')
-  const [selected, setSelected] = useState('')
+  const [owner, setOwner] = useState('')
+  const [site, setSite] = useState('')
+  const [text, setText] = useState('')
+  const [page, setPage] = useState(0)
+  const [selected, setSelected] = useState(params.get('ci') || '')
   const [notes, setNotes] = useState({})
   const [ticketError, setTicketError] = useState('')
 
@@ -48,16 +51,17 @@ export default function CompanyCmdb() {
   if (!data) return <div className="glass-card p-8 text-center text-sm text-surface-400">Loading inventory…</div>
 
   const byId = Object.fromEntries(data.items.map((ci) => [ci.id, ci]))
-  const rows = data.items.filter((ci) => !kind || ci.kind === kind)
+  const filtered = data.items.filter((item) => (!kind || item.kind === kind) && (!owner || item.owner === owner)
+    && (!site || item.site === site) && matches(item, text))
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const at = Math.min(page, pages - 1)
+  const rows = filtered.slice(at * PAGE, (at + 1) * PAGE)
   const ci = byId[selected]
-  const usedBy = ci ? data.items.filter((other) => other.depends_on.includes(ci.id)) : []
-
-  const links = (list) => (list.length
-    ? list.map((item) => (
-      <button key={item.id} type="button" onClick={() => { setKind(''); setSelected(item.id) }}
-        className="text-accent-cyan hover:underline mr-3">{item.name}</button>
-    ))
-    : <span className="text-surface-500">None</span>)
+  const values = (key) => [...new Set(data.items.map((item) => item[key]).filter(Boolean))].sort()
+  const filters = [
+    ['Type', kind, setKind, values('kind'), kindLabel], ['Owner team', owner, setOwner, values('owner'), (v) => v],
+    ['Site', site, setSite, values('site'), (v) => v],
+  ]
 
   return (
     <div className="space-y-4">
@@ -71,20 +75,37 @@ export default function CompanyCmdb() {
         <button type="button" onClick={load} className="btn-secondary text-sm">Refresh</button>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {KINDS.map(([key, label]) => (
-          <button key={key || 'all'} type="button" onClick={() => setKind(key)}
-            className={`px-3 py-1 rounded-full text-xs border ${kind === key ? 'border-accent-cyan text-accent-cyan' : 'border-surface-700 text-surface-400'}`}>
-            {label}
-          </button>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <input
+          type="search" aria-label="Search the CMDB" value={text} placeholder="Search name, IP, serial, model, service…"
+          onChange={(e) => { setText(e.target.value); setPage(0) }} className="input-field text-sm py-1 w-72"
+        />
+        {filters.map(([label, value, set, options, show]) => (
+          <select key={label} aria-label={label} value={value} onChange={(e) => { set(e.target.value); setPage(0) }}
+            className="input-field text-sm py-1 w-44">
+            <option value="">{label}: all</option>
+            {options.map((v) => <option key={v} value={v}>{show(v)}</option>)}
+          </select>
         ))}
+        <span className="text-surface-500">{filtered.length} of {data.items.length} items</span>
       </div>
+
+      {ci && (
+        <CiDetail ci={ci} byId={byId} items={data.items} onSelect={setSelected}>
+          {upkeep(ci) && <p className="text-surface-400">{upkeep(ci)}</p>}
+          {ci.status !== 'up' && (
+            <button type="button" className="btn-primary text-xs" onClick={() => act(() => itsmApi.raiseCompanyIncident(ci.id))}>
+              Raise incident
+            </button>
+          )}
+        </CiDetail>
+      )}
 
       <div className="glass-card overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-surface-500">
-              <th className="p-2">Name</th><th className="p-2">Type</th><th className="p-2">Address</th>
+              <th className="p-2">Name</th><th className="p-2">Type</th><th className="p-2">Address</th><th className="p-2">Location</th>
               <th className="p-2">Owner</th><th className="p-2">Status</th><th className="p-2">Patches / backup</th><th className="p-2">Running lab</th>
             </tr>
           </thead>
@@ -94,8 +115,9 @@ export default function CompanyCmdb() {
                 <td className="p-2">
                   <button type="button" onClick={() => setSelected(row.id)} className="text-accent-cyan hover:underline text-left">{row.name}</button>
                 </td>
-                <td className="p-2 text-surface-400">{row.kind.replace('_', ' ')}</td>
+                <td className="p-2 text-surface-400">{kindLabel(row.kind)}</td>
                 <td className="p-2 font-mono text-xs text-surface-400">{row.ip}</td>
+                <td className="p-2 text-xs text-surface-400">{locationText(row)}</td>
                 <td className="p-2 text-surface-400">{row.owner}</td>
                 <td className={`p-2 ${STATUS_COLOUR[row.status] || 'text-accent-red'}`}>{row.status}</td>
                 <td className="p-2 text-surface-400">{upkeep(row)}</td>
@@ -105,21 +127,11 @@ export default function CompanyCmdb() {
           </tbody>
         </table>
       </div>
-
-      {ci && (
-        <div className="glass-card p-4 space-y-2 text-sm">
-          <h2 className="font-semibold text-surface-100">{ci.name}</h2>
-          {ci.note && <p className="text-surface-400">{ci.note}</p>}
-          {ci.impacted_by?.length > 0 && <p className="text-surface-300">Affected by {ci.impacted_by.join(', ')}</p>}
-          {ci.serial && <p className="text-surface-400">Serial {ci.serial}</p>}
-          {upkeep(ci) && <p className="text-surface-400">{upkeep(ci)}</p>}
-          <p><span className="text-surface-500 mr-2">Depends on</span>{links(ci.depends_on.map((id) => byId[id]).filter(Boolean))}</p>
-          <p><span className="text-surface-500 mr-2">Used by</span>{links(usedBy)}</p>
-          {ci.status !== 'up' && (
-            <button type="button" className="btn-primary text-xs" onClick={() => act(() => itsmApi.raiseCompanyIncident(ci.id))}>
-              Raise incident
-            </button>
-          )}
+      {pages > 1 && (
+        <div className="flex items-center gap-2 text-sm text-surface-400">
+          <button type="button" className="btn-secondary text-xs" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>
+          <span>Page {at + 1} of {pages}</span>
+          <button type="button" className="btn-secondary text-xs" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button>
         </div>
       )}
 

@@ -19,8 +19,11 @@ const LabRunner = lazyWithRetry(() => import('../pages/LabRunner'))
 const JiraTicketPage = lazyWithRetry(() => import('../pages/JiraTicketPage'))
 const JiraBoard = lazyWithRetry(() => import('../pages/JiraBoard'))
 const CompanyCmdb = lazyWithRetry(() => import('../pages/CompanyCmdb'))
+const DatacenterEstate = lazyWithRetry(() => import('../pages/DatacenterEstate'))
 const Profile = lazyWithRetry(() => import('../pages/Profile'))
 const Bookmarks = lazyWithRetry(() => import('../pages/Bookmarks'))
+const Notes = lazyWithRetry(() => import('../pages/notes/Notes'))
+const Notifications = lazyWithRetry(() => import('../pages/notes/Notifications'))
 const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
 const Achievements = lazyWithRetry(() => import('../pages/Achievements'))
 const SessionReplay = lazyWithRetry(() => import('../pages/SessionReplay'))
@@ -44,6 +47,7 @@ const Journeys = lazyWithRetry(() => import('../pages/journeys/Journeys'))
 const JourneyDetail = lazyWithRetry(() => import('../pages/journeys/JourneyDetail'))
 const Projects = lazyWithRetry(() => import('../pages/projects/Projects'))
 const ProjectDetail = lazyWithRetry(() => import('../pages/projects/ProjectDetail'))
+const CertificateView = lazyWithRetry(() => import('../pages/CertificateView'))
 const SimulatorLauncher = lazyWithRetry(() => import('../pages/SimulatorLauncher'))
 const DesktopSettings = lazyWithRetry(() => import('../desktop/DesktopSettings'))
 const About = lazyWithRetry(() => import('../desktop/pages/About'))
@@ -112,6 +116,7 @@ export default function AppRouter() {
           <Route path="/lab/:sessionId" element={<LabRunner />} />
           <Route path="/jira" element={<JiraBoard />} />
           <Route path="/cmdb" element={<CompanyCmdb />} />
+          <Route path="/datacenter-estate" element={<DatacenterEstate />} />
           <Route path="/jira/:issueKey" element={<JiraTicketPage />} />
           <Route path="/tutorials" element={<Tutorials />} />
           <Route path="/tutorials/learn" element={<Lessons />} />
@@ -127,8 +132,11 @@ export default function AppRouter() {
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:slug" element={<ProjectDetail />} />
           <Route path="/bookmarks" element={<Bookmarks />} />
+          <Route path="/notes" element={<Notes />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="/lab-history" element={<LabHistory />} />
           <Route path="/achievements" element={<Achievements />} />
+          <Route path="/certificate/:kind/:id" element={<CertificateView />} />
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/desktop" element={<DesktopSettings />} />
