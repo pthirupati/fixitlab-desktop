@@ -32,7 +32,8 @@ PLAN_VERSION = 1
 _NEXT_STAGE = {"opening": "warmup", "warmup": "core", "core": "candidate_questions",
                "candidate_questions": "closing", "closing": "done"}
 _DEFAULT_DURATION = {"recruiter_screen": 25, "hiring_manager": 40, "technical_deep_dive": 45, "system_design": 45,
-                     "behavioural": 40, "bar_raiser": 45}
+                     "behavioural": 40, "bar_raiser": 45,
+                     "customer_discovery": 30, "decomposition": 40}
 _OPTIONAL_DYNAMIC = {"tech_mention"}
 _RESOLVERS = {"project": hiring_manager.resolve_project, "tech_mention": technical_deep_dive.resolve_mention}
 

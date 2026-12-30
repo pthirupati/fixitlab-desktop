@@ -9,6 +9,7 @@ import toast from 'react-hot-toast'
 import VmwareLoginGate, { isVcenterAuthenticated } from '../../components/vmware/VmwareLoginGate'
 import SimLabTasksPanel from '../../components/sim/shared/SimLabTasksPanel'
 import VmwareLabChrome from '../../components/vmware/VmwareLabChrome'
+import DirectoryAccountSignIn from '../../components/sim/shared/DirectoryAccountSignIn'
 import VmotionWizard from '../../components/vmware/wizards/VmotionWizard'
 import StorageVmotionWizard from '../../components/vmware/wizards/StorageVmotionWizard'
 import VmwareOvfDeployModal from '../../components/vmware/VmwareOvfDeployModal'
@@ -1340,6 +1341,12 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
         summary={summary}
         onRefresh={load}
       />
+
+      {sessionId && (
+        <div className="flex justify-end shrink-0 bg-[#17242b] text-slate-100 px-2 py-1">
+          <DirectoryAccountSignIn console="" sessionId={sessionId} />
+        </div>
+      )}
 
       {/* vCenter credentials hint — shown wherever the simulator is involved. */}
       {!credsHintDismissed && (

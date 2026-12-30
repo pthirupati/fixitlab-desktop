@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { PageHeader } from '../../components/design'
+import TopicTrend from './TopicTrend'
 
 const STATUS_COLORS = {
   draft: 'text-surface-400',
@@ -187,6 +188,8 @@ export default function InterviewHub() {
           </div>
         )}
       </section>
+
+      <TopicTrend />
 
       <div className="glass-card p-4 border border-emerald-500/20 bg-emerald-500/5">
         <div className="flex items-start gap-3">

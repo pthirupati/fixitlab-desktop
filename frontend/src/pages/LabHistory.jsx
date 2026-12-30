@@ -5,6 +5,7 @@ import { CheckCircle2, XCircle, Clock, ArrowRight, Server, Cloud, Box, Play } fr
 import toast from 'react-hot-toast'
 import Pagination from '../components/Pagination'
 import { PageHeader } from '../components/design'
+import LearningInsights from './progress/LearningInsights'
 
 const PAGE_SIZE = 20
 
@@ -191,6 +192,8 @@ export default function LabHistory() {
           )}
         </div>
       )}
+
+      <LearningInsights onHistoryCleared={() => { setPage(1); setAttempt((n) => n + 1) }} />
     </div>
   )
 }
