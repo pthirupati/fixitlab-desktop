@@ -436,7 +436,7 @@ def _(s):
 @fault("gke_nodes", "gke",
        "the GKE pool was scaled down to one node", "gke-prod has a single node, so one node upgrade takes every service down.",
        "Run 3 nodes in gke-prod default-pool.", "Kubernetes Engine > gke-prod > Nodes.", "The node count is 1.",
-       "Resize the node pool (gcloud container clusters resize).", "default-pool has 3 nodes.",
+       "Resize the node pool: `gcloud container clusters resize gke-prod --node-pool default-pool --num-nodes 3`.", "default-pool has 3 nodes.",
        [("gke_update_pool", {"name": "gke-prod", "pool": "default-pool", "node_count": 3})],
        lambda s: check(_pool0(s).get("node_count") == 3, "default-pool does not have 3 nodes"))
 def _(s):

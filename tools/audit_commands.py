@@ -127,7 +127,7 @@ def clean(command: str) -> str:
 
 
 USAGE = re.compile(r"\[-|\w\|\w+\|\w|\.\.\.")                  # "summary|list|info", "[-r|-s]": the syntax, not a command
-PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|says|without|reports?)\b")
+PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|says|without|reports?|accepts?)\b")
 
 
 def pieces(command: str) -> list[str]:
