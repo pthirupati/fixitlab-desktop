@@ -9,6 +9,8 @@ synthetic world (advisories, image catalog, action registry). Nothing is execute
 
 from __future__ import annotations
 
+import ast
+import operator
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -180,10 +182,57 @@ def eval_expr(expr: str, ctx: dict, status: str = "success"):
         "startsWith": lambda s, p: str(s).lower().startswith(str(p).lower()),
         "endsWith": lambda s, p: str(s).lower().endswith(str(p).lower()),
         "contains": lambda s, p: str(p).lower() in str(s).lower(), "format": lambda f, *a: f})
-    try:
-        return eval(compile(src, "<expr>", "eval"), {"__builtins__": {}}, env)  # noqa: S307 - charset-restricted, no builtins, no dunder
-    except Exception:  # noqa: BLE001
+    if len(src) > MAX_EXPR:
         return False
+    try:
+        return _evaluate(ast.parse(src.strip(), mode="eval").body, env)
+    except Exception:  # noqa: BLE001 - a bad expression is simply false
+        return False
+
+
+MAX_EXPR = 2000
+_COMPARE = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le,
+            ast.Gt: operator.gt, ast.GtE: operator.ge, ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
+
+
+def _evaluate(node, env):
+    """Just what a workflow expression needs. No arithmetic: ``9**9**9`` or a huge string repeat would
+    stall the one engine process."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return env[node.id]
+    if isinstance(node, ast.Attribute):
+        value = _evaluate(node.value, env)
+        if not isinstance(value, Ns) or node.attr.startswith("_"):
+            raise ValueError("not a context value")
+        return getattr(value, node.attr)
+    if isinstance(node, ast.Subscript):
+        return _evaluate(node.value, env)[_evaluate(node.slice, env)]
+    if isinstance(node, ast.BoolOp):
+        value = None
+        for part in node.values:  # as Python's and/or: the deciding operand is the result
+            value = _evaluate(part, env)
+            if bool(value) == isinstance(node.op, ast.Or):
+                break
+        return value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _evaluate(node.operand, env)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
+        return -node.operand.value
+    if isinstance(node, ast.Compare):
+        left = _evaluate(node.left, env)
+        for op, part in zip(node.ops, node.comparators):
+            right = _evaluate(part, env)
+            if not _COMPARE[type(op)](left, right):
+                return False
+            left = right
+        return True
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [_evaluate(part, env) for part in node.elts]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        return env[node.func.id](*[_evaluate(arg, env) for arg in node.args])
+    raise ValueError("not supported in a workflow expression")
 
 
 # ── execution ────────────────────────────────────────────────────────────────
