@@ -24,6 +24,10 @@ export const netlabApi = {
   complete(sessionId, device, line) {
     return netlabApi.action(sessionId, 'complete', { device, line })
   },
+  /** Free-play only: replace the sandbox with a containerlab `.clab.yml` topology. */
+  importClab(sessionId, yaml) {
+    return netlabApi.action(sessionId, 'import_clab', { yaml })
+  },
   /** Free-play only: put the sandbox back. Graded labs refuse it. */
   reset(sessionId) {
     return netlabApi.action(sessionId, 'reset', {})

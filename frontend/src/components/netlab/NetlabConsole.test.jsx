@@ -26,6 +26,7 @@ const { api } = vi.hoisted(() => {
     scroll,
   })
   const api = {
+    importClab: vi.fn(async () => ({ ok: false, error: 'node `a`: kind `nokia_srlinux` is not modelled.' })),
     getState: vi.fn(async () => makeState()),
     action: vi.fn(async () => ({ ok: true })),
     complete: vi.fn(async (_sid, _device, line) => (line === 'sh' ? { ok: true, completions: ['show', 'shutdown'], line: 'sh' } : { ok: true, completions: [], line: 'show ' })),
@@ -140,5 +141,20 @@ describe('NetlabConsole', () => {
     expect(input.value).toBe('')
     fireEvent.keyDown(input, { key: 'z', ctrlKey: true })
     await waitFor(() => expect(api.cli).toHaveBeenCalledWith('s1', 'R1', 'end'))
+  })
+
+  it('offers the containerlab import only outside graded labs and shows the refusal from the engine', async () => {
+    const view = render(<NetlabConsole sessionId="s1" scenario={{ slug: 'net-subnet-mask-gateway', title: 'x' }} />)
+    await screen.findByTestId('netlab-console')
+    expect(screen.queryByTestId('netlab-clab-toggle')).toBeNull()
+    view.unmount()
+    const graded = await api.getState()
+    api.getState.mockResolvedValueOnce({ ...graded, graded: false, lab: null, goal: { title: 'Free play', objective: 'Explore.' } })
+    render(<NetlabConsole sessionId="s2" scenario={{ slug: '', title: 'x' }} />)
+    fireEvent.click(await screen.findByTestId('netlab-clab-toggle'))
+    fireEvent.change(screen.getByTestId('netlab-clab-input'), { target: { value: 'name: x' } })
+    fireEvent.click(screen.getByTestId('netlab-clab-import'))
+    await waitFor(() => expect(api.importClab).toHaveBeenCalledWith('s2', 'name: x'))
+    await waitFor(() => expect(screen.getByTestId('netlab-clab-note').textContent).toContain('not modelled'))
   })
 })
