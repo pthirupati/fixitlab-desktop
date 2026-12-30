@@ -26,6 +26,12 @@ const handle = (data, reply) => {
   try { new Function('assert', source); }
   catch (err) { compileError = String(err && err.stack ? err.stack : err); }
 
+  // With no tests this is the Run button: run the program, not only parse it.
+  if (compileError === null && !(tests || []).length) {
+    try { new Function('assert', 'console', source)(assert, self.console); }
+    catch (err) { compileError = String(err && err.stack ? err.stack : err); }
+  }
+
   const results = [];
   for (const t of (tests || [])) {
     if (compileError !== null) {
