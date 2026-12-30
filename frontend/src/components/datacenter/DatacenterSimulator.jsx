@@ -416,7 +416,8 @@ export default function DatacenterSimulator({
   const gradedLab = Boolean(st.graded)
   useEffect(() => {
     if (!sessionId || !gradedLab) return undefined
-    const id = setInterval(onLiveTick, 5000)
+    // Time on the server runs by the clock, so a hidden window catches up at its next tick.
+    const id = setInterval(() => { if (!document.hidden) onLiveTick() }, 5000)
     return () => clearInterval(id)
   }, [sessionId, gradedLab, onLiveTick])
   const loggedIn = st?.session?.logged_in

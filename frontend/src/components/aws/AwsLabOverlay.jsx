@@ -91,7 +91,7 @@ export default function AwsLabOverlay({
       read()
       poll = setInterval(() => {
         const st = useAwsStore.getState()
-        if (st.labGraded || st.labMirrored || st.managedK8s) read()
+        if (!document.hidden && (st.labGraded || st.labMirrored || st.managedK8s)) read()
       }, 2000)
     } catch { /* ignore */ }
     return () => {
