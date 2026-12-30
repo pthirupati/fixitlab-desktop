@@ -256,7 +256,8 @@ class Tree:
                 "requests": len(asked), "request_paths": dict(sorted(counts.items(), key=lambda kv: -kv[1])[:6]),
                 "ws_frames": page.ws_frames - frames,
                 "raf_per_s": round((page.js("window.__probe ? window.__probe.raf : 0") - raf0) / lasted, 1),
-                "window_s": round(lasted, 1)}
+                "window_s": round(lasted, 1),
+                "animations": page.js("document.getAnimations().filter((a) => a.playState === 'running').length")}
 
 
 # ---------------------------------------------------------------- the app
@@ -408,9 +409,10 @@ STATIC_ROUTES = [
     "/bookmarks", "/notes", "/notifications", "/lab-history", "/achievements", "/profile", "/desktop", "/workspaces",
     "/about", "/support", "/faq", "/terms", "/privacy", "/interviews", "/interviews/setup", "/vmware-sim",
 ]
-LAB_TECHNOLOGIES = ["linux", "kubernetes", "docker", "vmware", "windows", "aws", "networking", "terraform",
-                    "datacenter", "gpu", "baremetal", "monitoring", "cicd", "database", "coding", "openstack",
-                    "azure", "gcp", "ai-ml", "data-science"]
+# The labs whose CPU and memory are measured; every technology that has a lab is opened.
+MEASURED = {"linux", "kubernetes", "docker", "vmware", "windows", "aws", "networking", "terraform", "datacenter",
+            "gpu", "baremetal", "database", "openstack", "azure", "gcp"}
+SOAKED = ("linux", "kubernetes", "windows", "docker", "vmware", "aws")
 
 
 def rows(payload) -> list:
@@ -419,18 +421,36 @@ def rows(payload) -> list:
     return payload if isinstance(payload, list) else []
 
 
+def first_slug(payload) -> str:
+    """The first "slug" anywhere in an answer: the listings group and page their rows differently."""
+    if isinstance(payload, dict):
+        if isinstance(payload.get("slug"), str) and payload["slug"]:
+            return payload["slug"]
+        payload = list(payload.values())
+    for item in payload if isinstance(payload, list) else []:
+        if found := first_slug(item):
+            return found
+    return ""
+
+
 def detail_routes(app: App) -> list[str]:
     out = []
-    for listing, prefix, key in (
-            ("/api/technologies/", "/technologies/", "slug"), ("/api/scenarios/?page_size=1", "/scenarios/", "slug"),
-            ("/api/tutorials/", "/tutorials/", "slug"), ("/api/tutorials/lessons/", "/tutorials/learn/", "slug"),
-            ("/api/certifications/", "/certifications/", "slug"), ("/api/playgrounds/", "/playgrounds/", "slug"),
-            ("/api/journeys/", "/journeys/", "slug"), ("/api/projects/", "/projects/", "slug")):
-        _, data = app.api(listing)
-        found = [r for r in rows(data) if r.get(key)]
-        if found:
-            out.append(prefix + str(found[0][key]))
+    for listing, prefix in (
+            ("/api/technologies/", "/technologies/"), ("/api/scenarios/?page_size=1", "/scenarios/"),
+            ("/api/tutorials/", "/tutorials/"), ("/api/tutorials/lessons/", "/tutorials/learn/"),
+            ("/api/certifications/", "/certifications/"), ("/api/playgrounds/", "/playgrounds/"),
+            ("/api/journeys/", "/journeys/"), ("/api/projects/", "/projects/")):
+        status, data = app.api(listing)
+        if slug := first_slug(data):
+            out.append(prefix + slug)
+        else:
+            print(f"no detail page to open under {prefix} (listing answered {status})", flush=True)
     return out
+
+
+def technologies(app: App) -> list[str]:
+    _, data = app.api("/api/technologies/")
+    return [t["slug"] for t in rows(data) if t.get("slug")]
 
 
 def open_route(app: App, route: str, watch: float = 0) -> dict:
@@ -553,19 +573,22 @@ def run(args, app: App, report: dict) -> None:
         print("route", json.dumps(r), flush=True)
 
     report["labs"] = []
-    for technology in LAB_TECHNOLOGIES:
+    for technology in technologies(app):
         session = None
         try:
             app.goto("/dashboard")
             session, scenario = start_lab(app, technology)
+            if scenario is None:
+                print(f"no lab for {technology}", flush=True)
+                continue
             if not session:
-                report["labs"].append({"technology": technology, "skipped": "no lab started"})
+                report["labs"].append({"technology": technology, "skipped": f"lab did not start: {scenario.get('slug')}"})
                 continue
             r = open_route(app, f"/lab/{session}")
             poke(app)
             app.page.pump(2)
             r["url"] = app.page.js("location.pathname")
-            if not args.smoke:
+            if not args.smoke and technology in MEASURED:
                 r.update(app.tree.cpu(app.page, args.lab_window))
                 r["memory"] = app.tree.memory()
                 r["counters"] = app.counters()
@@ -586,7 +609,7 @@ def run(args, app: App, report: dict) -> None:
         app.goto("/dashboard")
         report["soak"].append({"cycle": 0, **app.tree.memory(), **app.counters(), **disk(app.work / "data")})
         for cycle in range(1, args.soak + 1):
-            for index, technology in enumerate(("linux", "kubernetes", "windows", "docker", "vmware", "aws")):
+            for technology in SOAKED:
                 session, _ = start_lab(app, technology, cycle)
                 if not session:
                     continue

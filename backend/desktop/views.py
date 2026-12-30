@@ -1,6 +1,7 @@
 """Desktop-only endpoints: local session, system probe, wizard settings."""
 from __future__ import annotations
 
+import sys
 import threading
 from pathlib import Path
 
@@ -12,8 +13,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery, self_update,
-    ui_state, updater, version_report, workspaces,
+    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery, run_server,
+    self_update, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
@@ -372,7 +373,12 @@ class ShutdownView(_LoopbackOnly):
     """POST: the app is about to quit; stop what must not outlive it."""
 
     def post(self, request):
-        return Response({"stopped_labs": lifecycle.shutdown_cleanup()})
+        stopped = lifecycle.shutdown_cleanup()
+        # Windows cannot ask a hidden console program to close, so the app waited six seconds and then ended it by
+        # force, with the database open. Leave by ourselves once this answer has been sent.
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
+            run_server.exit_soon()
+        return Response({"stopped_labs": stopped})
 
 
 class UiStateView(_LoopbackOnly):

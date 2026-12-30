@@ -267,6 +267,9 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     # interview_stt is not listed in the base settings, so it would keep its 180/hour class default.
     scope: "100000/minute" for scope in [*REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}), "interview_stt"]
 }
+# No blanket throttle: it rewrote a request history in the file cache on every request, under one lock, for one person
+# on their own computer. Views that name a throttle of their own keep it.
+REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
 # A body that is not a JSON object is a 400 on every endpoint, not a 500.
 
 # --------------------------------------------------
