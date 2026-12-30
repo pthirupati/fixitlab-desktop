@@ -1507,7 +1507,21 @@ def _gsutil(state: dict, session_id: str, tokens: list[str]) -> dict:
     return _gc_error(f"CommandException: Invalid command '{verb}'.")
 
 
+def _shell_shaped(run):
+    """A command that hands back an engine result ({ok, message|error}) still answers like a shell."""
+    def wrapped(session_id: str, command: str) -> dict:
+        result = run(session_id, command)
+        if "rc" in result:
+            return result
+        ok = bool(result.get("ok"))
+        text = str((result.get("message") if ok else result.get("error")) or "")
+        return {**result, "rc": 0 if ok else 1, "stdout": text if ok else "", "stderr": "" if ok else f"ERROR: {text}"}
+
+    return wrapped
+
+
 @sim_store.locked
+@_shell_shaped
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `gcloud ...` or `gsutil ...` line against the session state.
 

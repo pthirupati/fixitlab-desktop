@@ -1054,7 +1054,7 @@ def _az_parse(tokens: list[str]) -> tuple[list[str], dict[str, str]]:
                 key, value = raw.split("=", 1)
             else:
                 key = raw
-                if i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+                if i + 1 < len(tokens) and (not tokens[i + 1].startswith("-") or tokens[i + 1][1:].isdigit()):
                     value = tokens[i + 1]
                     i += 1
                 else:
@@ -1576,7 +1576,21 @@ def _az_lock(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
     return _az_error(f"'{verb}' is not in the 'az lock' command group. {_AZ_HINT}")
 
 
+def _shell_shaped(run):
+    """A command that hands back an engine result ({ok, message|error}) still answers like a shell."""
+    def wrapped(session_id: str, command: str) -> dict:
+        result = run(session_id, command)
+        if "rc" in result:
+            return result
+        ok = bool(result.get("ok"))
+        text = str((result.get("message") if ok else result.get("error")) or "")
+        return {**result, "rc": 0 if ok else 1, "stdout": text if ok else "", "stderr": "" if ok else f"ERROR: {text}"}
+
+    return wrapped
+
+
 @sim_store.locked
+@_shell_shaped
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `az ...` CLI line against the session state.
 

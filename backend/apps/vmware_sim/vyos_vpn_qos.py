@@ -5,6 +5,19 @@ The far end of a tunnel is not simulated: a committed peer whose configuration i
 from __future__ import annotations
 
 
+def tree_of(config: str) -> dict:
+    """The `# set ...` lines of a configuration as nested dicts, a value being the last key."""
+    tree: dict = {}
+    for line in config.splitlines():
+        line = line.strip()
+        if not line.startswith("# set "):
+            continue
+        node = tree
+        for word in line[len("# set "):].split():
+            node = node.setdefault(word, {})
+    return tree
+
+
 def _get(tree, *path):
     for key in path:
         if not isinstance(tree, dict) or key not in tree:
@@ -16,7 +29,7 @@ def _get(tree, *path):
 def _value(node) -> str:
     """A leaf as text, whether the tree stored it as a value or as a one-key node."""
     if isinstance(node, dict):
-        return str(node.get("_value") or next(iter(node), ""))
+        return next(reversed(node), "")  # set twice: the later line wins
     return "" if node is None else str(node)
 
 

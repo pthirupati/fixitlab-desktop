@@ -127,12 +127,12 @@ class GcpTests(Base):
 
 class DockerCopyTests(Base):
     def test_a_directory_is_copied_into_and_out_of_a_container(self):
-        docker_engine.get_state(self.sid)
+        docker_engine.get_state(self.sid, "dock-bind-mount-shadows-code")
 
         def cli(line):
             res = docker_engine.apply_action(self.sid, "cli", {"line": line})
             self.assertTrue(res["ok"], f"{line}: {res}")
-            return str(res)
+            return res["output"]
 
         cli("docker run -d --name web nginx")
         cli("mkdir -p conf/sub")
@@ -178,6 +178,8 @@ class VyosTests(SimpleTestCase):
                  f"{peer} ike-group IKE", f"{peer} default-esp-group ESP",
                  f"{peer} authentication mode pre-shared-secret", f"{peer} tunnel 1 local prefix 10.0.0.0/24", "commit", "exit")
         self.assertIn("HQ-tunnel-1", self.cli("show vpn ipsec sa"))
+        self.cli("configure", "delete vpn ipsec site-to-site peer HQ", "commit", "exit")
+        self.assertIn("not configured", self.cli("show vpn ipsec sa"))
 
 
 class CaptureTests(SimpleTestCase):
