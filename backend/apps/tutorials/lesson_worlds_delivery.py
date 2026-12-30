@@ -15,7 +15,7 @@ import yaml
 from common import sql_guard
 
 from .lesson_consoles import Console
-from .lesson_consoles_more import MonitoringConsole, MysqlConsole, OtelConsole, PostgresConsole, SqlConsole
+from .lesson_consoles_more import MeshConsole, MonitoringConsole, MysqlConsole, OtelConsole, PostgresConsole, SqlConsole
 
 _LIBRARY = """
 CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
@@ -493,6 +493,66 @@ class TelemetryPipelineConsole(OtelConsole):
         return []
 
 
+# ------------------------------------------------------------------------------------------------ Service mesh
+def _catalog_dr() -> str:
+    return ("apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: catalog\n  namespace: shop\n"
+            "spec:\n  host: catalog\n  subsets:\n    - name: v1\n      labels:\n        version: v1\n"
+            "    - name: v2\n      labels:\n        version: v2\n")
+
+
+def _route(name: str, subset: str = "") -> str:
+    """A VirtualService whose last lines are the one route, so a lesson can append keys to it."""
+    return (f"apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: {name}\n  namespace: shop\n"
+            f"spec:\n  hosts: [{name}]\n  http:\n    - route:\n        - destination:\n            host: {name}\n"
+            + (f"            subset: {subset}\n" if subset else ""))
+
+
+_EMPTY = "# Write your objects here, then: kubectl apply -f <this file>\n"
+
+# lesson key -> (manifest files, manifests not applied at start, payments behaviour, outbound policy)
+MESH_WORLDS = {
+    "delivery-mesh-pin": ({"routing.yaml": _catalog_dr() + "---\n" + _route("catalog", "v2")}, ("routing.yaml",), {}, "ALLOW_ANY"),
+    "delivery-mesh-testers": ({"subsets.yaml": _catalog_dr(), "routing.yaml": _route("catalog", "v1")}, (), {}, "ALLOW_ANY"),
+    "delivery-mesh-timeout": ({"routing.yaml": _route("payments")}, (), {"latency_ms": 5000}, "ALLOW_ANY"),
+    "delivery-mesh-retries": ({"routing.yaml": _route("payments")}, (), {"fail_every": 3}, "ALLOW_ANY"),
+    "delivery-mesh-callers": ({"authz.yaml": _EMPTY}, (), {}, "ALLOW_ANY"),
+    "delivery-mesh-mirror": ({"subsets.yaml": _catalog_dr(), "routing.yaml": _route("catalog", "v1")}, (), {}, "ALLOW_ANY"),
+    "delivery-mesh-fault": ({"routing.yaml": _route("payments")}, (), {}, "ALLOW_ANY"),
+    "delivery-mesh-egress": ({"egress.yaml": _EMPTY}, (), {}, "REGISTRY_ONLY"),
+}
+
+
+class ShopMeshConsole(MeshConsole):
+    """`kubectl`, `istioctl` and `curl` (run from the sleep pod) over a small shop mesh written for these lessons."""
+
+    programs = ("kubectl", "istioctl", "curl")
+
+    def open(self):
+        from apps.vmware_sim import cfglab, mesh_engine, mesh_labs as mesh
+
+        self.engine = mesh_engine
+        files, unapplied, payments, outbound = MESH_WORLDS[self.slug]
+        deploys = [mesh.deploy("sleep", "shop", "sleep"), mesh.deploy("storefront", "shop", "storefront"),
+                   mesh.deploy("reporting", "shop", "reporting"),
+                   mesh.deploy("catalog-v1", "shop", "catalog", replicas=2), mesh.deploy("catalog-v2", "shop", "catalog", version="v2"),
+                   mesh.deploy("payments", "shop", "payments", behavior=dict(payments))]
+        services = [mesh.service("catalog", "shop", "catalog"), mesh.service("payments", "shop", "payments")]
+        world = mesh.make_world(deploys, services, {"shop": {}, "istio-system": {}})
+        entry = mesh_engine._ensure(self.sid, "")  # noqa: SLF001
+        mesh.setup(entry["state"], world, dict(files), {"shop": {"istio-injection": "enabled"}}, outbound=outbound, raw=unapplied)
+        entry["state"]["graded"] = False
+        cfglab.save_session("mesh", self.sid, entry)
+        self.before_shell()
+
+    def alive(self):
+        from apps.vmware_sim import cfglab
+
+        return cfglab.load_session("mesh", self.sid) is not None
+
+    def tasks(self):
+        return []
+
+
 CONSOLES: dict = {
     "delivery-argo": ArgoConsole,
     "delivery-library": LibraryDb, "delivery-fleet": FleetDb, "delivery-telemetry": TelemetryDb,
@@ -500,3 +560,4 @@ CONSOLES: dict = {
 }
 CONSOLES.update({key: MetricsConsole for key in MONITORING_WORLDS})
 CONSOLES.update({key: TelemetryPipelineConsole for key in OTEL_WORLDS})
+CONSOLES.update({key: ShopMeshConsole for key in MESH_WORLDS})
