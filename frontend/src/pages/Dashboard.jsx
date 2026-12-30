@@ -20,6 +20,7 @@ import ActivityHeatmap from '../components/ActivityHeatmap'
 import OnboardingTour from '../components/OnboardingTour'
 import { FixitPanel, FixitStatCard } from '../components/design'
 import { DailyChallengeCard, StreakWidget, XpLevelCard } from '../components/engagement'
+import GoalReminder from './progress/GoalReminder'
 import CertDashboardPanel from '../components/certifications/CertDashboardPanel'
 import { tutorialApi } from '../api/tutorials'
 import { listLocalContinue, progressPct } from '../utils/tutorialProgress'
@@ -514,6 +515,7 @@ export default function Dashboard() {
       )}
 
       {/* Today's Challenge — deterministic daily pick (hides gracefully on error) */}
+      <GoalReminder />
       <DailyChallengeCard />
 
       {/* ═══ STAT CARDS ═══ */}

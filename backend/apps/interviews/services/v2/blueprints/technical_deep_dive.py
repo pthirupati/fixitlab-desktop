@@ -21,11 +21,14 @@ for _mod in (tech_bank_infra, tech_bank_platform, tech_bank_data, tech_bank_fde)
         BANK[_track] = _entries
         DEFAULT_CLARS[_track] = _mod.DEFAULT_CLAR
 
-TRACK_ORDER = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "database", "fde", "backend"]
+TRACK_ORDER = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "appsec", "blueteam", "offensive", "cloudsec",
+               "database", "fde", "backend"]
 
 RELATED = {
     "linux": ["sre", "devops"], "sre": ["devops", "kubernetes"], "devops": ["kubernetes", "cloud"], "kubernetes": ["devops", "cloud"],
-    "cloud": ["networking", "security"], "networking": ["linux", "security"], "security": ["linux", "cloud"],
+    "cloud": ["networking", "security"], "networking": ["linux", "security"], "security": ["blueteam", "appsec"],
+    "appsec": ["security", "backend"], "blueteam": ["security", "linux"], "offensive": ["appsec", "networking"],
+    "cloudsec": ["security", "cloud"],
     "database": ["backend", "linux"], "backend": ["database", "devops"], "fde": ["backend", "cloud"],
 }
 
@@ -36,7 +39,11 @@ _KEYWORDS = {
     "kubernetes": ["kubernetes", "k8s", "helm", "eks", "gke", "aks", "openshift", "docker", "container"],
     "cloud": ["aws", "azure", "gcp", "cloud", "ec2", "s3", "lambda", "digitalocean"],
     "networking": ["network", "cisco", "bgp", "dns", "tcp", "load balanc", "f5", "firewall", "routing", "nginx"],
-    "security": ["security", "cyber", "devsecops", "vault", "iam", "siem", "soc", "pentest", "appsec"],
+    "security": ["security", "cyber", "vault", "iam"],
+    "appsec": ["appsec", "application security", "devsecops", "secure code"],
+    "blueteam": ["soc ", "soc analyst", "siem", "blue team", "incident response", "detection engineer", "dfir"],
+    "offensive": ["pentest", "penetration", "red team", "offensive security", "ethical hack"],
+    "cloudsec": ["cloud security", "cspm", "cnapp"],
     "database": ["database", "sql", "postgres", "mysql", "mongodb", "oracle", "redis", "dba", "kafka", "rabbitmq"],
     "fde": ["forward deployed", "forward-deployed", "fde"],
     "backend": ["backend", "back-end", "python", "java", "golang", "node", "django", "api", "spring", "software engineer", "developer"],

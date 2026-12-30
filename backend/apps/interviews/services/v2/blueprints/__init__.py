@@ -4,6 +4,8 @@
 from . import (  # noqa: F401
     bar_raiser,
     behavioural,
+    customer_discovery,
+    decomposition,
     hiring_manager,
     recruiter_screen,
     system_design,
@@ -17,4 +19,6 @@ BLUEPRINTS = {
     "system_design": system_design,
     "behavioural": behavioural,
     "bar_raiser": bar_raiser,
+    "customer_discovery": customer_discovery,
+    "decomposition": decomposition,
 }

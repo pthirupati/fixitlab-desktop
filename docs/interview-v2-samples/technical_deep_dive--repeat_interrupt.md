@@ -124,7 +124,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 27 interview
 
 <sub>*heard: Node local DNS cache helps*</sub>
 
-**Interviewer:** You said DNS. The error budget is exhausted but a major launch is due next week. How do you handle that conversation?
+**Interviewer:** You spoke about DNS. The error budget is exhausted but a major launch is due next week. How do you handle that conversation?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 

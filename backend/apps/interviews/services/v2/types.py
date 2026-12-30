@@ -17,7 +17,8 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 # ── round blueprints ──────────────────────────────────────────────────────────
-ROUND_KINDS = ("recruiter_screen", "hiring_manager", "technical_deep_dive", "system_design", "behavioural", "bar_raiser")
+ROUND_KINDS = ("recruiter_screen", "hiring_manager", "technical_deep_dive", "system_design", "behavioural", "bar_raiser",
+               "customer_discovery", "decomposition")
 # mapping onto the stored InterviewRound.round_type values (models.ROUND_TYPES) is done in the adapter, not here.
 
 STAGES = ("opening", "warmup", "core", "candidate_questions", "closing", "done")

@@ -10,6 +10,7 @@ import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { certApi } from '../../api/certifications'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
+import { AttemptHistory, FlagButton, ReviewBeforeSubmit } from './ExamReview'
 
 function ProgressBar({ percent, label }) {
   const p = Math.min(100, Math.max(0, Number(percent) || 0))
@@ -39,6 +40,7 @@ export default function CertificationDetail() {
   const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const autoSubmitted = useRef(false)
 
   usePageTitle(detail ? `${detail.code} Certification Prep` : 'Certification Prep')
@@ -124,10 +126,33 @@ export default function CertificationDetail() {
     return () => clearTimeout(expire)
   }, [exam, submitExam])
 
+  // Read the solved state again, so the review screen is not the one from when the exam began.
+  const openReview = async () => {
+    setBusy(true)
+    try {
+      setExam(await certApi.exam(exam.id))
+    } catch {
+      toast.error('Could not refresh the exam; showing the last known state.')
+    } finally {
+      setBusy(false)
+      setReviewing(true)
+    }
+  }
+
+  const toggleFlag = async (lab) => {
+    try {
+      const { flagged } = await certApi.flagExamLab(exam.id, lab.slug, !lab.flagged)
+      setExam((e) => e && { ...e, scenarios: e.scenarios.map((s) => ({ ...s, flagged: flagged.includes(s.slug) })) })
+    } catch {
+      toast.error('Could not flag that lab.')
+    }
+  }
+
   const startExam = async () => {
     setBusy(true)
     try {
       autoSubmitted.current = false
+      setReviewing(false)
       const data = await certApi.startExam(slug)
       setExam(data)
       setResult(null)
@@ -239,8 +264,8 @@ export default function CertificationDetail() {
               <span className="inline-flex items-center gap-1.5 text-sm font-mono font-semibold text-accent-amber tabular-nums">
                 <Timer size={15} /> {fmt(remaining)}
               </span>
-              <button onClick={() => submitExam(false)} disabled={busy} className="btn-primary text-xs px-3 py-1.5 disabled:opacity-60">
-                {busy ? 'Submitting…' : 'Submit exam'}
+              <button onClick={openReview} disabled={busy} className="btn-primary text-xs px-3 py-1.5 disabled:opacity-60">
+                {busy ? 'Please wait…' : 'Review and submit'}
               </button>
             </div>
           </div>
@@ -278,13 +303,17 @@ export default function CertificationDetail() {
           <ProgressBar percent={detail.overall_percent} label={`${detail.code} readiness`} />
         </FixitPanel>
 
+        {exam && reviewing && (
+          <ReviewBeforeSubmit scenarios={exam.scenarios} busy={busy} onSubmit={() => submitExam(false)} onBack={() => setReviewing(false)} />
+        )}
+
         {/* Active exam panel */}
         {exam ? (
           <FixitPanel className="mb-8 border-accent-amber/30" padding="p-6">
             <div className="flex items-center justify-between gap-4 mb-4">
               <h3 className="font-display font-semibold text-white">Timed exam in progress</h3>
-              <button onClick={() => submitExam(false)} disabled={busy} className="btn-primary text-sm disabled:opacity-60">
-                {busy ? 'Submitting…' : 'Submit exam'}
+              <button onClick={openReview} disabled={busy} className="btn-primary text-sm disabled:opacity-60">
+                {busy ? 'Please wait…' : 'Review and submit'}
               </button>
             </div>
             <p className="text-sm text-surface-400 mb-4">
@@ -294,10 +323,11 @@ export default function CertificationDetail() {
             </p>
             <ul className="space-y-2">
               {exam.scenarios.map((s) => (
-                <li key={s.slug}>
+                <li key={s.slug} className="flex items-center gap-2">
+                  <FlagButton flagged={!!s.flagged} title={s.title} onToggle={() => toggleFlag(s)} />
                   <Link
                     to={`/scenarios/${s.slug}`}
-                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface-900 border border-surface-800 hover:border-accent-cyan/40 text-sm"
+                    className="flex-1 flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface-900 border border-surface-800 hover:border-accent-cyan/40 text-sm"
                   >
                     <span className="text-surface-200">{s.title}</span>
                     <span className="text-accent-cyan inline-flex items-center gap-1 text-xs">
@@ -327,6 +357,8 @@ export default function CertificationDetail() {
             </p>
           </FixitPanel>
         ) : null}
+
+        <AttemptHistory slug={slug} refreshKey={result} />
 
         {/* Certification scenarios — a distinct, certification-scoped group.
             Every lab below is flagged is_certification by the API; the same lab

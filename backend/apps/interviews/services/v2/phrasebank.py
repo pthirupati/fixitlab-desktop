@@ -55,7 +55,7 @@ POOLS: dict[str, list[str]] = {
     # references to what the candidate said, usable in front of a NEW question
     "hook_neutral": [
         "You mentioned {hook}.", "I noted {hook}.", "You brought up {hook}.", "Earlier you talked about {hook}.",
-        "That reference to {hook} caught my attention.", "Thanks, especially the part about {hook}.", "You said {hook}.",
+        "That reference to {hook} caught my attention.", "Thanks, especially the part about {hook}.", "You spoke about {hook}.",
         "Interesting that {hook} came up.", "I was curious about {hook}.", "{hook} stood out to me.", "I made a note of {hook}.",
         "I picked up on {hook}.", "It was useful to hear about {hook}.", "I took note of {hook}.", "That mention of {hook} was interesting.",
         "Good to know about {hook}.",
