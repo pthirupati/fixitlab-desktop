@@ -250,6 +250,9 @@ class V2Session:
         elif stage == "opening":
             # control intents at the greeting (repeat, clarify, ...): answer them like in the core, then return to the greeting
             move = policy.decide({**self.plan, "stage": "core"}, base, u, self.memory, elapsed)
+            if move.advance and move.question is not None and move.type in ("acknowledge_and_advance", "transition"):
+                # the policy peeked as if in the core, which skips the warm-up: the next question is the one the real plan holds
+                move.question = plan_mod.peek_next_question(self.plan, self.memory, u, elapsed)
         else:
             move = policy.decide(self.plan, base, u, self.memory, elapsed)
 

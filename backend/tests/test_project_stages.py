@@ -305,8 +305,8 @@ class Cap8ReferenceStagesTests(TestCase):
         # CAP9 (and every non-CAP8 project) must remain flat — zero stages.
         cap9 = Project.objects.get(slug="capstone-strangle-monolith-microservices")
         self.assertEqual(cap9.stages.count(), 0)
-        # Sanity: only CAP8 has stages across the whole catalog.
+        # Sanity: only CAP8 and the forward deployed engagement have stages.
         staged_slugs = set(
             ProjectStage.objects.values_list("project__slug", flat=True)
         )
-        self.assertEqual(staged_slugs, {"capstone-black-friday-sre-incident"})
+        self.assertEqual(staged_slugs, {"capstone-black-friday-sre-incident", "fde-engagement-northwind"})
