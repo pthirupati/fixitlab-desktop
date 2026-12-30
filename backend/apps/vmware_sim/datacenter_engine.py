@@ -692,6 +692,11 @@ def _network() -> dict:
         {"from": "tor-sw-01", "to": "core-sw-01", "type": "uplink", "speed": "25G", "latency_us": 10, "util_pct": 27},
         {"from": "spine-sw-01", "to": "agg-sw-01", "type": "uplink", "speed": "100G", "latency_us": 6, "util_pct": 33},
     ]
+    # One management address each, the ones the network labs use (the generic fallback repeats after four switches).
+    from apps.vmware_sim.datacenter_labs_net import SWITCH_IP
+
+    for switch in switches:
+        switch["mgmt_ip"] = SWITCH_IP[switch["id"]]
     return enrich_network({"switches": switches, "topology": topology})
 
 

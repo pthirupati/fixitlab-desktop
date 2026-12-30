@@ -223,7 +223,7 @@ def _discovered(items: list[dict], seen: dict) -> list[dict]:
         if name in known or set(facts["engines"]) <= set(_HOST_VIEWS):
             continue
         out.append({
-            "id": f"lab-{name}", "name": name, "kind": "server", "owner": "Platform", "ip": "", "mgmt_ip": "",
+            "id": f"found-{name}", "name": name, "kind": "server", "owner": "Platform", "ip": "", "mgmt_ip": "",
             "depends_on": [], "site": "lab", "note": "Made in a running lab.", "environment": "lab",
             "role": "lab machine", "lifecycle": "in service", "location": None, "physical": False,
             "network": "lab", "aliases": [], "interfaces": [], "services": [], "powered_by": [], "hosted_on": "",

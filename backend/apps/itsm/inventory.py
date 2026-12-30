@@ -88,6 +88,8 @@ def _stable(seed: str, length: int = 10) -> str:
 # ── sources ──────────────────────────────────────────────────────────────
 
 def _catalogue(reg) -> None:
+    from apps.labs.provisioner.simulation.company_machines import EXTRA_ADDRESSES
+
     from .company import CATALOGUE
 
     physical = {"storage", "hypervisor"}
@@ -95,6 +97,10 @@ def _catalogue(reg) -> None:
         reg.add(ci["name"], ci["kind"], "catalogue", id=ci["id"], owner=ci["owner"], ip=ci["ip"],
                 depends_on=list(ci["depends_on"]), site=ci["site"], note=ci["note"], environment="production",
                 physical=ci["kind"] in physical and ci["id"] != "netapp-01")
+    # Company machines terminals reach that the catalogue does not list.
+    for name, address in EXTRA_ADDRESSES.items():
+        reg.add(name, "gpu_server" if name.startswith("gpu") else "server", "catalogue", ip=address,
+                environment="production")
 
 
 def _datacenter(reg) -> None:

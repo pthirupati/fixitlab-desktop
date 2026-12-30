@@ -7,7 +7,7 @@ from django.test import override_settings
 from apps.itsm import company, estate, inventory
 from apps.labs.provisioner.simulation import sim_store
 from apps.vmware_sim import aws_engine, azure_engine, baremetal_engine, commvault_engine, datacenter_engine
-from apps.vmware_sim import dcgpu_engine, dellemc_engine, engine as vmware_engine, gcp_engine, k8s_engine
+from apps.vmware_sim import dellemc_engine, engine as vmware_engine, gcp_engine, k8s_engine
 from apps.vmware_sim import netapp_engine, netlab_engine, openstack_engine, soc_engine
 
 from .test_sim_store import LOCMEM, SimStoreTestCase
@@ -42,7 +42,7 @@ class ConsoleCoverageTests(SimStoreTestCase):
         known = known_names(inventory.records())
         consoles = (vmware_engine, datacenter_engine, k8s_engine, aws_engine, azure_engine, gcp_engine,
                     openstack_engine, netapp_engine, commvault_engine, dellemc_engine, baremetal_engine, soc_engine,
-                    dcgpu_engine, netlab_engine)
+                    netlab_engine)
         missing = []
         for console in consoles:
             state = console.get_state(sid)
@@ -58,7 +58,7 @@ class ConsoleCoverageTests(SimStoreTestCase):
         sid = str(self._session().id)
         for console in (vmware_engine, datacenter_engine, k8s_engine, baremetal_engine):
             console.get_state(sid)
-        made = [i["name"] for i in company.snapshot(self.user)["items"] if i["id"].startswith("lab-")]
+        made = [i["name"] for i in company.snapshot(self.user)["items"] if i["id"].startswith("found-")]
         self.assertEqual(made, [])
 
 
@@ -75,6 +75,11 @@ class InventoryShapeTests(SimStoreTestCase):
     def test_the_only_shared_addresses_are_the_ones_two_consoles_already_give(self):
         # The floor's switches and the MAAS records reuse an address; the CMDB keeps it on the first and says so.
         self.assertEqual({(c["kept"], c["also"]) for c in inventory.conflicts()}, {("region-1", "mgmt-switch-01")})
+
+    def test_terminals_and_the_cmdb_give_company_machines_the_same_address(self):
+        by_name = {i["name"]: i for i in inventory.records()}
+        for name, address in (("app-prod-01", "10.20.30.45"), ("gpu-node-01", "10.20.40.10"), ("web-prod-01", "10.20.30.41")):
+            self.assertEqual(by_name[name]["ip"], address, name)
 
     def test_every_relationship_points_at_a_record(self):
         items = inventory.records()

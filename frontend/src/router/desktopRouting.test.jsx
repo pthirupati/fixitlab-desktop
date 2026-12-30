@@ -21,7 +21,7 @@ describe('removed web-only routes never 404', () => {
     '/', '/dashboard', '/technologies', '/technologies/linux', '/scenarios', '/scenarios/x', '/lab/1', '/tutorials',
     '/projects', '/certifications', '/interviews', '/interviews/setup', '/interviews/campaign/3',
     '/interviews/room/4', '/interviews/round/4/report', '/achievements', '/bookmarks', '/lab-history',
-    '/profile', '/desktop', '/about', '/support', '/faq', '/terms', '/privacy',
+    '/profile', '/desktop', '/cmdb', '/datacenter-estate', '/about', '/support', '/faq', '/terms', '/privacy',
   ])('%s is kept', (p) => {
     expect(isDesktopHiddenPath(p)).toBe(false)
   })
@@ -38,7 +38,7 @@ describe('desktop navigation', () => {
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
     expect(labels).toEqual([
       'Home', 'Dashboard', 'Technologies', 'NVIDIA GPU', 'AMD GPU', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Kubernetes', 'Simulators', 'Certifications',
-      'Interviews', 'Achievements', 'Bookmarks', 'Ticket Board', 'Company CMDB', 'History', 'Profile', 'Settings & Updates',
+      'Interviews', 'Achievements', 'Bookmarks', 'Ticket Board', 'Company CMDB', 'Datacenters', 'History', 'Profile', 'Settings & Updates',
     ])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {
       expect(screen.queryByText(banned)).toBeNull()
