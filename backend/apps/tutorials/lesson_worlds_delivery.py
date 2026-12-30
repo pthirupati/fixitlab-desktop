@@ -362,6 +362,58 @@ MONITORING_WORLDS = {
 }
 
 
+_RATIO_BY_COPY = ('sum by (instance) (rate(http_requests_total{job="billing",code="500"}[5m])) / '
+                  'sum by (instance) (rate(http_requests_total{job="billing"}[5m]))')
+_RATIO_OVERALL = ('sum(rate(http_requests_total{job="billing",code="500"}[5m])) / '
+                  'sum(rate(http_requests_total{job="billing"}[5m]))')
+
+
+def _disk_world(world: dict) -> None:
+    _billing_world(world)
+    world["hosts"]["db-2"] = "10.0.7.32"
+    world["listeners"]["db-2:9100"] = {"kind": "node", "params": {"cpu_busy": 0.1, "disk_free": 0.6}}
+
+
+def _panel(pid: int, title: str, kind: str, expr: str, unit: str = "short") -> dict:
+    return {"id": pid, "title": title, "type": kind, "datasource": "prom-main", "unit": unit, "expr": expr}
+
+
+def _rule(uid: str, title: str, expr: str, value: float, hold: str, **extra) -> dict:
+    return {"uid": uid, "title": title, "folder": "Billing", "datasource": "prom-main", "expr": expr,
+            "threshold": {"type": "gt", "value": value}, "for": hold, "labels": {"severity": "critical"}, **extra}
+
+
+def _grafana(dashboards: tuple = (), rules: tuple = (), world=_billing_world, jobs: tuple = (_BOTH,)):
+    def build() -> dict:
+        from apps.vmware_sim import monitoring_labs
+
+        grafana = monitoring_labs.base_grafana()
+        grafana["dashboards"] = [dict(d) for d in dashboards]
+        grafana["alert_rules"] = [dict(r) for r in rules]
+        return {**_metrics(*jobs)(), "world": world, "grafana": grafana}
+    return build
+
+
+_BOARD = {"uid": "billing", "title": "Billing", "folder": "Billing", "templating": [], "panels": [
+    _panel(1, "Request rate", "timeseries", 'sum(rate(http_requests_total{job="biling"}[$__rate_interval]))', "reqps"),
+    _panel(2, "Copies up", "stat", 'up{job="billing"}'),
+    _panel(3, "Errors of one copy", "timeseries",
+           'sum(rate(http_requests_total{job="billing",code="500",instance="billing-1:8080"}[$__rate_interval]))', "reqps"),
+    _panel(4, "Requests by copy", "timeseries", 'sum by (instance) (rate(http_requests_total{job="billing"}[30s]))', "reqps")]}
+
+
+MONITORING_WORLDS.update({
+    "delivery-graf-board": _grafana(dashboards=(_BOARD,)),
+    "delivery-graf-threshold": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_BY_COPY, 5, "0s"),)),
+    "delivery-graf-message": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_BY_COPY, 0.05, "0s",
+                                                   annotations={"summary": "High errors on {{ $labels.host }}"}),)),
+    "delivery-graf-average": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_OVERALL, 0.05, "5m"),)),
+    "delivery-graf-disk": _grafana(rules=(_rule(
+        "disk", "DiskSpaceLow", 'node_filesystem_avail_bytes{mountpoint="/var"} / node_filesystem_size_bytes{mountpoint="/var"}',
+        0.25, "0s"),), world=_disk_world, jobs=(_job("node", "db-1:9100, db-2:9100"),)),
+})
+
+
 class MetricsConsole(MonitoringConsole):
     """`prom` and `grafana` over a monitoring world written for these lessons (MONITORING_WORLDS, by lesson key)."""
 
