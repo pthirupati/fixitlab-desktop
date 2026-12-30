@@ -1313,6 +1313,8 @@ def _relabel_rung(rung_label: str, specialty_content: str) -> str:
 def _guided_mode(data: dict, validation: dict, verify: str) -> dict | None:
     cat = str(data.get("category") or "")
     slug = str(data.get("slug") or "")
+    if data.get("coding_mode"):  # graded by tests in the editor; there is no service or check command to step through
+        return None
     if cat not in {"Learn", "Build"} and not slug.startswith("academy-"):
         return data.get("guided_mode")
     cmd = validation.get("command") or "check.sh"
