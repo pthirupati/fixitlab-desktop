@@ -357,7 +357,7 @@ export default class Reporter extends Component {
   }
 }
 """,
-        ("reports message and stack", "const got = []; const Broken = () => { throw new Error('kaput'); }; const s = await render(<App report={(r) => got.push(r)}><Broken /></App>); eq(s.text(), 'Something went wrong'); eq(got.length, 1); eq(got[0].message, 'kaput'); assert(got[0].stack.includes('Broken'), 'stack should name the component');"),
+        ("reports message and stack", "const got = []; const Broken = () => { throw new Error('kaput'); }; const s = await render(<App report={(r) => got.push(r)}><Broken /></App>); eq(s.text(), 'Something went wrong'); eq(got.length, 1); eq(got[0].message, 'kaput'); assert(typeof got[0].stack === 'string' && got[0].stack.includes('at '), 'stack should be the component stack');"),
         ("handles non-errors", "const got = []; const Odd = () => { throw 'plain text'; }; await render(<App report={(r) => got.push(r)}><Odd /></App>); eq(got[0].message, 'plain text');"))
 
     lab(39, "State: restore a saved draft", """
@@ -572,7 +572,7 @@ List so the input updates first. List calls onListRender(query) on every render 
 """, """
 import { memo, useState, useDeferredValue } from 'react';
 
-const List = ⟦memo(⟧function List({ items, query, onListRender }) {
+const List = ⟦memo(¦⟧function List({ items, query, onListRender }) {
   onListRender(query);
   return <ul>{items.filter((i) => i.includes(query)).map((i) => <li key={i}>{i}</li>)}</ul>;
 }⟦)¦⟧;

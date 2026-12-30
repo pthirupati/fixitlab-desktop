@@ -57,30 +57,28 @@ export default function Feed({ posts, onRender }) {
         ("like renders one post", "const seen = []; const onRender = (id) => seen.push(id); const posts = [{ id: 1, title: 'a' }, { id: 2, title: 'b' }]; const s = await render(<App posts={posts} onRender={onRender} />); await click(s.getByRole('button', { name: /Like ?b/ })); eq(seen, [1, 2, 2]);"))
 
     lab(78, "Observability: show where it crashed", """
-Export default Boundary({ children }) that, after a crash, renders <pre> with the error message on the first line followed by the
-component names from React's componentStack, one per line, outermost last (for example "Leaf", "Panel", ...). Only your components:
-skip host tags such as div.
+Export default Boundary({ name, children }). Boundaries can be nested: after a crash the nearest one renders <pre> with the error
+message on the first line, then the names of the boundaries around the crash, one per line, innermost first.
 """, """
-import { Component } from 'react';
+import { Component, createContext } from 'react';
+
+const Path = createContext([]);
 
 export default class Boundary extends Component {
-  state = { error: null, names: [] };
+  static contextType = Path;
+  state = { error: null };
   static getDerivedStateFromError(error) {
     return { error };
   }
-  componentDidCatch(error, info) {
-    const names = ⟦[...info.componentStack.matchAll(/at (\\w+)/g)].map((m) => m[1]).filter((n) => /^[A-Z]/.test(n))¦[]⟧;
-    this.setState({ names });
-  }
   render() {
-    const { error, names } = this.state;
-    if (!error) return this.props.children;
-    return <pre>{[error.message, ...names].join('\\n')}</pre>;
+    const path = ⟦[this.props.name, ...this.context]¦[this.props.name]⟧;
+    ⟦if (this.state.error) return <pre>{[this.state.error.message, ...path].join('\\n')}</pre>;⟧
+    return <Path.Provider value={path}>{this.props.children}</Path.Provider>;
   }
 }
 """,
-        ("names the path to the crash", "function Leaf() { throw new Error('nil id'); } function Panel() { return <div><Leaf /></div>; } const s = await render(<App><Panel /></App>); const lines = s.text().split('\\n'); eq(lines.slice(0, 3), ['nil id', 'Leaf', 'Panel']);"),
-        ("healthy tree is untouched", "const s = await render(<App><p>ok</p></App>); eq(s.text(), 'ok'); function Bad() { throw new Error('x'); } const t = await render(<App><Bad /></App>); assert(!t.text().split('\\n').includes('div'));"))
+        ("names the path to the crash", "function Leaf() { throw new Error('nil id'); } const s = await render(<App name=\"Page\"><App name=\"Panel\"><div><Leaf /></div></App><p>side</p></App>); eq(s.text(s.all('pre')[0]).split('\\n'), ['nil id', 'Panel', 'Page']); assert(s.getByText('side'), 'the rest of the page stays');"),
+        ("healthy tree is untouched", "const s = await render(<App name=\"Page\"><p>ok</p></App>); eq(s.text(), 'ok');"))
 
     lab(79, "Context: provider with validation", """
 Export FormProvider({ initial, children }), useField(name) returning [value, setValue], and default App({ initial, onSave }) with
@@ -703,7 +701,7 @@ export default function Runner({ tests }) {
     let passed = 0;
     for (const t of tests) {
       try {
-        ⟦await t.run();¦t.run();⟧
+        ⟦await t.run();¦Promise.resolve(t.run()).catch(() => {});⟧
         passed++;
         out.push('PASS ' + t.name);
       } catch (e) {

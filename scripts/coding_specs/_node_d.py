@@ -196,7 +196,7 @@ class Router {
     const stack = [...this.globals, ...(route || [])];
     let i = 0;
     const next = () => {
-      const fn = stack[⟦i++¦0⟧];
+      const fn = stack[⟦i++¦++i⟧];
       if (fn) return fn(req, res, next);
       ⟦res.statusCode = 404;⟧
       res.end();
@@ -620,7 +620,7 @@ function createServer(handler, log) {
       res.end(await handler(req));
     } catch (e) {
       const id = ⟦crypto.randomUUID()¦'1'⟧;
-      ⟦log(id + ' ' + e.stack);⟧
+      ⟦log(id + ' ' + e.message + '\\n' + e.stack);⟧
       res.statusCode = 500;
       res.end(JSON.stringify({ error: ⟦'internal error'¦e.message⟧, id }));
     }

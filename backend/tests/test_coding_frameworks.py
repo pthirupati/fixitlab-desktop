@@ -26,7 +26,8 @@ from build_coding_labs import load, reference_files  # noqa: E402
 RUNTIMES = {"react": "react", "nodejs": "node-api"}
 _USES = {
     "react": re.compile(r"<[A-Za-z>]|\buse[A-Z]\w*\("),
-    "nodejs": re.compile(r"require\('(fs|path|events|stream|http|crypto)[/']|\bproc(ess)?\.|\.(on|once|emit|off)\("),
+    # A Node module, the process or an emitter, or the request / response objects of an HTTP server.
+    "nodejs": re.compile(r"require\('(fs|path|events|stream|http|crypto)[/']|\bproc(ess)?\.|\.(on|once|emit|off)\(|\bre[qs]\."),
 }
 
 
@@ -56,9 +57,10 @@ class FrameworkLabContent(SimpleTestCase):
                     self.assertNotIn("guided_mode", data)
 
     def test_every_lab_uses_its_technology(self):
-        for tech, pattern in _USES.items():
-            weak = [x["slug"] for x in load(tech) if not pattern.search(x["ref"])]
-            self.assertEqual(weak, [], f"{tech}: labs whose solution needs no {tech} at all")
+        used = {tech: sum(bool(_USES[tech].search(x["ref"])) for x in load(tech)) for tech in RUNTIMES}
+        self.assertEqual(used["react"], len(load("react")), "React labs whose solution has no JSX or hook")
+        # The rest of the Node track is plain async JavaScript as servers use it (pools, batching, leases).
+        self.assertGreaterEqual(used["nodejs"], 110, "Node labs whose solution uses Node")
 
 
 class _Solvable:

@@ -246,7 +246,7 @@ function start(server, proc) {
 module.exports = { start };
 """,
         ("listens", "const server = http.createServer((q, r) => r.end('x')); const proc = new events(); proc.exit = () => {}; await m.start(server, proc); eq(server.listening, true); eq(server.address().port, 8080); server.close();"),
-        ("waits for requests before exiting", "const order = []; let release; const server = http.createServer((q, r) => { release = () => r.end('done'); }); const proc = new events(); proc.exit = (c) => order.push('exit ' + c); await m.start(server, proc); const pending = request(8080, {}).then((r) => order.push(r.body)); await wait(5); proc.emit('SIGTERM'); await wait(5); eq(order, []); release(); await pending; await wait(20); eq(order.sort(), ['done', 'exit 0']); eq(server.listening, false);"))
+        ("waits for requests before exiting", "const order = []; let release; const server = http.createServer((q, r) => { release = () => r.end('done'); }); const proc = new events(); proc.exit = (c) => order.push('exit ' + c); await m.start(server, proc); const pending = request(8080, {}).then((r) => order.push(r.body), (e) => order.push(e.code)); await wait(5); proc.emit('SIGTERM'); await wait(5); eq(order, []); release(); await pending; await wait(20); eq(order.sort(), ['done', 'exit 0']); eq(server.listening, false);"))
 
     lab(11, "HTTP: match route parameters", """
 Export createApp(users): GET /users/:id answers the user object as JSON or 404; the query string must not break matching.
@@ -397,7 +397,7 @@ class PriorityQueue extends EventEmitter {
   }
 
   next() {
-    return ⟦this.items.length ? this.items.shift().job : null¦this.items.pop().job⟧;
+    return ⟦this.items.length ? this.items.shift().job : null¦this.items.length ? this.items.pop().job : null⟧;
   }
 
   work(handler) {
@@ -508,7 +508,7 @@ function healthServer(checks, timeoutMs = 100) {
   const probe = (check) => ⟦Promise.race([
     check().then(() => 'up', () => 'down'),
     new Promise((resolve) => setTimeout(() => resolve('down'), timeoutMs)),
-  ])¦check().then(() => 'up')⟧;
+  ])¦check().then(() => 'up', () => 'up')⟧;
   return http.createServer(async (req, res) => {
     if (req.url !== '/ready') {
       res.statusCode = 404;

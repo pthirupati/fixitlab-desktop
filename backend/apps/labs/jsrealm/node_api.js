@@ -3,7 +3,12 @@
 (function (g) {
   'use strict';
   g.__fixitNode = function (timers) {
-    var later = function (fn) { Promise.resolve().then(fn); };
+    /* An error thrown by a listener is reported, not left as a rejected promise (which would end a QuickJS run). */
+    var later = function (fn) {
+      Promise.resolve().then(function () {
+        try { fn(); } catch (e) { g.console.error('Uncaught ' + (e && e.message ? e.message : e)); }
+      });
+    };
     var mkerr = function (code, message, extra) { return Object.assign(new Error(code + ': ' + message), { code: code }, extra); };
 
     /* ---- path (posix) ---- */

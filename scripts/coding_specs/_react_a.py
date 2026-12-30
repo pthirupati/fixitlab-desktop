@@ -130,7 +130,7 @@ of Rows. Ticking must not re-render any Row.
 """, """
 import { memo, useState, useCallback } from 'react';
 
-export const Row = ⟦memo(⟧function Row({ label, onRender }) {
+export const Row = ⟦memo(¦⟧function Row({ label, onRender }) {
   onRender(label);
   return <li>{label}</li>;
 }⟦)¦⟧;

@@ -719,7 +719,8 @@ async function merge(files, dest) {
       if (heads[i] < lines.length && (best < 0 || ⟦time(lines[heads[i]]) < time(sources[best][heads[best]])¦lines[heads[i]] < sources[best][heads[best]]⟧)) best = i;
     });
     if (best < 0) break;
-    out.push(sources[best][⟦heads[best]++⟧]);
+    out.push(sources[best][heads[best]]);
+    ⟦heads[best] += 1;¦heads[best] += 2;⟧
   }
   await fs.writeFile(dest, out.map((l) => l + '\\n').join(''));
   return out.length;
