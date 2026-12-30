@@ -55,18 +55,18 @@ export function AutoScalingGroupList() {
             setForm({ name: '', min: 1, max: 4, desired: 2, launchTemplate: 'web-lt', subnetId: '' })
           }}>Create</Button></>}>
           <label className="aws-label">Name</label>
-          <input className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="web-asg" />
+          <input aria-label="Name" className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="web-asg" />
           <label className="aws-label">Launch template</label>
-          <input className="aws-input" value={form.launchTemplate} onChange={(e) => setForm({ ...form, launchTemplate: e.target.value })} style={{ marginBottom: 12 }} />
+          <input aria-label="Launch template" className="aws-input" value={form.launchTemplate} onChange={(e) => setForm({ ...form, launchTemplate: e.target.value })} style={{ marginBottom: 12 }} />
           <label className="aws-label">Subnet</label>
-          <select className="aws-select" value={form.subnetId} onChange={(e) => setForm({ ...form, subnetId: e.target.value })} style={{ marginBottom: 12 }}>
+          <select aria-label="Subnet" className="aws-select" value={form.subnetId} onChange={(e) => setForm({ ...form, subnetId: e.target.value })} style={{ marginBottom: 12 }}>
             <option value="">Any subnet in this Region</option>
             {subnets.map((s) => <option key={s.id} value={s.id}>{s.id} | {s.az} | {s.cidr}</option>)}
           </select>
           <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}><label className="aws-label">Min</label><input className="aws-input" type="number" min={0} value={form.min} onChange={(e) => setForm({ ...form, min: e.target.value })} /></div>
-            <div style={{ flex: 1 }}><label className="aws-label">Desired</label><input className="aws-input" type="number" min={0} value={form.desired} onChange={(e) => setForm({ ...form, desired: e.target.value })} /></div>
-            <div style={{ flex: 1 }}><label className="aws-label">Max</label><input className="aws-input" type="number" min={0} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label className="aws-label">Min</label><input aria-label="Min" className="aws-input" type="number" min={0} value={form.min} onChange={(e) => setForm({ ...form, min: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label className="aws-label">Desired</label><input aria-label="Desired" className="aws-input" type="number" min={0} value={form.desired} onChange={(e) => setForm({ ...form, desired: e.target.value })} /></div>
+            <div style={{ flex: 1 }}><label className="aws-label">Max</label><input aria-label="Max" className="aws-input" type="number" min={0} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} /></div>
           </div>
           <div className="aws-hint" style={{ marginTop: 10 }}>Creating the group launches {form.desired || 0} tagged instance(s) immediately.</div>
         </Modal>

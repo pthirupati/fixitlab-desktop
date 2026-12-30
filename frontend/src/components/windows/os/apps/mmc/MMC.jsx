@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, RefreshCw, Terminal as TermIcon } from 'lucide-react'
 import { useOS } from '../../store'
 import { Dialog } from '../../ui'
+import { mouseOnly, pressable, treeRow } from '../../../../../utils/a11y'
 
 /**
  * A generic, spec-driven management console (the left tree / list / Actions-pane layout of an MMC snap-in) for GRADED
@@ -62,13 +63,14 @@ function Tree({ nodes, selected, onSelect, depth = 0, loaded, onLoadChildren }) 
         const kids = n.children || loaded[n.id]
         const expandable = !!(n.children || n.childrenQuery)
         const isOpen = open[n.id] ?? depth === 0
+        const toggle = () => { setOpen({ ...open, [n.id]: !isOpen }); if (n.childrenQuery && !loaded[n.id]) onLoadChildren(n) }
         return (
           <div key={n.id}>
             <div className={`winos-tree-row ${selected === n.id ? 'sel' : ''}`} style={{ paddingLeft: 8 + depth * 14 }}
-              onClick={() => { onSelect(n); if (n.childrenQuery && !loaded[n.id]) onLoadChildren(n) }}>
+              {...treeRow(() => { onSelect(n); if (n.childrenQuery && !loaded[n.id]) onLoadChildren(n) }, { expanded: expandable ? !!isOpen : undefined, onToggle: toggle })}>
               {expandable
                 ? <ChevronRight size={13} style={{ transform: isOpen ? 'rotate(90deg)' : 'none' }}
-                  onClick={(e) => { e.stopPropagation(); setOpen({ ...open, [n.id]: !isOpen }); if (n.childrenQuery && !loaded[n.id]) onLoadChildren(n) }} />
+                  {...mouseOnly((e) => { e.stopPropagation(); toggle() })} />
                 : <span style={{ width: 13, display: 'inline-block' }} />}
               <span>{n.label}</span>
             </div>
@@ -188,8 +190,7 @@ export default function MMC({ title, nodes, initial, notice, status }) {
                 <thead><tr>{cols.map((c) => <th key={c.key} style={c.w ? { width: c.w } : undefined}>{c.label}</th>)}</tr></thead>
                 <tbody>
                   {rows.map((r, i) => (
-                    <tr key={i} className={sel === i ? 'sel' : ''} onClick={() => setSel(i)}
-                      onDoubleClick={() => { const a = (view.actions || []).find((x) => x.primary); if (a) { setSel(i); setTimeout(() => runAction(a), 0) } }}>
+                    <tr key={i} className={sel === i ? 'sel' : ''} {...pressable(() => setSel(i), { onDoubleClick: () => { const a = (view.actions || []).find((x) => x.primary); if (a) { setSel(i); setTimeout(() => runAction(a), 0) } }, role: null })}>
                       {cols.map((c) => <td key={c.key}>{c.render ? c.render(r) : cell(r[c.key])}</td>)}
                     </tr>
                   ))}

@@ -1,9 +1,11 @@
+import { useModalA11y } from '../ConfirmModal'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import LinuxEditor from './LinuxEditor'
 import { capLines } from '../../utils/capLines'
 import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import { mouseOnly } from '../../utils/a11y'
 
 /**
  * Interactive SSH terminal. The SSH button opens this; it logs into the guest
@@ -215,6 +217,8 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
     }
   }
 
+  const dialogRef = useModalA11y(!minimized, onClose)
+
   // Minimized -> a small taskbar pill at the bottom of the screen (like a window
   // you've collapsed); click to restore. Lives in a fixed overlay so it is not
   // clipped by the SSH drawer that mounts it.
@@ -251,6 +255,11 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
   return (
     <div className="vm-modal-overlay" onMouseDown={e => e.target === e.currentTarget && onClose?.()}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`SSH - root@${vm?.hostname || vm?.name}`}
         className={`vm-modal relative ${shellSize} flex flex-col p-0 overflow-hidden`}
         onMouseDown={e => e.stopPropagation()}
       >
@@ -308,7 +317,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
         <div
           ref={scrollRef}
           className="flex-1 overflow-y-auto p-4 font-mono text-[12.5px] leading-relaxed bg-[#05090f] cursor-text"
-          onClick={() => !editor && inputRef.current?.focus()}
+          {...mouseOnly(() => !editor && inputRef.current?.focus())}
         >
           {lines.map((l, i) => (
             <div key={i} className={l.startsWith('$') || l.includes('password') || l.startsWith('[  OK  ]') ? 'text-[#5DB85D]' : l.startsWith('[') ? 'text-[#8fa5b8]' : 'text-[#E8EDF2]'}>{l || ' '}</div>
@@ -318,11 +327,11 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
             <>
               <div className="flex items-center gap-1 text-[#5DB85D] mt-1">
                 <span>{loginUser || 'root'}@{ip}&apos;s password:</span>
-                <input ref={inputRef} autoFocus type="password" value={password} onChange={e => setPassword(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" />
+                <input aria-label="Password" ref={inputRef} autoFocus type="password" value={password} onChange={e => setPassword(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" />
               </div>
               <div className="flex items-center gap-1 text-[#8FA5B8] mt-2 text-[11px]">
                 <span>login as:</span>
-                <input value={loginUser} onChange={e => setLoginUser(e.target.value)} onKeyDown={onKeyDown} className="w-32 bg-transparent border-b border-[#2D3A4A] outline-none text-[#E8EDF2] font-mono" spellCheck={false} />
+                <input aria-label="login as" value={loginUser} onChange={e => setLoginUser(e.target.value)} onKeyDown={onKeyDown} className="w-32 bg-transparent border-b border-[#2D3A4A] outline-none text-[#E8EDF2] font-mono" spellCheck={false} />
               </div>
             </>
           )}
@@ -330,14 +339,14 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
           {phase === 'shell' && confirm && !busy && (
             <div className="flex items-center mt-1 text-[#E8EDF2]">
               <span className="whitespace-nowrap">{confirm.promptText}</span>
-              <input ref={inputRef} autoFocus value={confirmInput} onChange={e => setConfirmInput(e.target.value)} onKeyDown={onKeyDown} maxLength={3} spellCheck={false} className="w-16 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D] ml-1" />
+              <input aria-label={confirm.promptText} ref={inputRef} autoFocus value={confirmInput} onChange={e => setConfirmInput(e.target.value)} onKeyDown={onKeyDown} maxLength={3} spellCheck={false} className="w-16 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D] ml-1" />
             </div>
           )}
 
           {phase === 'shell' && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
+              <input aria-label="Terminal command" ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
             </div>
           )}
 

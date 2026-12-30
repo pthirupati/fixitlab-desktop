@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { labExitPath } from '../../utils/labExit'
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom'
@@ -48,6 +49,7 @@ import {
 import VmConfigurePanel from '../../components/vmware/VmConfigurePanel'
 import VmwareToast from '../../components/vmware/VmwareToast'
 import '../../styles/vmware-sim.css'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 /* ─── helpers ─────────────────────────────────────────────────────────── */
 const fmtBytes = (gb) => gb >= 1024 ? `${(gb / 1024).toFixed(1)} TB` : `${gb} GB`
@@ -114,9 +116,10 @@ function SnapshotModal({ vm, onClose, onAction }) {
     }
   }
 
+  const dialog = useDialogProps('Take Snapshot', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-96">
+      <div {...dialog} className="vm-modal w-96">
         <div className="vm-modal-header">
           <span>Take Snapshot — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -124,11 +127,11 @@ function SnapshotModal({ vm, onClose, onAction }) {
         <div className="vm-modal-body space-y-3">
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Snapshot name</label>
-            <input value={name} onChange={e => setName(e.target.value)} className="vm-input" />
+            <input aria-label="Snapshot name" value={name} onChange={e => setName(e.target.value)} className="vm-input" />
           </div>
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Description (optional)</label>
-            <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} className="vm-input resize-none" />
+            <textarea aria-label="Description (optional)" value={desc} onChange={e => setDesc(e.target.value)} rows={2} className="vm-input resize-none" />
           </div>
           {error && <p className="text-xs text-[#D9534F]">{error}</p>}
         </div>
@@ -173,9 +176,10 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
 
   const disabled = acting || busy
 
+  const dialog = useDialogProps('Snapshot Manager', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[760px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[760px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>Snapshot Manager — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -283,9 +287,10 @@ function MigrateModal({ vm, hosts, onClose, onAction }) {
     onClose()
   }
 
+  const dialog = useDialogProps('Migrate VM', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-96">
+      <div {...dialog} className="vm-modal w-96">
         <div className="vm-modal-header">
           <span>Migrate VM — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -349,9 +354,10 @@ function CreateVmModal({ hosts, datastores, networks, onClose, onAction }) {
     } finally { setActing(false) }
   }
 
+  const dialog = useDialogProps('New Virtual Machine', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[480px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[480px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>New Virtual Machine</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -360,11 +366,11 @@ function CreateVmModal({ hosts, datastores, networks, onClose, onAction }) {
           <div className="grid grid-cols-2 gap-3">
             <div className="col-span-2">
               <label className="block text-xs text-[#8fa5b8] mb-1">VM Name *</label>
-              <input value={name} onChange={e => setName(e.target.value)} placeholder="my-server-01" className="vm-input !pl-3" />
+              <input aria-label="VM Name" value={name} onChange={e => setName(e.target.value)} placeholder="my-server-01" className="vm-input !pl-3" />
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Guest OS</label>
-              <select value={guestOs} onChange={e => setGuestOs(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Guest OS" value={guestOs} onChange={e => setGuestOs(e.target.value)} className="vm-input !pl-3">
                 {['Ubuntu Linux (64-bit)', 'Red Hat Enterprise Linux 8 (64-bit)', 'CentOS 7 (64-bit)', 'Windows Server 2019 (64-bit)', 'Debian GNU/Linux 11 (64-bit)', 'Other Linux (64-bit)'].map(o => (
                   <option key={o}>{o}</option>
                 ))}
@@ -372,7 +378,7 @@ function CreateVmModal({ hosts, datastores, networks, onClose, onAction }) {
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Host</label>
-              <select value={hostId} onChange={e => setHostId(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Host" value={hostId} onChange={e => setHostId(e.target.value)} className="vm-input !pl-3">
                 {hosts.filter(h => h.status === 'connected' && !h.maintenance).map(h => (
                   <option key={h.id} value={h.id}>{h.name}</option>
                 ))}
@@ -380,23 +386,23 @@ function CreateVmModal({ hosts, datastores, networks, onClose, onAction }) {
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">CPUs</label>
-              <select value={cpu} onChange={e => setCpu(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="CPUs" value={cpu} onChange={e => setCpu(e.target.value)} className="vm-input !pl-3">
                 {['1','2','4','8','16'].map(v => <option key={v} value={v}>{v} vCPU{v !== '1' ? 's' : ''}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Memory (GB)</label>
-              <select value={memGb} onChange={e => setMemGb(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Memory (GB)" value={memGb} onChange={e => setMemGb(e.target.value)} className="vm-input !pl-3">
                 {['1','2','4','8','16','32','64'].map(v => <option key={v} value={v}>{v} GB</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Hard disk (GB)</label>
-              <input type="number" min="10" value={diskGb} onChange={e => setDiskGb(e.target.value)} className="vm-input !pl-3" />
+              <input aria-label="Hard disk (GB)" type="number" min="10" value={diskGb} onChange={e => setDiskGb(e.target.value)} className="vm-input !pl-3" />
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Datastore</label>
-              <select value={dsId} onChange={e => setDsId(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Datastore" value={dsId} onChange={e => setDsId(e.target.value)} className="vm-input !pl-3">
                 {datastores.filter(d => d.accessible).map(d => (
                   <option key={d.id} value={d.id}>{d.name} ({fmtBytes(d.free_gb)} free)</option>
                 ))}
@@ -404,7 +410,7 @@ function CreateVmModal({ hosts, datastores, networks, onClose, onAction }) {
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Network</label>
-              <select value={netId} onChange={e => setNetId(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Network" value={netId} onChange={e => setNetId(e.target.value)} className="vm-input !pl-3">
                 {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>
             </div>
@@ -497,9 +503,10 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
     } finally { setActing(false) }
   }
 
+  const dialog = useDialogProps('Edit Settings', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[560px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[560px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>Edit Settings — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -545,19 +552,19 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">CPUs</label>
-                  <select value={cpu} onChange={e => setCpu(e.target.value)} disabled={cpuLocked} className="vm-input !pl-3 disabled:opacity-50">
+                  <select aria-label="CPUs" value={cpu} onChange={e => setCpu(e.target.value)} disabled={cpuLocked} className="vm-input !pl-3 disabled:opacity-50">
                     {['1','2','4','8','16'].map(v => <option key={v} value={v}>{v} vCPU{v !== '1' ? 's' : ''}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">Memory (GB)</label>
-                  <select value={memGb} onChange={e => setMemGb(e.target.value)} disabled={memLocked} className="vm-input !pl-3 disabled:opacity-50">
+                  <select aria-label="Memory (GB)" value={memGb} onChange={e => setMemGb(e.target.value)} disabled={memLocked} className="vm-input !pl-3 disabled:opacity-50">
                     {['1','2','4','8','16','32','64'].map(v => <option key={v} value={v}>{v} GB</option>)}
                   </select>
                 </div>
                 <div className="col-span-2">
                   <label className="block text-xs text-[#8fa5b8] mb-1">Annotation / Notes</label>
-                  <textarea value={annotation} onChange={e => setAnnotation(e.target.value)} rows={2} className="vm-input !pl-3 resize-none" />
+                  <textarea aria-label="Annotation / Notes" value={annotation} onChange={e => setAnnotation(e.target.value)} rows={2} className="vm-input !pl-3 resize-none" />
                 </div>
               </div>
 
@@ -637,11 +644,11 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">Boot delay (ms)</label>
-                  <input type="number" min="0" step="500" value={bootDelay} onChange={e => setBootDelay(e.target.value)} className="vm-input !pl-3" />
+                  <input aria-label="Boot delay (ms)" type="number" min="0" step="500" value={bootDelay} onChange={e => setBootDelay(e.target.value)} className="vm-input !pl-3" />
                 </div>
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">Firmware</label>
-                  <select value={firmware} onChange={e => setFirmware(e.target.value)} className="vm-input !pl-3">
+                  <select aria-label="Firmware" value={firmware} onChange={e => setFirmware(e.target.value)} className="vm-input !pl-3">
                     <option value="BIOS">BIOS</option>
                     <option value="EFI">EFI</option>
                   </select>
@@ -676,7 +683,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide pt-1 border-t border-[#22303f] mt-1">VMware Tools / Power</div>
               <div>
                 <label className="block text-xs text-[#8fa5b8] mb-1">Reboot / Restart Guest behaviour</label>
-                <select value={rebootAction} onChange={e => setRebootAction(e.target.value)} className="vm-input !pl-3">
+                <select aria-label="Reboot / Restart Guest behaviour" value={rebootAction} onChange={e => setRebootAction(e.target.value)} className="vm-input !pl-3">
                   <option value="restart">Restart guest OS (graceful)</option>
                   <option value="shutdown">Shut down then power on</option>
                   <option value="poweroff">Hard power cycle</option>
@@ -718,9 +725,10 @@ function CloneVmModal({ vm, onClose, onAction }) {
     } finally { setActing(false) }
   }
 
+  const dialog = useDialogProps('Clone Virtual Machine', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-80">
+      <div {...dialog} className="vm-modal w-80">
         <div className="vm-modal-header">
           <span>Clone Virtual Machine — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -728,7 +736,7 @@ function CloneVmModal({ vm, onClose, onAction }) {
         <div className="vm-modal-body space-y-3">
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Clone name</label>
-            <input value={cloneName} onChange={e => setCloneName(e.target.value)} className="vm-input !pl-3" />
+            <input aria-label="Clone name" value={cloneName} onChange={e => setCloneName(e.target.value)} className="vm-input !pl-3" />
           </div>
           <p className="text-[10px] text-[#8fa5b8]">Creates a full copy of the VM in a powered-off state.</p>
           {error && <p className="text-xs text-[#D9534F]">{error}</p>}
@@ -747,6 +755,7 @@ function CloneVmModal({ vm, onClose, onAction }) {
 /* ─── Deploy from Template Modal ─────────────────────────────────────── */
 /* ─── Task / Event detail popover ────────────────────────────────────── */
 function TaskEventDetailModal({ item, onClose }) {
+  const dialog = useDialogProps(item?.kind === 'task' ? 'Task details' : 'Event details', onClose, !!item)
   if (!item) return null
   const isTask = item.kind === 'task'
   const d = item.data || {}
@@ -772,8 +781,8 @@ function TaskEventDetailModal({ item, onClose }) {
         ['Message', d.message],
       ]
   return (
-    <div className="vm-modal-overlay" onClick={onClose}>
-      <div className="vm-modal w-[440px] max-w-[95vw]" onClick={e => e.stopPropagation()}>
+    <div className="vm-modal-overlay" {...mouseOnly(onClose)}>
+      <div {...dialog} className="vm-modal w-[440px] max-w-[95vw]" {...mouseOnly(e => e.stopPropagation())}>
         <div className="vm-modal-header">
           <span>{isTask ? 'Task details' : 'Event details'}{d.target || d.entity ? ` — ${d.target || d.entity}` : ''}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -843,6 +852,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
   const [topMenuOpen, setTopMenuOpen] = useState(false)
   const topMenuRef = useRef(null)
   const [pendingDeleteVm, setPendingDeleteVm] = useState(null)
+  const deleteDialog = useDialogProps('Confirm Delete', () => setPendingDeleteVm(null), !!pendingDeleteVm)
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
   const [inventorySearch, setInventorySearch] = useState('')
   const [isFullscreen, setIsFullscreen] = useState(false)
@@ -1729,7 +1739,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     <thead><tr>{['', 'Name', 'State', 'IP', 'CPU', 'Memory', 'Cluster'].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
                     <tbody>
                       {hosts.filter(h => (h.datacenter_id || 'dc-prod') === selectedNode.id).map(h => (
-                        <tr key={h.id} className="cursor-pointer" onClick={() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }}
+                        <tr key={h.id} className="cursor-pointer" {...pressable(() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }, { role: null })}
                           onContextMenu={(e) => openNodeContext(e, 'host', h)}>
                           <td><StatusIcon status={h.status} /></td>
                           <td className="text-[#5b9bf5]">{h.name}</td>
@@ -1759,7 +1769,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     <tbody>
                       {networks.map(net => (
                         <tr key={net.id} className="cursor-pointer" onContextMenu={(e) => openNodeContext(e, 'network', net)}
-                          onClick={() => { setSelectedNode({ type: 'network', id: net.id }); setActiveTab('summary') }}>
+                          {...pressable(() => { setSelectedNode({ type: 'network', id: net.id }); setActiveTab('summary') }, { role: null })}>
                           <td className="text-[#5b9bf5]">{net.name}</td>
                           <td>{net.type}</td>
                           <td>{net.vlan === 0 ? 'All (0)' : net.vlan}</td>
@@ -2044,7 +2054,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         return (
                           <tr key={ds.id} className="cursor-pointer"
                             onContextMenu={(e) => openNodeContext(e, 'datastore', ds)}
-                            onClick={() => { setSelectedNode({ type: 'datastore', id: ds.id }); setActiveTab('summary') }}>
+                            {...pressable(() => { setSelectedNode({ type: 'datastore', id: ds.id }); setActiveTab('summary') }, { role: null })}>
                             <td className="text-[#5b9bf5]">{ds.name}</td>
                             <td>{ds.type}</td>
                             <td>{fmtBytes(ds.capacity_gb)}</td>
@@ -2081,7 +2091,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       {networks.filter(n => n.hosts?.includes(selectedHost.id)).map((net) => (
                         <tr key={net.id} className="cursor-pointer"
                           onContextMenu={(e) => openNodeContext(e, 'network', net)}
-                          onClick={() => { setSelectedNode({ type: 'network', id: net.id }); setActiveTab('summary') }}>
+                          {...pressable(() => { setSelectedNode({ type: 'network', id: net.id }); setActiveTab('summary') }, { role: null })}>
                           <td className="text-[#5b9bf5]">{net.name}</td>
                           <td>{net.type}</td>
                           <td>{net.vlan === 0 ? 'All (0)' : net.vlan}</td>
@@ -2244,7 +2254,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         </thead>
                         <tbody>
                           {recentTasks.filter(t => t.target === selectedVm.name).slice(0, 8).map((t, i) => (
-                            <tr key={t.id || i} className="cursor-pointer" title="Click for task details" onClick={() => openTaskDetail(t)}>
+                            <tr key={t.id || i} className="cursor-pointer" title="Click for task details" {...pressable(() => openTaskDetail(t), { role: null })}>
                               <td>{t.name}</td>
                               <td className="text-[#5b9bf5]">{t.target}</td>
                               <td><span className={t.status === 'success' ? 'text-[#5DB85D]' : 'text-[#D9534F]'}>{t.result}</span></td>
@@ -2333,7 +2343,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                           </thead>
                           <tbody>
                             {recentTasks.filter(t => t.target === selectedVm.name).slice(0, 10).map((t, i) => (
-                              <tr key={t.id || i} className="cursor-pointer" title="Click for task details" onClick={() => openTaskDetail(t)}>
+                              <tr key={t.id || i} className="cursor-pointer" title="Click for task details" {...pressable(() => openTaskDetail(t), { role: null })}>
                                 <td>{t.name}</td>
                                 <td><span className={t.status === 'success' ? 'text-[#5DB85D]' : 'text-[#D9534F]'}>{t.result}</span></td>
                                 <td className="font-mono text-[#8fa5b8]">{fmtTime(t.started)}</td>
@@ -2358,7 +2368,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                           </thead>
                           <tbody>
                             {[...events].filter(ev => ev.entity === selectedVm.name).reverse().slice(0, 20).map((ev, i) => (
-                              <tr key={i} className="cursor-pointer" title="Click for event details" onClick={() => openEventDetail(ev)}>
+                              <tr key={i} className="cursor-pointer" title="Click for event details" {...pressable(() => openEventDetail(ev), { role: null })}>
                                 <td className="font-mono whitespace-nowrap">{ev.time?.slice(11, 19)}</td>
                                 <td>
                                   <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
@@ -2632,7 +2642,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     <tbody>
                       {hosts.filter(h => selectedDs.hosts?.includes(h.id)).map((h) => (
                         <tr key={h.id} className="cursor-pointer"
-                          onClick={() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }}>
+                          {...pressable(() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }, { role: null })}>
                           <td><StatusIcon status={h.status} /></td>
                           <td className="text-[#5b9bf5]">{h.name}</td>
                           <td>{h.status}</td>
@@ -2690,7 +2700,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     <tbody>
                       {hosts.filter(h => selectedNet.hosts?.includes(h.id)).map((h) => (
                         <tr key={h.id} className="cursor-pointer"
-                          onClick={() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }}>
+                          {...pressable(() => { setSelectedNode({ type: 'host', id: h.id }); setActiveTab('summary') }, { role: null })}>
                           <td><StatusIcon status={h.status} /></td>
                           <td className="text-[#5b9bf5]">{h.name}</td>
                           <td>{h.status}</td>
@@ -2723,7 +2733,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       <tbody>
                         {[...events].reverse().map((ev, i) => (
                           <tr key={i} className="cursor-pointer" title="Click for event details"
-                            onClick={() => openEventDetail(ev)}>
+                            {...pressable(() => openEventDetail(ev), { role: null })}>
                             <td className="font-mono whitespace-nowrap text-[#8FA5B8]">{ev.time?.slice(11, 19)}</td>
                             <td>
                               <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
@@ -2794,7 +2804,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                 <tbody>
                   {recentTasks.slice(0, 15).map((t, i) => (
                     <tr key={t.id || i} className="cursor-pointer" title="Click for task details"
-                      onClick={() => openTaskDetail(t)}>
+                      {...pressable(() => openTaskDetail(t), { role: null })}>
                       <td className="whitespace-nowrap">{t.name}</td>
                       <td className="text-[#5b9bf5] underline decoration-dotted underline-offset-2">{t.target}</td>
                       <td>{t.initiator}</td>
@@ -2940,7 +2950,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       )}
       {pendingDeleteVm && (
         <div className="vm-modal-overlay">
-          <div className="vm-modal w-80">
+          <div {...deleteDialog} className="vm-modal w-80">
             <div className="vm-modal-header bg-[rgba(217,83,79,.2)]">
               Confirm Delete
             </div>
@@ -3020,7 +3030,7 @@ function VmTable({ vms, onSelect, onAction, acting }) {
       </thead>
       <tbody>
         {vms.map((vm) => (
-          <tr key={vm.id} onClick={() => onSelect(vm)}>
+          <tr key={vm.id} {...pressable(() => onSelect(vm), { role: null })}>
             <td><StatusIcon status={vm.power} /></td>
             <td className="text-[#5b9bf5]">{vm.name}</td>
             <td>{vm.power}</td>

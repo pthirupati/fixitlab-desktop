@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useOS } from '../store'
 import { Dialog, notSimulated } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 export default function Notepad({ win }) {
   const { readFile, writeFile, setWindowTitle, listDir, vfs } = useOS()
@@ -31,11 +32,11 @@ export default function Notepad({ win }) {
   const Menu = ({ name, items }) => (
     <div style={{ position: 'relative' }}>
       <span style={{ padding: '4px 9px', cursor: 'default', background: menu === name ? '#e5e5e5' : 'transparent' }}
-        onClick={() => setMenu(menu === name ? null : name)}>{name}</span>
+        {...pressable(() => setMenu(menu === name ? null : name))}>{name}</span>
       {menu === name && (
         <div className="winos-ctx" style={{ position: 'absolute', top: 24, left: 0 }} onMouseLeave={() => setMenu(null)}>
           {items.map((it, i) => it.sep ? <div key={i} className="winos-ctx-sep" />
-            : <div key={i} className="winos-ctx-item" onClick={() => { if (it.onClick) it.onClick(); else notSimulated(it.label); setMenu(null) }}>{it.label}{it.right && <span className="chev">{it.right}</span>}</div>)}
+            : <div key={i} className="winos-ctx-item" {...pressable(() => { if (it.onClick) it.onClick(); else notSimulated(it.label); setMenu(null) })}>{it.label}{it.right && <span className="chev">{it.right}</span>}</div>)}
         </div>
       )}
     </div>
@@ -62,7 +63,7 @@ export default function Notepad({ win }) {
         <Menu name="View" items={[{ label: 'Zoom' }, { label: 'Status Bar' }]} />
         <Menu name="Help" items={[{ label: 'About Notepad' }]} />
       </div>
-      <textarea
+      <textarea aria-label="Document text"
         value={text}
         onChange={(e) => { setText(e.target.value); setDirty(true) }}
         spellCheck={false}
@@ -85,18 +86,18 @@ export default function Notepad({ win }) {
               : doSaveAs}>{saveAs === 'open' ? 'Open' : 'Save'}</button>
           </>}>
           <div style={{ marginBottom: 8, fontSize: 12 }}>Folder:
-            <select className="winos-input" style={{ marginLeft: 8 }} value={saveDir} onChange={(e) => setSaveDir(e.target.value)}>
+            <select aria-label="Folder" className="winos-input" style={{ marginLeft: 8 }} value={saveDir} onChange={(e) => setSaveDir(e.target.value)}>
               {['C:\\Users\\Administrator\\Documents', 'C:\\Users\\Administrator\\Desktop', 'C:\\Users\\Administrator\\Downloads', 'D:\\Scripts\\automation', 'D:\\Logs'].map((d) => <option key={d}>{d}</option>)}
             </select>
           </div>
           <div style={{ height: 180, overflow: 'auto', border: '1px solid #ddd', marginBottom: 8 }}>
             {dirEntries.map((n) => (
-              <div key={n} className="winos-tree-row" onClick={() => setSaveName(n)} style={{ background: saveName === n ? '#cfe6fb' : undefined }}>📄 {n}</div>
+              <div key={n} className="winos-tree-row" {...pressable(() => setSaveName(n))} style={{ background: saveName === n ? '#cfe6fb' : undefined }}>📄 {n}</div>
             ))}
             {dirEntries.length === 0 && <div style={{ padding: 10, color: '#888', fontSize: 12 }}>No files</div>}
           </div>
           <div style={{ fontSize: 12 }}>File name:
-            <input className="winos-input" style={{ marginLeft: 8, width: 280 }} value={saveName} onChange={(e) => setSaveName(e.target.value)} />
+            <input aria-label="File name" className="winos-input" style={{ marginLeft: 8, width: 280 }} value={saveName} onChange={(e) => setSaveName(e.target.value)} />
           </div>
         </Dialog>
       )}

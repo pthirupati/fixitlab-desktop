@@ -8,6 +8,7 @@ import { baremetalApi } from '../../api/baremetal'
 import LabChromeBar from '../lab/LabChromeBar'
 import { simPanelRoot } from '../../utils/simLayout'
 import './lxd.css'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 const ACCENT = '#E95420'
 
@@ -442,7 +443,7 @@ export default function LxdConsole({
         <h1 className="lxd-page-title">Instances</h1>
         <p className="lxd-page-sub">Containers and virtual machines on this LXD cluster</p>
         <div className="lxd-toolbar">
-          <input
+          <input aria-label="Name"
             className="lxd-input"
             style={{ maxWidth: 200 }}
             placeholder="Name"
@@ -480,7 +481,7 @@ export default function LxdConsole({
                   key={c.name}
                   className={selected === c.name ? 'selected' : ''}
                   style={{ cursor: 'pointer' }}
-                  onClick={() => { setSelected(c.name); setDetailTab('Overview'); setTermOut('') }}
+                  {...pressable(() => { setSelected(c.name); setDetailTab('Overview'); setTermOut('') }, { role: null })}
                 >
                   <td>{c.name}</td>
                   <td><StatusPill status={c.status} /></td>
@@ -488,7 +489,7 @@ export default function LxdConsole({
                   <td>{c.type || 'container'}</td>
                   <td>{(c.snapshots || []).length}</td>
                   <td>{c.project || 'default'}</td>
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td {...mouseOnly((e) => e.stopPropagation())}>
                     {c.status === 'Running' ? (
                       <button type="button" className="lxd-btn lxd-btn-sm" disabled={busy}
                         onClick={() => run(() => baremetalApi.lxdStop(sessionId, c.name), 'Stopped')}>
@@ -523,7 +524,7 @@ export default function LxdConsole({
       <h1 className="lxd-page-title">Profiles</h1>
       <p className="lxd-page-sub">Reusable instance configuration and devices</p>
       <div className="lxd-toolbar">
-        <select className="lxd-select" style={{ maxWidth: 220 }} value={activeProfile}
+        <select aria-label="Profile" className="lxd-select" style={{ maxWidth: 220 }} value={activeProfile}
           onChange={(e) => setActiveProfile(e.target.value)}>
           {profiles.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
         </select>
@@ -536,7 +537,7 @@ export default function LxdConsole({
           <Plus size={14} /> Create
         </button>
       </div>
-      <textarea className="lxd-textarea" value={profileEdit} onChange={(e) => setProfileEdit(e.target.value)} />
+      <textarea aria-label="Profile configuration" className="lxd-textarea" value={profileEdit} onChange={(e) => setProfileEdit(e.target.value)} />
       <div className="lxd-yaml-actions">
         <button type="button" className="lxd-btn lxd-btn-primary" disabled={busy}
           onClick={() => {

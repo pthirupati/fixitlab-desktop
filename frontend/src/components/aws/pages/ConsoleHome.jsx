@@ -8,6 +8,7 @@ import { useAwsStore, scoped } from '../store/awsStore'
 import { regionName } from '../lib/regions'
 import { SectionLabel, Modal, Button } from '../ui/primitives'
 import { BASE, SERVICES } from '../layout/serviceNav'
+import { pressable } from '../../../utils/a11y'
 
 const SERVICE_BY_KEY = Object.fromEntries(SERVICES.map((s) => [s.key, s]))
 
@@ -97,7 +98,7 @@ export default function ConsoleHome() {
               {recentDisplay.map((s) => {
                 const Icon = serviceIcon(s)
                 return (
-                  <div key={s.key} className="aws-card aws-card-hover" style={{ cursor: 'pointer', padding: 12, display: 'flex', alignItems: 'center', gap: 10 }} onClick={() => go(s.path, s.key)}>
+                  <div key={s.key} className="aws-card aws-card-hover" style={{ cursor: 'pointer', padding: 12, display: 'flex', alignItems: 'center', gap: 10 }} {...pressable(() => go(s.path, s.key))}>
                     <Icon size={20} style={{ color: 'var(--aws-orange)' }} />
                     <span style={{ color: 'var(--aws-text-link)', fontWeight: 600 }}>{s.name}</span>
                   </div>
@@ -112,7 +113,7 @@ export default function ConsoleHome() {
             <div style={{ marginTop: 8, color: 'var(--aws-text-secondary)', fontSize: 13 }}>
               This is a hands-on AWS console. Launch resources, manage IAM, and complete guided labs.
             </div>
-            <a onClick={() => navigate('/technologies/aws')} style={{ display: 'inline-block', marginTop: 10 }}>Browse AWS labs</a>
+            <a {...pressable(() => navigate('/technologies/aws'))} style={{ display: 'inline-block', marginTop: 10 }}>Browse AWS labs</a>
           </WidgetShell>
         )
       case 'applications':
@@ -131,7 +132,7 @@ export default function ConsoleHome() {
               <div className="aws-kv"><span className="k">Month-to-date cost</span><span className="v" style={{ fontSize: 24, fontWeight: 700 }}>${monthCost.toFixed(2)}</span></div>
               <div className="aws-kv"><span className="k">Forecasted</span><span className="v" style={{ fontSize: 24, fontWeight: 700 }}>$92.40</span></div>
             </div>
-            <a onClick={() => go(`${BASE}/billing/home`, 'billing')} style={{ display: 'inline-block', marginTop: 12 }}>View billing dashboard</a>
+            <a {...pressable(() => go(`${BASE}/billing/home`, 'billing'))} style={{ display: 'inline-block', marginTop: 12 }}>View billing dashboard</a>
           </WidgetShell>
         )
       case 'resources':
@@ -164,7 +165,7 @@ export default function ConsoleHome() {
               <Lightbulb size={18} style={{ color: 'var(--aws-warning)' }} />
               <span style={{ color: 'var(--aws-text-secondary)' }}>Recommended actions — <strong style={{ color: 'var(--aws-text-primary)' }}>All checks passing</strong></span>
             </div>
-            <a onClick={() => go(`${BASE}/trustedadvisor/home`, 'trustedadvisor')} style={{ display: 'inline-block', marginTop: 12 }}>Go to Trusted Advisor</a>
+            <a {...pressable(() => go(`${BASE}/trustedadvisor/home`, 'trustedadvisor'))} style={{ display: 'inline-block', marginTop: 12 }}>Go to Trusted Advisor</a>
           </WidgetShell>
         )
       case 'explore':
@@ -174,7 +175,7 @@ export default function ConsoleHome() {
               {explore.map((s) => {
                 const Icon = serviceIcon(s)
                 return (
-                  <div key={s.key} className="aws-card aws-card-hover" style={{ cursor: 'pointer', padding: 10, display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => go(s.path, s.key)}>
+                  <div key={s.key} className="aws-card aws-card-hover" style={{ cursor: 'pointer', padding: 10, display: 'flex', alignItems: 'center', gap: 8 }} {...pressable(() => go(s.path, s.key))}>
                     <Icon size={16} style={{ color: 'var(--aws-text-secondary)' }} />
                     <span style={{ color: 'var(--aws-text-link)', fontWeight: 600, fontSize: 13 }}>{s.name}</span>
                   </div>
@@ -244,7 +245,7 @@ export default function ConsoleHome() {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
               {availableToAdd.map((w) => (
-                <div key={w.key} className="aws-card aws-card-hover" style={{ padding: 12, cursor: 'pointer' }} onClick={() => addWidget(w.key)}>
+                <div key={w.key} className="aws-card aws-card-hover" style={{ padding: 12, cursor: 'pointer' }} {...pressable(() => addWidget(w.key))}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontWeight: 700 }}>{w.title}</span>
                     <Plus size={16} style={{ color: 'var(--aws-text-link)' }} />

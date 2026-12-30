@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAwsStore, scoped } from '../../store/awsStore'
 import { Button, Badge, ConfirmDialog, DataTable, IDCopy, Modal } from '../../ui/primitives'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 function Page({ title, action, children }) {
   return (
@@ -28,7 +29,7 @@ export function SecurityGroupList() {
   const [desc, setDesc] = useState('')
 
   const columns = [
-    { key: 'name', label: 'Name', render: (r) => <a onClick={() => navigate(`${BASE}/ec2/security-groups/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: 'Name', render: (r) => <a {...pressable(() => navigate(`${BASE}/ec2/security-groups/${r.id}`))}>{r.name}</a> },
     { key: 'id', label: 'Security group ID', render: (r) => <IDCopy value={r.id} onClick={() => navigate(`${BASE}/ec2/security-groups/${r.id}`)} /> },
     { key: 'description', label: 'Description' },
     { key: 'vpcId', label: 'VPC ID', render: (r) => <span className="aws-mono">{r.vpcId}</span> },
@@ -53,9 +54,9 @@ export function SecurityGroupList() {
         <Modal title="Create security group" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name} onClick={() => { const res = createSecurityGroup({ name, description: desc, vpcId: vpcs[0]?.id, inbound: [] }); if (res && res.ok === false) return; pushFlash('success', `Security group ${name} created`); setCreating(false); setName(''); setDesc('') }}>Create</Button></>}>
           <label className="aws-label">Security group name</label>
-          <input className="aws-input" value={name} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
+          <input aria-label="Security group name" className="aws-input" value={name} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
           <label className="aws-label">Description</label>
-          <input className="aws-input" value={desc} onChange={(e) => setDesc(e.target.value)} />
+          <input aria-label="Description" className="aws-input" value={desc} onChange={(e) => setDesc(e.target.value)} />
         </Modal>
       )}
     </Page>
@@ -97,9 +98,9 @@ export function KeyPairList() {
         <Modal title="Create key pair" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name} onClick={() => { createKeyPair({ name, type }); pushFlash('success', `Key pair ${name} created — private key downloaded`); setCreating(false); setName('') }}>Create key pair</Button></>}>
           <label className="aws-label">Name</label>
-          <input className="aws-input" value={name} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
+          <input aria-label="Name" className="aws-input" value={name} onChange={(e) => setName(e.target.value)} style={{ marginBottom: 12 }} />
           <label className="aws-label">Key pair type</label>
-          <select className="aws-select" value={type} onChange={(e) => setType(e.target.value)}>
+          <select aria-label="Key pair type" className="aws-select" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="rsa">RSA</option>
             <option value="ed25519">ED25519</option>
           </select>
@@ -198,12 +199,12 @@ export function VolumeList() {
         <Modal title={`Attach volume ${attachTarget.id}`} onClose={() => setAttachTarget(null)}
           footer={<><Button onClick={() => setAttachTarget(null)}>Cancel</Button><Button variant="primary" disabled={!attachInst || azMismatch} onClick={() => { const res = attachVolume(attachTarget.id, attachInst, attachDevice); if (res && res.ok === false) return; pushFlash('success', `Attached ${attachTarget.id} to ${attachInst} at ${attachDevice}`); setAttachTarget(null) }}>Attach</Button></>}>
           <label className="aws-label">Instance</label>
-          <select className="aws-select" value={attachInst} onChange={(e) => setAttachInst(e.target.value)} style={{ marginBottom: 12 }}>
+          <select aria-label="Instance" className="aws-select" value={attachInst} onChange={(e) => setAttachInst(e.target.value)} style={{ marginBottom: 12 }}>
             <option value="">Select an instance</option>
             {eligibleInstances.map((i) => <option key={i.id} value={i.id}>{i.id} {i.name ? `(${i.name})` : ''} — {i.az}</option>)}
           </select>
           <label className="aws-label">Device name</label>
-          <input className="aws-input" value={attachDevice} onChange={(e) => setAttachDevice(e.target.value)} />
+          <input aria-label="Device name" className="aws-input" value={attachDevice} onChange={(e) => setAttachDevice(e.target.value)} />
           {azMismatch && <div className="aws-field-error">Volume is in {attachTarget.az} but the instance is in {attachInstance.az}. A volume can only attach to an instance in the same Availability Zone.</div>}
         </Modal>
       )}
@@ -212,11 +213,11 @@ export function VolumeList() {
         <Modal title={`Modify volume ${modTarget.id}`} onClose={() => setModTarget(null)}
           footer={<><Button onClick={() => setModTarget(null)}>Cancel</Button><Button variant="primary" loading={modBusy} onClick={submitModify} data-testid="aws-modify-volume-submit">Modify</Button></>}>
           <label className="aws-label">Volume type</label>
-          <select className="aws-select" value={modType} onChange={(e) => setModType(e.target.value)} style={{ marginBottom: 12 }}>
+          <select aria-label="Volume type" className="aws-select" value={modType} onChange={(e) => setModType(e.target.value)} style={{ marginBottom: 12 }}>
             {['gp3', 'gp2', 'io1', 'io2', 'st1', 'sc1'].map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           <label className="aws-label">Size (GiB)</label>
-          <input className="aws-input" type="number" min={modTarget.size} value={modSize} onChange={(e) => setModSize(e.target.value)} data-testid="aws-modify-volume-size" />
+          <input aria-label="Size (GiB)" className="aws-input" type="number" min={modTarget.size} value={modSize} onChange={(e) => setModSize(e.target.value)} data-testid="aws-modify-volume-size" />
           <div className="aws-hint" style={{ marginTop: 8 }}>
             Current size {modTarget.size} GiB. A volume can only grow, and after a modification you must wait at least 6 hours before modifying it again.
             Growing the volume does not grow the partition or the filesystem inside the instance.
@@ -240,7 +241,7 @@ export function VolumeList() {
         <Modal title={`Create snapshot of ${snapTarget.id}`} onClose={() => setSnapTarget(null)}
           footer={<><Button onClick={() => setSnapTarget(null)}>Cancel</Button><Button variant="primary" onClick={() => { const res = createSnapshot(snapTarget.id, snapDesc); if (res && res.ok === false) return; pushFlash('success', `Snapshot ${res.id} created from ${snapTarget.id}`); setSnapTarget(null) }}>Create snapshot</Button></>}>
           <label className="aws-label">Description</label>
-          <input className="aws-input" value={snapDesc} onChange={(e) => setSnapDesc(e.target.value)} placeholder="Optional" />
+          <input aria-label="Description" className="aws-input" value={snapDesc} onChange={(e) => setSnapDesc(e.target.value)} placeholder="Optional" />
         </Modal>
       )}
     </Page>
@@ -291,7 +292,7 @@ export function ElasticIpList() {
         <Modal title={`Associate ${assocTarget.publicIp}`} onClose={() => setAssocTarget(null)}
           footer={<><Button onClick={() => setAssocTarget(null)}>Cancel</Button><Button variant="primary" disabled={!assocInst} onClick={() => { const res = associateEip(assocTarget.allocationId, assocInst); if (res && res.ok === false) return; pushFlash('success', `Associated ${assocTarget.publicIp} with ${assocInst}`); setAssocTarget(null) }}>Associate</Button></>}>
           <label className="aws-label">Instance</label>
-          <select className="aws-select" value={assocInst} onChange={(e) => setAssocInst(e.target.value)}>
+          <select aria-label="Instance" className="aws-select" value={assocInst} onChange={(e) => setAssocInst(e.target.value)}>
             <option value="">Select an instance</option>
             {eligibleInstances.map((i) => <option key={i.id} value={i.id}>{i.id} {i.name ? `(${i.name})` : ''} — {i.state}</option>)}
           </select>

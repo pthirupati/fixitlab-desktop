@@ -173,7 +173,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
         <div className="flex-1 max-w-xl">
           <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8993A4]" />
-            <input
+            <input aria-label="Search"
               type="text"
               placeholder="Search"
               className="w-full pl-9 pr-3 py-1.5 rounded text-sm text-white bg-[#253858] border border-[#344563] placeholder:text-[#8993A4] focus:outline-none focus:ring-2 focus:ring-[#4C9AFF]"
@@ -285,7 +285,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
                 {activeTab === 'comments' && (
                   <>
                     <form onSubmit={handleComment} className="mb-6">
-                      <textarea
+                      <textarea aria-label="Add a comment"
                         value={comment}
                         onChange={(e) => setComment(e.target.value)}
                         placeholder="Add a comment… @backup team @database team…"

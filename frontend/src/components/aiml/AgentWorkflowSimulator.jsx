@@ -8,6 +8,7 @@ import { aimlApi } from '../../api/aiml'
 import LabChromeBar from '../lab/LabChromeBar'
 import { renderAimlV2Page } from '../sim/V3PlatformPanels'
 import '../../styles/sim-products.css'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 // Stable fallbacks for absent server state. A bare `|| []` mints a new identity
 // every render, so the `byId` node-index memo below never hit while this sim
@@ -267,7 +268,7 @@ function NodeCard({ node, selected, connectSrc, runStatus, onSelect, onDragStart
       className={`ag-node ${selected ? 'ag-node-sel' : ''} ${connectSrc ? 'ag-node-connect-src' : ''} ${runClass}`}
       style={{ left: node.x || 0, top: node.y || 0 }}
       onMouseDown={(e) => onDragStart(e, node)}
-      onClick={(e) => { e.stopPropagation(); onSelect(node.id) }}
+      {...pressable((e) => { e.stopPropagation(); onSelect(node.id) })}
     >
       {/* input port (hidden on triggers) */}
       {node.type !== 'trigger' && <span className="ag-port ag-port-in" />}
@@ -277,7 +278,7 @@ function NodeCard({ node, selected, connectSrc, runStatus, onSelect, onDragStart
           className="ag-port ag-port-out"
           title="Drag a connection from here"
           onMouseDown={(e) => { e.stopPropagation(); onStartConnect(e, node) }}
-          onClick={(e) => e.stopPropagation()}
+          {...mouseOnly((e) => e.stopPropagation())}
         />
       )}
       <div className="ag-node-head">
@@ -627,7 +628,7 @@ export default function AgentWorkflowSimulator({
           </div>
 
           {/* ── CANVAS ── */}
-          <div className="ag-canvas" ref={canvasRef} onClick={() => setSelectedId(null)}>
+          <div className="ag-canvas" ref={canvasRef} {...mouseOnly(() => setSelectedId(null))}>
             <span className="ag-sim-badge" data-testid="agent-simulated">Simulated</span>
             <div className="ag-canvas-inner" style={{ width: canvasW, height: canvasH }}>
               <Edges nodes={nodes} edges={edges} traceVisited={traceVisited} />
@@ -996,7 +997,7 @@ function Select({ value, options, onChange, freeText = false, onText }) {
     return (
       <div className="space-y-1">
         <TextField value={value} onCommit={onText || onChange} placeholder="type or pick below" />
-        <select className="ag-select" value="" onChange={e => e.target.value && onChange(e.target.value)}>
+        <select aria-label="Suggested values" className="ag-select" value="" onChange={e => e.target.value && onChange(e.target.value)}>
           <option value="">— pick a known value —</option>
           {options.filter(Boolean).map(o => <option key={o} value={o}>{o}</option>)}
         </select>
@@ -1004,7 +1005,7 @@ function Select({ value, options, onChange, freeText = false, onText }) {
     )
   }
   return (
-    <select className="ag-select" value={value || ''} onChange={e => onChange(e.target.value)}>
+    <select aria-label="Value" className="ag-select" value={value || ''} onChange={e => onChange(e.target.value)}>
       {options.map(o => <option key={o} value={o}>{o === '' ? '— select —' : o}</option>)}
     </select>
   )
@@ -1016,7 +1017,7 @@ function TextField({ value, onCommit, placeholder }) {
   const [text, setText] = useState(saved)
   useEffect(() => { setText(saved) }, [saved])
   return (
-    <input
+    <input aria-label={placeholder}
       className="ag-input" value={text} placeholder={placeholder}
       onChange={e => setText(e.target.value)}
       onBlur={() => { if (text !== saved) onCommit(text) }}
@@ -1044,7 +1045,7 @@ function JsonField({ value, onCommit, rows = 4 }) {
   useEffect(() => { setText(saved) }, [saved])
   return (
     <div>
-      <textarea
+      <textarea aria-label="JSON value"
         className="ag-input" rows={rows} spellCheck={false} value={text}
         onChange={e => setText(e.target.value)}
         onBlur={() => {

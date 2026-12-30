@@ -322,7 +322,7 @@ function AskAssignmentGroup({ teamLabel, busy, onAsk }) {
         <MessageSquare size={11} /> Ask {teamLabel || 'the assignment group'}
       </p>
       <div className="flex items-start gap-1.5">
-        <textarea
+        <textarea aria-label="Add a comment or ask a question on this ticket"
           rows={2}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
@@ -365,7 +365,7 @@ function RaiseSubTicketForm({ actions, highlightActions = [], busy, onSubmit }) 
   return (
     <form onSubmit={handleSubmit} className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2">
       <p className="text-[10px] uppercase tracking-wide text-surface-500">Raise a request to another team</p>
-      <select
+      <select aria-label="Raise a request to another team"
         value={actionKind}
         onChange={(e) => setActionKind(e.target.value)}
         className="input-field w-full text-xs py-1.5"
@@ -387,7 +387,7 @@ function RaiseSubTicketForm({ actions, highlightActions = [], busy, onSubmit }) 
           />
         </label>
       )}
-      <input
+      <input aria-label={selected?.default_short || 'Short description (optional)'}
         type="text"
         value={shortDesc}
         onChange={(e) => setShortDesc(e.target.value)}
@@ -411,12 +411,12 @@ function TransferForm({ teams, current, busy, onSubmit }) {
       className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2"
     >
       <p className="text-[10px] uppercase tracking-wide text-surface-500">Transfer to another team</p>
-      <select value={team} onChange={(e) => setTeam(e.target.value)} className="input-field w-full text-xs py-1.5">
+      <select aria-label="Transfer to another team" value={team} onChange={(e) => setTeam(e.target.value)} className="input-field w-full text-xs py-1.5">
         {teams.filter((t) => t.value !== current).map((t) => (
           <option key={t.value} value={t.value}>{t.label}</option>
         ))}
       </select>
-      <input
+      <input aria-label="Reason (optional)"
         type="text" value={reason} onChange={(e) => setReason(e.target.value)}
         placeholder="Reason (optional)" className="input-field w-full text-xs py-1.5"
       />

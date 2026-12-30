@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Activity, AlertTriangle, Boxes, ClipboardList, Cpu, Gauge, Network, ShieldCheck, Ticket } from 'lucide-react'
+import { mouseOnly } from '../../utils/a11y'
 
 /** Animated motherboard bus packets */
 export function BusAnimPanel({ buses }) {
@@ -35,7 +36,7 @@ export function RackPhysicsFruPanel({ rack, busy, onToggleCasters, onBlanking, o
   const phy = rack.physics || {}
   const fru = rack.fru || {}
   return (
-    <div className="dc-rack-detail" onClick={(e) => e.stopPropagation()}>
+    <div className="dc-rack-detail" {...mouseOnly((e) => e.stopPropagation())}>
       <div className="dc-twin-title"><Gauge size={12} /> Physics · {rack.id}</div>
       <div className="dc-physics-grid">
         <span>Mass <strong>{phy.mass_kg ?? '—'} kg</strong></span>

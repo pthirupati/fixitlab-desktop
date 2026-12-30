@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Cpu, Monitor } from 'lucide-react'
 import { useOS } from '../store'
 import { useCtxMenu, Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 export default function DeviceManager() {
   const os = useOS()
@@ -48,13 +49,13 @@ export default function DeviceManager() {
         {scanning && <div style={{ padding: '4px 24px', color: '#06c', fontSize: 12 }}>Scanning for hardware changes…</div>}
         {os.devices.map((cat) => (
           <div key={cat.cls}>
-            <div className="winos-tree-row" style={{ paddingLeft: 24 }} onClick={() => setExpanded((x) => ({ ...x, [cat.cls]: !x[cat.cls] }))}>
+            <div className="winos-tree-row" style={{ paddingLeft: 24 }} {...pressable(() => setExpanded((x) => ({ ...x, [cat.cls]: !x[cat.cls] })))}>
               <ChevronRight size={13} style={{ transform: expanded[cat.cls] ? 'rotate(90deg)' : 'none' }} />
               {cat.cls === 'Processors' ? <Cpu size={13} /> : '📁'} {cat.cls}
             </div>
             {expanded[cat.cls] && cat.items.map((item, i) => (
               <div key={i} className={`winos-tree-row ${sel === `${cat.cls}/${item.name}` ? 'sel' : ''}`} style={{ paddingLeft: 50 }}
-                onClick={() => setSel(`${cat.cls}/${item.name}`)} onDoubleClick={() => setProps({ cls: cat.cls, item, tab: 'General' })} onContextMenu={devCtx(cat.cls, item)}>
+                {...pressable(() => setSel(`${cat.cls}/${item.name}`), { onDoubleClick: () => setProps({ cls: cat.cls, item, tab: 'General' }) })} onContextMenu={devCtx(cat.cls, item)}>
                 {item.disabled ? '⬇️' : '🔧'} <span style={{ opacity: item.disabled ? 0.5 : 1 }}>{item.name}</span>
               </div>
             ))}
@@ -128,7 +129,7 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
         {tab === 'Details' && (
           <div>
             <div style={{ color: '#666', marginBottom: 4 }}>Property</div>
-            <select className="winos-input" style={{ width: '100%', marginBottom: 10 }} value={detailProp} onChange={(e) => setDetailProp(e.target.value)}>
+            <select aria-label="Property" className="winos-input" style={{ width: '100%', marginBottom: 10 }} value={detailProp} onChange={(e) => setDetailProp(e.target.value)}>
               {Object.keys(detailValues).map((k) => <option key={k}>{k}</option>)}
             </select>
             <div style={{ color: '#666', marginBottom: 4 }}>Value</div>

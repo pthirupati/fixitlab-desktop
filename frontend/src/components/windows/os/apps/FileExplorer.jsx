@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useOS, normPath } from '../store'
 import { fmtBytes, useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
+import { mouseOnly, pressable } from '../../../../utils/a11y'
 
 const QUICK = [
   { label: 'Desktop', path: 'C:\\Users\\Administrator\\Desktop', icon: <Monitor size={15} /> },
@@ -141,7 +142,7 @@ export default function FileExplorer({ win }) {
       <div style={{ background: '#f7f7f7', borderBottom: '1px solid #e2e2e2' }}>
         <div style={{ display: 'flex', gap: 2, padding: '2px 6px 0' }}>
           {['File', 'Home', 'Share', 'View'].map((t) => (
-            <div key={t} onClick={() => setRibbon(t)} style={{ padding: '4px 12px', fontSize: 12, cursor: 'default', background: ribbon === t ? '#fff' : 'transparent', border: ribbon === t ? '1px solid #e2e2e2' : '1px solid transparent', borderBottom: 'none', borderRadius: '4px 4px 0 0' }}>{t}</div>
+            <div key={t} {...pressable(() => setRibbon(t))} style={{ padding: '4px 12px', fontSize: 12, cursor: 'default', background: ribbon === t ? '#fff' : 'transparent', border: ribbon === t ? '1px solid #e2e2e2' : '1px solid transparent', borderBottom: 'none', borderRadius: '4px 4px 0 0' }}>{t}</div>
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderTop: '1px solid #e2e2e2', flexWrap: 'wrap' }}>
@@ -182,14 +183,14 @@ export default function FileExplorer({ win }) {
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', border: '1px solid #c8c8c8', borderRadius: 4, padding: '3px 8px', background: '#fff', minWidth: 0, overflow: 'hidden' }}>
           {breadcrumb.map((b, i) => (
             <span key={i} style={{ display: 'inline-flex', alignItems: 'center' }}>
-              <span style={{ cursor: 'default', whiteSpace: 'nowrap' }} onClick={() => navigate(b.path)}>{b.label}</span>
+              <span style={{ cursor: 'default', whiteSpace: 'nowrap' }} {...pressable(() => navigate(b.path))}>{b.label}</span>
               {i < breadcrumb.length - 1 && <span style={{ margin: '0 4px', color: '#999' }}>›</span>}
             </span>
           ))}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', border: '1px solid #c8c8c8', borderRadius: 4, padding: '3px 8px', background: '#fff', width: 180 }}>
           <Search size={13} style={{ color: '#888' }} />
-          <input className="winos-input" style={{ border: 'none', padding: '0 4px', flex: 1 }} placeholder={`Search ${breadcrumb.slice(-1)[0]?.label || ''}`} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input aria-label={`Search ${breadcrumb.slice(-1)[0]?.label || ''}`} className="winos-input" style={{ border: 'none', padding: '0 4px', flex: 1 }} placeholder={`Search ${breadcrumb.slice(-1)[0]?.label || ''}`} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
 
@@ -198,23 +199,23 @@ export default function FileExplorer({ win }) {
         <div className="winos-tree" style={{ width: 220 }}>
           <div style={{ padding: '4px 10px', fontSize: 11, color: '#888' }}>Quick access</div>
           {QUICK.map((q) => (
-            <div key={q.label} className="winos-tree-row" onClick={() => navigate(q.path)}><Star size={12} color="#f0b400" />{q.icon}{q.label}</div>
+            <div key={q.label} className="winos-tree-row" {...pressable(() => navigate(q.path))}><Star size={12} color="#f0b400" />{q.icon}{q.label}</div>
           ))}
           <div style={{ padding: '8px 10px 4px', fontSize: 11, color: '#888' }}>This PC</div>
-          <div className="winos-tree-row" onClick={() => navigate('This PC')}><Monitor size={14} /> This PC</div>
+          <div className="winos-tree-row" {...pressable(() => navigate('This PC'))}><Monitor size={14} /> This PC</div>
           {Object.entries(drives).map(([letter, d]) => (
-            <div key={letter} className="winos-tree-row" onClick={() => !d.noMedia && navigate(`${letter}:\\`)} style={{ opacity: d.noMedia ? 0.5 : 1 }}>
+            <div key={letter} className="winos-tree-row" {...pressable(() => !d.noMedia && navigate(`${letter}:\\`))} style={{ opacity: d.noMedia ? 0.5 : 1 }}>
               {d.type === 'dvd' ? <Disc size={14} /> : <HardDrive size={14} />} {d.label} ({letter}:)
             </div>
           ))}
           <div style={{ padding: '8px 10px 4px', fontSize: 11, color: '#888' }}>Network</div>
           {Object.keys(os.vfs.network).map((n) => (
-            <div key={n} className="winos-tree-row" onClick={() => navigate(n)}><Network size={13} /> {n.replace(/\\\\/, '').split('\\')[0]}</div>
+            <div key={n} className="winos-tree-row" {...pressable(() => navigate(n))}><Network size={13} /> {n.replace(/\\\\/, '').split('\\')[0]}</div>
           ))}
         </div>
 
         {/* main */}
-        <div className="winos-main" onContextMenu={bgCtx} onClick={() => setSel(null)}>
+        <div className="winos-main" onContextMenu={bgCtx} {...mouseOnly(() => setSel(null))}>
           {isThisPC ? (
             <div style={{ padding: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 600, margin: '4px 0 10px' }}>Devices and drives</div>
@@ -222,7 +223,7 @@ export default function FileExplorer({ win }) {
                 {Object.entries(drives).map(([letter, d]) => {
                   const pct = d.totalGB ? Math.round((d.usedGB / d.totalGB) * 100) : 0
                   return (
-                    <div key={letter} style={{ width: 230, cursor: 'default' }} onDoubleClick={() => !d.noMedia && navigate(`${letter}:\\`)}>
+                    <div key={letter} style={{ width: 230, cursor: 'default' }} {...pressable(undefined, { onDoubleClick: () => !d.noMedia && navigate(`${letter}:\\`) })}>
                       <div style={{ display: 'flex', gap: 10 }}>
                         {d.type === 'dvd' ? <Disc size={36} color="#888" /> : <HardDrive size={36} color="#5a8" />}
                         <div style={{ flex: 1 }}>
@@ -246,12 +247,11 @@ export default function FileExplorer({ win }) {
               <tbody>
                 {entries.map((e) => (
                   <tr key={e.name} className={sel === e.name ? 'sel' : ''}
-                    onClick={(ev) => { ev.stopPropagation(); setSel(e.name) }}
-                    onDoubleClick={() => openEntry(e)} onContextMenu={fileCtx(e)}>
+                    {...pressable((ev) => { ev.stopPropagation(); setSel(e.name) }, { onDoubleClick: () => openEntry(e), role: null })} onContextMenu={fileCtx(e)}>
                     <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                       {e.dir ? <Folder size={15} color="#f0b400" /> : <FileText size={15} color="#5b9bd5" />}
                       {renaming === e.name
-                        ? <input autoFocus className="winos-input" style={{ padding: '1px 4px' }} value={renameVal} onChange={(ev) => setRenameVal(ev.target.value)} onBlur={commitRename} onKeyDown={(ev) => ev.key === 'Enter' && commitRename()} onClick={(ev) => ev.stopPropagation()} />
+                        ? <input aria-label={`New name for ${e.name}`} autoFocus className="winos-input" style={{ padding: '1px 4px' }} value={renameVal} onChange={(ev) => setRenameVal(ev.target.value)} onBlur={commitRename} onKeyDown={(ev) => ev.key === 'Enter' && commitRename()} onClick={(ev) => ev.stopPropagation()} />
                         : e.name}
                     </span></td>
                     <td>{e.modified}</td>
@@ -264,7 +264,7 @@ export default function FileExplorer({ win }) {
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: view === 'List' ? 0 : 14, padding: 12, flexDirection: view === 'List' ? 'column' : 'row' }}>
               {entries.map((e) => (
-                <div key={e.name} onClick={(ev) => { ev.stopPropagation(); setSel(e.name) }} onDoubleClick={() => openEntry(e)} onContextMenu={fileCtx(e)}
+                <div key={e.name} {...pressable((ev) => { ev.stopPropagation(); setSel(e.name) }, { onDoubleClick: () => openEntry(e) })} onContextMenu={fileCtx(e)}
                   style={{ width: view === 'Large icons' ? 96 : view === 'Tiles' ? 200 : 'auto', display: 'flex', flexDirection: view === 'Large icons' ? 'column' : 'row', alignItems: 'center', gap: 8, padding: 6, borderRadius: 4, background: sel === e.name ? '#cfe6fb' : 'transparent', cursor: 'default', textAlign: view === 'Large icons' ? 'center' : 'left' }}>
                   {e.dir ? <Folder size={view === 'Large icons' ? 44 : 18} color="#f0b400" /> : <FileText size={view === 'Large icons' ? 44 : 18} color="#5b9bd5" />}
                   <span style={{ fontSize: 12, wordBreak: 'break-word' }}>{e.name}</span>
@@ -319,7 +319,7 @@ function PropertiesDialog({ entry, path, onClose }) {
             <div style={{ color: '#666', marginBottom: 6 }}>Permissions for Administrators:</div>
             {['Full control', 'Modify', 'Read & execute', 'Read', 'Write'].map((p) => (
               <div key={p} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 6px' }}>
-                <span>{p}</span><span><input type="checkbox" defaultChecked readOnly /> Allow &nbsp; <input type="checkbox" readOnly /> Deny</span>
+                <span>{p}</span><span><input aria-label={`Allow ${p}`} type="checkbox" defaultChecked readOnly /> Allow &nbsp; <input aria-label={`Deny ${p}`} type="checkbox" readOnly /> Deny</span>
               </div>
             ))}
           </div>
@@ -375,7 +375,7 @@ function FolderOptionsDialog({ onClose }) {
           <div>
             <fieldset style={{ border: '1px solid #ddd', padding: 10, marginBottom: 10 }}>
               <legend>Open File Explorer to:</legend>
-              <select className="winos-input" defaultValue="This PC"><option>Quick access</option><option>This PC</option></select>
+              <select aria-label="Open File Explorer to" className="winos-input" defaultValue="This PC"><option>Quick access</option><option>This PC</option></select>
             </fieldset>
             <fieldset style={{ border: '1px solid #ddd', padding: 10, marginBottom: 10 }}>
               <legend>Browse folders</legend>

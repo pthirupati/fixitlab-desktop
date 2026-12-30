@@ -138,7 +138,7 @@ export default function GrafanaLoginScreen({
               </label>
               <div className="relative">
                 <User size={15} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: '#8a93b2' }} />
-                <input
+                <input aria-label="email or username"
                   className="mon-input w-full !pl-9"
                   value={user}
                   autoComplete="username"
@@ -155,7 +155,7 @@ export default function GrafanaLoginScreen({
               </label>
               <div className="relative">
                 <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: '#8a93b2' }} />
-                <input
+                <input aria-label="password"
                   type="password"
                   className="mon-input w-full !pl-9"
                   value={pass}

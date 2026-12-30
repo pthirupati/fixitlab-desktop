@@ -8,6 +8,7 @@ import StartMenu from './StartMenu'
 import WindowFrame from './WindowFrame'
 import BootSequence from './BootSequence'
 import { APPS, AppIcon } from './apps/registry'
+import { pressable } from '../../../utils/a11y'
 
 export default function WindowsServer2022({ autoOpen = 'ServerManager', backendState = null, onLabAction = null, onLabCommand = null, onLabQuery = null, onPowered = null }) {
   const os = useOS()
@@ -123,7 +124,7 @@ export default function WindowsServer2022({ autoOpen = 'ServerManager', backendS
                 <div
                   key={w.id}
                   className={`winos-alttab-card ${altTab ? (i === altTab.index ? 'sel' : '') : ''}`}
-                  onClick={() => { os.focusWindow(w.id); setAltTab(null); setTaskViewOpen(false) }}
+                  {...pressable(() => { os.focusWindow(w.id); setAltTab(null); setTaskViewOpen(false) })}
                 >
                   <AppIcon app={w.app} size={36} />
                   <div style={{ fontSize: 12, padding: '0 8px', textAlign: 'center' }}>{w.title}</div>

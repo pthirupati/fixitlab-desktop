@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { X, ArrowRight, ArrowLeft, Terminal, Target, Trophy, Layers, Sparkles } from 'lucide-react'
 import { currentUserScopedKey, migrateUnscopedKey } from '../utils/userScopedStorage'
 import { useModalA11y } from './ConfirmModal'
+import { mouseOnly } from '../utils/a11y'
 
 const TOUR_STEPS = [
   {
@@ -92,7 +93,7 @@ export default function OnboardingTour() {
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onClick={(e) => { if (e.target === e.currentTarget) handleClose() }}
+      {...mouseOnly((e) => { if (e.target === e.currentTarget) handleClose() })}
       role="dialog"
       aria-modal="true"
       aria-label={current.title}

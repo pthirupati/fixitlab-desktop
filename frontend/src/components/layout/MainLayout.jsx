@@ -13,6 +13,7 @@ import ConnectionBadge from '../../desktop/ConnectionBadge'
 import AppActions from '../../desktop/shell/AppActions'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { useSearchExtras } from '../../desktop/searchExtras'
+import { mouseOnly } from '../../utils/a11y'
 
 const navItems = [
   { path: '/', icon: Home, label: 'Home' },
@@ -279,7 +280,7 @@ export default function MainLayout() {
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 bg-black/50 z-40 min-[1100px]:hidden" onClick={() => setMobileOpen(false)} />
+        <div className="fixed inset-0 bg-black/50 z-40 min-[1100px]:hidden" {...mouseOnly(() => setMobileOpen(false))} />
       )}
 
       {/* Main column — only this area scrolls */}
@@ -426,7 +427,7 @@ export default function MainLayout() {
       {showShortcuts && (
         <div
           className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setShowShortcuts(false)}
+          {...mouseOnly(() => setShowShortcuts(false))}
           role="presentation"
         >
           <div
@@ -435,7 +436,7 @@ export default function MainLayout() {
             aria-modal="true"
             aria-labelledby="app-shortcuts-title"
             className="w-full max-w-md rounded-xl border border-white/10 bg-surface-900 p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            {...mouseOnly((e) => e.stopPropagation())}
           >
             <div className="flex items-start justify-between gap-3 mb-4">
               <h2 id="app-shortcuts-title" className="text-base font-semibold text-white m-0">

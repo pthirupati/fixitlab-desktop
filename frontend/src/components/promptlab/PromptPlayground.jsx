@@ -522,7 +522,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
             )}
             editor={current ? (
               <div className="h-full min-h-0 flex flex-col">
-                <textarea
+                <textarea aria-label="Write your prompt here"
                   value={currentDraft}
                   onChange={(e) => setDrafts((p) => ({ ...p, [current.id]: e.target.value }))}
                   placeholder="Write your prompt here…"
@@ -648,7 +648,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
             )}
             editor={(
               <div className="h-full min-h-0 flex flex-col">
-                <textarea
+                <textarea aria-label="Write a prompt… (Cmd/Ctrl+Enter to send)"
                   value={sandboxInput}
                   onChange={(e) => setSandboxInput(e.target.value)}
                   onKeyDown={(e) => {

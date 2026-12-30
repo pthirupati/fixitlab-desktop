@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { GraduationCap, ChevronDown, ArrowRight, ExternalLink, Search } from 'lucide-react'
 import { scenarioApi } from '../../../api/scenarios'
 import { scenarioTagHaystack } from '../../../utils/scenarioTags'
+import { pressable } from '../../../utils/a11y'
 
 // AWS Labs launcher for the console TopNav.
 //
@@ -67,7 +68,7 @@ export default function AwsLabsMenu() {
             </div>
             <div style={{ position: 'relative' }}>
               <Search size={13} style={{ position: 'absolute', left: 8, top: 8, color: '#8b96a5' }} />
-              <input
+              <input aria-label="Search AWS labs (EC2, S3, IAM, VPC, EKS…)"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search AWS labs (EC2, S3, IAM, VPC, EKS…)"
@@ -82,7 +83,7 @@ export default function AwsLabsMenu() {
           {!loading && filtered.slice(0, 60).map((s) => (
             <div
               key={s.slug}
-              onClick={() => { setOpen(false); navigate(`/scenarios/${s.slug}`) }}
+              {...pressable(() => { setOpen(false); navigate(`/scenarios/${s.slug}`) })}
               style={{ padding: '9px 14px', cursor: 'pointer', borderBottom: '1px solid var(--aws-border-light)' }}
               onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--aws-sidebar-active-bg)')}
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
@@ -96,7 +97,7 @@ export default function AwsLabsMenu() {
             </div>
           ))}
           <div
-            onClick={() => { setOpen(false); navigate('/technologies/aws') }}
+            {...pressable(() => { setOpen(false); navigate('/technologies/aws') })}
             style={{ padding: '10px 14px', cursor: 'pointer', color: 'var(--aws-text-link)', fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
             <ExternalLink size={13} /> Open the full AWS lab catalog

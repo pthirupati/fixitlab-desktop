@@ -1,3 +1,4 @@
+import { pressable } from '../../../utils/a11y'
 import { useMemo, useState, Fragment } from 'react'
 import { ChevronDown, ChevronUp, ChevronsUpDown, Search } from 'lucide-react'
 
@@ -55,7 +56,7 @@ export default function SimDataTable({
       {searchKeys.length > 0 && (
         <div className="sdt-search-wrap">
           <Search size={14} className="sdt-search-icon" />
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }}
+          <input aria-label="Filter" value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }}
             placeholder="Filter…"
             className="sdt-search" />
         </div>
@@ -88,7 +89,8 @@ export default function SimDataTable({
               return (
                 <Fragment key={key}>
                   <tr
-                    onClick={handleClick}
+                    {...pressable(onRowClick || expandRow ? handleClick : undefined, { role: null })}
+                    aria-expanded={expandRow ? !!isOpen : undefined}
                     className={(onRowClick || expandRow) ? 'sdt-row-click' : ''}>
                     {columns.map((col) => (
                       <td key={col.key}>

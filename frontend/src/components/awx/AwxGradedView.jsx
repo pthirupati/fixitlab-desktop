@@ -6,6 +6,7 @@ import { Field, Check, Footer, inputCls, btnGhost, toYaml } from './awxUi'
 import LabShell from '../ide/LabShell'
 import RepoWorkbench from '../ide/RepoWorkbench'
 import { AccessView, InventorySources, NotificationsView, SchedulesView, TerminalView, WorkflowsView } from './AwxGradedExtras'
+import { mouseOnly } from '../../utils/a11y'
 
 /* Controller pages for graded Ansible/AWX labs. Every control here maps to one engine action; the state it edits is the same
    state the lab's checklist reads, so nothing on these pages is decorative. */
@@ -188,7 +189,7 @@ function InventoriesView({ inv, run, busy, sessionId, hostsOnly }) {
     <div className="space-y-3" data-testid="awx-inventories">
       <div className="flex items-center gap-3 flex-wrap">
         <h2 className="text-lg font-semibold">{hostsOnly ? 'Hosts' : 'Inventories'}</h2>
-        <select className="border border-slate-300 rounded px-2 py-1 text-sm bg-white" value={cur?.id || ''} onChange={(e) => setSel(Number(e.target.value))} data-testid="awx-inventory-select">
+        <select aria-label="Inventory" className="border border-slate-300 rounded px-2 py-1 text-sm bg-white" value={cur?.id || ''} onChange={(e) => setSel(Number(e.target.value))} data-testid="awx-inventory-select">
           {inventories.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.hosts} hosts)</option>)}
         </select>
         {cur && !hostsOnly && <button type="button" className={btnGhost} data-testid="awx-inventory-vars" onClick={() => setVarsEdit({ kind: 'inv', initial: toYaml(cur.variables) })}>Inventory variables</button>}
@@ -528,7 +529,7 @@ function TemplatesView({ inv, run, busy, sessionId, onLaunched }) {
         { key: 'inventory', label: 'Inventory', render: (t) => t.inventory || <span className="text-amber-700">missing</span> },
         { key: 'status', label: 'Last run', render: (t) => <SimStatusBadge status={t.status === 'never' ? 'disabled' : t.status} label={t.status} /> },
         { key: 'actions', label: '', render: (t) => (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             <button type="button" className="awx-btn-launch !text-xs min-h-[32px] inline-flex items-center gap-1" onClick={() => setLaunch(t)} aria-label={`Launch ${t.name}`} data-testid={`awx-jt-${t.id}-launch`}><Play size={12} /> Launch</button>
             <button type="button" className={btnGhost} onClick={() => setEdit(t)} aria-label={`Edit ${t.name}`} data-testid={`awx-jt-${t.id}-edit`}><Pencil size={12} /></button>
           </div>

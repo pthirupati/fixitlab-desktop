@@ -7,6 +7,7 @@ import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy
 import MetricChart from '../../ui/MetricChart'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig } from '../generic/serviceConfigs'
+import { pressable } from '../../../../utils/a11y'
 
 const SERVICE = 'rds'
 const RESOURCE = 'databases'
@@ -62,7 +63,7 @@ export function RdsList() {
   const [deleteTarget, setDeleteTarget] = useState(null)
 
   const columns = [
-    { key: 'name', label: 'DB identifier', render: (r) => <a onClick={() => navigate(`${BASE}/rds/databases/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: 'DB identifier', render: (r) => <a {...pressable(() => navigate(`${BASE}/rds/databases/${r.id}`))}>{r.name}</a> },
     { key: 'status', label: 'Status', render: (r) => <Badge state={rdsBadge(r.status)}>{r.status}</Badge> },
     { key: 'engine', label: 'Engine', render: (r) => r.engine },
     { key: 'class', label: 'Size', render: (r) => r.class },
@@ -215,18 +216,18 @@ export function RdsCreate() {
           <SectionLabel>Settings</SectionLabel>
           <div style={{ marginTop: 10 }}>
             <label className="aws-label">DB instance identifier</label>
-            <input className={`aws-input ${idError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-database-1" style={{ maxWidth: 420 }} />
+            <input aria-label="DB instance identifier" className={`aws-input ${idError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-database-1" style={{ maxWidth: 420 }} />
             {idError && <div className="aws-field-error">{idError}</div>}
             <div className="aws-hint">Must be unique across all DB instances in your account in the current Region.</div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             <div>
               <label className="aws-label">Master username</label>
-              <input className="aws-input" value={masterUser} onChange={(e) => setMasterUser(e.target.value)} />
+              <input aria-label="Master username" className="aws-input" value={masterUser} onChange={(e) => setMasterUser(e.target.value)} />
             </div>
             <div>
               <label className="aws-label">Master password</label>
-              <input type="password" className={`aws-input ${passError ? 'aws-invalid' : ''}`} value={masterPass} onChange={(e) => setMasterPass(e.target.value)} placeholder={method === 'Easy' ? 'Auto-generated' : 'At least 8 characters'} />
+              <input aria-label="Master password" type="password" className={`aws-input ${passError ? 'aws-invalid' : ''}`} value={masterPass} onChange={(e) => setMasterPass(e.target.value)} placeholder={method === 'Easy' ? 'Auto-generated' : 'At least 8 characters'} />
               {passError && <div className="aws-field-error">{passError}</div>}
             </div>
           </div>
@@ -237,13 +238,13 @@ export function RdsCreate() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
             <div>
               <label className="aws-label">DB instance class</label>
-              <select className="aws-input" value={dbClass} onChange={(e) => setDbClass(e.target.value)}>
+              <select aria-label="DB instance class" className="aws-input" value={dbClass} onChange={(e) => setDbClass(e.target.value)}>
                 {CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
             <div>
               <label className="aws-label">Allocated storage (GiB)</label>
-              <input type="number" min={20} max={65536} className={`aws-input ${storageError ? 'aws-invalid' : ''}`} value={storage} onChange={(e) => setStorage(Number(e.target.value))} />
+              <input aria-label="Allocated storage (GiB)" type="number" min={20} max={65536} className={`aws-input ${storageError ? 'aws-invalid' : ''}`} value={storage} onChange={(e) => setStorage(Number(e.target.value))} />
               {storageError && <div className="aws-field-error">{storageError}</div>}
             </div>
           </div>
@@ -257,7 +258,7 @@ export function RdsCreate() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
             <div>
               <label className="aws-label">VPC security group</label>
-              <select className="aws-input" value={vpcSg} onChange={(e) => setVpcSg(e.target.value)}>
+              <select aria-label="VPC security group" className="aws-input" value={vpcSg} onChange={(e) => setVpcSg(e.target.value)}>
                 {securityGroups.length === 0 && <option value="">(none)</option>}
                 {securityGroups.map((sg) => <option key={sg.id} value={sg.id}>{sg.name} ({sg.id})</option>)}
               </select>
@@ -432,11 +433,11 @@ export function RdsDetail() {
         <Modal title={`Modify ${db.name}`} onClose={() => setModifyOpen(false)}
           footer={<><Button onClick={() => setModifyOpen(false)}>Cancel</Button><Button variant="primary" onClick={submitModify}>Modify DB instance</Button></>}>
           <label className="aws-label">DB instance class</label>
-          <select className="aws-input" value={modClass} onChange={(e) => setModClass(e.target.value)}>
+          <select aria-label="DB instance class" className="aws-input" value={modClass} onChange={(e) => setModClass(e.target.value)}>
             {CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <label className="aws-label" style={{ marginTop: 12 }}>Allocated storage (GiB)</label>
-          <input type="number" min={20} max={65536} className="aws-input" value={modStorage} onChange={(e) => setModStorage(Number(e.target.value))} />
+          <input aria-label="Allocated storage (GiB)" type="number" min={20} max={65536} className="aws-input" value={modStorage} onChange={(e) => setModStorage(Number(e.target.value))} />
           <label style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }}>
             <input type="checkbox" checked={modMultiAz} onChange={(e) => setModMultiAz(e.target.checked)} /> Multi-AZ deployment
           </label>
@@ -459,7 +460,7 @@ export function RdsDetail() {
         <Modal title="Take DB snapshot" onClose={() => setSnapshotOpen(false)}
           footer={<><Button onClick={() => setSnapshotOpen(false)}>Cancel</Button><Button variant="primary" onClick={submitSnapshot}>Take snapshot</Button></>}>
           <label className="aws-label">Snapshot name</label>
-          <input className="aws-input" value={snapName} onChange={(e) => setSnapName(e.target.value)} placeholder={`${db.name}-snapshot`} />
+          <input aria-label="Snapshot name" className="aws-input" value={snapName} onChange={(e) => setSnapName(e.target.value)} placeholder={`${db.name}-snapshot`} />
         </Modal>
       )}
       {deleteOpen && (

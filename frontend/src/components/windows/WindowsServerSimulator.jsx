@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   LayoutDashboard, Users, RefreshCw, Settings2, ArrowLeft,
@@ -12,6 +13,7 @@ import AddRolesWizard from './AddRolesWizard'
 import NewUserWizard from './NewUserWizard'
 import WindowsServer2022 from './os/WindowsServer2022'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 /* ── Scoped, self-contained Windows Server chrome (no shared CSS). Windows
    blue (#0078D4) accents on a light "Server Manager" surface, a dark taskbar,
@@ -231,7 +233,7 @@ function LockScreen({ locked, currentUser, onSignIn, signing }) {
       <form onSubmit={submit} className="flex flex-col items-center">
         <div className="win-lock-field">
           <User size={15} className="opacity-80" />
-          <input
+          <input aria-label="lab_windows"
             className="win-lock-input"
             value={user}
             onChange={(e) => setUser(e.target.value)}
@@ -242,7 +244,7 @@ function LockScreen({ locked, currentUser, onSignIn, signing }) {
         </div>
         <div className="win-lock-field">
           <KeyRound size={15} className="opacity-80" />
-          <input
+          <input aria-label="Password"
             type="password"
             className="win-lock-input"
             value={pass}
@@ -432,7 +434,7 @@ function ActiveDirectory({ state, busy, onAction }) {
               {ouUsers.length === 0 ? (
                 <tr><td colSpan={3} className="text-center text-[#616161] py-5">No objects in this container.</td></tr>
               ) : ouUsers.map(u => (
-                <tr key={u.name} onClick={() => setSelectedUser(u.name)} style={{ cursor: 'pointer', background: u.name === active?.name ? '#f7fbff' : undefined }}>
+                <tr key={u.name} {...pressable(() => setSelectedUser(u.name), { role: null })} style={{ cursor: 'pointer', background: u.name === active?.name ? '#f7fbff' : undefined }}>
                   <td>
                     <div className="font-medium">{u.display}</div>
                     <div className="text-[11px] text-[#616161]">{u.name}</div>
@@ -524,9 +526,10 @@ function AddToGroupDialog({ userName, groups, currentGroups, busy, onCancel, onA
   const memberSet = new Set((currentGroups || []).map(g => g.toLowerCase()))
   const available = groups.filter(g => !memberSet.has(g.name.toLowerCase()))
   const [group, setGroup] = useState(available[0]?.name || '')
+  const dialog = useDialogProps('Member Of', onCancel)
   return (
-    <div className="win-dialog-backdrop" onClick={onCancel}>
-      <div className="win-dialog" onClick={e => e.stopPropagation()}>
+    <div className="win-dialog-backdrop" {...mouseOnly(onCancel)}>
+      <div {...dialog} className="win-dialog" {...mouseOnly(e => e.stopPropagation())}>
         <div className="win-dialog-head">Member Of — {userName}</div>
         <div className="win-dialog-body space-y-3">
           <div>
@@ -545,7 +548,7 @@ function AddToGroupDialog({ userName, groups, currentGroups, busy, onCancel, onA
             {available.length === 0 ? (
               <p className="text-[0.8rem] text-[#616161]">Already a member of every group.</p>
             ) : (
-              <select className="win-select w-full" value={group} onChange={e => setGroup(e.target.value)}>
+              <select aria-label="Add to group" className="win-select w-full" value={group} onChange={e => setGroup(e.target.value)}>
                 {available.map(g => <option key={g.name} value={g.name}>{g.name} — {g.description}</option>)}
               </select>
             )}
@@ -643,7 +646,7 @@ function ServicesConsole({ state, busy, onAction }) {
                   </td>
                   <td>{running ? <Badge kind="ok"><Play size={10} /> Running</Badge> : <Badge kind="bad"><Square size={10} /> Stopped</Badge>}</td>
                   <td>
-                    <select className="win-select capitalize" value={s.startup} disabled={busy}
+                    <select aria-label={`Startup type of ${s.name}`} className="win-select capitalize" value={s.startup} disabled={busy}
                       onChange={e => onAction('set_startup', { service: s.name, startup: e.target.value })}>
                       {STARTUPS.map(st => <option key={st} value={st}>{st === 'automatic-delayed' ? 'Automatic (Delayed)' : st.charAt(0).toUpperCase() + st.slice(1)}</option>)}
                     </select>
@@ -686,7 +689,7 @@ function GroupPolicyEditor({ state, busy, onAction }) {
       <div className="win-sub mb-4 flex items-center justify-between gap-2 flex-wrap">
         <span>{forest}</span>
         <div className="flex gap-2 items-center">
-          <input className="win-input !w-44 !text-xs" placeholder="New GPO name" value={newName}
+          <input aria-label="New GPO name" className="win-input !w-44 !text-xs" placeholder="New GPO name" value={newName}
             onChange={(e) => setNewName(e.target.value)} />
           <button type="button" className="win-light-btn win-primary !text-white" disabled={busy || !newName.trim()}
             onClick={async () => { await onAction('create_gpo', { name: newName.trim() }); setNewName('') }}>
@@ -748,7 +751,7 @@ function GroupPolicyEditor({ state, busy, onAction }) {
                     ))}
                   </div>
                   <div className="flex gap-2">
-                    <input className="win-input flex-1 !text-xs" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)} />
+                    <input aria-label="OU to link" className="win-input flex-1 !text-xs" value={linkTarget} onChange={(e) => setLinkTarget(e.target.value)} />
                     <button type="button" className="win-light-btn !text-xs" disabled={busy}
                       onClick={() => onAction('link_gpo', { gpo: selected.id, ou: linkTarget.trim() || forest })}>Link</button>
                   </div>
@@ -763,7 +766,7 @@ function GroupPolicyEditor({ state, busy, onAction }) {
                           <td>{s.key}</td>
                           <td>
                             {draft.key === s.key ? (
-                              <input className="win-input !text-xs w-full" value={draft.value}
+                              <input aria-label={`Value of ${s.key}`} className="win-input !text-xs w-full" value={draft.value}
                                 onChange={(e) => setDraft({ key: s.key, value: e.target.value })} />
                             ) : (
                               <span className="text-[#0078D4]">{s.value}</span>
@@ -984,8 +987,8 @@ function StoragePanel({ state, busy, onAction }) {
           </table>
           {rawDisk && (
             <div className="p-3 border-t flex flex-wrap gap-2 items-end">
-              <div><label className="text-[11px] text-[#616161]">Letter</label><input className="win-input w-20" value={letter} onChange={(e) => setLetter(e.target.value)} /></div>
-              <div><label className="text-[11px] text-[#616161]">Label</label><input className="win-input" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
+              <div><label className="text-[11px] text-[#616161]">Letter</label><input aria-label="Letter" className="win-input w-20" value={letter} onChange={(e) => setLetter(e.target.value)} /></div>
+              <div><label className="text-[11px] text-[#616161]">Label</label><input aria-label="Label" className="win-input" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
               <button className="win-light-btn win-primary !text-white" disabled={busy}
                 onClick={() => onAction('create_volume', { disk_id: rawDisk.id, letter, label, size_gb: rawDisk.size_gb })}>
                 <Plus size={13} /> New simple volume
@@ -1022,9 +1025,9 @@ function NetworkPanel({ state, busy, onAction }) {
                 <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={form.dhcp} onChange={(e) => setForm((p) => ({ ...p, dhcp: e.target.checked }))} /> Obtain IP automatically (DHCP)</label>
                 {!form.dhcp && (
                   <>
-                    <input className="win-input w-full" placeholder="IPv4" value={form.ipv4} onChange={(e) => setForm((p) => ({ ...p, ipv4: e.target.value }))} />
-                    <input className="win-input w-full" placeholder="Subnet mask" value={form.mask} onChange={(e) => setForm((p) => ({ ...p, mask: e.target.value }))} />
-                    <input className="win-input w-full" placeholder="Gateway" value={form.gw} onChange={(e) => setForm((p) => ({ ...p, gw: e.target.value }))} />
+                    <input aria-label="IPv4" className="win-input w-full" placeholder="IPv4" value={form.ipv4} onChange={(e) => setForm((p) => ({ ...p, ipv4: e.target.value }))} />
+                    <input aria-label="Subnet mask" className="win-input w-full" placeholder="Subnet mask" value={form.mask} onChange={(e) => setForm((p) => ({ ...p, mask: e.target.value }))} />
+                    <input aria-label="Gateway" className="win-input w-full" placeholder="Gateway" value={form.gw} onChange={(e) => setForm((p) => ({ ...p, gw: e.target.value }))} />
                   </>
                 )}
                 <div className="flex gap-2">
@@ -1117,7 +1120,7 @@ function SystemPanel({ state, busy, onAction }) {
             <>
               <div>
                 <label className="text-[11px] text-[#616161] block mb-1">Domain to join</label>
-                <input className="win-input" value={target} spellCheck={false} onChange={e => setTarget(e.target.value)} />
+                <input aria-label="Domain to join" className="win-input" value={target} spellCheck={false} onChange={e => setTarget(e.target.value)} />
               </div>
               <button className="win-light-btn win-primary !text-white" disabled={busy || !target.trim()}
                 onClick={() => onAction('join_domain', { domain: target.trim() })}>

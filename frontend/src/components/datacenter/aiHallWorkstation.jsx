@@ -2,6 +2,7 @@
 import LazyTerminalEditor from '../editor/LazyTerminalEditor'
 import { useEffect, useRef, useState } from 'react'
 import { CaseCard } from './aiHallPanels'
+import { mouseOnly } from '../../utils/a11y'
 
 export function promptFor(host, devices) {
   if (!host || host === 'workstation') return 'tech@workstation:~$'
@@ -78,7 +79,7 @@ function Terminal({ devices, exec, save, session, setSession }) {
     return <Editor file={editor} save={save} onClose={() => setSession((s) => ({ ...s, editor: null }))} />
   }
   return (
-    <div className="aih-term" onClick={() => input.current?.focus()}>
+    <div className="aih-term" {...mouseOnly(() => input.current?.focus())}>
       <pre data-testid="aih-term-output">{lines.join('\n')}</pre>
       <form onSubmit={submit}>
         <span>{promptFor(host, devices)}</span>

@@ -18,7 +18,7 @@ function PeopleCodeEditor({ pc, sessionId, busy, run }) {
           </button>
         </div>
       </div>
-      <textarea
+      <textarea aria-label="PeopleCode"
         className="w-full p-3 text-xs font-mono bg-slate-50 min-h-[140px] border-0 outline-none resize-y"
         value={body}
         onChange={(e) => setBody(e.target.value)}
@@ -42,7 +42,7 @@ function DirectorySearch({ v2 }) {
     <div className="space-y-4">
       <div className="flex justify-between items-center flex-wrap gap-2">
         <h2 className="text-sm font-semibold text-slate-700">Company Directory</h2>
-        <input
+        <input aria-label="Search name, dept, email"
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}

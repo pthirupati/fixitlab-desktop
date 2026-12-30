@@ -128,12 +128,12 @@ export default function MonitoringLoginGate({
           <form onSubmit={submit} className="space-y-4">
             <div>
               <label className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Email or username</label>
-              <input value={user} onChange={e => setUser(e.target.value)} className="mon-input w-full"
+              <input aria-label="Email or username" value={user} onChange={e => setUser(e.target.value)} className="mon-input w-full"
                      autoComplete="username" placeholder={cfg.user} />
             </div>
             <div>
               <label className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Password</label>
-              <input type="password" value={pass} onChange={e => setPass(e.target.value)} className="mon-input w-full"
+              <input aria-label="Password" type="password" value={pass} onChange={e => setPass(e.target.value)} className="mon-input w-full"
                      autoComplete="current-password" />
             </div>
             {error && <p className="text-xs text-[#f08080] bg-[rgba(217,83,79,.12)] border border-[rgba(217,83,79,.3)] rounded px-3 py-2">{error}</p>}

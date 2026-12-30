@@ -21,6 +21,7 @@ import CloudResourceDetail, { collectionOf } from '../sim/shared/CloudResourceDe
 import '../../styles/sim-products.css'
 import './azure.css'
 import MachineNetworkActions from '../sim/MachineNetworkActions'
+import { mouseOnly } from '../../utils/a11y'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -338,13 +339,13 @@ export default function AzureConsole({
               <p className="text-sm text-slate-600">Sign in to the FixItLab Enterprise Subscription.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Email, phone, or Skype</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Email, phone, or Skype" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={AZ_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
               {loginError && (
@@ -439,7 +440,7 @@ export default function AzureConsole({
                 Disassociate
               </button>
             ) : (
-              <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+              <span className="inline-flex items-center gap-1" {...mouseOnly((e) => e.stopPropagation())}>
                 <select aria-label={`Virtual machine for ${r.name}`} className="border border-slate-300 rounded px-1 py-0.5 text-xs" defaultValue={vms[0]?.name || ''} id={`pip-vm-${r.name}`}>
                   {vms.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
                 </select>

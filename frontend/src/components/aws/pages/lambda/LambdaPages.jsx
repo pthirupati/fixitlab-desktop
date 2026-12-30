@@ -7,6 +7,7 @@ import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy
 import MetricChart from '../../ui/MetricChart'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig } from '../generic/serviceConfigs'
+import { pressable } from '../../../../utils/a11y'
 
 const SERVICE = 'lambda'
 const RESOURCE = 'functions'
@@ -49,7 +50,7 @@ export function LambdaList() {
   const [deleteTarget, setDeleteTarget] = useState(null)
 
   const columns = [
-    { key: 'name', label: 'Function name', render: (r) => <a onClick={() => navigate(`${BASE}/lambda/functions/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: 'Function name', render: (r) => <a {...pressable(() => navigate(`${BASE}/lambda/functions/${r.id}`))}>{r.name}</a> },
     { key: 'status', label: 'State', render: (r) => <Badge state={lambdaBadge(r.status)}>{r.status}</Badge> },
     { key: 'runtime', label: 'Runtime' },
     { key: 'memory', label: 'Memory', render: (r) => `${r.memory} MB` },
@@ -136,7 +137,7 @@ export function LambdaCreate() {
           <SectionLabel>Author from scratch</SectionLabel>
           <div className="aws-hint" style={{ marginTop: 6 }}>Start with a simple Hello World example seeded for your selected runtime.</div>
           <label className="aws-label" style={{ marginTop: 12 }}>Function name</label>
-          <input className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-function" style={{ maxWidth: 420 }} />
+          <input aria-label="Function name" className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-function" style={{ maxWidth: 420 }} />
           {nameError && <div className="aws-field-error">{nameError}</div>}
         </div>
         <div className="aws-card" style={{ marginBottom: 12 }}>
@@ -144,7 +145,7 @@ export function LambdaCreate() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
             <div>
               <label className="aws-label">Runtime</label>
-              <select className="aws-input" value={runtime} onChange={(e) => setRuntime(e.target.value)}>
+              <select aria-label="Runtime" className="aws-input" value={runtime} onChange={(e) => setRuntime(e.target.value)}>
                 {RUNTIMES.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
@@ -163,7 +164,7 @@ export function LambdaCreate() {
         <div className="aws-card" style={{ marginBottom: 16 }}>
           <SectionLabel>Permissions</SectionLabel>
           <label className="aws-label" style={{ marginTop: 10 }}>Execution role</label>
-          <select className="aws-input" value={execRole} onChange={(e) => setExecRole(e.target.value)} style={{ maxWidth: 420 }}>
+          <select aria-label="Execution role" className="aws-input" value={execRole} onChange={(e) => setExecRole(e.target.value)} style={{ maxWidth: 420 }}>
             {roles.length === 0 && <option value="">(no IAM roles)</option>}
             {roles.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
           </select>
@@ -270,7 +271,7 @@ export function LambdaDetail() {
                 <SectionLabel>Code source</SectionLabel>
                 <Button icon={Save} variant="primary" onClick={() => { setLambdaCode(fn.id, codeDraft); updateGenericResource(SERVICE, RESOURCE, fn.id, { lastModified: new Date().toISOString() }); pushFlash('success', 'Function code deployed') }}>Deploy</Button>
               </div>
-              <textarea className="aws-input aws-mono" value={codeDraft} onChange={(e) => setCodeDraft(e.target.value)} spellCheck={false} style={{ minHeight: 360, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
+              <textarea aria-label="Function code" className="aws-input aws-mono" value={codeDraft} onChange={(e) => setCodeDraft(e.target.value)} spellCheck={false} style={{ minHeight: 360, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
             </div>
           )}
           {tab === 'test' && (
@@ -280,7 +281,7 @@ export function LambdaDetail() {
                   <SectionLabel>Event JSON</SectionLabel>
                   <Button icon={Play} variant="primary" onClick={invoke} data-testid="aws-lambda-test">Test</Button>
                 </div>
-                <textarea className={`aws-input aws-mono ${payloadError ? 'aws-invalid' : ''}`} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} style={{ minHeight: 160, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
+                <textarea aria-label="Test event payload" className={`aws-input aws-mono ${payloadError ? 'aws-invalid' : ''}`} value={payload} onChange={(e) => setPayload(e.target.value)} spellCheck={false} style={{ minHeight: 160, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
                 {payloadError && <div className="aws-field-error">{payloadError}</div>}
               </div>
               {result && (
@@ -328,11 +329,11 @@ export function LambdaDetail() {
                   <SectionLabel>General configuration and execution role</SectionLabel>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 10 }}>
                     <div><label className="aws-label">Memory (MB, 128 to 10240)</label>
-                      <input type="number" className="aws-input" value={cfgDraft.memory} onChange={(e) => setCfgDraft({ ...cfgDraft, memory: e.target.value })} data-testid="aws-lambda-memory" /></div>
+                      <input aria-label="Memory (MB, 128 to 10240)" type="number" className="aws-input" value={cfgDraft.memory} onChange={(e) => setCfgDraft({ ...cfgDraft, memory: e.target.value })} data-testid="aws-lambda-memory" /></div>
                     <div><label className="aws-label">Timeout (seconds, 1 to 900)</label>
-                      <input type="number" className="aws-input" value={cfgDraft.timeout} onChange={(e) => setCfgDraft({ ...cfgDraft, timeout: e.target.value })} data-testid="aws-lambda-cfg-timeout" /></div>
+                      <input aria-label="Timeout (seconds, 1 to 900)" type="number" className="aws-input" value={cfgDraft.timeout} onChange={(e) => setCfgDraft({ ...cfgDraft, timeout: e.target.value })} data-testid="aws-lambda-cfg-timeout" /></div>
                     <div><label className="aws-label">Execution role</label>
-                      <select className="aws-select" value={cfgDraft.role} onChange={(e) => setCfgDraft({ ...cfgDraft, role: e.target.value })} data-testid="aws-lambda-role">
+                      <select aria-label="Execution role" className="aws-select" value={cfgDraft.role} onChange={(e) => setCfgDraft({ ...cfgDraft, role: e.target.value })} data-testid="aws-lambda-role">
                         {roles.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
                       </select></div>
                   </div>
@@ -349,21 +350,21 @@ export function LambdaDetail() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 10 }}>
                   <div>
                     <label className="aws-label">Runtime</label>
-                    <select className="aws-input" value={fn.runtime} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { runtime: e.target.value, lastModified: new Date().toISOString() })}>
+                    <select aria-label="Runtime" className="aws-input" value={fn.runtime} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { runtime: e.target.value, lastModified: new Date().toISOString() })}>
                       {RUNTIMES.map((r) => <option key={r} value={r}>{r}</option>)}
                     </select>
                   </div>
                   <div>
                     <label className="aws-label">Handler</label>
-                    <input className="aws-input" value={fn.handler || ''} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { handler: e.target.value })} />
+                    <input aria-label="Handler" className="aws-input" value={fn.handler || ''} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { handler: e.target.value })} />
                   </div>
                   <div>
                     <label className="aws-label">Memory (MB)</label>
-                    <input type="number" min={128} max={10240} className="aws-input" value={fn.memory} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { memory: Math.max(128, Math.min(10240, Number(e.target.value))) })} />
+                    <input aria-label="Memory (MB)" type="number" min={128} max={10240} className="aws-input" value={fn.memory} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { memory: Math.max(128, Math.min(10240, Number(e.target.value))) })} />
                   </div>
                   <div>
                     <label className="aws-label">Timeout (sec)</label>
-                    <input type="number" min={1} max={900} className="aws-input" value={fn.timeout} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { timeout: Math.max(1, Math.min(900, Number(e.target.value))) })} />
+                    <input aria-label="Timeout (sec)" type="number" min={1} max={900} className="aws-input" value={fn.timeout} onChange={(e) => updateGenericResource(SERVICE, RESOURCE, fn.id, { timeout: Math.max(1, Math.min(900, Number(e.target.value))) })} />
                   </div>
                 </div>
               </div>
@@ -382,8 +383,8 @@ export function LambdaDetail() {
                   emptyTitle="No environment variables"
                 />
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'flex-end' }}>
-                  <div><label className="aws-label">Key</label><input className="aws-input" value={envKey} onChange={(e) => setEnvKey(e.target.value)} /></div>
-                  <div><label className="aws-label">Value</label><input className="aws-input" value={envVal} onChange={(e) => setEnvVal(e.target.value)} /></div>
+                  <div><label className="aws-label">Key</label><input aria-label="Key" className="aws-input" value={envKey} onChange={(e) => setEnvKey(e.target.value)} /></div>
+                  <div><label className="aws-label">Value</label><input aria-label="Value" className="aws-input" value={envVal} onChange={(e) => setEnvVal(e.target.value)} /></div>
                   <Button icon={Plus} disabled={!envKey} onClick={() => { setLambdaEnv(fn.id, { ...env, [envKey]: envVal }); setEnvKey(''); setEnvVal(''); pushFlash('success', 'Environment variable saved') }}>Add</Button>
                 </div>
               </div>

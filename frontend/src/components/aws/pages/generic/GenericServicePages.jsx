@@ -9,6 +9,7 @@ import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig, SERVICE_CONFIGS } from './serviceConfigs'
 import { GENERIC_COMMANDS } from '../../terminal/awscli'
 import RecordSets from './RecordSets'
+import { pressable } from '../../../../utils/a11y'
 
 function statusToBadge(status) {
   const s = String(status || '').toLowerCase()
@@ -56,7 +57,7 @@ function FieldControl({ field, value, onChange }) {
   const input = field.input || 'text'
   if (input === 'select') {
     return (
-      <select className="aws-select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={field.label || field.name} className="aws-select" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
         {(field.options || []).map((opt) => {
           const val = typeof opt === 'object' ? opt.value : opt
           const label = typeof opt === 'object' ? opt.label : opt
@@ -67,7 +68,7 @@ function FieldControl({ field, value, onChange }) {
   }
   if (input === 'number') {
     return (
-      <input
+      <input aria-label={field.label || field.name}
         className="aws-input"
         type="number"
         value={value ?? ''}
@@ -117,7 +118,7 @@ function FieldControl({ field, value, onChange }) {
       </div>
     )
   }
-  return <input className="aws-input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+  return <input aria-label={field.label || field.name} className="aws-input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
 }
 
 // Multi-step-feeling create wizard: the name/identifier lives in its own card,
@@ -149,7 +150,7 @@ function CreateResourceModal({ cfg, resource, region, name, setName, draft, setD
       <div className="aws-card" style={{ marginBottom: 12 }}>
         <SectionLabel>Basic configuration</SectionLabel>
         <label className="aws-label" style={{ marginTop: 10 }}>{cfg.idLabel || 'Name'}</label>
-        <input className={`aws-input ${validationError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder={`my-${resource.replace(/s$/, '')}`} autoFocus />
+        <input aria-label={`my-${resource.replace(/s$/, '')}`} className={`aws-input ${validationError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder={`my-${resource.replace(/s$/, '')}`} autoFocus />
         {validationError && <div className="aws-field-error">{validationError}</div>}
         <div className="aws-hint">The resource will be created in {region} and persisted locally.</div>
       </div>
@@ -251,7 +252,7 @@ export function GenericServiceHome() {
           <SectionLabel>{cfg.title} resources · {region}</SectionLabel>
           <div className="aws-summary-grid" style={{ marginTop: 8 }}>
             {cards.map((c) => (
-              <div key={c.resourceKey} className="aws-kv" style={{ cursor: 'pointer' }} onClick={() => navigate(`${BASE}/${service}/${c.resourceKey}`)}>
+              <div key={c.resourceKey} className="aws-kv" style={{ cursor: 'pointer' }} {...pressable(() => navigate(`${BASE}/${service}/${c.resourceKey}`))}>
                 <span className="v" style={{ fontSize: 24, fontWeight: 700, color: 'var(--aws-text-link)' }}>{c.count}</span>
                 <span className="k">{c.cfg.label}</span>
               </div>
@@ -299,7 +300,7 @@ export function GenericResourceList() {
   }
 
   const columns = [
-    { key: 'name', label: cfg.idLabel || 'Name', render: (r) => <a onClick={() => navigate(`${BASE}/${service}/${resource}/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: cfg.idLabel || 'Name', render: (r) => <a {...pressable(() => navigate(`${BASE}/${service}/${resource}/${r.id}`))}>{r.name}</a> },
     { key: 'id', label: 'Resource ID', render: (r) => <IDCopy value={r.id} /> },
     ...cfg.fields.filter((f) => f.key !== 'name').map((f) => ({ key: f.key, label: f.label, render: (r) => fieldValue(r, f) })),
     { key: 'arn', label: 'ARN', sortable: false, render: (r) => <IDCopy value={resourceArn(service, resource, r, region, cfg)} /> },
@@ -354,7 +355,7 @@ export function GenericResourceList() {
           )}
         />
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          <input className="aws-input" style={{ maxWidth: 420 }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Search ${cfg.label.toLowerCase()}`} />
+          <input aria-label={`Search ${cfg.label.toLowerCase()}`} className="aws-input" style={{ maxWidth: 420 }} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={`Search ${cfg.label.toLowerCase()}`} />
           <Button onClick={() => setFilter('')}>Clear filters</Button>
         </div>
         <DataTable

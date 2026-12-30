@@ -410,7 +410,7 @@ export default function DataDashboardSimulator({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <label className="ds-label"><Layers size={11} className="inline mr-1" />Dimension (group by)</label>
-              <select
+              <select aria-label="Dimension (group by)"
                 className="ds-select"
                 value={dashboard.dimension || ''}
                 disabled={busy}
@@ -422,7 +422,7 @@ export default function DataDashboardSimulator({
             </div>
             <div>
               <label className="ds-label"><Sigma size={11} className="inline mr-1" />Measure (numeric)</label>
-              <select
+              <select aria-label="Measure (numeric)"
                 className="ds-select"
                 value={dashboard.measure || ''}
                 disabled={busy || dashboard.aggregation === 'count'}
@@ -458,7 +458,7 @@ export default function DataDashboardSimulator({
             <div>
               <label className="ds-label"><Filter size={11} className="inline mr-1" />Filter (optional)</label>
               <div className="flex flex-wrap gap-2 items-center">
-                <select
+                <select aria-label="Filter (optional)"
                   className="ds-select !w-auto min-w-[120px]"
                   value={filterCol}
                   disabled={busy}
@@ -474,7 +474,7 @@ export default function DataDashboardSimulator({
                 {filterCol && (
                   <>
                     <span className="ds-mono text-sm" style={{ color: 'var(--ds-muted)' }}>=</span>
-                    <select
+                    <select aria-label="Filter value"
                       className="ds-select !w-auto min-w-[120px]"
                       value={dashboard.filter?.value ?? ''}
                       disabled={busy}
@@ -645,7 +645,7 @@ export default function DataDashboardSimulator({
         {tab === 'sql' && (
           <div className="ds-card p-4 space-y-3">
             <label className="ds-label">SQL against Lab Environment dataset</label>
-            <textarea className="ds-select !h-28 font-mono text-xs" value={sqlText} onChange={(e) => setSqlText(e.target.value)} />
+            <textarea aria-label="SQL against Lab Environment dataset" className="ds-select !h-28 font-mono text-xs" value={sqlText} onChange={(e) => setSqlText(e.target.value)} />
             <button type="button" className="ds-btn" disabled={busy}
               onClick={async () => {
                 setBusy(true)
@@ -676,7 +676,7 @@ export default function DataDashboardSimulator({
             <div className="flex flex-wrap gap-2 items-end">
               <div>
                 <label className="ds-label">Column</label>
-                <select className="ds-select" value={cleanCol} onChange={(e) => setCleanCol(e.target.value)}>
+                <select aria-label="Column" className="ds-select" value={cleanCol} onChange={(e) => setCleanCol(e.target.value)}>
                   <option value="">— pick —</option>
                   {columns.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>

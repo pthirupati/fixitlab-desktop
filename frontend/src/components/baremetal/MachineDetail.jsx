@@ -311,7 +311,7 @@ export default function MachineDetail({
               Layout: {m.storage_layout || layout || 'flat'}
             </span>
             <div className="maas-toolbar-spacer" />
-            <select className="maas-select" value={layout} onChange={(e) => setLayout(e.target.value)}>
+            <select aria-label="Storage layout" className="maas-select" value={layout} onChange={(e) => setLayout(e.target.value)}>
               {LAYOUTS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
             <button

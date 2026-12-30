@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { capLines } from '../../utils/capLines'
+import { mouseOnly } from '../../utils/a11y'
 
 const ANSI = /\x1b\[[0-9;]*[mJ]/g
 
@@ -58,7 +59,7 @@ export default function LabShell({ run, prompt = '$', intro = '', testPrefix = '
   }
 
   return (
-    <div className="h-full overflow-auto bg-[#0d1117] p-2 font-mono text-[12px] leading-5 text-slate-200" data-testid={`${testPrefix}-shell`} onClick={() => inputRef.current?.focus()}>
+    <div className="h-full overflow-auto bg-[#0d1117] p-2 font-mono text-[12px] leading-5 text-slate-200" data-testid={`${testPrefix}-shell`} {...mouseOnly(() => inputRef.current?.focus())}>
       <div role="log" aria-live="polite" data-testid={`${testPrefix}-shell-output`}>
         {lines.map((l, i) => (
           <div key={i} className={`whitespace-pre-wrap break-words ${l.kind === 'cmd' ? 'font-semibold text-white' : l.kind === 'err' ? 'text-red-400' : l.kind === 'info' ? 'text-slate-400' : ''}`}>

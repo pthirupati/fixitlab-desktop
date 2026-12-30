@@ -7,6 +7,7 @@ import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy
 import MetricChart from '../../ui/MetricChart'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig } from '../generic/serviceConfigs'
+import { pressable } from '../../../../utils/a11y'
 
 const SERVICE = 'dynamodb'
 const RESOURCE = 'tables'
@@ -39,7 +40,7 @@ export function DynamoDbList() {
   const [deleteTarget, setDeleteTarget] = useState(null)
 
   const columns = [
-    { key: 'name', label: 'Table name', render: (r) => <a onClick={() => navigate(`${BASE}/dynamodb/tables/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: 'Table name', render: (r) => <a {...pressable(() => navigate(`${BASE}/dynamodb/tables/${r.id}`))}>{r.name}</a> },
     { key: 'status', label: 'Status', render: (r) => <Badge state={ddbBadge(r.status)}>{r.status}</Badge> },
     { key: 'partitionKey', label: 'Partition key' },
     { key: 'sortKey', label: 'Sort key', render: (r) => r.sortKey || '—' },
@@ -135,16 +136,16 @@ export function DynamoDbCreate() {
         <div className="aws-card" style={{ marginBottom: 12 }}>
           <SectionLabel>Table details</SectionLabel>
           <label className="aws-label" style={{ marginTop: 10 }}>Table name</label>
-          <input className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Orders" style={{ maxWidth: 420 }} />
+          <input aria-label="Table name" className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Orders" style={{ maxWidth: 420 }} />
           {nameError && <div className="aws-field-error">{nameError}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12, marginTop: 12 }}>
             <div>
               <label className="aws-label">Partition key</label>
-              <input className={`aws-input ${pkError && name ? 'aws-invalid' : ''}`} value={pkName} onChange={(e) => setPkName(e.target.value)} placeholder="pk" />
+              <input aria-label="Partition key" className={`aws-input ${pkError && name ? 'aws-invalid' : ''}`} value={pkName} onChange={(e) => setPkName(e.target.value)} placeholder="pk" />
             </div>
             <div>
               <label className="aws-label">Type</label>
-              <select className="aws-input" value={pkType} onChange={(e) => setPkType(e.target.value)}>
+              <select aria-label="Type" className="aws-input" value={pkType} onChange={(e) => setPkType(e.target.value)}>
                 {KEY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
@@ -156,11 +157,11 @@ export function DynamoDbCreate() {
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12, marginTop: 8 }}>
               <div>
                 <label className="aws-label">Sort key</label>
-                <input className="aws-input" value={skName} onChange={(e) => setSkName(e.target.value)} placeholder="sk" />
+                <input aria-label="Sort key" className="aws-input" value={skName} onChange={(e) => setSkName(e.target.value)} placeholder="sk" />
               </div>
               <div>
                 <label className="aws-label">Type</label>
-                <select className="aws-input" value={skType} onChange={(e) => setSkType(e.target.value)}>
+                <select aria-label="Type" className="aws-input" value={skType} onChange={(e) => setSkType(e.target.value)}>
                   {KEY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
@@ -184,11 +185,11 @@ export function DynamoDbCreate() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
               <div>
                 <label className="aws-label">Read capacity units (RCU)</label>
-                <input type="number" min={1} className="aws-input" value={rcu} onChange={(e) => setRcu(Number(e.target.value))} />
+                <input aria-label="Read capacity units (RCU)" type="number" min={1} className="aws-input" value={rcu} onChange={(e) => setRcu(Number(e.target.value))} />
               </div>
               <div>
                 <label className="aws-label">Write capacity units (WCU)</label>
-                <input type="number" min={1} className="aws-input" value={wcu} onChange={(e) => setWcu(Number(e.target.value))} />
+                <input aria-label="Write capacity units (WCU)" type="number" min={1} className="aws-input" value={wcu} onChange={(e) => setWcu(Number(e.target.value))} />
               </div>
             </div>
           )}
@@ -299,7 +300,7 @@ export function DynamoDbDetail() {
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                   <div>
                     <label className="aws-label">Operation</label>
-                    <select className="aws-input" value={mode} onChange={(e) => { setMode(e.target.value); setRows(null) }} style={{ width: 140 }}>
+                    <select aria-label="Operation" className="aws-input" value={mode} onChange={(e) => { setMode(e.target.value); setRows(null) }} style={{ width: 140 }}>
                       <option>Scan</option>
                       <option>Query</option>
                     </select>
@@ -307,7 +308,7 @@ export function DynamoDbDetail() {
                   {mode === 'Query' && (
                     <div>
                       <label className="aws-label">{pkField} =</label>
-                      <input className="aws-input" value={queryPk} onChange={(e) => setQueryPk(e.target.value)} placeholder={`e.g. ORDER#1001`} />
+                      <input aria-label={`e.g. ORDER#1001`} className="aws-input" value={queryPk} onChange={(e) => setQueryPk(e.target.value)} placeholder={`e.g. ORDER#1001`} />
                     </div>
                   )}
                   <Button icon={Search} variant="primary" onClick={runQuery}>Run</Button>
@@ -343,7 +344,7 @@ export function DynamoDbDetail() {
         <Modal title="Create item" width={640} onClose={() => setCreateItemOpen(false)}
           footer={<><Button onClick={() => setCreateItemOpen(false)}>Cancel</Button><Button variant="primary" onClick={submitItem}>Create item</Button></>}>
           <div className="aws-hint" style={{ marginBottom: 8 }}>Edit the attributes as JSON. The partition key <span className="aws-mono">{pkField}</span>{skField ? <> and sort key <span className="aws-mono">{skField}</span></> : null} are required.</div>
-          <textarea className={`aws-input aws-mono ${itemError ? 'aws-invalid' : ''}`} value={itemJson} onChange={(e) => setItemJson(e.target.value)} spellCheck={false} style={{ minHeight: 220, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
+          <textarea aria-label="Item JSON" className={`aws-input aws-mono ${itemError ? 'aws-invalid' : ''}`} value={itemJson} onChange={(e) => setItemJson(e.target.value)} spellCheck={false} style={{ minHeight: 220, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
           {itemError && <div className="aws-field-error">{itemError}</div>}
         </Modal>
       )}

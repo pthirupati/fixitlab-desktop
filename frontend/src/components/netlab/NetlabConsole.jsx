@@ -6,6 +6,7 @@ import LabChromeBar from '../lab/LabChromeBar'
 import { simPanelRoot } from '../../utils/simLayout'
 import { useSimSession } from '../sim/shared'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
+import { mouseOnly } from '../../utils/a11y'
 
 const ACCENT = '#14b8a6'
 
@@ -342,7 +343,7 @@ export default function NetlabConsole({
             ))}
           </div>
           <div className="flex-1 min-h-[180px] flex flex-col bg-[#0d1117] border-t border-slate-600 mx-3 mb-3 rounded-b border border-slate-700 overflow-hidden"
-            onClick={() => inputRef.current?.focus()}>
+            {...mouseOnly(() => inputRef.current?.focus())}>
             {dev && (
               <div className="px-3 py-1 text-[11px] text-slate-400 bg-[#161b22] border-b border-slate-700 flex flex-wrap gap-x-4" data-testid="netlab-device-info">
                 <span className="font-semibold text-slate-200">{dev.name}</span>

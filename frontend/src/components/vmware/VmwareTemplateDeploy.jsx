@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useState } from 'react'
 
 /* Template deployment dialog (placement, guest customization, power on) and the per-disk Grow control of Edit Settings. */
@@ -45,9 +46,10 @@ export function DeployFromTemplateModal({ templates, hosts, datastores = [], net
     } finally { setActing(false) }
   }
 
+  const dialog = useDialogProps('Deploy VM from Template', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[420px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[420px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>Deploy VM from Template</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>
@@ -55,17 +57,17 @@ export function DeployFromTemplateModal({ templates, hosts, datastores = [], net
         <div className="vm-modal-body space-y-3">
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Template</label>
-            <select value={templateName} onChange={e => setTemplateName(e.target.value)} className="vm-input !pl-3">
+            <select aria-label="Template" value={templateName} onChange={e => setTemplateName(e.target.value)} className="vm-input !pl-3">
               {templates.map(t => <option key={t.id} value={t.name}>{t.name} ({t.guest_os_version || t.guest_os})</option>)}
             </select>
           </div>
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">New VM name</label>
-            <input value={vmName} onChange={e => setVmName(e.target.value)} placeholder="virtual machine name" className="vm-input !pl-3" />
+            <input aria-label="New VM name" value={vmName} onChange={e => setVmName(e.target.value)} placeholder="virtual machine name" className="vm-input !pl-3" />
           </div>
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Target host</label>
-            <select value={hostId} onChange={e => setHostId(e.target.value)} className="vm-input !pl-3">
+            <select aria-label="Target host" value={hostId} onChange={e => setHostId(e.target.value)} className="vm-input !pl-3">
               {hosts.filter(h => h.status === 'connected' && !h.maintenance).map(h => (
                 <option key={h.id} value={h.id}>{h.name}</option>
               ))}
@@ -74,14 +76,14 @@ export function DeployFromTemplateModal({ templates, hosts, datastores = [], net
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Datastore</label>
-              <select value={dsId} onChange={e => setDsId(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Datastore" value={dsId} onChange={e => setDsId(e.target.value)} className="vm-input !pl-3">
                 <option value="">Same as the template</option>
                 {datastores.filter(d => d.accessible).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Network</label>
-              <select value={netId} onChange={e => setNetId(e.target.value)} className="vm-input !pl-3">
+              <select aria-label="Network" value={netId} onChange={e => setNetId(e.target.value)} className="vm-input !pl-3">
                 <option value="">Same as the template</option>
                 {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>

@@ -1,7 +1,9 @@
+import { useModalA11y } from './ConfirmModal'
 import { useState, useCallback } from 'react'
 import { Monitor, Smartphone, X } from 'lucide-react'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { IS_DESKTOP } from '../desktop/env'
+import { mouseOnly } from '../utils/a11y'
 
 // Audit Z6-9. Mobile responsiveness is implemented — `useIsMobile()` is threaded
 // through eleven sites in LabRunner — but nothing warned before starting. So a phone
@@ -53,18 +55,21 @@ export function useSmallScreenLabGate() {
 }
 
 export default function SmallScreenLabGate({ open, onCancel, onProceed }) {
+  const dialogRef = useModalA11y(open, onCancel)
   if (!open) return null
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in"
-      onClick={onCancel}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="small-screen-lab-title"
+      {...mouseOnly(onCancel)}
     >
       <div
-        className="glass-card p-6 max-w-md w-full relative"
-        onClick={(e) => e.stopPropagation()}
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="small-screen-lab-title"
+        className="glass-card p-6 max-w-md w-full relative outline-none"
+        {...mouseOnly((e) => e.stopPropagation())}
       >
         <button
           onClick={onCancel}

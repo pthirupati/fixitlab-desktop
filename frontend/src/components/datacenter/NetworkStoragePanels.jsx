@@ -19,7 +19,7 @@ export function SwitchCliPanel({ network, busy, onCli, onFixProtocol }) {
     <div className="dc-net-phase3">
       <div className="dc-twin-toolbar">
         <span className="dc-twin-title"><Terminal size={13} /> Switch CLI</span>
-        <select className="dc-input" value={sw?.id || switchId} onChange={(e) => setSwitchId(e.target.value)}>
+        <select aria-label="Switch CLI" className="dc-input" value={sw?.id || switchId} onChange={(e) => setSwitchId(e.target.value)}>
           {switches.map((s) => (
             <option key={s.id} value={s.id}>{s.hostname} · {s.vendor} {s.os}</option>
           ))}
@@ -29,7 +29,7 @@ export function SwitchCliPanel({ network, busy, onCli, onFixProtocol }) {
         <div className="dc-muted">{sw.model} · mgmt {sw.mgmt_ip} · BGP AS {sw.protocols?.bgp?.asn}</div>
       )}
       <div className="dc-cli-row">
-        <input className="dc-input dc-cli-input" value={cmd}
+        <input aria-label="show interfaces | help" className="dc-input dc-cli-input" value={cmd}
           onChange={(e) => setCmd(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') run() }}
           placeholder="show interfaces | help" />
@@ -108,7 +108,7 @@ export function NetToolsPanel({ tools, busy, onPing, onTrace, onIperf }) {
       <div className="dc-twin-title"><Router size={13} /> Traffic tools</div>
       <div className="dc-muted mb-1">Simulated: no packet is sent. Port traffic figures and iperf speeds are illustrative, not measured.</div>
       <div className="dc-cli-row">
-        <input className="dc-input dc-cli-input" value={host} onChange={(e) => setHost(e.target.value)} />
+        <input aria-label="Host" className="dc-input dc-cli-input" value={host} onChange={(e) => setHost(e.target.value)} />
         <button type="button" disabled={busy} className="dc-btn-outline dc-btn-xs"
           onClick={() => run(() => onPing?.(host))}>ping</button>
         <button type="button" disabled={busy} className="dc-btn-outline dc-btn-xs"

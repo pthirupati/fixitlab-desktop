@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { X } from '../ui/eagerIcons'
+import { mouseOnly } from '../utils/a11y'
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
@@ -8,6 +9,8 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 // scrolling, otherwise the first to unmount frees the page while a dialog is
 // still up.
 let scrollLockCount = 0
+// Open dialogs, oldest first: only the last one answers Escape and Tab.
+const openDialogs = []
 
 function lockBodyScroll() {
   if (scrollLockCount === 0) document.body.style.overflow = 'hidden'
@@ -53,14 +56,22 @@ export function useModalA11y(open, onClose) {
       : document.activeElement
     // Prefer the first real control so keyboard users land on something
     // actionable; fall back to the panel itself when the dialog is text-only.
-    const initial = dialog?.querySelector(FOCUSABLE)
-    if (initial) initial.focus()
-    else if (dialog) dialog.focus()
+    // A field with autoFocus has already taken focus: leave it there.
+    if (!dialog?.contains(document.activeElement)) {
+      const initial = dialog && [...dialog.querySelectorAll(FOCUSABLE)].find((el) => !el.disabled)
+      if (initial) initial.focus()
+      else dialog?.focus()
+    }
+    const token = {}
+    openDialogs.push(token)
 
     const handleKey = (e) => {
+      // A terminal or editor inside the dialog that used the key keeps it.
+      if (e.defaultPrevented || openDialogs[openDialogs.length - 1] !== token) return
       if (e.key === 'Escape') {
         // Only the top-most dialog reacts, so Escape does not collapse a whole
         // stack at once.
+        e.preventDefault()
         e.stopPropagation()
         onCloseRef.current?.()
         return
@@ -95,6 +106,7 @@ export function useModalA11y(open, onClose) {
 
     return () => {
       document.removeEventListener('keydown', handleKey)
+      openDialogs.splice(openDialogs.indexOf(token), 1)
       releaseScroll()
       previousFocus.current?.focus?.()
     }
@@ -121,7 +133,7 @@ export default function ConfirmModal({ open, onClose, title, maxWidth = 'max-w-m
   return (
     <div
       className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+      {...mouseOnly((e) => { if (e.target === e.currentTarget) onClose() })}
       role="dialog"
       aria-modal="true"
       aria-label={title}

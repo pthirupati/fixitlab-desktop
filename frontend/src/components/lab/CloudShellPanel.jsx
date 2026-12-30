@@ -301,7 +301,7 @@ export default function CloudShellPanel({
       </div>
       <form onSubmit={runLine} style={{ display: 'flex', gap: 8, padding: '6px 10px', borderTop: '1px solid #222' }}>
         <span style={{ color: accent, whiteSpace: 'nowrap' }}>{prompt}</span>
-        <input
+        <input aria-label="Type a command — help for list"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}

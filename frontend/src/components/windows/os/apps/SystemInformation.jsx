@@ -2,6 +2,7 @@ import { MenuBar } from '../ui'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { useOS } from '../store'
+import { pressable } from '../../../../utils/a11y'
 
 export default function SystemInformation() {
   const os = useOS()
@@ -24,11 +25,11 @@ export default function SystemInformation() {
         <div className="winos-tree" style={{ width: 230 }}>
           {tree.map((n) => (
             <div key={n.id}>
-              <div className={`winos-tree-row ${sel === n.id ? 'sel' : ''}`} onClick={() => { setSel(n.id); if (n.kids) setExpand((x) => ({ ...x, [n.id]: !x[n.id] })) }}>
+              <div className={`winos-tree-row ${sel === n.id ? 'sel' : ''}`} {...pressable(() => { setSel(n.id); if (n.kids) setExpand((x) => ({ ...x, [n.id]: !x[n.id] })) })}>
                 {n.kids ? <ChevronRight size={12} style={{ transform: expand[n.id] ? 'rotate(90deg)' : '' }} /> : <span style={{ width: 12, display: 'inline-block' }} />}{n.id}
               </div>
               {n.kids && expand[n.id] && n.kids.map((k) => (
-                <div key={k} className={`winos-tree-row ${sel === k ? 'sel' : ''}`} style={{ paddingLeft: 36 }} onClick={() => setSel(k)}>{k}</div>
+                <div key={k} className={`winos-tree-row ${sel === k ? 'sel' : ''}`} style={{ paddingLeft: 36 }} {...pressable(() => setSel(k))}>{k}</div>
               ))}
             </div>
           ))}

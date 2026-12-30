@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react'
 import { Minus, Square, X, Copy } from 'lucide-react'
 import { useOS } from './store'
+import { mouseOnly } from '../../../utils/a11y'
 
 const SNAP_THRESHOLD = 8
 
@@ -82,7 +83,7 @@ export default function WindowFrame({ win, icon, children }) {
           <div className="winos-rz sw" onMouseDown={startResize('sw')} />
         </>
       )}
-      <div className="winos-titlebar" onMouseDown={startDrag} onDoubleClick={() => toggleMaximize(win.id)}>
+      <div className="winos-titlebar" onMouseDown={startDrag} {...mouseOnly(undefined, () => toggleMaximize(win.id))}>
         <div className="winos-title"><span className="twin-icon">{icon}</span>{win.title}</div>
         <div className="winos-caption">
           <button type="button" className="winos-cap-btn" onClick={(e) => { e.stopPropagation(); minimizeWindow(win.id) }} title="Minimize" aria-label="Minimize"><Minus size={15} /></button>

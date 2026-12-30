@@ -1,3 +1,4 @@
+import { pressable } from '../../../../utils/a11y'
 import { useState } from 'react'
 import { useOS } from '../store'
 import { useCtxMenu, Dialog } from '../ui'
@@ -58,7 +59,7 @@ export default function DiskManagement() {
               const free = dr ? dr.totalGB - dr.usedGB : v.sizeGB
               const pct = dr ? Math.round((free / dr.totalGB) * 100) : 100
               return (
-                <tr key={v.letter} onContextMenu={volCtx(v)}>
+                <tr key={v.letter} {...pressable(undefined, { menu: true, role: null })} onContextMenu={volCtx(v)}>
                   <td>■ {v.label ? `${v.label} (${v.letter}:)` : `(${v.letter}:)`}</td>
                   <td>Simple</td><td>Basic</td><td>{v.fs}</td><td>{v.status}</td>
                   <td>{v.sizeGB} GB</td><td>{free.toFixed(0)} GB</td><td>{pct} %</td>
@@ -72,17 +73,17 @@ export default function DiskManagement() {
       <div style={{ flex: 1, overflow: 'auto', padding: 12, background: '#f7f7f7' }}>
         {os.disks.map((d) => (
           <div key={d.id} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: 11 }} onContextMenu={diskCtx(d)}>
+            <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: 11 }} {...pressable(undefined, { menu: true })} onContextMenu={diskCtx(d)}>
               <strong>Disk {d.id}</strong><br />{d.initialized ? 'Basic' : 'Unknown'}<br />{d.sizeGB} GB<br />
               <span style={{ color: d.status === 'Online' ? '#107c10' : '#c42b1c' }}>{d.status}</span>
             </div>
             <div style={{ flex: 1, display: 'flex', gap: 2 }}>
               {d.partitions.length === 0 ? (
-                <div onContextMenu={unallocCtx(d)} style={{ flex: 1, background: 'repeating-linear-gradient(45deg,#e8e8e8,#e8e8e8 8px,#dcdcdc 8px,#dcdcdc 16px)', border: '1px solid #c0c0c0', padding: 8, fontSize: 11 }}>
+                <div {...pressable(undefined, { menu: true })} onContextMenu={unallocCtx(d)} style={{ flex: 1, background: 'repeating-linear-gradient(45deg,#e8e8e8,#e8e8e8 8px,#dcdcdc 8px,#dcdcdc 16px)', border: '1px solid #c0c0c0', padding: 8, fontSize: 11 }}>
                   {d.sizeGB} GB {d.initialized ? 'Unallocated' : 'Unallocated'}<br /><span style={{ color: '#666' }}>{d.initialized ? 'Unallocated' : 'Not Initialized — right-click disk to Initialize'}</span>
                 </div>
               ) : d.partitions.map((p, i) => (
-                <div key={i} onContextMenu={p.letter ? volCtx(p) : undefined}
+                <div key={i} {...pressable(undefined, { menu: !!p.letter })} onContextMenu={p.letter ? volCtx(p) : undefined}
                   style={{ flex: p.sizeGB, minWidth: 60, background: p.letter === 'C' ? '#cfe6cf' : p.type === 'primary' ? '#d4e6f7' : '#e6e0f0', border: '1px solid #9fb6cc', borderTop: '4px solid #6f9fd8', padding: 8, fontSize: 11 }}>
                   <strong>{p.label}{p.letter ? ` (${p.letter}:)` : ''}</strong><br />
                   {p.sizeGB < 1 ? `${Math.round(p.sizeGB * 1024)} MB` : `${p.sizeGB} GB`} {p.fs}<br />
@@ -163,7 +164,7 @@ function NewVolumeWizard({ diskId, onClose }) {
         <div className="winos-grid2" style={{ marginTop: 10 }}>
           <span>Maximum disk space in MB:</span><span>{maxMB}</span>
           <span>Minimum disk space in MB:</span><span>8</span>
-          <span>Simple volume size in MB:</span><input className="winos-input" type="number" value={sizeMB} min={8} max={maxMB} onChange={(e) => setSizeMB(Math.min(maxMB, Math.max(8, Number(e.target.value))))} />
+          <span>Simple volume size in MB:</span><input aria-label="Simple volume size in MB" className="winos-input" type="number" value={sizeMB} min={8} max={maxMB} onChange={(e) => setSizeMB(Math.min(maxMB, Math.max(8, Number(e.target.value))))} />
         </div>
       </div>}
       {page === 3 && <div style={{ fontSize: 12.5 }}>
@@ -180,9 +181,9 @@ function NewVolumeWizard({ diskId, onClose }) {
         <h3 style={{ fontWeight: 600 }}>Format Partition</h3>
         <label style={{ display: 'block', marginTop: 10 }}><input type="radio" checked readOnly /> Format this volume with the following settings:</label>
         <div className="winos-grid2" style={{ marginTop: 8, marginLeft: 22 }}>
-          <span>File system:</span><select className="winos-input" value={fs} onChange={(e) => setFs(e.target.value)}><option>NTFS</option><option>ReFS</option><option>exFAT</option><option>FAT32</option></select>
-          <span>Allocation unit size:</span><select className="winos-input"><option>Default</option><option>4096</option><option>8192</option><option>64K</option></select>
-          <span>Volume label:</span><input className="winos-input" value={label} onChange={(e) => setLabel(e.target.value)} />
+          <span>File system:</span><select aria-label="File system" className="winos-input" value={fs} onChange={(e) => setFs(e.target.value)}><option>NTFS</option><option>ReFS</option><option>exFAT</option><option>FAT32</option></select>
+          <span>Allocation unit size:</span><select aria-label="Allocation unit size" className="winos-input"><option>Default</option><option>4096</option><option>8192</option><option>64K</option></select>
+          <span>Volume label:</span><input aria-label="Volume label" className="winos-input" value={label} onChange={(e) => setLabel(e.target.value)} />
         </div>
         <label style={{ display: 'block', marginTop: 8, marginLeft: 22 }}><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Perform a quick format</label>
         <label style={{ display: 'block', marginLeft: 22 }}><input type="checkbox" /> Enable file and folder compression</label>

@@ -6,6 +6,7 @@ import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy
 import MetricChart from '../../ui/MetricChart'
 import { BASE } from '../../layout/serviceNav'
 import AlarmEdit from './AlarmEdit'
+import { pressable } from '../../../../utils/a11y'
 
 function Page({ title, children, action, crumbs }) {
   return (
@@ -131,7 +132,7 @@ export function AlarmList() {
   }
 
   const columns = [
-    { key: 'name', label: 'Name', render: (r) => <a onClick={() => navigate(`${BASE}/cloudwatch/alarms/${encodeURIComponent(r.name)}`)}>{r.name}</a> },
+    { key: 'name', label: 'Name', render: (r) => <a {...pressable(() => navigate(`${BASE}/cloudwatch/alarms/${encodeURIComponent(r.name)}`))}>{r.name}</a> },
     { key: 'state', label: 'State', render: (r) => <Badge state={alarmStateBadge(r.state)}>{r.state}</Badge> },
     { key: 'metric', label: 'Metric' },
     { key: 'namespace', label: 'Namespace' },
@@ -176,25 +177,25 @@ export function AlarmList() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
               <div>
                 <label className="aws-label">Namespace</label>
-                <select className="aws-input" value={namespace} onChange={(e) => { setNamespace(e.target.value); setMetric(METRIC_CATALOG[e.target.value][0]) }}>
+                <select aria-label="Namespace" className="aws-input" value={namespace} onChange={(e) => { setNamespace(e.target.value); setMetric(METRIC_CATALOG[e.target.value][0]) }}>
                   {Object.keys(METRIC_CATALOG).map((ns) => <option key={ns} value={ns}>{ns}</option>)}
                 </select>
               </div>
               <div>
                 <label className="aws-label">Metric name</label>
-                <select className="aws-input" value={metric} onChange={(e) => setMetric(e.target.value)}>
+                <select aria-label="Metric name" className="aws-input" value={metric} onChange={(e) => setMetric(e.target.value)}>
                   {METRIC_CATALOG[namespace].map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               </div>
               <div>
                 <label className="aws-label">Statistic</label>
-                <select className="aws-input" value={statistic} onChange={(e) => setStatistic(e.target.value)}>
+                <select aria-label="Statistic" className="aws-input" value={statistic} onChange={(e) => setStatistic(e.target.value)}>
                   {STATISTICS.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
               <div>
                 <label className="aws-label">Period (seconds)</label>
-                <select className="aws-input" value={period} onChange={(e) => setPeriod(e.target.value)}>
+                <select aria-label="Period (seconds)" className="aws-input" value={period} onChange={(e) => setPeriod(e.target.value)}>
                   {['60', '300', '900', '3600'].map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
@@ -205,28 +206,28 @@ export function AlarmList() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
               <div>
                 <label className="aws-label">Whenever {metric} is</label>
-                <select className="aws-input" value={operator} onChange={(e) => setOperator(e.target.value)}>
+                <select aria-label={`Whenever ${metric} is`} className="aws-input" value={operator} onChange={(e) => setOperator(e.target.value)}>
                   {OPERATORS.map((o) => <option key={o.key} value={o.key}>{o.label} ({o.key})</option>)}
                 </select>
               </div>
               <div>
                 <label className="aws-label">than threshold</label>
-                <input type="number" className="aws-input" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />
+                <input aria-label="Threshold" type="number" className="aws-input" value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />
               </div>
               <div>
                 <label className="aws-label">Datapoints to alarm</label>
-                <input type="number" min={1} className="aws-input" value={datapoints} onChange={(e) => setDatapoints(Number(e.target.value))} />
+                <input aria-label="Datapoints to alarm" type="number" min={1} className="aws-input" value={datapoints} onChange={(e) => setDatapoints(Number(e.target.value))} />
               </div>
               <div>
                 <label className="aws-label">Evaluation periods</label>
-                <input type="number" min={1} className="aws-input" value={evalPeriods} onChange={(e) => setEvalPeriods(Number(e.target.value))} />
+                <input aria-label="Evaluation periods" type="number" min={1} className="aws-input" value={evalPeriods} onChange={(e) => setEvalPeriods(Number(e.target.value))} />
               </div>
             </div>
           </div>
           <div className="aws-card">
             <SectionLabel>Name</SectionLabel>
             <label className="aws-label" style={{ marginTop: 10 }}>Alarm name</label>
-            <input className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="High-CPU-alarm" />
+            <input aria-label="Alarm name" className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="High-CPU-alarm" />
             {nameError && <div className="aws-field-error">{nameError}</div>}
           </div>
         </Modal>
@@ -327,7 +328,7 @@ export function MetricsExplorer() {
         <div style={{ display: 'flex', gap: 12, marginTop: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
             <label className="aws-label">Namespace</label>
-            <select className="aws-input" value={namespace} onChange={(e) => { setNamespace(e.target.value); setSelected([METRIC_CATALOG[e.target.value][0]]) }}>
+            <select aria-label="Namespace" className="aws-input" value={namespace} onChange={(e) => { setNamespace(e.target.value); setSelected([METRIC_CATALOG[e.target.value][0]]) }}>
               {Object.keys(METRIC_CATALOG).map((ns) => <option key={ns} value={ns}>{ns}</option>)}
             </select>
           </div>
@@ -398,10 +399,10 @@ export function DashboardList() {
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name || !!nameError} onClick={() => { createCwDashboard({ name, widgets: Number(widgets), region }); pushFlash('success', `Dashboard ${name} created`); setCreating(false) }}>Create dashboard</Button></>}
         >
           <label className="aws-label">Dashboard name</label>
-          <input className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Production-Overview" />
+          <input aria-label="Dashboard name" className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="Production-Overview" />
           {nameError && <div className="aws-field-error">{nameError}</div>}
           <label className="aws-label" style={{ marginTop: 12 }}>Initial widgets</label>
-          <input type="number" min={0} max={50} className="aws-input" value={widgets} onChange={(e) => setWidgets(Number(e.target.value))} />
+          <input aria-label="Initial widgets" type="number" min={0} max={50} className="aws-input" value={widgets} onChange={(e) => setWidgets(Number(e.target.value))} />
         </Modal>
       )}
       {deleteTarget && (

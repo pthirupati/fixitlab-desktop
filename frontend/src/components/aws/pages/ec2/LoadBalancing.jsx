@@ -55,15 +55,15 @@ export function LoadBalancerList() {
         <Modal title="Create load balancer" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!form.name} onClick={() => { const lb = createLoadBalancer({ ...form, vpcId: vpcs[0]?.id }); pushFlash('success', `Load balancer ${lb.name} created`); setCreating(false); setForm({ name: '', type: 'application', scheme: 'internet-facing' }) }}>Create</Button></>}>
           <label className="aws-label">Name</label>
-          <input className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="my-alb" />
+          <input aria-label="Name" className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="my-alb" />
           <label className="aws-label">Type</label>
-          <select className="aws-select" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={{ marginBottom: 12 }}>
+          <select aria-label="Type" className="aws-select" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={{ marginBottom: 12 }}>
             <option value="application">Application Load Balancer</option>
             <option value="network">Network Load Balancer</option>
             <option value="gateway">Gateway Load Balancer</option>
           </select>
           <label className="aws-label">Scheme</label>
-          <select className="aws-select" value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}>
+          <select aria-label="Scheme" className="aws-select" value={form.scheme} onChange={(e) => setForm({ ...form, scheme: e.target.value })}>
             <option value="internet-facing">Internet-facing</option>
             <option value="internal">Internal</option>
           </select>
@@ -188,17 +188,17 @@ export function TargetGroupList() {
         <Modal title="Create target group" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!form.name} onClick={() => { const tg = createTargetGroup({ ...form, port: Number(form.port), vpcId: vpcs[0]?.id }); pushFlash('success', `Target group ${tg.name} created`); setCreating(false); setForm({ name: '', protocol: 'HTTP', port: 80, targetType: 'instance' }) }}>Create</Button></>}>
           <label className="aws-label">Name</label>
-          <input className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="web-targets" />
+          <input aria-label="Name" className="aws-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ marginBottom: 12 }} placeholder="web-targets" />
           <div style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
               <label className="aws-label">Protocol</label>
-              <select className="aws-select" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value })}>
+              <select aria-label="Protocol" className="aws-select" value={form.protocol} onChange={(e) => setForm({ ...form, protocol: e.target.value })}>
                 <option value="HTTP">HTTP</option><option value="HTTPS">HTTPS</option><option value="TCP">TCP</option>
               </select>
             </div>
             <div style={{ flex: 1 }}>
               <label className="aws-label">Port</label>
-              <input className="aws-input" type="number" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
+              <input aria-label="Port" className="aws-input" type="number" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} />
             </div>
           </div>
         </Modal>
@@ -290,11 +290,11 @@ export function TargetGroupDetail() {
               <div className="aws-hint" style={{ margin: '6px 0 10px' }}>The load balancer requests this path on each target; a target is healthy only when the response code matches the success codes.</div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, maxWidth: 720 }}>
                 <div><label className="aws-label">Health check path</label>
-                  <input className="aws-input" value={hc.path} disabled={!labGraded} onChange={(e) => setHc({ ...hc, path: e.target.value })} data-testid="aws-hc-path" /></div>
+                  <input aria-label="Health check path" className="aws-input" value={hc.path} disabled={!labGraded} onChange={(e) => setHc({ ...hc, path: e.target.value })} data-testid="aws-hc-path" /></div>
                 <div><label className="aws-label">Health check port</label>
-                  <input className="aws-input" value={hc.port} disabled={!labGraded} onChange={(e) => setHc({ ...hc, port: e.target.value })} data-testid="aws-hc-port" /></div>
+                  <input aria-label="Health check port" className="aws-input" value={hc.port} disabled={!labGraded} onChange={(e) => setHc({ ...hc, port: e.target.value })} data-testid="aws-hc-port" /></div>
                 <div><label className="aws-label">Success codes</label>
-                  <input className="aws-input" value={hc.matcher} disabled={!labGraded} onChange={(e) => setHc({ ...hc, matcher: e.target.value })} data-testid="aws-hc-matcher" /></div>
+                  <input aria-label="Success codes" className="aws-input" value={hc.matcher} disabled={!labGraded} onChange={(e) => setHc({ ...hc, matcher: e.target.value })} data-testid="aws-hc-matcher" /></div>
               </div>
               {hcError && <div className="aws-field-error" data-testid="aws-hc-error">{hcError}</div>}
               {labGraded && <Button variant="primary" style={{ marginTop: 12 }} onClick={saveHc} data-testid="aws-hc-save">Save health check</Button>}
@@ -316,11 +316,11 @@ export function TargetGroupDetail() {
         <Modal title="Register targets" onClose={() => setRegistering(false)}
           footer={<><Button onClick={() => setRegistering(false)}>Cancel</Button><Button variant="primary" disabled={!pick} data-testid="aws-register-submit" onClick={() => { registerTarget(tg.id, pick, Number(regPort) || tg.port); pushFlash('success', `Registered ${pick} to ${tg.name}`); setRegistering(false) }}>Register</Button></>}>
           <label className="aws-label">Instance</label>
-          <select className="aws-select" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <select aria-label="Instance" className="aws-select" value={pick} onChange={(e) => setPick(e.target.value)}>
             {registerable.map((i) => <option key={i.id} value={i.id}>{i.id} {i.name ? `(${i.name})` : ''} — {i.state}</option>)}
           </select>
           <label className="aws-label" style={{ marginTop: 12 }}>Port</label>
-          <input className="aws-input" type="number" value={regPort} onChange={(e) => setRegPort(e.target.value)} data-testid="aws-register-port" />
+          <input aria-label="Port" className="aws-input" type="number" value={regPort} onChange={(e) => setRegPort(e.target.value)} data-testid="aws-register-port" />
           <div className="aws-hint" style={{ marginTop: 8 }}>Newly registered targets begin as <strong>initial</strong> and transition to <strong>healthy</strong> after the first health check.</div>
         </Modal>
       )}

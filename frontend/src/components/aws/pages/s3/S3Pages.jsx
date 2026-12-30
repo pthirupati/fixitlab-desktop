@@ -7,6 +7,7 @@ import MetricChart from '../../ui/MetricChart'
 import { isValidBucketName } from '../../lib/validators'
 import BucketPermissionsLab from './BucketPermissionsLab'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 function fmtSize(b) {
   if (b < 1024) return `${b} B`
@@ -59,7 +60,7 @@ export function BucketList() {
   const error = name && !isValidBucketName(name) ? 'Bucket name must be 3–63 chars, lowercase letters, numbers, dots and hyphens, and DNS-compatible.' : (buckets.some((b) => b.name === name) ? 'A bucket with this name already exists.' : '')
 
   const columns = [
-    { key: 'name', label: 'Name', render: (r) => <a onClick={() => navigate(`${BASE}/s3/buckets/${r.name}`)}>{r.name}</a> },
+    { key: 'name', label: 'Name', render: (r) => <a {...pressable(() => navigate(`${BASE}/s3/buckets/${r.name}`))}>{r.name}</a> },
     { key: 'region', label: 'AWS Region' },
     { key: 'publicAccess', label: 'Access' },
     { key: 'versioning', label: 'Versioning', render: (r) => (r.versioning ? 'Enabled' : 'Disabled') },
@@ -94,7 +95,7 @@ export function BucketList() {
         <Modal title="Create bucket" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name || !!error} onClick={() => { createBucket({ name, region, versioning, blockPublic }); pushFlash('success', `Successfully created bucket "${name}"`); setCreating(false); setName('') }}>Create bucket</Button></>}>
           <label className="aws-label">Bucket name</label>
-          <input className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-unique-bucket-name" />
+          <input aria-label="Bucket name" className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-unique-bucket-name" />
           {error && <div className="aws-field-error">{error}</div>}
           <div className="aws-hint">AWS Region: {region}</div>
           <label style={{ display: 'flex', gap: 8, marginTop: 16, alignItems: 'center' }}><input type="checkbox" checked={blockPublic} onChange={(e) => setBlockPublic(e.target.checked)} /> Block all public access</label>
@@ -153,7 +154,7 @@ export function BucketDetail() {
 
   const columns = [
     { key: 'name', label: 'Name', render: (r) => (r.type === 'folder'
-      ? <a onClick={() => setPrefix(r.key)}><Folder size={14} style={{ display: 'inline', marginRight: 6, color: 'var(--aws-orange)' }} />{r.name}/</a>
+      ? <a {...pressable(() => setPrefix(r.key))}><Folder size={14} style={{ display: 'inline', marginRight: 6, color: 'var(--aws-orange)' }} />{r.name}/</a>
       : <span><File size={14} style={{ display: 'inline', marginRight: 6, color: 'var(--aws-text-muted)' }} />{r.name}</span>) },
     { key: 'storageClass', label: 'Type', render: (r) => (r.type === 'folder' ? 'Folder' : r.storageClass) },
     { key: 'modified', label: 'Last modified', render: (r) => (r.type === 'folder' ? '—' : new Date(r.modified).toLocaleString()) },
@@ -219,7 +220,7 @@ export function BucketDetail() {
                   </label>
                   <div>
                     <label className="aws-label">Default encryption</label>
-                    <select className="aws-input" value={bucket.encryption || 'SSE-S3'} onChange={(e) => updateBucket(bucket.name, { encryption: e.target.value })}>
+                    <select aria-label="Default encryption" className="aws-input" value={bucket.encryption || 'SSE-S3'} onChange={(e) => updateBucket(bucket.name, { encryption: e.target.value })}>
                       <option>SSE-S3</option>
                       <option>SSE-KMS</option>
                       <option>DSSE-KMS</option>
@@ -250,7 +251,7 @@ export function BucketDetail() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
                   <div>
                     <label className="aws-label">Object Ownership</label>
-                    <select className="aws-input" value={bucket.objectOwnership || 'Bucket owner enforced'} onChange={(e) => updateBucket(bucket.name, { objectOwnership: e.target.value })}>
+                    <select aria-label="Object Ownership" className="aws-input" value={bucket.objectOwnership || 'Bucket owner enforced'} onChange={(e) => updateBucket(bucket.name, { objectOwnership: e.target.value })}>
                       <option>Bucket owner enforced</option>
                       <option>Bucket owner preferred</option>
                       <option>Object writer</option>
@@ -258,7 +259,7 @@ export function BucketDetail() {
                   </div>
                   <div>
                     <label className="aws-label">ACL</label>
-                    <select className="aws-input" value={bucket.acl || 'Private'} onChange={(e) => updateBucket(bucket.name, { acl: e.target.value })}>
+                    <select aria-label="ACL" className="aws-input" value={bucket.acl || 'Private'} onChange={(e) => updateBucket(bucket.name, { acl: e.target.value })}>
                       <option>Private</option>
                       <option>Public read</option>
                       <option>Bucket owner full control</option>
@@ -367,7 +368,7 @@ export function BucketDetail() {
           onClose={() => setPolicyDraft('')}
           footer={<><Button onClick={() => setPolicyDraft('')}>Cancel</Button><Button variant="primary" onClick={() => { try { JSON.parse(policyDraft); updateBucket(bucket.name, { bucketPolicy: policyDraft }); pushFlash('success', 'Bucket policy saved'); setPolicyDraft('') } catch { pushFlash('error', 'Bucket policy must be valid JSON') } }}>Save changes</Button></>}
         >
-          <textarea className="aws-input aws-mono" value={policyDraft} onChange={(e) => setPolicyDraft(e.target.value)} style={{ minHeight: 320, lineHeight: 1.5 }} />
+          <textarea aria-label="Bucket policy JSON" className="aws-input aws-mono" value={policyDraft} onChange={(e) => setPolicyDraft(e.target.value)} style={{ minHeight: 320, lineHeight: 1.5 }} />
         </Modal>
       )}
       {corsDraft && (
@@ -377,7 +378,7 @@ export function BucketDetail() {
           onClose={() => setCorsDraft('')}
           footer={<><Button onClick={() => setCorsDraft('')}>Cancel</Button><Button variant="primary" onClick={() => { try { JSON.parse(corsDraft); updateBucket(bucket.name, { cors: corsDraft }); pushFlash('success', 'CORS configuration saved'); setCorsDraft('') } catch { pushFlash('error', 'CORS configuration must be valid JSON') } }}>Save changes</Button></>}
         >
-          <textarea className="aws-input aws-mono" value={corsDraft} onChange={(e) => setCorsDraft(e.target.value)} style={{ minHeight: 260, lineHeight: 1.5 }} />
+          <textarea aria-label="CORS configuration JSON" className="aws-input aws-mono" value={corsDraft} onChange={(e) => setCorsDraft(e.target.value)} style={{ minHeight: 260, lineHeight: 1.5 }} />
         </Modal>
       )}
     </div>

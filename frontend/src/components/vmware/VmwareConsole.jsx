@@ -1,3 +1,4 @@
+import { useModalA11y } from '../ConfirmModal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { POST_LINES, buildGrubEntries, buildBootStages } from './linuxShell'
 import { createWindowsShell, WIN_BOOT_SEQUENCE, WIN_LOGIN_HINT } from './windowsShell'
@@ -6,6 +7,7 @@ import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import { capLines } from '../../utils/capLines'
 import { useTerminalKeys } from '../terminal/useTerminalKeys'
 import LinuxEditor from './LinuxEditor'
+import { mouseOnly } from '../../utils/a11y'
 
 const LOGIN_HINT = 'Hint: root/root13 or labuser/labuser@123'
 const GRUB_TIMEOUT = 8 // seconds the GRUB menu counts down before auto-booting
@@ -331,6 +333,8 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
     onClose?.()
   }, [clearTimers, onClose])
 
+  const dialogRef = useModalA11y(!!vm, handleClose)
+
   // ------------------------------------------------------------------ *
   // Escape guard (Defect #1 & #4)
   // ------------------------------------------------------------------ *
@@ -604,7 +608,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
 
   return (
     <div className="vm-modal-overlay" onMouseDown={e => e.target === e.currentTarget && handleClose()}>
-      <div ref={overlayRef} className="vm-modal relative w-full max-w-[900px] h-[580px] max-h-[90vh] flex flex-col p-0 overflow-hidden" onMouseDown={e => e.stopPropagation()}>
+      <div ref={(el) => { overlayRef.current = el; dialogRef.current = el }} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`${vm.name} - Web Console`} className="vm-modal relative w-full max-w-[900px] h-[580px] max-h-[90vh] flex flex-col p-0 overflow-hidden" onMouseDown={e => e.stopPropagation()}>
         <div className="flex items-center gap-2.5 px-3.5 py-2.5 bg-[#1B2A3B] border-b border-[#2D3A4A] shrink-0">
           <div className="flex gap-1.5">
             <span className="w-[11px] h-[11px] rounded-full bg-[#D9534F]" />
@@ -639,7 +643,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
         <div
           ref={scrollRef}
           className="flex-1 overflow-y-auto p-4 font-mono text-[12.5px] leading-relaxed bg-[#05090f] cursor-text"
-          onClick={() => !editor && inputRef.current?.focus()}
+          {...mouseOnly(() => !editor && inputRef.current?.focus())}
         >
           {lines.map((l, i) => (
             <div key={i} className={lineClass(l)}>{l || ' '}</div>
@@ -671,12 +675,12 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
               {loginStep === 'user' ? (
                 <div className="flex items-center gap-1">
                   <span>{vm.hostname || vm.name} login:</span>
-                  <input ref={inputRef} autoFocus value={loginUser} onChange={e => setLoginUser(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" spellCheck={false} />
+                  <input aria-label="Login name" ref={inputRef} autoFocus value={loginUser} onChange={e => setLoginUser(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" spellCheck={false} />
                 </div>
               ) : (
                 <div className="flex items-center gap-1">
                   <span>Password:</span>
-                  <input ref={inputRef} autoFocus type="password" value={loginPass} onChange={e => setLoginPass(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" spellCheck={false} />
+                  <input aria-label="Password" ref={inputRef} autoFocus type="password" value={loginPass} onChange={e => setLoginPass(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" spellCheck={false} />
                 </div>
               )}
             </div>
@@ -686,7 +690,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
           {(phase === 'shell' || phase === 'rescue') && confirm && !busy && (
             <div className="flex items-center mt-1 text-[#E8EDF2]">
               <span className="whitespace-nowrap">{confirm.promptText}</span>
-              <input ref={inputRef} autoFocus value={confirmInput} onChange={e => setConfirmInput(e.target.value)} onKeyDown={onKeyDown} maxLength={3} spellCheck={false} autoComplete="off" className="w-16 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D] ml-1" />
+              <input aria-label={confirm.promptText} ref={inputRef} autoFocus value={confirmInput} onChange={e => setConfirmInput(e.target.value)} onKeyDown={onKeyDown} maxLength={3} spellCheck={false} autoComplete="off" className="w-16 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D] ml-1" />
             </div>
           )}
 
@@ -694,7 +698,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
           {(phase === 'shell' || phase === 'rescue') && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
+              <input aria-label="Terminal command" ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
             </div>
           )}
 

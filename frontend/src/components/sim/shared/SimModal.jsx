@@ -2,7 +2,8 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useModalA11y } from '../../ConfirmModal'
 
-import '../../../styles/sim-products.css'  // modal theme (portal to body)
+import '../../../styles/sim-products.css'
+import { mouseOnly } from '../../../utils/a11y'  // modal theme (portal to body)
 
 /** Light Fluent/Material portal shells — Create-VM etc. theme via data-sim-shell. */
 const LIGHT_SHELLS = {
@@ -51,7 +52,7 @@ export default function SimModal({
         aria-modal="true"
         aria-label={title}
         className={`sim-modal relative w-full ${width} outline-none ${danger ? 'sim-modal-danger' : ''} ${useLight ? 'sim-modal--light' : ''}`}
-        onClick={(e) => e.stopPropagation()}
+        {...mouseOnly((e) => e.stopPropagation())}
       >
         <div className="sim-modal-head">
           <h3 className="sim-modal-title">{title}</h3>
