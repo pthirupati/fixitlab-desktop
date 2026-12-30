@@ -6,10 +6,15 @@ a session setting or `SET ROLE` does not survive to the next command.
 """
 from __future__ import annotations
 
+import difflib
+import shlex
 import sqlite3
+
+import yaml
 
 from common import sql_guard
 
+from .lesson_consoles import Console
 from .lesson_consoles_more import MysqlConsole, PostgresConsole, SqlConsole
 
 _LIBRARY = """
@@ -162,7 +167,135 @@ class HelpdeskDb(_OwnData, PostgresConsole):
     script = _HELPDESK
 
 
+# ------------------------------------------------------------------------------------------------ GitOps
+FLEET_ROOT, LIVE_ROOT = "/srv/fleet", "/srv/live"
+UNHEALTHY_IMAGES = ("registry.internal/cart:2.4.0",)   # this release crashes on start
+
+
+class ArgoConsole(Console):
+    """A small model of Argo CD: desired state is the pushed commit of /srv/fleet (one folder per application),
+    live state is /srv/live/<application>.  `apps/<name>.yaml` in the repository may switch on automated sync."""
+
+    programs = ("argocd",)
+
+    def open(self):
+        self.synced: dict = {name: self._revision()["hash"] for name in self._apps()}
+
+    def alive(self):
+        return True
+
+    def tasks(self):
+        return []
+
+    def _revision(self) -> dict:
+        repo = self.env.state.git.repo_for(FLEET_ROOT)
+        commits = repo.commits("main")
+        return commits[max(repo.pushed_counts.get("main", 0), 1) - 1]
+
+    def _apps(self) -> list[str]:
+        names = {path.split("/")[0] for path in self._revision()["files"] if "/" in path}
+        return sorted(names - {"apps"})
+
+    def _desired(self, app: str) -> dict:
+        prefix = app + "/"
+        return {p[len(prefix):]: c for p, c in self._revision()["files"].items() if p.startswith(prefix)}
+
+    def _live(self, app: str) -> dict:
+        prefix = f"{LIVE_ROOT}/{app}/"
+        return {p[len(prefix):]: n.get("content") or "" for p, n in self.env.state.vfs.items()
+                if p.startswith(prefix) and isinstance(n, dict) and n.get("type") == "file"}
+
+    def _state(self, app: str) -> dict:
+        """File name to sync status."""
+        desired, live = self._desired(app), self._live(app)
+        out = {}
+        for name in sorted(set(desired) | set(live)):
+            if name not in live:
+                out[name] = "OutOfSync (missing)"
+            elif name not in desired:
+                out[name] = "OutOfSync (requires pruning)"
+            else:
+                out[name] = "Synced" if live[name].rstrip() == desired[name].rstrip() else "OutOfSync"
+        return out
+
+    def _sync(self, app: str, prune: bool) -> list[str]:
+        desired, lines = self._desired(app), []
+        for name, status in self._state(app).items():
+            path = f"{LIVE_ROOT}/{app}/{name}"
+            if name not in desired:
+                if prune:
+                    self.env.state.vfs.pop(path, None)
+                    lines.append(f"{name}  pruned")
+                else:
+                    lines.append(f"{name}  ignored (requires pruning)")
+            elif status != "Synced":
+                self.env.state.write_file(path, desired[name])
+                lines.append(f"{name}  configured")
+        self.synced[app] = self._revision()["hash"]
+        return lines
+
+    def _automated(self, app: str) -> dict | None:
+        try:
+            manifest = yaml.safe_load(self._revision()["files"].get(f"apps/{app}.yaml", ""))
+            policy = manifest["spec"]["syncPolicy"]["automated"]
+        except (yaml.YAMLError, KeyError, TypeError, RecursionError):
+            return None
+        return policy if isinstance(policy, dict) else {}
+
+    def _reconcile(self):
+        for app in self._apps():
+            policy = self._automated(app)
+            if policy is None:
+                continue
+            if policy.get("selfHeal") is True or self.synced.get(app) != self._revision()["hash"]:
+                self._sync(app, policy.get("prune") is True)
+
+    def after_shell(self):
+        self._reconcile()
+
+    def _summary(self, app: str) -> tuple[str, str]:
+        sync = "Synced" if all(v == "Synced" for v in self._state(app).values()) else "OutOfSync"
+        broken = any(f"image: {image}" in text for text in self._live(app).values() for image in UNHEALTHY_IMAGES)
+        return sync, "Degraded" if broken else "Healthy"
+
+    def run(self, command):
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            return "argocd: unbalanced quotes", 1
+        self._reconcile()
+        flags = [w for w in words[1:] if w.startswith("-")]
+        args = [w for w in words[1:] if not w.startswith("-")]
+        if args[:2] == ["app", "list"]:
+            rows = ["NAME          SYNC       HEALTH"]
+            rows += [f"{a:<13} {self._summary(a)[0]:<10} {self._summary(a)[1]}" for a in self._apps()]
+            return "\n".join(rows), 0
+        if len(args) != 3 or args[0] != "app" or args[1] not in ("get", "diff", "sync"):
+            return "usage: argocd app list | get NAME | diff NAME | sync NAME [--prune]", 1
+        verb, app = args[1], args[2]
+        if app not in self._apps():
+            return f"rpc error: application '{app}' does not exist", 20
+        revision = self._revision()["hash"][:7]
+        if verb == "diff":
+            desired, live, out = self._desired(app), self._live(app), []
+            for name, status in self._state(app).items():
+                if status == "Synced":
+                    continue
+                old, new = live.get(name, "").splitlines(), desired.get(name, "").splitlines()
+                out.append(f"===== {app}/{name} =====")
+                for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new).get_opcodes():
+                    if tag != "equal":
+                        out += [f"< {line}" for line in old[i1:i2]] + [f"> {line}" for line in new[j1:j2]]
+            return "\n".join(out), 1 if out else 0
+        done = self._sync(app, "--prune" in flags) if verb == "sync" else []
+        sync, health = self._summary(app)
+        out = [f"Name:           {app}", f"Sync Status:    {sync} (main {revision})", f"Health Status:  {health}"]
+        out += done if verb == "sync" else [f"{name}  {status}" for name, status in self._state(app).items()]
+        return "\n".join(out), 0
+
+
 CONSOLES: dict = {
+    "delivery-argo": ArgoConsole,
     "delivery-library": LibraryDb, "delivery-fleet": FleetDb, "delivery-telemetry": TelemetryDb,
     "delivery-shop": ShopDb, "delivery-helpdesk": HelpdeskDb,
 }
