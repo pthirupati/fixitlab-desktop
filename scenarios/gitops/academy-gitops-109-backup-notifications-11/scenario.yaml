@@ -1,5 +1,5 @@
-title: Syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer applied before
-  its dependencies
+title: Failed syncs that nobody hears about, a custom resource reported healthy while broken and application deletion
+  that leaves workloads behind
 slug: academy-gitops-109-backup-notifications-11
 technology: gitops
 category: Backup & Recovery
@@ -12,138 +12,91 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer
-  applied before its dependencies.
+description: 'CONTEXT: Failed syncs that nobody hears about, a custom resource reported healthy while broken and
+  application deletion that leaves workloads behind.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press Sync
-  repeatedly. (2) A sync failed overnight and no message arrived. (3) Flux reports a dependency cycle and the apps
-  layer never applies.
+  TICKET: Three problems were reported on this project. (1) A sync failed overnight and no message arrived. (2)
+  A failed database shows a green heart in Argo CD. (3) Half of the child applications never appear and removed
+  ones keep running.
 
 
-  OBJECTIVE: Repair syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer
-  applied before its dependencies in the project files.
+  OBJECTIVE: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and application
+  deletion that leaves workloads behind in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The database application creates its namespace and retries with a capped backoff
 - A failed or errored sync sends the sync-failed message to the ops channel
-- The apps layer waits for infrastructure, prunes and reconciles often
-initial_state: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
-  Sync repeatedly. (2) A sync failed overnight and no message arrived. (3) Flux reports a dependency cycle and the
-  apps layer never applies.
+- The Database health check reflects its phase
+- The app-of-apps finds nested children, creates them in argocd and cascades deletion
+initial_state: Three problems were reported on this project. (1) A sync failed overnight and no message arrived.
+  (2) A failed database shows a green heart in Argo CD. (3) Half of the child applications never appear and removed
+  ones keep running.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Bootstrap of a new
-    cluster needs someone to press Sync repeatedly. A sync failed overnight and no message arrived. Flux reports
-    a dependency cycle and the apps layer never applies.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A sync failed overnight
+    and no message arrived. A failed database shows a green heart in Argo CD. Half of the child applications never
+    appear and removed ones keep running.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/db.yml, check sync options and retry policy. In argocd/notifications.yml, check
-    the trigger condition, template name and subscriptions. In flux/apps-kustomization.yml, check dependsOn, interval,
-    prune and wait.
+  content: Where to look. In argocd/notifications.yml, check the trigger condition, template name and subscriptions.
+    In argocd/argocd-cm.yml, check the Lua health script for db.local/Database. In apps/root.yml, check directory,
+    destination and finalizers of the root application.
 - order: 3
   cost: 20
-  content: Background. Ordering problems during bootstrap clear on retry. A notification needs a trigger, a template
-    and a subscriber. A Kustomization cannot depend on itself.
+  content: Background. A notification needs a trigger, a template and a subscriber. A health script decides what
+    Healthy means for a custom resource. An app of apps is an Application whose manifests are Applications.
 - order: 4
   cost: 35
-  content: 'Start with apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
-    2 maxDuration 3m. Then argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
-    subscribe slack:ops to on-sync-failed. For flux/apps-kustomization.yml, apply the same thinking to dependsOn,
-    interval, prune and wait.'
+  content: 'Start with argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe
+    slack:ops to on-sync-failed. Then argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed''
+    and Progressing otherwise. For apps/root.yml, apply the same thinking to directory, destination and finalizers
+    of the root application.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
-    2 maxDuration 3m. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe
-    slack:ops to on-sync-failed. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune:
-    true and wait: true. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
+    subscribe slack:ops to on-sync-failed. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for
+    ''Failed'' and Progressing otherwise. apps/root.yml: set directory.recurse: true, destination namespace argocd
+    and add resources-finalizer.argocd.argoproj.io. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
-    3m. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
-    to on-sync-failed. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and
-    wait: true.'
+  summary: 'argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
+    to on-sync-failed. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing
+    otherwise. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.'
   files_changed:
-  - apps/db.yml
   - argocd/notifications.yml
-  - flux/apps-kustomization.yml
+  - argocd/argocd-cm.yml
+  - apps/root.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
-  2 maxDuration 3m. Why: Ordering problems during bootstrap clear on retry.
+solution_explanation: '1. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
+  subscribe slack:ops to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.
 
-  2. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
-  to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.
+  2. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
+  Why: A health script decides what Healthy means for a custom resource.
 
-  3. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
-  Kustomization cannot depend on itself.'
+  3. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
+  Why: An app of apps is an Application whose manifests are Applications.'
 what_you_will_learn:
-- Ordering problems during bootstrap clear on retry.
 - A notification needs a trigger, a template and a subscriber.
-- A Kustomization cannot depend on itself.
-summary: Repair syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer applied
-  before its dependencies in the project files.
-consoles:
-- secops
+- A health script decides what Healthy means for a custom resource.
+- An app of apps is an Application whose manifests are Applications.
+summary: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and application
+  deletion that leaves workloads behind in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- retry
 - notify
-- fluxkust
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The database application creates its namespace and retries with a capped backoff
-    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
-    expected_output: The database application creates its namespace and retries with a capped backoff
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: A failed or errored sync sends the sync-failed message to the ops channel
-    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
-      this task when you are done.'
-    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The apps layer waits for infrastructure, prunes and reconciles often
-    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
-      you are done.'
-    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
-tasks:
-- id: task_1
-  title: Syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer applied before
-    its dependencies
-  description: Repair syncs that give up on the first error, failed syncs that nobody hears about and a Flux layer
-    applied before its dependencies in the project files.
-  background: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
-    Sync repeatedly. (2) A sync failed overnight and no message arrived. (3) Flux reports a dependency cycle and
-    the apps layer never applies.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- health
+- finalizer
 environment:
   nodes:
   - role: primary
@@ -153,3 +106,50 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A failed or errored sync sends the sync-failed message to the ops channel
+    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
+      this task when you are done.'
+    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The Database health check reflects its phase
+    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
+      when you are done.'
+    expected_output: The Database health check reflects its phase
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+    instruction: 'Edit apps/root.yml: directory, destination and finalizers of the root application. Press Check
+      this task when you are done.'
+    expected_output: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+tasks:
+- id: task_1
+  title: Failed syncs that nobody hears about, a custom resource reported healthy while broken and application deletion
+    that leaves workloads behind
+  description: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and
+    application deletion that leaves workloads behind in the project files.
+  background: Three problems were reported on this project. (1) A sync failed overnight and no message arrived.
+    (2) A failed database shows a green heart in Argo CD. (3) Half of the child applications never appear and removed
+    ones keep running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

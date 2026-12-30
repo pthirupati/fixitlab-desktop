@@ -1,5 +1,5 @@
-title: Application deletion that leaves workloads behind, syncs that give up on the first error and a Helm release
-  with no remediation
+title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and an application
+  that is always out of sync
 slug: academy-gitops-080-integration-bootstrapping-8
 technology: gitops
 category: Cross-Technology
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Application deletion that leaves workloads behind, syncs that give up on the first error
-  and a Helm release with no remediation.
+description: 'CONTEXT: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and an application that is always out of sync.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
@@ -21,81 +21,81 @@ description: 'CONTEXT: Application deletion that leaves workloads behind, syncs 
 
 
   TICKET: Three problems were reported on this project. (1) Half of the child applications never appear and removed
-  ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) A new chart version
-  appeared on its own and left the release broken.
+  ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) Argo CD and the autoscaler
+  keep resetting each other''s replica count.
 
 
-  OBJECTIVE: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-  a Helm release with no remediation in the project files.
+  OBJECTIVE: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and an application that is always out of sync in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The app-of-apps finds nested children, creates them in argocd and cascades deletion
-- The database application creates its namespace and retries with a capped backoff
-- The chart is pinned and a failed upgrade is retried and rolled back
+- The apps layer waits for infrastructure, prunes and reconciles often
+- The autoscaler owns the replica count without disabling self-healing
 initial_state: Three problems were reported on this project. (1) Half of the child applications never appear and
-  removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) A new chart
-  version appeared on its own and left the release broken.
+  removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) Argo CD and
+  the autoscaler keep resetting each other's replica count.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Half of the child
-    applications never appear and removed ones keep running. Bootstrap of a new cluster needs someone to press Sync
-    repeatedly. A new chart version appeared on its own and left the release broken.'
+    applications never appear and removed ones keep running. Flux reports a dependency cycle and the apps layer
+    never applies. Argo CD and the autoscaler keep resetting each other''s replica count.'
 - order: 2
   cost: 10
   content: Where to look. In apps/root.yml, check directory, destination and finalizers of the root application.
-    In apps/db.yml, check sync options and retry policy. In flux/helmrelease.yml, check chart version and remediation
-    settings.
+    In flux/apps-kustomization.yml, check dependsOn, interval, prune and wait. In apps/hpa.yml, check ignoreDifferences
+    and sync options.
 - order: 3
   cost: 20
-  content: Background. An app of apps is an Application whose manifests are Applications. Ordering problems during
-    bootstrap clear on retry. A wildcard version upgrades without a commit.
+  content: Background. An app of apps is an Application whose manifests are Applications. A Kustomization cannot
+    depend on itself. Two controllers must not own the same field.
 - order: 4
   cost: 35
   content: 'Start with apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    Then apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
-    3m. For flux/helmrelease.yml, apply the same thinking to chart version and remediation settings.'
+    Then flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. For
+    apps/hpa.yml, apply the same thinking to ignoreDifferences and sync options.'
 - order: 5
   cost: 50
   content: 'Full solution. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Run `reconcile`
-    until all three pass, then press Check.'
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. apps/hpa.yml:
+    ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. Run `reconcile` until all three pass,
+    then press Check.'
 solution:
   summary: 'apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback.'
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. apps/hpa.yml:
+    ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.'
   files_changed:
   - apps/root.yml
-  - apps/db.yml
-  - flux/helmrelease.yml
+  - flux/apps-kustomization.yml
+  - apps/hpa.yml
   commands_run:
   - reconcile
   reference_docs: gitops
 solution_explanation: '1. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
   Why: An app of apps is an Application whose manifests are Applications.
 
-  2. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-  Why: Ordering problems during bootstrap clear on retry.
+  2. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.
 
-  3. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
-  A wildcard version upgrades without a commit.'
+  3. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. Why: Two controllers
+  must not own the same field.'
 what_you_will_learn:
 - An app of apps is an Application whose manifests are Applications.
-- Ordering problems during bootstrap clear on retry.
-- A wildcard version upgrades without a commit.
-summary: Repair application deletion that leaves workloads behind, syncs that give up on the first error and a Helm
-  release with no remediation in the project files.
+- A Kustomization cannot depend on itself.
+- Two controllers must not own the same field.
+summary: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and an application that is always out of sync in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - finalizer
-- retry
-- helmrel
+- fluxkust
+- ignore
 environment:
   nodes:
   - role: primary
@@ -123,26 +123,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The database application creates its namespace and retries with a capped backoff
-    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
-    expected_output: The database application creates its namespace and retries with a capped backoff
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The chart is pinned and a failed upgrade is retried and rolled back
-    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
-      you are done.'
-    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
 tasks:
 - id: task_1
-  title: Application deletion that leaves workloads behind, syncs that give up on the first error and a Helm release
-    with no remediation
-  description: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-    a Helm release with no remediation in the project files.
+  title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and an
+    application that is always out of sync
+  description: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+    and an application that is always out of sync in the project files.
   background: Three problems were reported on this project. (1) Half of the child applications never appear and
-    removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) A new
-    chart version appeared on its own and left the release broken.
+    removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) Argo CD
+    and the autoscaler keep resetting each other's replica count.
   validation:
     type: custom_script
     script: check.sh

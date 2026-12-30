@@ -1,5 +1,4 @@
-title: Manual cluster edits that stick, production tracking a moving branch and a migration that runs after the
-  application
+title: Manual cluster edits that stick, deleted manifests that stay running and failed syncs that nobody hears about
 slug: academy-gitops-103-operate-drift-11
 technology: gitops
 category: Operations
@@ -12,8 +11,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Manual cluster edits that stick, production tracking a moving branch and a migration that
-  runs after the application.
+description: 'CONTEXT: Manual cluster edits that stick, deleted manifests that stay running and failed syncs that
+  nobody hears about.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
@@ -21,80 +20,92 @@ description: 'CONTEXT: Manual cluster edits that stick, production tracking a mo
 
 
   TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) Unreleased staging settings appeared in production. (3) The new pods start against the old database
-  schema.
+  a week. (2) A CronJob deleted from the repository still runs every night. (3) A sync failed overnight and no message
+  arrived.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, production tracking a moving branch and a migration that runs
-  after the application in the project files.
+  OBJECTIVE: Repair manual cluster edits that stick, deleted manifests that stay running and failed syncs that nobody
+  hears about in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The shop application reverts manual changes made in the cluster
-- Production is pinned to release v3.2.1 and renders the production overlay
-- The schema migration runs before the rollout and can run again next release
+- Objects removed from Git are pruned, after the replacements are healthy
+- A failed or errored sync sends the sync-failed message to the ops channel
 initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) Unreleased staging settings appeared in production. (3) The new pods start against the old database
-  schema.
+  for a week. (2) A CronJob deleted from the repository still runs every night. (3) A sync failed overnight and
+  no message arrived.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. Unreleased staging settings appeared in production. The new pods
-    start against the old database schema.'
+    the shop deployment has survived for a week. A CronJob deleted from the repository still runs every night. A
+    sync failed overnight and no message arrived.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/prod.yml, check targetRevision
-    and path of the prod application. In hooks/migrate.yml, check the hook annotations of the migration job.
+  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/jobs.yml, check prune
+    and the sync options of the jobs application. In argocd/notifications.yml, check the trigger condition, template
+    name and subscriptions.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. HEAD follows every merge.
-    Hooks and waves control ordering within a sync.
+  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. Argo CD keeps orphans
+    unless pruning is enabled. A notification needs a trigger, a template and a subscriber.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. For hooks/migrate.yml, apply the same thinking to the hook annotations
-    of the migration job.'
+  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/jobs.yml: set automated.prune:
+    true and add the sync option PruneLast=true. For argocd/notifications.yml, apply the same thinking to the trigger
+    condition, template name and subscriptions.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy
-    BeforeHookCreation. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/jobs.yml: set automated.prune:
+    true and add the sync option PruneLast=true. argocd/notifications.yml: fire on phases [''Error'', ''Failed''],
+    send sync-failed and subscribe slack:ops to on-sync-failed. Run `reconcile` until all three pass, then press
+    Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision: v3.2.1
-    and path: overlays/production. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy
-    BeforeHookCreation.'
+  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/jobs.yml: set automated.prune: true
+    and add the sync option PruneLast=true. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send
+    sync-failed and subscribe slack:ops to on-sync-failed.'
   files_changed:
   - apps/shop-sync.yml
-  - apps/prod.yml
-  - hooks/migrate.yml
+  - apps/jobs.yml
+  - argocd/notifications.yml
   commands_run:
   - reconcile
   reference_docs: gitops
 solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
   reacts to Git changes, not to cluster changes.
 
-  2. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows every merge.
+  2. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Why: Argo CD keeps orphans
+  unless pruning is enabled.
 
-  3. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
-  and waves control ordering within a sync.'
+  3. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
+  to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.'
 what_you_will_learn:
 - Automated sync alone reacts to Git changes, not to cluster changes.
-- HEAD follows every merge.
-- Hooks and waves control ordering within a sync.
-summary: Repair manual cluster edits that stick, production tracking a moving branch and a migration that runs after
-  the application in the project files.
-consoles:
-- secops
+- Argo CD keeps orphans unless pruning is enabled.
+- A notification needs a trigger, a template and a subscriber.
+summary: Repair manual cluster edits that stick, deleted manifests that stay running and failed syncs that nobody
+  hears about in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - selfheal
-- revision
-- wave
+- prune
+- notify
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -110,27 +121,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
+    title: Objects removed from Git are pruned, after the replacements are healthy
+    instruction: 'Edit apps/jobs.yml: prune and the sync options of the jobs application. Press Check this task
+      when you are done.'
+    expected_output: Objects removed from Git are pruned, after the replacements are healthy
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The schema migration runs before the rollout and can run again next release
-    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
-      you are done.'
-    expected_output: The schema migration runs before the rollout and can run again next release
+    title: A failed or errored sync sends the sync-failed message to the ops channel
+    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
+      this task when you are done.'
+    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
 tasks:
 - id: task_1
-  title: Manual cluster edits that stick, production tracking a moving branch and a migration that runs after the
-    application
-  description: Repair manual cluster edits that stick, production tracking a moving branch and a migration that
-    runs after the application in the project files.
+  title: Manual cluster edits that stick, deleted manifests that stay running and failed syncs that nobody hears
+    about
+  description: Repair manual cluster edits that stick, deleted manifests that stay running and failed syncs that
+    nobody hears about in the project files.
   background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) Unreleased staging settings appeared in production. (3) The new pods start against the old database
-    schema.
+    for a week. (2) A CronJob deleted from the repository still runs every night. (3) A sync failed overnight and
+    no message arrived.
   validation:
     type: custom_script
     script: check.sh
@@ -139,12 +150,3 @@ limitations:
 - The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
   your files; nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []
