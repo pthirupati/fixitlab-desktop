@@ -5,9 +5,11 @@ from django.test import SimpleTestCase
 from apps.tutorials import lesson_runtime as runtime
 from apps.tutorials.lessons import (LESSONS, ansible_depth, aws_depth, engine_depth, get_lesson, git_depth, gpu_depth, linux_depth, net_depth,
                                     tf_depth)
+from apps.tutorials.lessons import rest_delivery, rest_dev, rest_infra, rest_storage
 from apps.tutorials.lessons.base import RUN, TASK
 
-DEEPER = (gpu_depth, engine_depth, linux_depth, net_depth, tf_depth, git_depth, ansible_depth, aws_depth)
+REST = (rest_delivery, rest_dev, rest_infra, rest_storage)
+DEEPER = (gpu_depth, engine_depth, linux_depth, net_depth, tf_depth, git_depth, ansible_depth, aws_depth, *REST)
 
 _SLO = "/root/slo.txt"
 _REL = "/root/release.txt"
@@ -69,8 +71,10 @@ ANSWER_ONLY += (
     ("aws-iam-first-user", "attach", ["echo ReadOnlyAccess > /root/policy.txt"]),
 )
 
+ANSWER_ONLY += tuple(entry for module in REST for entry in module.ANSWER_ONLY)
+
 # a level should never be a single lesson in these tracks
-DEEPENED = ("Networking", "Terraform", "Git", "Ansible", "AWS")
+DEEPENED = ("Networking", "Terraform", "Git", "Ansible", "AWS", *(tech for module in REST for tech in module.DEEPENED))
 
 
 def _step(lesson, step_id):
