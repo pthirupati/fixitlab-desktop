@@ -286,7 +286,7 @@ lab("vcs-recover-lost-commits", "git", "medium", "Get Back Two Days of Work Afte
     partial=[["cd /srv/app", "git reset --hard HEAD@{1}"],
              ["cd /srv/app", "printf 'def to_csv(rows):\\n    return rows\\n' > export.py", "echo x > test_export.py",
               "git add -A", "git commit -m rewrite", "git push origin main"]],
-    damage=[["cd /srv/app", "git reset --hard HEAD~4", "git push --force origin main"]])
+    damage=[["cd /srv/app", "git reset --hard HEAD~3", "git push --force origin main"]])
 
 
 # =========================================================================== 4: secret in an unpushed commit
