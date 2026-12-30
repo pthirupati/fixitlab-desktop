@@ -166,7 +166,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 27 interview
 
 <sub>*heard: My understanding is that it's about running and improving the reliability of a Kubernetes platform, with on-call*</sub>
 
-**Interviewer:** I picked up on Kubernetes. In a sentence or two, what do you think you'd bring to this role that other candidates might not?
+**Interviewer:** Okay, that helps. In a sentence or two, what do you think you'd bring to this role that other candidates might not?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
@@ -180,7 +180,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 27 interview
 
 ### Stage: candidate questions
 
-**Interviewer:** I see. That covers my side. What would you like to ask me about the role, the team or how this works?
+**Interviewer:** Makes sense. That covers my side. What would you like to ask me about the role, the team or how this works?
 
 <sub>*move `ask`, tone `neutral` - strong answer: advance*</sub>
 

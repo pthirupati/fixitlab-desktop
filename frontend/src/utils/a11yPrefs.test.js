@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest'
 import { applyA11yPrefs, readA11yPrefs, saveA11yPrefs } from './a11yPrefs'
 

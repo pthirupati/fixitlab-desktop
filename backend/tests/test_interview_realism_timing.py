@@ -69,8 +69,6 @@ class RealismTimingTests(SimpleTestCase):
         self.assertLessEqual(d, 3500)
 
 
-class RealismFramingTests(SimpleTestCase):
-
 class RealismPhrasingTests(SimpleTestCase):
     def test_opener_not_repeated(self):
         import random
