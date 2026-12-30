@@ -180,7 +180,8 @@ def _nodes(state: dict) -> None:
             pressure = [{"type": "MemoryPressure", "status": "False", "reason": "KubeletHasSufficientMemory", "message": "kubelet has sufficient memory available"},
                         {"type": "DiskPressure", "status": "False", "reason": "KubeletHasNoDiskPressure", "message": "kubelet has no disk pressure"},
                         {"type": "PIDPressure", "status": "False", "reason": "KubeletHasSufficientPID", "message": "kubelet has sufficient PID available"}]
-        st["conditions"] = pressure + [{"type": "Ready", "status": ready[0], "reason": ready[1], "message": ready[2]}]
+        st["conditions"] = pressure + [{"type": "Ready", "status": ready[0], "reason": ready[1], "message": ready[2]}] + [
+            c for c in conds if c.get("type") == "GpuHealthy"]  # set by the hardware under the node, not by the kubelet
         now = A.node_ready(node)
         if was is not None and was != now:
             A.record_event(state, node, "Normal" if now else "Warning", "NodeReady" if now else "NodeNotReady",

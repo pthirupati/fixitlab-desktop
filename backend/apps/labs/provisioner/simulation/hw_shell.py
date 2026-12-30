@@ -16,7 +16,7 @@ COMMANDS = ("nvidia-smi", "dcgmi", "amd-smi", "rocm-smi", "lspci", "dmesg", "ipm
 BUS_IDS = ("07", "0F", "47", "4E", "87", "90", "B7", "BD")
 _MODEL = {"nvidia": ("NVIDIA H100 80GB HBM3", "H100-SXM5-80GB", 81559, 700),
           "amd": ("AMD Instinct MI300X", "MI300X", 196592, 750)}
-_DRIVER = "550.90.07"
+_DRIVER = "550.54.15"  # the driver the cluster's GPU Operator installs
 
 
 def is_gpu_host(host: str) -> bool:

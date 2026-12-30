@@ -56,6 +56,7 @@ class HardwareFaultTests(SimpleTestCase):
         self.assertIn("GPU is lost", lost)
         node = k8s_engine.run_command(self.sid, "kubectl describe node gpu-worker-1", NODE_LAB)["output"]
         self.assertIn("GpuHealthy", node)
+        self.assertIn("H100", node)
 
     def test_the_floor_refuses_the_part_until_the_node_is_drained_and_a_change_is_approved(self):
         k8s_engine.get_state(self.sid, NODE_LAB)
