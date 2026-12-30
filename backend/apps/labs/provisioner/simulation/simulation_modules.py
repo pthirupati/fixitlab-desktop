@@ -4730,8 +4730,8 @@ def powershell_candidates(world: dict, buf: str) -> tuple[list[str], str]:
         return sorted(s.name for low, s in CMDLETS.items() if low.startswith(cur.lower())), cur
     if cur.startswith("-"):
         spec = CMDLETS.get(segment[0].lower())
-        names = [f"-{p}" for p in (spec.params if spec else {})]
-        return [n for n in names if n.startswith(cur.lower())], cur
+        names = [f"-{p[:1].upper()}{p[1:]}" for p in (spec.params if spec else {})]
+        return [n for n in names if n.lower().startswith(cur.lower())], cur
     win = world.get("win") or {}
     host = (world.get("hosts") or {}).get(win.get("console")) or {}
     quoteless = cur.strip("\"'")

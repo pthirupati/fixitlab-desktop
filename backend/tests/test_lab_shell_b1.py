@@ -140,7 +140,7 @@ class GpuNodeLineTests(SimpleTestCase):
         self.assertEqual([x.strip() for x in ran], ["nvidia-smi", "nvidia-smi"])
 
     def test_the_gpu_node_completes_commands_and_paths(self):
-        from apps.labs.provisioner.simulation.simulation_provisioner import _GpuNodeLines
+        from apps.labs.provisioner.simulation_provisioner import _GpuNodeLines
 
         lines = _GpuNodeLines.__new__(_GpuNodeLines)
         lines._node = lambda: {"cwd": "/root", "fs": {"/etc/docker/daemon.json": {}}, "dirs": ["/opt"]}
@@ -252,6 +252,40 @@ class ReattachTests(SimpleTestCase):
         self.assertIn("echo half", drain(h))
         self.assertIn("half\r\n", send("\r"))
         self.assertIsNone(consumers._claim_stream((sid, "primary", 1)))
+
+    def test_the_consumer_parks_on_disconnect_and_resumes_without_a_new_shell(self):
+        from apps.terminal import consumers
+
+        e = engine()
+        sid = str(uuid.uuid4())
+        register_sim_session(sid, "res", "rhel", {"engine": e})
+        self.addCleanup(drop_sim_session, sid)
+        h, _send = typed(e)
+        h._stream_key = "k"
+        get_sim_session(sid)["streams"]["k"] = h
+
+        def consumer():
+            c = consumers.TerminalConsumer()
+            c.lab_session = MagicMock(id=sid)
+            c.provider_type = "simulation"
+            c._maybe_snapshot_simulation = AsyncMock()
+            c._save_command = AsyncMock()
+            c._safe_send = AsyncMock(return_value=True)
+            c._read_output_safe = AsyncMock()
+            c._ping_loop = AsyncMock()
+            return c
+
+        first = consumer()
+        first.raw_socket, first._sim_stream_key = h, "k"
+        async_to_sync(first.disconnect)(1006)
+        self.assertFalse(h._closed)
+        second = consumer()
+        held = consumers._claim_stream(second._park_key())
+        self.assertIs(held, h)
+        async_to_sync(second._resume)(held)
+        self.assertIs(second.raw_socket, h)
+        sent = [c.args[0] for c in second._safe_send.await_args_list]
+        self.assertEqual(sent, [json.dumps({"type": "shell_ready"})])
 
     def test_an_unclaimed_stream_is_closed(self):
         from apps.terminal import consumers
