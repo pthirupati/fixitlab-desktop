@@ -10,6 +10,7 @@ import io
 import os
 from pathlib import Path
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 
 from apps.interviews.models import CandidateProfile
@@ -89,6 +90,8 @@ def _export_itsm(t) -> dict:
 
 
 def _export_workspaces() -> list:
+    if not getattr(settings, "DATA_DIR", None):  # workspaces are folders on the desktop
+        return []
     out, used = [], 0
     for ws in workspaces.listing():
         folder = workspaces.root() / ws["id"]

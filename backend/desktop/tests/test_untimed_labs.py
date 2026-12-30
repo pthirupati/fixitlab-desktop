@@ -32,7 +32,7 @@ def _docker(*containers):
     return mock.patch.object(pause, "_docker_client", return_value=client)
 
 
-@override_settings(ROOT_URLCONF="config.urls_desktop")
+@override_settings(ROOT_URLCONF="config.urls_desktop", DESKTOP_MODE=True, FIXITLAB_UNTIMED_PRACTICE=True)
 class UntimedLabTests(TestCase):
     def setUp(self):
         tech = Technology.objects.create(slug="untimed", name="Untimed")

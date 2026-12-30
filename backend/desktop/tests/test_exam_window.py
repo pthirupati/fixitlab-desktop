@@ -11,7 +11,7 @@ from apps.question_bank.models import Scenario, Technology
 from desktop.local_user import ensure_local_user
 
 
-@override_settings(ROOT_URLCONF="config.urls_desktop")
+@override_settings(ROOT_URLCONF="config.urls_desktop", DESKTOP_MODE=True)
 class ExamWindowTests(TestCase):
     def setUp(self):
         self.user = ensure_local_user()
