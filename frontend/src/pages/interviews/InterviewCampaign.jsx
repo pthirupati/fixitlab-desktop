@@ -106,7 +106,10 @@ export default function InterviewCampaign() {
           <Award className="text-emerald-400" size={24} />
           <div>
             <p className="text-sm font-medium text-emerald-300">All rounds cleared!</p>
-            <p className="text-xs text-surface-400">Certificate: {campaign.certificate_id}</p>
+            <p className="text-xs text-surface-400">
+              Certificate: {campaign.certificate_id}{' '}
+              <Link to={`/certificate/interview/${campaign.certificate_id}`} className="text-emerald-300 underline">View</Link>
+            </p>
           </div>
         </div>
       )}

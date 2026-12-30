@@ -44,6 +44,7 @@ const Journeys = lazyWithRetry(() => import('../pages/journeys/Journeys'))
 const JourneyDetail = lazyWithRetry(() => import('../pages/journeys/JourneyDetail'))
 const Projects = lazyWithRetry(() => import('../pages/projects/Projects'))
 const ProjectDetail = lazyWithRetry(() => import('../pages/projects/ProjectDetail'))
+const CertificateView = lazyWithRetry(() => import('../pages/CertificateView'))
 const SimulatorLauncher = lazyWithRetry(() => import('../pages/SimulatorLauncher'))
 const DesktopSettings = lazyWithRetry(() => import('../desktop/DesktopSettings'))
 const About = lazyWithRetry(() => import('../desktop/pages/About'))
@@ -129,6 +130,7 @@ export default function AppRouter() {
           <Route path="/bookmarks" element={<Bookmarks />} />
           <Route path="/lab-history" element={<LabHistory />} />
           <Route path="/achievements" element={<Achievements />} />
+          <Route path="/certificate/:kind/:id" element={<CertificateView />} />
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/desktop" element={<DesktopSettings />} />
