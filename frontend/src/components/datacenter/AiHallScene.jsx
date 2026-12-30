@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { ContextWatch } from './glRecovery'
 import { applyLook, isTypingTarget } from './hallControls'
 import { Box, usable } from './aiHallKit'
+import usePageHidden from './usePageHidden'
 import { Core, Level, Outside } from './aiHallBuilding'
 import { Detail, Reflections } from './aiHallDetail'
 import { VrMenu, VrRig } from './aiHallVR'
@@ -297,8 +298,9 @@ function AiHallScene({
   const upper = useRef(null)
   const outside = useRef(null)
   const actions = { hall, onBadge, onDesk, onStore, onTickets }
+  const hidden = usePageHidden()
   return (
-    <Canvas key={glKey} dpr={low ? 1 : [1, 1.5]} gl={{ antialias: !low, powerPreference: 'high-performance' }}
+    <Canvas key={glKey} frameloop={hidden ? 'never' : 'always'} dpr={low ? 1 : [1, 1.5]} gl={{ antialias: !low, powerPreference: 'high-performance' }}
       camera={{ fov: 68, near: 0.05, far: 90, position: [0, EYE, 19.5] }}>
       <ContextWatch onLost={onContextLost} onRestored={onContextRestored} />
       <color attach="background" args={['#9cc4e4']} />

@@ -14,6 +14,7 @@ import { OrbitControls } from '@react-three/drei'
 import './dcChassis.css'
 import { datacenterApi } from '../../api/datacenter'
 import { guardEmptyMeshes } from './bvhGuard'
+import usePageHidden from './usePageHidden'
 import {
   buildChassis, coverAction, crashCartScreen, partActions, runChassisAction,
 } from './dcChassisModel'
@@ -334,6 +335,7 @@ export default function DcServerChassis3D({
   const [cartOpen, setCartOpen] = useState(false)
   const [view, setView] = useState('iso')
   const [lastResult, setLastResult] = useState('')
+  const pageHidden = usePageHidden()
   const chassis = useMemo(() => buildChassis(server), [server])
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
@@ -369,7 +371,7 @@ export default function DcServerChassis3D({
       <div className="dc-chassis-body">
         <div className="dc-chassis-canvas" data-testid="chassis-canvas">
           {webglOk ? (
-            <Canvas camera={{ position: [0, 4.6, 6.2], fov: 45 }} dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true }}>
+            <Canvas frameloop={pageHidden ? 'never' : 'always'} camera={{ position: [0, 4.6, 6.2], fov: 45 }} dpr={[1, 1.5]} gl={{ antialias: true, preserveDrawingBuffer: true }}>
               <color attach="background" args={['#0b1220']} />
               <Suspense fallback={null}>
                 <ChassisScene chassis={chassis} selectedId={selectedId} onSelect={setSelectedId} />

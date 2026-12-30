@@ -542,6 +542,20 @@ export default function DatacenterSimulator({
   const doAction = (fn, okMsg, assetId) => {
     run(fn, okMsg).then(() => { if (assetId) flash(assetId) })
   }
+
+  const rackPanel = (rack) => (
+    <RackPhysicsFruPanel
+      rack={rack}
+      busy={busy}
+      onToggleCasters={(id) => doAction(() => datacenterApi.toggleRackCasters(sessionId, id), 'Casters toggled')}
+      onBlanking={(id, u) => doAction(() => datacenterApi.installBlanking(sessionId, id, u), `Blanking U${u}`)}
+      onOutlet={(id, oid) => doAction(() => datacenterApi.pduOutletToggle(sessionId, id, oid), 'Outlet toggled')}
+      onFruOp={(id, op, extra) => doAction(
+        () => datacenterApi.rackFruOps(sessionId, id, op, extra),
+        `FRU ${op}`,
+      )}
+    />
+  )
   // Support desk / GPU hall calls: a refusal comes back as HTTP 400 {ok:false,error}; hand that to the panel verbatim
   // (run() would only toast it) and refresh so the engine's recorded refusal/evidence shows in state too.
   const panelCall = useCallback(async (fn) => {
@@ -980,6 +994,16 @@ export default function DatacenterSimulator({
         </Suspense>
       )}
 
+      {isWalkable3dRoom(currentRoom.type) && floorView === '3d' && webglGate.ok
+        && roomRacks.some((r) => r.id === expandedRack) && (
+        <div className="dc-3d-rack-panel" data-testid="dc-3d-rack-panel">
+          <button type="button" className="dc-btn-outline dc-btn-xs" onClick={() => setExpandedRack(null)}>
+            Close {expandedRack}
+          </button>
+          {rackPanel(roomRacks.find((r) => r.id === expandedRack))}
+        </div>
+      )}
+
       {currentRoom.type === 'data_hall' && floorView === '2d' && (
         <div
           className="dc-floor-viewport"
@@ -1034,17 +1058,7 @@ export default function DatacenterSimulator({
                             </button>
                           )
                         })}
-                        <RackPhysicsFruPanel
-                          rack={rack}
-                          busy={busy}
-                          onToggleCasters={(id) => doAction(() => datacenterApi.toggleRackCasters(sessionId, id), 'Casters toggled')}
-                          onBlanking={(id, u) => doAction(() => datacenterApi.installBlanking(sessionId, id, u), `Blanking U${u}`)}
-                          onOutlet={(id, oid) => doAction(() => datacenterApi.pduOutletToggle(sessionId, id, oid), 'Outlet toggled')}
-                          onFruOp={(id, op, extra) => doAction(
-                            () => datacenterApi.rackFruOps(sessionId, id, op, extra),
-                            `FRU ${op}`,
-                          )}
-                        />
+                        {rackPanel(rack)}
                       </div>
                     )}
                   </div>
@@ -1643,6 +1657,19 @@ export default function DatacenterSimulator({
                 ))}
               </div>
             </div>
+
+            {selectedServer.related_labs?.length > 0 && (
+              <div className="dc-drawer-section" data-testid="dc-related-labs">
+                <div className="dc-drawer-label">AI infrastructure labs for this GPU tray</div>
+                <ul className="dc-hw-meta">
+                  {selectedServer.related_labs.map((lab) => (
+                    <li key={lab.slug}>
+                      <a href={`/scenarios/${lab.slug}`} target="_blank" rel="noreferrer">{lab.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {selectedServer.hardware && (
               <div className="dc-drawer-section">

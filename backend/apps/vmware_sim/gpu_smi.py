@@ -151,6 +151,8 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
         o += [kv("Product Name", s["name"], 4), kv("Product Brand", "NVIDIA", 4), kv("Persistence Mode", "Enabled" if g["pm"] else "Disabled", 4),
               "    MIG Mode", kv("Current", mig_mode(g)), kv("Pending", mig_mode(g, True)),
               kv("GPU UUID", g["uuid"], 4), kv("Minor Number", g["idx"], 4)]
+        if g.get("serial"):
+            o.append(kv("Serial Number", g["serial"], 4))
     if has("PERFORMANCE"):
         r = v["reasons"]
         o += ["    Performance State                     : " + v["pstate"], "    Clocks Event Reasons",
@@ -220,7 +222,7 @@ def _reason(name):
 
 FIELDS = {  # field -> (unit, fn(S,g,v) -> raw value)
     "index": ("", lambda S, g, v: g["idx"]), "name": ("", lambda S, g, v: M.sku_of(g)["name"]),
-    "uuid": ("", lambda S, g, v: g["uuid"]), "pci.bus_id": ("", lambda S, g, v: g["bus"]),
+    "uuid": ("", lambda S, g, v: g["uuid"]), "serial": ("", lambda S, g, v: g.get("serial", "[N/A]")), "pci.bus_id": ("", lambda S, g, v: g["bus"]),
     "driver_version": ("", lambda S, g, v: S["drv"]["kmod"]), "count": ("", lambda S, g, v: len(S["gpus"])),
     "persistence_mode": ("", lambda S, g, v: "Enabled" if g["pm"] else "Disabled"), "pstate": ("", lambda S, g, v: v["pstate"]),
     "temperature.gpu": ("", lambda S, g, v: v["temp"]), "fan.speed": ("%", lambda S, g, v: "[N/A]"),
@@ -497,6 +499,9 @@ def reset_gpu(S: dict, g: dict) -> None:
     if g["mig_pending"]:
         g["mig_mode"], g["mig_pending"] = g["mig_pending"], None
         g["gis"] = [] if g["mig_mode"] == "Disabled" else g["gis"]
+    for kind in ("cc", "ppcie"):  # a confidential-computing mode set without a reset takes effect now
+        if g.get(f"{kind}_pending"):
+            g[f"{kind}_mode"] = g.pop(f"{kind}_pending")
 
 
 def setter(S: dict, args: list[str]) -> R | None:

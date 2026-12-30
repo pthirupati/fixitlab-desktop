@@ -122,7 +122,7 @@ def allocate(state: dict, pod: dict, node: dict) -> None:
     if not wanted:
         return
     taken = {i for p in _live(state, M.name_of(node), pod) for i in p["metadata"].get("_devices") or []}
-    free = [i for i in range(len(gpu["record"]["gpus"])) if i not in taken]
+    free = [i for i, g in enumerate(gpu["record"]["gpus"]) if i not in taken and "floor_failed" not in g]
     if len(free) >= wanted:
         pod["metadata"]["_devices"] = free[:wanted]
 
@@ -196,7 +196,7 @@ def sync(state: dict) -> None:
         status = node["status"]
         healthy = _ready_on(state, M.name_of(node), _PLUGIN[vendor]) and driver_loaded(state, node)
         if healthy:
-            count = str(len([g for g in node["_host"]["gpu"]["record"]["gpus"] if g.get("present", True)]))
+            count = str(len(_usable(node["_host"]["gpu"]["record"])))
             status["capacity"][resource] = status["allocatable"][resource] = count
         elif resource in status["capacity"]:
             status["capacity"][resource] = status["allocatable"][resource] = "0"
@@ -204,10 +204,15 @@ def sync(state: dict) -> None:
             allocate(state, pod, node)
 
 
+def _usable(record: dict) -> list[dict]:
+    """The cards a device plugin offers: fitted, and not failed on the data center floor."""
+    return [g for g in record["gpus"] if g.get("present", True) and "floor_failed" not in g]
+
+
 def _feature_labels(state: dict, node: dict, labels: dict) -> None:
     """GPU Feature Discovery (NVIDIA) and the node labeller (AMD): the labels exist while their pod runs on the node."""
     gpu = node["_host"]["gpu"]
-    present = [g for g in gpu["record"]["gpus"] if g.get("present", True)]
+    present = _usable(gpu["record"])
     keys = _GFD_KEYS if gpu["vendor"] == "nvidia" else _LABELLER_KEYS
     agent = _GFD if gpu["vendor"] == "nvidia" else _LABELLER
     if not present or not _ready_on(state, M.name_of(node), agent) or not driver_loaded(state, node):

@@ -830,6 +830,29 @@ def _take_boot_override(dev: dict) -> None:
         dev.pop("bootdev")
 
 
+# BIOS attributes the hall models, with the values each accepts. The names are the lab's own: real ones differ by vendor.
+BIOS_ATTRIBUTES = {"BootMode": ("Uefi", "Bios"), "Sriov": ("Enabled", "Disabled"), "SmtMode": ("Enabled", "Disabled"),
+                   "PowerProfile": ("Performance", "Balanced")}
+
+
+def bios_of(dev: dict) -> dict:
+    """The BIOS settings in force since the last boot."""
+    return {**{name: values[0] for name, values in BIOS_ATTRIBUTES.items()}, **dev.get("bios", {})}
+
+
+def secure_boot_on(dev: dict) -> bool:
+    """Whether the running boot was a Secure Boot (it needs UEFI boot mode)."""
+    return dev.get("secure_boot", True) and bios_of(dev)["BootMode"] == "Uefi"
+
+
+def apply_pending_settings(dev: dict) -> None:
+    """A boot applies what was staged through Redfish: BIOS settings and the Secure Boot switch."""
+    if dev.get("bios_pending"):
+        dev["bios"] = {**bios_of(dev), **dev.pop("bios_pending")}
+    if "secure_boot_next" in dev:
+        dev["secure_boot"] = dev.pop("secure_boot_next")
+
+
 def set_power(hall: dict, dev: dict, op: str) -> dict:
     if op not in ("on", "off", "cycle", "reset"):
         return err(f"Unknown power operation: {op}")
@@ -859,6 +882,7 @@ def set_power(hall: dict, dev: dict, op: str) -> dict:
         if op != "on" or not was_on:
             dev["booted_at"] = now()
             _take_boot_override(dev)
+            apply_pending_settings(dev)
     log(dev, "info", f"Chassis power {op}")
     if op != "off" and boot_problem(dev):
         log(dev, "critical", f"POST failed: {boot_problem(dev)}")
