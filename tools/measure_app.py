@@ -407,7 +407,7 @@ STATIC_ROUTES = [
     "/", "/dashboard", "/technologies", "/simulators", "/scenarios", "/jira", "/cmdb", "/datacenter-estate",
     "/tutorials", "/tutorials/learn", "/certifications", "/kubernetes", "/playgrounds", "/journeys", "/projects",
     "/bookmarks", "/notes", "/notifications", "/lab-history", "/achievements", "/profile", "/desktop", "/workspaces",
-    "/about", "/support", "/faq", "/terms", "/privacy", "/interviews", "/interviews/setup", "/vmware-sim",
+    "/technologies/aws", "/technologies/linux", "/about", "/support", "/faq", "/terms", "/privacy", "/interviews", "/interviews/setup", "/vmware-sim",
 ]
 # The labs whose CPU and memory are measured; every technology that has a lab is opened.
 MEASURED = {"linux", "kubernetes", "docker", "vmware", "windows", "aws", "networking", "terraform", "datacenter",
