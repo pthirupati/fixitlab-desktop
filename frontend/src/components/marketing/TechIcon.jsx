@@ -140,6 +140,7 @@ const SLUG_ALIASES = {
   terraform: 'devops',
   'web-servers': 'html',
   webservers: 'html',
+  redis: 'database',
   nginx: 'html',
   bash: 'shell-script',
   shell: 'shell-script',

@@ -25,6 +25,9 @@ TRACKS = {
     "git": {"os": "FixitLab build host with git", "pre": ["bash", "git", "sed", "grep"], "tutorial": "git-cicd-zero-hero",
             "prereq": "You have made commits and branches before",
             "graded": "on the repository itself (commits, parents, the working tree and what the server holds)"},
+    "redis": {"os": "FixitLab RHEL 9 host running Redis 6.2", "pre": ["bash", "redis-server", "redis-cli", "systemctl", "journalctl"],
+              "tutorial": "redis-caching-zero-hero", "prereq": "Basic Linux command-line literacy",
+              "graded": "on the running Redis (its configuration and data) and on the configuration file it will read at the next start"},
 }
 GENERIC = "on the live state of the host (parsed unit files, permissions, disk accounting, firewall zones, labels ...)"
 

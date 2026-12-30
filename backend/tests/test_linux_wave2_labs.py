@@ -17,7 +17,7 @@ from apps.labs.provisioner.simulation.sim_types import boot_console_for
 from apps.labs.provisioner.simulation.sim_persistence import restore_engine, snapshot_engine
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 
-TRACK_TECHS = ("git",)
+TRACK_TECHS = ("git", "redis")
 ORIGINAL_14 = {"lx-unit-bad-execstart", "lx-unit-user-and-dependency", "lx-disk-full-var-log", "lx-inode-exhaustion-spool", "lx-selinux-web-denied",
                "lx-acl-shared-dir", "lx-cron-job-not-running", "lx-sudoers-syntax", "lx-dnf-repo-gpg", "lx-lvm-extend-data", "lx-fw-zone-persist",
                "lx-net-route-dns", "lx-proc-cpu-hog", "lx-log-top-offender"}
