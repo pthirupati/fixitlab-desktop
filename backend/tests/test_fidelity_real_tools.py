@@ -59,7 +59,9 @@ GIT_CASES = {
 class GitFidelityTests(SimpleTestCase):
     def _real(self, folder, command):
         env = {**os.environ, "HOME": folder, "GIT_CONFIG_NOSYSTEM": "1", "GIT_EDITOR": "true", "LC_ALL": "C"}
-        done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=30)
+        # one stream, as in a terminal
+        done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                              timeout=30)
         return done.returncode, done.stdout
 
     def test_same_commands_same_results(self):
