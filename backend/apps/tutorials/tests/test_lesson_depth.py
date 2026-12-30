@@ -118,3 +118,14 @@ class TrackCoverageTests(SimpleTestCase):
                 with self.subTest(track=tech, level=level):
                     found = [item.slug for item in LESSONS if item.tech == tech and item.level == level]
                     self.assertGreaterEqual(len(found), 3, found)
+
+
+class EveryTrackTests(SimpleTestCase):
+    def test_no_level_of_any_track_is_thin(self):
+        thin = []
+        for tech in dict.fromkeys(item.tech for item in LESSONS if item.tech != "Projects"):  # projects are one-off capstones
+            for level in ("beginner", "intermediate", "advanced", "production"):
+                found = sum(item.tech == tech and item.level == level for item in LESSONS)
+                if found < 3:
+                    thin.append(f"{tech} {level}: {found}")
+        self.assertEqual(thin, [])
