@@ -2,7 +2,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
-  Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
+  Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, BookOpen,
   Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText, Ticket, Boxes, Route,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
@@ -17,15 +17,12 @@ const navItems = [
   { path: '/', icon: Home, label: 'Home' },
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/technologies', icon: Layers, label: 'Technologies' },
-  { path: '/technologies/gpu', icon: Cpu, label: 'NVIDIA GPU' },
-  { path: '/technologies/amd', icon: Cpu, label: 'AMD GPU' },
   { path: '/journeys', icon: Route, label: 'Learning Paths' },
   { path: '/scenarios', icon: Target, label: 'Scenarios' },
   { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/workspaces', icon: FileText, label: 'Workspaces' },
   { path: '/playgrounds', icon: Terminal, label: 'Playgrounds' },
-  { path: '/kubernetes', icon: Boxes, label: 'Kubernetes' },
   { path: '/simulators', icon: Monitor, label: 'Simulators' },
   { path: '/certifications', icon: Award, label: 'Certifications' },
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
@@ -46,8 +43,12 @@ const helpLinks = [
   { path: '/privacy', label: 'Privacy' },
 ]
 
-/** The one current section: the longest entry the address sits under, so "NVIDIA GPU" wins over "Technologies". */
-function activeNavPath(items, pathname) {
+// Pages that belong to a section without sitting under its address.
+const SECTION_OF = { '/kubernetes': '/technologies' }
+
+/** The one current section: the longest entry the address sits under. */
+function activeNavPath(items, address) {
+  const pathname = SECTION_OF[address] || address
   return items
     .map((item) => item.path)
     .filter((path) => path === pathname || (path !== '/' && path !== '/dashboard' && pathname.startsWith(`${path}/`)))

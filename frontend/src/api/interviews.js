@@ -14,27 +14,16 @@ export const interviewsApi = {
     return api.get('/interviews/profile/', { silentError: true }).then(r => r.data)
   },
   updateProfile(data, resumeFile) {
-    const payload = {
-      primary_technology: data.primary_technology || null,
-      secondary_technologies: Array.isArray(data.secondary_technologies) ? data.secondary_technologies : [],
-      experience_level: data.experience_level || 'mid',
-      years_experience: Number(data.years_experience) || 0,
-      current_company: data.current_company || '',
-      current_package_lpa: data.current_package_lpa ?? null,
-      target_role: data.target_role || '',
-      target_companies: Array.isArray(data.target_companies) ? data.target_companies : [],
-      voice_id: data.voice_id || 'indian-female',
-      voice_locale: data.voice_locale || '',
-      location: data.location || '',
-      notice_period_days: data.notice_period_days ?? null,
-      resume_text: data.resume_text || '',
-    }
+    // Only what the caller gave: a default for a missing field would overwrite what is stored
+    // (saving the setup form used to erase the text read from the resume).
+    const payload = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined))
 
     if (resumeFile) {
       const form = new FormData()
       Object.entries(payload).forEach(([k, v]) => {
-        if (v === undefined || v === null) return
-        form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+        // '' clears a field, as null does in the JSON form of this request.
+        if (v === null) form.append(k, '')
+        else form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
       })
       form.append('resume', resumeFile)
       return api.put('/interviews/profile/', form).then(r => r.data)

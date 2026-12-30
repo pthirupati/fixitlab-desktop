@@ -139,7 +139,13 @@ class CandidateProfileView(APIView):
         if not isinstance(request.data, Mapping):
             return Response({"error": "Send the profile as an object."}, status=status.HTTP_400_BAD_REQUEST)
         profile, _ = CandidateProfile.objects.get_or_create(user=request.user)
-        data = request.data.copy()
+        # A plain dict, never the QueryDict of a multipart upload: given one, DRF reads every JSON field as
+        # JSON text, and the lists coerced below would be refused with "Value must be valid JSON."
+        data = {key: request.data.get(key) for key in request.data if key not in request.FILES}
+        if hasattr(request.data, "getlist"):
+            for key in ("secondary_technologies", "target_companies"):
+                if len(request.data.getlist(key)) > 1:  # one form field per item
+                    data[key] = request.data.getlist(key)
         if data.get("primary_technology") in ("", "null", "undefined"):
             data["primary_technology"] = None
         elif data.get("primary_technology") is not None:
@@ -147,8 +153,9 @@ class CandidateProfileView(APIView):
                 data["primary_technology"] = int(data["primary_technology"])
             except (TypeError, ValueError):
                 data["primary_technology"] = None
+        # A field the request did not send stays as stored.
         for empty_field in ("current_package_lpa", "notice_period_days", "years_experience"):
-            if data.get(empty_field) in ("", "null", "undefined", None):
+            if empty_field in data and data[empty_field] in ("", "null", "undefined", None):
                 data[empty_field] = None
         if data.get("current_package_lpa") is not None:
             try:
