@@ -247,8 +247,8 @@ ADMIN_USAGE = (f"usage: python3 {ADMIN_TOOL} (--devices gpus | --gpu=N | --gpu-b
 
 
 def _admin_tool(S: dict, args: list[str]) -> sh.R:
-    """NVIDIA's gpu-admin-tools (github.com/NVIDIA/gpu-admin-tools), the CC and PPCIe options only. The flags follow that
-    repository's README; the output lines are this lab's own. CC exists from Hopper on, PPCIe needs an NVSwitch system."""
+    """NVIDIA's gpu-admin-tools (github.com/NVIDIA/gpu-admin-tools), the CC and PPCIe options only. The flag names are from
+    memory of that repository, not checked against it; the output lines are this lab's own. CC exists from Hopper on, PPCIe needs an NVSwitch system."""
     opts: dict[str, str] = {}
     words = iter(args)
     for a in words:
