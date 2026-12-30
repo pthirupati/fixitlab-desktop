@@ -187,14 +187,17 @@ def series(slug: str) -> str:
     return m.group(1) if m else ""
 
 
-def retopic(mapping: dict[str, list[str]], faults: dict[str, Fault], topics: dict[str, tuple], clash: tuple = ()) -> dict[str, list[str]]:
-    """Every lab of a series in `topics` gets two of that topic's faults (one when the topic has only one), followed by one
-    or two other faults so no two labs are alike. The topic faults come first: an unrelated later fix (a full apply, say)
-    must not be able to finish them. Labs that already teach their topic are left alone."""
+def retopic(mapping: dict[str, list[str]], faults: dict[str, Any], topics: dict[str, tuple], clash: tuple = (),
+            fits: Callable[[list], bool] | None = None) -> dict[str, list[str]]:
+    """Every lab of a series in `topics` gets two of that topic's faults (one when the topic has only one), followed by
+    other faults up to its old size (at least two) so no two labs are alike. The topic faults come first: an unrelated later
+    fix (a full apply, say) must not be able to finish them. Labs that already teach their topic are left alone.
+    `fits(combo)` vetoes combinations; by default every lab needs one collateral-damage guard."""
     out = dict(mapping)
     topical = {k for keys in topics.values() for k in keys}
-    general = [k for k in faults if k not in topical]
+    general = [k for k in faults if k not in topical] or list(faults)
     clashes = [frozenset(c) for c in clash]
+    fits = fits or (lambda combo: any(faults[k].keep for k in combo))
     for topic, keys in topics.items():
         size = min(2, len(keys))
         pairs = list(itertools.combinations(keys, size))
@@ -202,15 +205,13 @@ def retopic(mapping: dict[str, list[str]], faults: dict[str, Fault], topics: dic
             if sum(k in keys for k in out[slug][:size]) == size:
                 continue
             used = {frozenset(v) for s, v in out.items() if s != slug}
-            pair = pairs[i % len(pairs)]
+            want = max(len(out[slug]), 2)
             others = [k for k in out[slug] if k in general] + general[i % len(general):] + general[:i % len(general)]
-            others = list(dict.fromkeys(others))
-            for extra in itertools.combinations(others, 3 - size):
-                combo = [*pair, *extra]
-                if (frozenset(combo) not in used and not any(c <= frozenset(combo) for c in clashes)
-                        and any(faults[k].keep for k in combo)):
-                    out[slug] = combo
-                    break
-            else:
+            others = [k for k in dict.fromkeys(others) if k not in keys]
+            combos = ([*pairs[(i + j) % len(pairs)], *extra] for j in range(len(pairs))
+                      for extra in itertools.combinations(others, want - size))
+            found = next((c for c in combos if frozenset(c) not in used and not any(x <= frozenset(c) for x in clashes) and fits(c)), None)
+            if found is None:
                 raise ValueError(f"{slug}: no unused combination for topic {topic}")
+            out[slug] = found
     return out

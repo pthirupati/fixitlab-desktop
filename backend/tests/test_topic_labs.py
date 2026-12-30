@@ -39,3 +39,15 @@ class TopicLabsTest(SimpleTestCase):
                         self.assertIn(module.BY_KEY[key].task, data["objectives"])
                 checked += 1
         self.assertGreater(checked, 0)
+
+    def test_pooled_labs_plant_their_named_topic(self):
+        for tech, maps in (("windows", "win"), ("vmware", "vmware"), ("netlab", "net"), ("wireshark", "ws"), ("nmap", "nmap"),
+                           ("peoplesoft", "psft")):
+            module = importlib.import_module(f"apps.vmware_sim.{tech}_labs_practice")
+            mapping = importlib.import_module(f"apps.vmware_sim.practice_{maps}_map").MAP
+            for slug, keys in mapping.items():
+                topic = practice_kit.series(slug)
+                if topic in module.TOPICS:
+                    with self.subTest(slug=slug):
+                        wanted = module.TOPICS[topic]
+                        self.assertGreaterEqual(len([k for k in keys if k in wanted]), min(2, len(wanted)))

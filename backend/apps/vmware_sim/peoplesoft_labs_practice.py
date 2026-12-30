@@ -369,4 +369,16 @@ try:
 except ImportError:  # not generated yet
     MAP = {}
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "process-monitor": ("psnt-down", "psunx-down", "recurrence", "runcontrol"),
+    "app-engine": ("psnt-down", "runcontrol", "tablespace", "runcontrol-bu"),
+    "reports": ("repo-full", "report-node", "nvision"),
+    "component-security": ("profile-empty", "rowsec", "query-group"),
+    "integration-broker": ("pubsub", "gateway"),
+    "pia-navigation": ("heap", "workflow"),
+    "roles": ("profile-empty", "ldap"),
+    "scheduler": ("psnt-down", "psunx-down", "recurrence"),
+}
+
 pc.register(LABS, POOL, MAP, base=base, finish=finish, base_keep=base_keep, limitations=LIMITS)

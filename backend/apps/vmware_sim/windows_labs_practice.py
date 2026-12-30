@@ -367,4 +367,14 @@ try:
 except ImportError:  # not generated yet
     MAP = {}
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "users-groups": ("acct-disabled", "acct-locked", "group-missing", "group-excess", "admin-excess"),
+    "active-directory": ("acct-disabled", "acct-locked", "acct-expired", "pwd-expired", "group-missing"),
+    "dns-dhcp": ("dns-wrong-a", "dns-cname", "dns-forwarder", "dhcp-inactive", "dhcp-router"),
+    "gpo": ("pw-length", "pw-lockout"),
+    "file-shares": ("share-everyone", "share-grant"),
+    "services": ("task-disabled", "av-realtime", "fw-profile"),
+}
+
 pc.register(LABS, POOL, MAP, base=base, finish=finish, base_keep=base_keep, limitations=LIMITS)

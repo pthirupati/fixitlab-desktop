@@ -377,4 +377,16 @@ try:
 except ImportError:  # not generated yet
     MAP = {}
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "vmotion": ("cdrom", "nic-off", "nic-net", "maintenance"),
+    "datastore": ("ds-full", "vm-stale", "consolidate", "snapshots"),
+    "resource-pools": ("resource-pool", "mem-reservation", "vcpu-oversize"),
+    "tools": ("tools",),
+    "vcenter-rbac": ("leaver", "role-high", "permission"),
+    "dv-switch": ("portgroup", "nic-net"),
+    "snapshots": ("snapshots", "consolidate"),
+    "ha-drs": ("ha-priority", "drs-manual", "ha-monitoring", "mem-reservation"),
+}
+
 pc.register(_Registry(), POOL, MAP, base=base, finish=finish, base_keep=base_keep, limitations=LIMITATIONS)
