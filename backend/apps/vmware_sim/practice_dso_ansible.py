@@ -236,7 +236,7 @@ MODS = [
         "The project uses its inventory, checks host keys, runs in parallel and caches facts with expiry", "Runs take an hour and used a stray inventory from /tmp.",
         "the [defaults] section", "Cached facts need an expiry or they go stale.",
         "set inventory inventory/hosts.ini, host_key_checking True, forks 20, gathering smart and jsonfile fact caching with timeout 3600", ("fact", "caching", "stale", "config", "callback", "tower", "ha")),
-    Mod("facts", "facts used that were never gathered", "playbooks/motd.yml",
+    Mod("facts", "facts used that were never gathered", "playbooks/banner.yml",
         _pb("  become: true\n  gather_facts: false\n  tasks:\n    - name: Write the banner\n      copy:\n        dest: /etc/motd\n        content: \"{{ ansible_hostname }} {{ ansible_default_ipv4 }}\\n\"\n"),
         _pb("  become: true\n  gather_facts: true\n  tasks:\n    - name: Write the banner\n      copy:\n        dest: /etc/motd\n        content: \"{{ ansible_facts['hostname'] }} {{ ansible_facts['default_ipv4']['address'] }}\\n\"\n"),
         _has("Write the banner"),
