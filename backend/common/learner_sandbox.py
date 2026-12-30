@@ -119,7 +119,8 @@ def profile(argv: list[str], cwd: str) -> str:
         "(version 1)",
         "(allow default)",
         "(deny network*)",
-        '(allow network-outbound (remote ip "localhost:*"))',
+        # Named by protocol: Seatbelt ignores the port refusals below beside an allow for "ip localhost:*".
+        *(f'(allow network-outbound (remote {kind} "localhost:*"))' for kind in ("tcp4", "tcp6", "udp4", "udp6")),
         # The local AI model server can delete and download models for anyone who reaches it. Later rules win.
         *(f'(deny network-outbound (remote ip "localhost:{port}"))' for port in _model_server_ports()),
         "(deny file-write*)",

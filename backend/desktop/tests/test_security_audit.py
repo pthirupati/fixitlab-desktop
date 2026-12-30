@@ -268,7 +268,8 @@ class SandboxProfileTests(SimpleTestCase):  # SEC-006
 
         with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:12000"}):
             rules = learner_sandbox.profile([sys.executable], tempfile.gettempdir())
-        allow = rules.index('(allow network-outbound (remote ip "localhost:*"))')
+        self.assertNotIn('(remote ip "localhost:*")', rules)  # Seatbelt would then ignore the refusals
+        allow = rules.index('(allow network-outbound (remote tcp4 "localhost:*"))')
         for port in (11434, 12000):
             self.assertGreater(rules.index(f'(deny network-outbound (remote ip "localhost:{port}"))'), allow)
 
@@ -278,18 +279,20 @@ class SandboxProfileTests(SimpleTestCase):  # SEC-006
 
         from common import learner_sandbox
 
-        with socket.socket() as server, tempfile.TemporaryDirectory() as cwd:
-            server.bind(("127.0.0.1", 0))
-            server.listen()
-            port = server.getsockname()[1]
-            code = f"import socket; socket.create_connection(('127.0.0.1', {port}), timeout=3); print('connected')"
-            argv = ["/usr/bin/python3", "-c", code]
-            for url, expected in ((f"http://127.0.0.1:{port}", False), ("http://127.0.0.1:11434", True)):
-                with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
-                    rules = learner_sandbox.profile(argv, cwd)
-                done = subprocess.run(["/usr/bin/sandbox-exec", "-p", rules, *argv], cwd=cwd,
-                                      capture_output=True, text=True, timeout=60)
-                self.assertEqual("connected" in done.stdout, expected, done.stderr)
+        for family, host, url_host in ((socket.AF_INET, "127.0.0.1", "127.0.0.1"), (socket.AF_INET6, "::1", "[::1]")):
+            with socket.socket(family) as server, tempfile.TemporaryDirectory() as cwd:
+                server.bind((host, 0))
+                server.listen()
+                port = server.getsockname()[1]
+                code = f"import socket; socket.create_connection(({host!r}, {port}), timeout=3); print('connected')"
+                argv = ["/usr/bin/python3", "-c", code]
+                # Refused when it is the model server's port; any other local service is still reached.
+                for url, expected in ((f"http://{url_host}:{port}", False), ("http://127.0.0.1:11434", True)):
+                    with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
+                        rules = learner_sandbox.profile(argv, cwd)
+                    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", rules, *argv], cwd=cwd,
+                                          capture_output=True, text=True, timeout=60)
+                    self.assertEqual("connected" in done.stdout, expected, (host, url, done.stderr))
 
 
 class ReleaseWorkflowTests(SimpleTestCase):  # SEC-008, SEC-009, UPD-002
