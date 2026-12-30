@@ -1,5 +1,5 @@
-title: Command-and-control beaconing that goes unseen, ransomware preparation that is not caught and a suppression
-  that hides real attacks
+title: DNS tunnelling that is missed, a suppression that hides real attacks and a block list that cuts off the wrong
+  addresses
 slug: academy-soc-048-observability-ids-ips-5
 technology: soc
 category: Observability
@@ -12,137 +12,88 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Command-and-control beaconing that goes unseen, ransomware preparation that is not caught
-  and a suppression that hides real attacks.
+description: 'CONTEXT: DNS tunnelling that is missed, a suppression that hides real attacks and a block list that
+  cuts off the wrong addresses.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `detect` runs the detection and case-quality
   tests. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A workstation has been calling an unknown domain every
-  minute for days. (2) Backups vanished before the encryption started and only a harmless list command had alerted.
-  (3) No internal alert of any kind has fired for a month.
+  TICKET: Three problems were reported on this project. (1) Database data left through DNS while the rule drowned
+  in mail lookups. (2) No internal alert of any kind has fired for a month. (3) The emergency block rule took the
+  whole office offline.
 
 
-  OBJECTIVE: Repair command-and-control beaconing that goes unseen, ransomware preparation that is not caught and
-  a suppression that hides real attacks in the project files.
+  OBJECTIVE: Repair DNS tunnelling that is missed, a suppression that hides real attacks and a block list that cuts
+  off the wrong addresses in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The beacon rule finds repeated small requests and exempts the known updater
-- Both ways of deleting shadow copies alert and listing them does not
+- The DNS rule flags long TXT queries only
 - Only the scanner's nightly port-scan alerts are suppressed, with a review date
-initial_state: Three problems were reported on this project. (1) A workstation has been calling an unknown domain
-  every minute for days. (2) Backups vanished before the encryption started and only a harmless list command had
-  alerted. (3) No internal alert of any kind has fired for a month.
+- Only the attackers are blocked, in both directions, for a limited time
+initial_state: Three problems were reported on this project. (1) Database data left through DNS while the rule drowned
+  in mail lookups. (2) No internal alert of any kind has fired for a month. (3) The emergency block rule took the
+  whole office offline.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: A workstation has been
-    calling an unknown domain every minute for days. Backups vanished before the encryption started and only a harmless
-    list command had alerted. No internal alert of any kind has fired for a month.'
+  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: Database data left through
+    DNS while the rule drowned in mail lookups. No internal alert of any kind has fired for a month. The emergency
+    block rule took the whole office offline.'
 - order: 2
   cost: 10
-  content: Where to look. In detections/beacon.yml, check size condition, filter and grouping. In detections/shadow.yml,
-    check whether the program or the action is matched. In siem/suppressions.yml, check rule, source, window and
-    expiry.
+  content: Where to look. In detections/dnsexfil.yml, check the query length condition. In siem/suppressions.yml,
+    check rule, source, window and expiry. In response/firewall-block.yml, check addresses, expiry and direction.
 - order: 3
   cost: 20
-  content: Background. Beacons are small and regular; allow-list known updaters narrowly. Match the destructive
-    action. Tune narrowly and temporarily.
+  content: Background. Tunnels encode data in long labels. Tune narrowly and temporarily. Containment must not become
+    an outage.
 - order: 4
   cost: 35
-  content: 'Start with detections/beacon.yml: drop the bytes condition and filter domain|endswith .vendor.com. Then
-    detections/shadow.yml: match cmdline|contains ''delete shadows'' or ''shadowcopy delete''. For siem/suppressions.yml,
-    apply the same thinking to rule, source, window and expiry.'
+  content: 'Start with detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. Then siem/suppressions.yml:
+    rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date. For response/firewall-block.yml,
+    apply the same thinking to addresses, expiry and direction.'
 - order: 5
   cost: 50
-  content: 'Full solution. detections/beacon.yml: drop the bytes condition and filter domain|endswith .vendor.com.
-    detections/shadow.yml: match cmdline|contains ''delete shadows'' or ''shadowcopy delete''. siem/suppressions.yml:
-    rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date. Run `detect` until all three pass,
-    then press Check.'
+  content: 'Full solution. detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. siem/suppressions.yml:
+    rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date. response/firewall-block.yml: block
+    the two /32 addresses, expiry 72 hours, direction both. Run `detect` until all three pass, then press Check.'
 solution:
-  summary: 'detections/beacon.yml: drop the bytes condition and filter domain|endswith .vendor.com. detections/shadow.yml:
-    match cmdline|contains ''delete shadows'' or ''shadowcopy delete''. siem/suppressions.yml: rule port-scan, source
-    10.0.9.50/32, window 01:00-03:00 and an expiry date.'
+  summary: 'detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. siem/suppressions.yml: rule port-scan,
+    source 10.0.9.50/32, window 01:00-03:00 and an expiry date. response/firewall-block.yml: block the two /32 addresses,
+    expiry 72 hours, direction both.'
   files_changed:
-  - detections/beacon.yml
-  - detections/shadow.yml
+  - detections/dnsexfil.yml
   - siem/suppressions.yml
+  - response/firewall-block.yml
   commands_run:
   - detect
   reference_docs: soc
-solution_explanation: '1. detections/beacon.yml: drop the bytes condition and filter domain|endswith .vendor.com.
-  Why: Beacons are small and regular; allow-list known updaters narrowly.
+solution_explanation: '1. detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. Why: Tunnels encode
+  data in long labels.
 
-  2. detections/shadow.yml: match cmdline|contains ''delete shadows'' or ''shadowcopy delete''. Why: Match the destructive
-  action.
+  2. siem/suppressions.yml: rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date. Why: Tune
+  narrowly and temporarily.
 
-  3. siem/suppressions.yml: rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date. Why: Tune
-  narrowly and temporarily.'
+  3. response/firewall-block.yml: block the two /32 addresses, expiry 72 hours, direction both. Why: Containment
+  must not become an outage.'
 what_you_will_learn:
-- Beacons are small and regular; allow-list known updaters narrowly.
-- Match the destructive action.
+- Tunnels encode data in long labels.
 - Tune narrowly and temporarily.
-summary: Repair command-and-control beaconing that goes unseen, ransomware preparation that is not caught and a
-  suppression that hides real attacks in the project files.
-consoles:
-- secops
+- Containment must not become an outage.
+summary: Repair DNS tunnelling that is missed, a suppression that hides real attacks and a block list that cuts
+  off the wrong addresses in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - soc
-- beacon
-- shadow
+- dnsexfil
 - suppression
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The beacon rule finds repeated small requests and exempts the known updater
-    instruction: 'Edit detections/beacon.yml: size condition, filter and grouping. Press Check this task when you
-      are done.'
-    expected_output: The beacon rule finds repeated small requests and exempts the known updater
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Both ways of deleting shadow copies alert and listing them does not
-    instruction: 'Edit detections/shadow.yml: whether the program or the action is matched. Press Check this task
-      when you are done.'
-    expected_output: Both ways of deleting shadow copies alert and listing them does not
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: Only the scanner's nightly port-scan alerts are suppressed, with a review date
-    instruction: 'Edit siem/suppressions.yml: rule, source, window and expiry. Press Check this task when you are
-      done.'
-    expected_output: Only the scanner's nightly port-scan alerts are suppressed, with a review date
-tasks:
-- id: task_1
-  title: Command-and-control beaconing that goes unseen, ransomware preparation that is not caught and a suppression
-    that hides real attacks
-  description: Repair command-and-control beaconing that goes unseen, ransomware preparation that is not caught
-    and a suppression that hides real attacks in the project files.
-  background: Three problems were reported on this project. (1) A workstation has been calling an unknown domain
-    every minute for days. (2) Backups vanished before the encryption started and only a harmless list command had
-    alerted. (3) No internal alert of any kind has fired for a month.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs the detection and case-quality tests with a deterministic model that reads your files; nothing
-  is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- blocklist
 environment:
   nodes:
   - role: primary
@@ -152,3 +103,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The DNS rule flags long TXT queries only
+    instruction: 'Edit detections/dnsexfil.yml: the query length condition. Press Check this task when you are done.'
+    expected_output: The DNS rule flags long TXT queries only
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Only the scanner's nightly port-scan alerts are suppressed, with a review date
+    instruction: 'Edit siem/suppressions.yml: rule, source, window and expiry. Press Check this task when you are
+      done.'
+    expected_output: Only the scanner's nightly port-scan alerts are suppressed, with a review date
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only the attackers are blocked, in both directions, for a limited time
+    instruction: 'Edit response/firewall-block.yml: addresses, expiry and direction. Press Check this task when
+      you are done.'
+    expected_output: Only the attackers are blocked, in both directions, for a limited time
+tasks:
+- id: task_1
+  title: DNS tunnelling that is missed, a suppression that hides real attacks and a block list that cuts off the
+    wrong addresses
+  description: Repair DNS tunnelling that is missed, a suppression that hides real attacks and a block list that
+    cuts off the wrong addresses in the project files.
+  background: Three problems were reported on this project. (1) Database data left through DNS while the rule drowned
+    in mail lookups. (2) No internal alert of any kind has fired for a month. (3) The emergency block rule took
+    the whole office offline.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the detection and case-quality tests with a deterministic model that reads your files; nothing
+  is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
