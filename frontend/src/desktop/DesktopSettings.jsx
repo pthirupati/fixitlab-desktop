@@ -274,6 +274,10 @@ export default function DesktopSettings() {
         <p className="text-xs text-surface-500 mt-3 mb-0">
           Your progress, notes and interview transcripts stay on this computer. <Link to="/privacy" className="text-accent-cyan">What uses the network</Link>.
         </p>
+        <label className="flex items-start gap-2 text-sm text-surface-300 mt-3">
+          <input type="checkbox" checked={cfg.version_report === 'yes'} onChange={(e) => saveCfg({ version_report: e.target.checked ? 'yes' : 'no' })} />
+          <span>Share the app version and operating system (nothing else), once a month and after an update, to show how many people use each version.</span>
+        </label>
         <p className="text-xs text-surface-500 mt-2 mb-0">
           FixItLab Desktop is provided as is, for personal learning. Code you write in coding labs runs on this computer. <Link to="/terms" className="text-accent-cyan">Terms of use</Link>.
         </p>

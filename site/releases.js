@@ -10,6 +10,27 @@
   function count(a) { return a.download_count || 0 }
   function times(n) { return n.toLocaleString('en-US') + (n === 1 ? ' download' : ' downloads') }
   function installs(r) { return (r.assets || []).filter(function (a) { return INSTALLER.test(a.name) }).reduce(function (t, a) { return t + count(a) }, 0) }
+  // Opt-in version reports. Nothing is shown unless the website has storage and can answer.
+  function versionReports() {
+    fetch('/api/version-report')
+      .then(function (r) { return r.ok ? r.json() : null })
+      .then(function (data) {
+        if (!data || !data.configured) return
+        var box = el('div', '', 'rel')
+        box.appendChild(el('h2', 'Versions in use (opted-in installs only)'))
+        data.months.forEach(function (m, i) {
+          var name = new Date(m.month + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+          box.appendChild(el('small', name + (i === 0 ? ' so far' : '') + ': ' + (m.total ? m.versions.map(function (v) {
+            return v.version + ' \u2014 ' + v.count.toLocaleString('en-US')
+          }).join(', ') : 'no reports')))
+          box.appendChild(el('br'))
+        })
+        box.appendChild(el('p', 'Counts only people who turned on version sharing in the app, so it is not the number of all users. ' +
+          'Each install reports each version once a month; one that updates during a month appears under both versions. ' +
+          'Reports carry no identifier, so they cannot be verified.', 'fine'))
+        list.insertBefore(box, list.firstChild)
+      }).catch(function () {})
+  }
   window.FXL_LOAD()
     .then(function (rels) {
       rels = rels.filter(function (r) { return !r.draft && /^v\d/.test(r.tag_name || '') })
@@ -39,5 +60,6 @@
         }
         list.appendChild(d)
       })
+      if (!notes) versionReports()
     }).catch(function () { empty('Could not load releases right now. See them on GitHub: https://github.com/' + cfg.repo + '/releases') })
 })()
