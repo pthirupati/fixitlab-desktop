@@ -127,11 +127,12 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
         source="primary_technology.name", read_only=True, allow_null=True
     )
     has_resume = serializers.SerializerMethodField()
+    resume_name = serializers.SerializerMethodField()
 
     class Meta:
         model = CandidateProfile
         fields = (
-            "resume_text", "resume_parsed", "has_resume", "primary_technology", "primary_technology_name",
+            "resume_text", "resume_parsed", "has_resume", "resume_name", "primary_technology", "primary_technology_name",
             "secondary_technologies", "experience_level", "years_experience",
             "current_company", "current_package_lpa", "target_role", "target_companies",
             "voice_id", "voice_locale", "location", "notice_period_days", "updated_at",
@@ -140,6 +141,9 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
 
     def get_has_resume(self, obj):
         return bool(obj.resume_file or (obj.resume_text or "").strip())
+
+    def get_resume_name(self, obj):
+        return obj.resume_file.name.rsplit("/", 1)[-1] if obj.resume_file else ""
 
 
 class InterviewMessageSerializer(serializers.ModelSerializer):

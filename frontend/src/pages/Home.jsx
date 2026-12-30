@@ -156,7 +156,7 @@ export default function Home() {
         ))}
       </nav>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section aria-labelledby="home-continue" className="glass-card p-5">
           <h2 id="home-continue" className="text-base font-bold text-white mt-0 mb-3">Continue where you left off</h2>
           {!resume && <p className="text-sm text-surface-400 m-0">Loading…</p>}

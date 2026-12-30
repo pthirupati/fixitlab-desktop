@@ -211,7 +211,16 @@ export default function CertificationDetail() {
 
   return (
     <>
-      <MarketingPageShell eyebrow={detail.vendor || 'Certification'} title={detail.name} subtitle={detail.description}>
+      <MarketingPageShell eyebrow={detail.vendor || 'Certification'} title={detail.name} subtitle={detail.description} breadcrumbs={(
+          <PageBreadcrumbs
+            className="mb-6"
+            items={[
+              { label: 'Home', to: '/' },
+              { label: 'Certifications', to: '/certifications' },
+              { label: detail.name },
+            ]}
+          />
+      )}>
         {/* Unmistakable exam-in-progress banner so the learner always knows the
             timed exam is running and how much time is left. */}
         {exam && !earned && (
@@ -236,15 +245,6 @@ export default function CertificationDetail() {
             </div>
           </div>
         )}
-
-        <PageBreadcrumbs
-          className="mb-6"
-          items={[
-            { label: 'Home', to: '/' },
-            { label: 'Certifications', to: '/certifications' },
-            { label: detail.name },
-          ]}
-        />
 
         {/* Overall + exam control */}
         <FixitPanel className="mb-8" padding="p-6">

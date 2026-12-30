@@ -452,6 +452,18 @@ export default function TechnologyDetail() {
 
       <GpuTrackPanel slug={tech.slug} onShowLabs={() => showCategory('General')} />
 
+      {tech.slug === 'kubernetes' && (
+        <FxPanel>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-white m-0">Your own cluster</h2>
+              <p className="text-xs text-surface-400 mt-1 mb-0">A simulated cluster that is kept between visits and not graded. Build, deploy and open your own application on it.</p>
+            </div>
+            <Link to="/kubernetes" className="btn-secondary text-sm shrink-0">Open the cluster</Link>
+          </div>
+        </FxPanel>
+      )}
+
       {/* Stats — depth (topics + difficulty mix) instead of duplicate catalog counts */}
       {hasScenarios && (
         <div className="space-y-3">
@@ -646,7 +658,7 @@ export default function TechnologyDetail() {
       )}
 
       {activeTab === 'scenarios' && (
-        <div className="grid lg:grid-cols-[1.6fr_1fr] gap-[22px] items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[22px] items-start">
           {tech.slug === 'aws' && (
             <ScrollReveal variant={fadeUp} className="lg:col-span-2">
               <div className="flex flex-wrap gap-2 items-center">

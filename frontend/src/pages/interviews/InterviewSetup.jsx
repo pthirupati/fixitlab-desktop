@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
 import { ChevronRight, ChevronLeft, User, Briefcase, Plus, X, Sparkles } from 'lucide-react'
@@ -6,19 +6,16 @@ import toast from 'react-hot-toast'
 import { LabelWithHint } from '../../components/FieldHint'
 import { PageHeader } from '../../components/design'
 import ResumeScoreCard from '../../components/interviews/ResumeScoreCard'
+import StoredResume, { RESUME_ACCEPT, resumeFileError } from '../../components/interviews/StoredResume'
 import { useFetch } from '../../hooks/useFetch'
 import { IS_DESKTOP } from '../../desktop/env'
-
-const RESUME_TYPES = /\.(pdf|docx?|txt)$/i
-const RESUME_MAX_BYTES = 5 * 1024 * 1024
 
 /** What is wrong on one step of the form: {field: message}. Checked before leaving that step. */
 export function stepErrors(step, form, resumeFile) {
   const errors = {}
   if (step === 0 && resumeFile) {
-    if (!RESUME_TYPES.test(resumeFile.name)) errors.resume = 'Choose a PDF, DOC, DOCX or TXT file.'
-    else if (resumeFile.size > RESUME_MAX_BYTES) errors.resume = 'The file is larger than 5 MB.'
-    else if (!resumeFile.size) errors.resume = 'The file is empty.'
+    const problem = resumeFileError(resumeFile)
+    if (problem) errors.resume = problem
   }
   if (step === 1) {
     if (!form.target_role?.trim() && !form.primary_technology) errors.target_role = 'Add a target role or choose a primary technology.'
@@ -52,6 +49,8 @@ export default function InterviewSetup() {
   const { data: techData } = useFetch('/technologies/', { initialData: [] })
   const technologies = Array.isArray(techData) ? techData : []
   const [resumeFile, setResumeFile] = useState(null)
+  const [stored, setStored] = useState(null)     // the saved profile, when it holds a resume
+  const fileInput = useRef(null)
   const [form, setForm] = useState({
     primary_technology: '',
     secondary_technologies: [],
@@ -103,6 +102,7 @@ export default function InterviewSetup() {
       }))
       // Returning users with a saved resume see their score immediately.
       if (p.has_resume) {
+        setStored(p)
         interviewsApi.scoreResume({}).then(r => { if (r) setResumeScore(r) }).catch(() => {})
       }
     }).catch(() => {})
@@ -117,6 +117,20 @@ export default function InterviewSetup() {
   }, [step])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+
+  const clearChosenFile = () => {
+    setResumeFile(null)
+    if (fileInput.current) fileInput.current.value = ''
+  }
+
+  const showSaved = (saved) => {
+    setStored(saved?.has_resume ? saved : null)
+    if (saved?.resume_score?.has_resume !== false && saved?.resume_score?.overall_score != null) {
+      setResumeScore(saved.resume_score)
+    } else {
+      setResumeScore(null)
+    }
+  }
 
   const toggleSecondary = (name) => {
     setForm(f => {
@@ -178,11 +192,9 @@ export default function InterviewSetup() {
     setSaving(true)
     try {
       const saved = await interviewsApi.updateProfile(profilePayload(), resumeFile)
-      if (saved && saved.resume_score?.has_resume !== false && saved.resume_score?.overall_score != null) {
-        setResumeScore(saved.resume_score)
-      } else if (!resumeFile) {
-        setResumeScore(null)
-      }
+      showSaved(saved)
+      // Uploaded: it is the stored resume now, and later saves must not send the file again.
+      if (resumeFile) clearChosenFile()
       toast.success('Profile saved')
       return true
     } catch (err) {
@@ -254,13 +266,22 @@ export default function InterviewSetup() {
               hint="PDF or DOCX up to 5MB. We extract skills and experience to tailor interview questions. You can skip this and rely on career fields instead."
               className="text-sm text-surface-300 flex items-center gap-2 mb-2"
             />
-            <input
-              type="file"
-              aria-label="Resume file"
-              accept=".pdf,.doc,.docx,.txt"
-              onChange={e => { setResumeFile(e.target.files?.[0] || null); setResumeScore(null) }}
-              className="text-sm text-surface-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-500/20 file:text-indigo-300"
-            />
+            {stored && (
+              <StoredResume profile={stored} onReplaced={showSaved} onRemoved={() => { setStored(null); setResumeScore(null); clearChosenFile() }} />
+            )}
+            <div className={stored ? 'hidden' : 'flex flex-wrap items-center gap-3'}>
+              <input
+                ref={fileInput}
+                type="file"
+                aria-label="Resume file"
+                accept={RESUME_ACCEPT}
+                onChange={e => { setResumeFile(e.target.files?.[0] || null); setResumeScore(null) }}
+                className="text-sm text-surface-400 min-w-0 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-500/20 file:text-indigo-300"
+              />
+              {resumeFile && (
+                <button type="button" onClick={clearChosenFile} className="text-xs text-surface-400 underline">Remove chosen file</button>
+              )}
+            </div>
             <FieldError text={stepErrors(0, form, resumeFile).resume} />
           </div>
           <p className="text-xs text-surface-500">
