@@ -25,6 +25,7 @@ from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
 from . import gcp_kms, gcp_objects, k8s_managed_console
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
+from . import gcp_services
 
 SESSION_TTL = 86400
 PROJECT_ID = "fixitlab-prod-247319"
@@ -263,6 +264,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
     ensure_v2(entry["state"])
+    gcp_services.ensure(entry["state"])
     gcp_model.normalize(entry["state"])
     changed = _advance_lifecycle(entry["state"]) or set(entry["state"].keys()) != keys_before
     if changed:
@@ -989,6 +991,18 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Bucket deleted"}
 
+    if action == "svc_cli":
+        tokens = [str(t) for t in payload.get("tokens") or []]
+        if tokens[:1] == ["container"] and k8s_managed_console.view(session_id, "gke"):
+            return {"ok": False, "error": "This lab's GKE cluster is managed on the Kubernetes Engine page or with `gcloud container` in the lab terminal"}
+        ensure_v2(state)
+        res, changed = gcp_services.run(state, str(payload.get("binary") or "gcloud"), tokens)
+        if changed:
+            gcp_model.normalize(state)
+            _event(state, " ".join([str(payload.get("binary") or "gcloud"), *tokens])[:200], "info")
+            _save(session_id, entry)
+        return res
+
     if action == "kms_cli":
         res, changed = gcp_kms.run(state, PROJECT_ID, list(payload.get("args") or []), dict(payload.get("opts") or {}))
         if changed:
@@ -1220,7 +1234,12 @@ _GCLOUD_HELP = """Available command groups:
   gcloud run services list|describe|update|update-traffic|add-iam-policy-binding  |  gcloud run revisions list --service=NAME
   gcloud functions list|describe|deploy|call|add-iam-policy-binding
   gcloud pubsub topics|subscriptions list|describe|update | add-iam-policy-binding
-  gcloud container clusters list|describe|update|resize|upgrade|get-credentials  |  gcloud container node-pools update
+  gcloud container clusters list|describe|update|resize|upgrade|get-credentials|create-auto  |  gcloud container node-pools update
+  gcloud builds submit --tag|list|describe|log|cancel | builds triggers list|create github|run|delete
+  gcloud deploy delivery-pipelines|targets|releases|rollouts  |  gcloud scc findings list|set-mute|update
+  gcloud ai models|endpoints|custom-jobs  |  gcloud dataflow jobs  |  gcloud composer environments  |  gcloud dataproc clusters|jobs
+  gcloud bigtable instances|clusters  |  gcloud firestore databases|indexes composite  |  gcloud redis instances  |  gcloud app
+  bq ls|mk|show|query|update|rm
   gcloud logging sinks list|describe|create|update  |  gcloud logging write|read  |  kubectl get pods|get nodes|cluster-info
 """
 
@@ -1546,7 +1565,7 @@ def run_command(session_id: str, command: str) -> dict:
         return _gc_error("Command name argument expected. " + _GCLOUD_HINT)
 
     binary = tokens[0]
-    if binary not in ("gcloud", "gsutil", "kubectl"):
+    if binary not in ("gcloud", "gsutil", "kubectl", "bq"):
         return _gc_error(f"'{binary}' is not a recognized command. {_GCLOUD_HINT}")
     tokens = tokens[1:]
     if not tokens:
@@ -1567,6 +1586,8 @@ def run_command(session_id: str, command: str) -> dict:
 
     if binary == "gsutil":
         return _gsutil(state, session_id, tokens)
+    if gcp_services.owns(binary, tokens):
+        return apply_action(session_id, "svc_cli", {"binary": binary, "tokens": tokens})
 
     positionals, opts = _gc_parse(tokens)
     if binary == "kubectl":
