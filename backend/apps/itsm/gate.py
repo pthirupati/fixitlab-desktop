@@ -1,6 +1,7 @@
-"""Change control for the simulator consoles: a destructive or service-affecting engine action is refused while the
-lab's scenario requires an approved change for it. Labs that do not opt in are never affected (there is no gate to
-read), and the check is a cache lookup."""
+"""Engine-level backstop for what a scenario or lesson declares as change controlled.
+
+The company-wide policy is applied at the doors the learner uses (the console action route and the terminal), not here:
+engines are also driven by faults and by the teams that fulfil tickets."""
 
 from __future__ import annotations
 
@@ -38,7 +39,7 @@ def gated(engine: str):
             if word:
                 from .change import blocked
 
-                refusal = blocked(session_id, word)
+                refusal = blocked(session_id, word, declared_only=True)
                 if refusal:
                     return {"ok": False, "error": refusal}
             return function(session_id, action, *args, **kwargs)

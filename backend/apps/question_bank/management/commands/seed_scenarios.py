@@ -11,6 +11,7 @@ from django.utils.text import Truncator
 from apps.question_bank.models import Technology, Scenario
 from apps.question_bank.linked_tutorial_map import resolve_linked_tutorial
 from apps.hints.models import Hint
+from apps.itsm import lab_steps
 
 TECH_META = {
     "aws": {"slug": "aws", "name": "AWS Cloud", "icon": "cloud", "color": "orange", "order": 34},
@@ -286,6 +287,7 @@ class Command(BaseCommand):
                 )
 
                 slug = data.get("slug", scenario_dir)
+                lab_steps.add_to(data)  # the change step, for labs whose fix goes through change control
                 consoles = data.get("consoles") or data.get("lab_consoles") or []
                 if not isinstance(consoles, list):
                     consoles = []

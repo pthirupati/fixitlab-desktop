@@ -48,7 +48,10 @@ def serialize_ticket(ticket: ItsmTicket, *, include_notes: bool = False, include
         "resolved_at": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
     }
     if ticket.ticket_type == C.TYPE_CHANGE:
-        data["change"] = (ticket.action_params or {}).get("change") or {}
+        data["change"] = dict((ticket.action_params or {}).get("change") or {})
+        if data["change"].get("stage") == "authorize":  # the answers are not shown until the approvers give them
+            data["change"]["approvals"] = [{**a, "decision": "pending", "comment": ""}
+                                           for a in data["change"].get("approvals") or []]
     elif ticket.ticket_type == C.TYPE_PROBLEM:
         data["problem"] = (ticket.action_params or {}).get("problem") or {}
     elif not ticket.parent_id and ticket.scenario:

@@ -23,11 +23,13 @@ from . import assets, operations, service_mgmt
 from . import change as change_control
 from . import company
 from . import constants as C
+from . import lab_steps, policy
 from .models import ItsmTicket
 from .serializers import meta_payload, serialize_note, serialize_ticket
 from . import company_incidents
 from .services import (
     ask_assignment_group,
+    PROBLEM_FIELDS,
     ensure_scenario_ticket,
     fulfil_sub_ticket,
     raise_problem,
@@ -297,7 +299,7 @@ class ItsmChangeView(APIView):
         if not parent:
             return Response({"error": "Ticket not found"}, status=404)
         try:
-            change_control.submit(parent, request.data, user=request.user)
+            change_control.submit(parent, request.data, user=request.user, wait=bool(request.data.get("wait")))
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
         parent.refresh_from_db()
@@ -316,6 +318,7 @@ class ItsmChangeStepView(APIView):
         try:
             change_control.advance(
                 ticket, str(request.data.get("op") or ""), user=request.user, notes=str(request.data.get("notes") or ""),
+                outcome=str(request.data.get("outcome") or "successful"),
             )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
@@ -396,6 +399,82 @@ class ItsmCompanyResolveView(APIView):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
         return Response(serialize_ticket(ticket, include_notes=True))
+
+
+class ItsmSessionChangeView(APIView):
+    """GET/POST /api/itsm/sessions/<session_id>/change/ — the Raise change button of every console.
+
+    GET: whether this lab is under change control, what was refused, and its changes with their approvals.
+    POST {"actions"?, "wait"?, "start"?, "change_type"?, plan fields?}: raise it in one step, prefilled.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def _payload(self, request, session_id) -> dict:
+        info = change_control.scope(session_id)
+        return {
+            "controlled": info["controlled"],
+            "simulated": True,
+            "suggested": sorted({*lab_steps.actions_for(info["slug"]), *change_control.refused_actions(session_id)}),
+            "classes": [{"value": k, "label": v, "standard": False} for k, v in policy.NORMAL.items()]
+            + [{"value": k, "label": entry, "standard": True, "policy": ident}
+               for k, (ident, entry) in policy.STANDARD.items()],
+            "changes": [serialize_ticket(c) for c in change_control.session_changes(session_id)],
+        }
+
+    def get(self, request, session_id):
+        get_object_or_404(LabSession, pk=session_id, user=request.user)
+        return Response(self._payload(request, session_id))
+
+    def post(self, request, session_id):
+        get_object_or_404(LabSession, pk=session_id, user=request.user)
+        if not isinstance(request.data.get("actions") or [], list):
+            return Response({"error": "actions must be a list"}, status=400)
+        try:
+            change_control.raise_for_session(
+                session_id, dict(request.data), user=request.user, wait=bool(request.data.get("wait")),
+                start=bool(request.data.get("start", request.data.get("wait"))),
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response(self._payload(request, session_id), status=201)
+
+
+class ItsmCalendarView(APIView):
+    """GET /api/itsm/calendar/ — this user's changes, newest first, and the standing freeze window."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        changes = (ItsmTicket.objects.filter(user=request.user, ticket_type=C.TYPE_CHANGE)
+                   .select_related("parent", "scenario").order_by("-opened_at")[:100])
+        return Response({
+            "simulated": True,
+            "freeze": "Month end (from the 29th): no planned normal change may start.",
+            "changes": [serialize_ticket(change_control.refresh(c)) for c in changes],
+        })
+
+
+class ItsmKnowledgeView(APIView):
+    """GET /api/itsm/knowledge/ — known errors and fixes, written from this user's problem records."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        problems = (ItsmTicket.objects.filter(user=request.user, ticket_type=C.TYPE_PROBLEM)
+                    .select_related("scenario").order_by("-opened_at")[:200])
+        articles = []
+        for p in problems:
+            info = (p.action_params or {}).get("problem") or {}
+            if not (info.get("root_cause") or info.get("workaround")):
+                continue
+            articles.append({
+                "number": f"KB{p.number[3:]}", "problem": p.number, "title": p.short_description,
+                "status": "published" if p.state == C.STATE_RESOLVED else "known error",
+                "scenario": p.scenario.title if p.scenario else "",
+                **{k: info.get(k, "") for k in PROBLEM_FIELDS},
+            })
+        return Response({"articles": articles})
 
 
 class ItsmOperationsView(APIView):

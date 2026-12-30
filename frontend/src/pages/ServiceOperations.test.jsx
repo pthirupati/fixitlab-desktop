@@ -10,7 +10,7 @@ const data = {
   alerts: [{ ci: 'svc-db', name: 'Orders database', status: 'degraded', severity: 'warning', kind: 'symptom', summary: 'x', incident: 'INC1', lab: '' }],
   incidents: [], drills: [], targets: [{ id: 'db-prod-01', name: 'db-prod-01', kind: 'vm', status: 'up' }],
   service_levels: { services: [], window_hours: 1, resolution_compliance: null, resolved: 0, resolved_in_target: 0, open: 0, open_breached: 0 },
-  assets: [], releases: [], improvements: [], suggestions: [], known_errors: [],
+  assets: [], releases: [], improvements: [], suggestions: [],
 }
 
 describe('ServiceOperations', () => {

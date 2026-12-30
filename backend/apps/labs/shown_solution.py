@@ -47,7 +47,20 @@ def fix_lines(scenario) -> tuple[list[str], str]:
 
 
 def render(scenario, explanation: str | None) -> str | None:
-    """`explanation` with its commands set out as a block that can be typed as it stands."""
+    """`explanation` with its commands set out as a block that can be typed as it stands, after the change step the
+    fix needs (``apps.itsm.lab_steps``)."""
+    from apps.itsm import lab_steps
+
+    text = _render(scenario, explanation)
+    slug = getattr(scenario, "slug", "")
+    note = lab_steps.note(slug)
+    if not note or note in (text or ""):
+        return text
+    text = (text or "").replace(f"{FENCE}\n", f"{FENCE}\n{lab_steps.command(slug)}\n", 1)
+    return f"{note}\n\n{text}" if text else note
+
+
+def _render(scenario, explanation: str | None) -> str | None:
     text = explanation or ""
     if FENCE in text:
         return explanation

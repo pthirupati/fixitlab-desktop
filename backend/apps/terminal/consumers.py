@@ -516,7 +516,11 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         """Called by the simulated shell with the line it is about to run."""
         blocked = self._is_command_blocked(line)
         if not blocked:
-            return None
+            # The change policy and the `chg` command, the same for every simulated terminal (apps.itsm.chg).
+            from apps.itsm.chg import terminal_door
+
+            said = terminal_door(self.lab_session, line, getattr(self.raw_socket, "prompt", "")) if self.lab_session else None
+            return "\r\n".join(said.split("\n")) + "\r\n" if said else None
         logger.warning("Blocked command in session %s: %s", getattr(self.lab_session, "id", "?"), blocked)
         return self._blocked_message(blocked)
 
@@ -566,8 +570,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
 
                 # The simulated shell reports the line it parsed; a real PTY leaves only the keystrokes.
                 if isinstance(self.raw_socket, SimulationStreamHolder):
-                    if self._blocked_patterns:
-                        self.raw_socket.command_guard = self._guard_line
+                    self.raw_socket.command_guard = self._guard_line
                     await asyncio.to_thread(self.raw_socket.send, input_bytes)
                     if await self._save_submitted():
                         await self._maybe_snapshot_simulation()

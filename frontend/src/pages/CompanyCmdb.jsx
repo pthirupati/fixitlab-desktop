@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { itsmApi } from '../api/itsm'
+import ChangeRecords from '../components/company/ChangeRecords'
 import CiDetail from '../components/company/CiDetail'
 import SimulationNote from '../components/company/SimulationNote'
 import { kindLabel, locationText, matches } from '../components/company/estate'
@@ -237,6 +238,7 @@ export default function CompanyCmdb() {
           ))}
         </div>
       )}
+      <ChangeRecords />
     </div>
   )
 }

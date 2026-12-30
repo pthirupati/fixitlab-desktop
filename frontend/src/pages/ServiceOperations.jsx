@@ -5,7 +5,7 @@ import SimulationNote from '../components/company/SimulationNote'
 import { usePageTitle } from '../hooks/usePageTitle'
 
 const TABS = [['operations', 'Live operations'], ['levels', 'Service levels'], ['assets', 'Assets'],
-  ['releases', 'Releases'], ['improvement', 'Improvement and knowledge']]
+  ['releases', 'Releases'], ['improvement', 'Continual improvement']]
 const LIFECYCLES = ['in service', 'spare', 'repair', 'retired']
 const TONE = { up: 'text-accent-green', degraded: 'text-accent-amber', down: 'text-accent-red' }
 const ASSET_PAGE = 50
@@ -336,17 +336,9 @@ function Improvements({ data, act }) {
         </div>
         {data.improvements.map((item) => <Improvement key={item.id} item={item} act={act} />)}
       </Card>
-      <Card title="Known errors">
-        {data.known_errors.length === 0 && <p className="text-surface-500">A problem with a recorded root cause appears here.</p>}
-        {data.known_errors.map((k) => (
-          <div key={k.number} className="border-t border-surface-800 pt-2">
-            <p><span className="font-mono text-xs text-surface-500 mr-2">{k.number}</span>{k.summary}</p>
-            <p className="text-surface-400">Root cause: {k.root_cause}</p>
-            {k.workaround && <p className="text-surface-400">Workaround: {k.workaround}</p>}
-            {k.permanent_fix && <p className="text-surface-400">Permanent fix: {k.permanent_fix}</p>}
-          </div>
-        ))}
-      </Card>
+      <p className="text-sm text-surface-400">
+        Known errors from resolved problems are kept in the <Link to="/cmdb" className="text-accent-cyan hover:underline">CMDB</Link>.
+      </p>
     </>
   )
 }

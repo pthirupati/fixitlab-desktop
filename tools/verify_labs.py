@@ -86,6 +86,7 @@ def worker(args) -> int:
     from tests.labsim import harness, providers, practice
 
     harness.prepare()
+    seen = harness.record_changes() if os.environ.get("FIXITLAB_RECORD_CHANGES") else None
     scenarios = load_yaml()
     wanted = json.loads((args.work / "wanted.json").read_text())
     mine = wanted[args.shard[0]::args.shard[1]]
@@ -104,6 +105,9 @@ def worker(args) -> int:
                 result = practice.run(runner, scenario, scenarios[slug])
             else:
                 result = runner.run_scored(scenario, solutions.get(slug))
+            if seen is not None:
+                result["changes"] = sorted(seen)
+                seen.clear()
             result["seconds"] = round(time.time() - began, 2)
             fh.write(json.dumps(result) + "\n")
             fh.flush()
@@ -126,6 +130,8 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     ap.add_argument("--work", type=Path, default=ROOT / "build" / "labverify")
     ap.add_argument("--reseed", action="store_true")
+    ap.add_argument("--record-changes", action="store_true",
+                    help="permit change-controlled actions and record them (input of tools/build_change_steps.py)")
     ap.add_argument("--shard", type=int, nargs=2, help=argparse.SUPPRESS)
     args = ap.parse_args()
     args.work = args.work.resolve()
@@ -162,6 +168,8 @@ def main() -> int:
     if args.part:
         wanted = wanted[args.part[0]::args.part[1]]
 
+    if args.record_changes:
+        os.environ["FIXITLAB_RECORD_CHANGES"] = "1"  # inherited by the workers
     args.work.mkdir(parents=True, exist_ok=True)
     if args.reseed:
         shutil.rmtree(args.work / "template", ignore_errors=True)

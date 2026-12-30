@@ -70,18 +70,6 @@ def service_levels(user, items: list[dict], incidents: list[ItsmTicket]) -> dict
             "open_breached": sum(1 for t in incidents if t.is_active and t.sla_breached)}
 
 
-def known_errors(user) -> list[dict]:
-    """Problems with a recorded root cause: what to do when it happens again."""
-    out = []
-    for p in ItsmTicket.objects.filter(user=user, ticket_type=C.TYPE_PROBLEM).order_by("-updated_at")[:50]:
-        info = (p.action_params or {}).get("problem") or {}
-        if info.get("root_cause"):
-            out.append({"number": p.number, "summary": p.short_description, "state": p.state,
-                        "root_cause": info["root_cause"], "workaround": info.get("workaround", ""),
-                        "permanent_fix": info.get("permanent_fix", "")})
-    return out
-
-
 def suggestions(items: list[dict], incidents: list[ItsmTicket], levels: dict) -> list[dict]:
     by_id = {i["id"]: i for i in items}
     out = []
@@ -264,5 +252,4 @@ def overview(user) -> dict:
                      for t in records(C.TYPE_RELEASE)],
         "improvements": [serialize_ticket(t, include_notes=True) for t in records(C.TYPE_IMPROVEMENT)],
         "suggestions": suggestions(items, incidents, levels),
-        "known_errors": known_errors(user),
     }
