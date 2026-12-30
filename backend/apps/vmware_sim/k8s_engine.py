@@ -1894,12 +1894,6 @@ def _object_action(state: dict, action: str, payload: dict, *, run, save) -> dic
         return {"ok": True, "message": "", "page": page}
     if action in ("kubernetes_http", "k8s_http", "http_api"):
         return {"ok": False, "error": "The apiserver HTTP surface is not part of this graded lab; use kubectl."}
-    if action == "scheduling_view":
-        from . import k8s_sched_view
-        pod = M.get(state, "Pod", payload.get("namespace") or "default", str(payload.get("name") or ""))
-        if pod is None:
-            return {"ok": False, "error": f"pod/{payload.get('name')} not found"}
-        return {"ok": True, "message": "", "view": k8s_sched_view.explain(state, pod)}
     if action == "kubectl":
         line = str(payload.get("line") or "")
         opened = k8s_files.editor_request(state.get("files") or {}, line, run)

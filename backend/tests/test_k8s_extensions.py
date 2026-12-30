@@ -1,6 +1,5 @@
 """CustomResourceDefinitions, finalizers, RuntimeClass, minDomains, the scheduling view, KWOK nodes and GPU faults."""
 from apps.vmware_sim import k8s_ctl as C
-from apps.vmware_sim import k8s_engine
 from apps.vmware_sim import k8s_model as M
 from apps.vmware_sim import k8s_sched_view
 
@@ -216,13 +215,6 @@ class SchedulingViewTests(FileCase):
         view = k8s_sched_view.explain(self.state, self.pods("big")[0])
         self.assertIn("Insufficient cpu", [r["filters"].get("NodeResourcesFit") for r in view["nodes"]])
         self.assertEqual(view["selected"], "")
-
-    def test_the_console_action(self):
-        self.apply(deployment("web"))
-        res = k8s_engine.object_action(self.state, "scheduling_view", {"name": M.name_of(self.pods("web")[0])},
-                                       run=None, save=lambda: None)
-        self.assertTrue(res["ok"])
-        self.assertTrue(res["view"]["nodes"])
 
 
 class KwokTests(FileCase):
