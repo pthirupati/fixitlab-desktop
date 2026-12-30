@@ -70,8 +70,17 @@ def redis_cases():
         commands = [x[len(PROMPT):] for x in lines if x.startswith(PROMPT)]
         shown = "\n".join(x for x in lines if not x.startswith(PROMPT))
         sh(["redis-cli", "FLUSHALL"])
-        actual = sh(["redis-cli", "--no-raw"], input="\n".join(commands) + "\n")
-        yield f"redis block {number}", tidy(shown), tidy(actual)
+        # One command at a time: a later command may name a stream id the server chose.
+        shown_ids, replies = re.findall(r"\b\d{13}-\d+\b", shown), []
+        real = {}
+        for command in commands:
+            for old, new in real.items():
+                command = command.replace(old, new)
+            reply = sh(["redis-cli", "--no-raw"], input=command + "\n")
+            if command.startswith("XADD ") and shown_ids:
+                real[shown_ids[0]] = reply.strip('"')
+            replies.append(reply)
+        yield f"redis block {number}", tidy(shown), tidy("\n".join(replies))
 
 
 def java_cases(work: Path):

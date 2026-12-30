@@ -98,7 +98,7 @@ def check_govc(args):
 def check_help(tool, args):
     """az, gcloud, kubectl: the longest leading words whose --help works are the command."""
     words = words_of(args)
-    if not words:
+    if not words or (tool == "kubectl" and words[0] == "argo"):  # a plugin, not installed here
         return None
     for n in range(len(words), 0, -1):
         status, text = help_text(tool, *words[:n], "--help")
@@ -128,7 +128,17 @@ def aws_driver():
     return create_clidriver()
 
 
+# Commands only AWS CLI version 2 has; the tables read here are version 1's.
+AWS_V2_ONLY = {("sso", "login"): {"--profile", "--sso-session", "--no-browser", "--use-device-code"},
+               ("logs", "tail"): {"--since", "--follow", "--format", "--filter-pattern", "--log-stream-names",
+                                  "--log-stream-name-prefix", "--region", "--profile"}}
+
+
 def check_aws(args):
+    words = tuple(words_of(args)[:2])
+    if words in AWS_V2_ONLY:
+        bad = [f for f in flags_of(args) if f not in AWS_V2_ONLY[words]]
+        return f"unknown flag {' '.join(bad)} for aws {' '.join(words)}" if bad else None
     driver = aws_driver()
     global_args = set(driver._get_argument_table()) | {"help"}
     table, cmd, path = driver._get_command_table(), None, []
