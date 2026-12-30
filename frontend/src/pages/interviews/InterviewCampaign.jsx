@@ -1,3 +1,4 @@
+import { IS_DESKTOP } from '../../desktop/env'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
@@ -159,7 +160,7 @@ export default function InterviewCampaign() {
                   <p className="text-xs text-surface-500 mt-1">
                     {round.duration_minutes} min · {round.persona_name} · {round.status}
                   </p>
-                  {round.schedule_deadline && round.status === 'schedulable' && (
+                  {!IS_DESKTOP && round.schedule_deadline && round.status === 'schedulable' && (
                     <p className="text-xs text-amber-400 mt-1">
                       Schedule within 48h (by {new Date(round.schedule_deadline).toLocaleString()})
                     </p>

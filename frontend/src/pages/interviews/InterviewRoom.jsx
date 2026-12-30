@@ -823,7 +823,7 @@ function InterviewRoom() {
   }
 
   useEffect(() => {
-    if (observerMode || !started) return
+    if (IS_DESKTOP || observerMode || !started) return // no live host on the desktop
     const poll = () => {
       interviewsApi.getPendingJoinRequests(roundId)
         .then(d => setJoinRequests(d.requests || []))
@@ -905,7 +905,7 @@ function InterviewRoom() {
     try {
       if (round?.campaign_id) {
         await interviewsApi.cancelCampaign(round.campaign_id)
-        toast.success('Interview cancelled — confirmation email sent')
+        toast.success(IS_DESKTOP ? 'Interview cancelled' : 'Interview cancelled — confirmation email sent')
       }
     } catch {
       toast.error('Could not cancel interview')
@@ -941,7 +941,7 @@ function InterviewRoom() {
     }
     try {
       await interviewsApi.scheduleRound(roundId, new Date(rescheduleAt).toISOString())
-      toast.success('Round rescheduled — check your email')
+      toast.success(IS_DESKTOP ? 'Round rescheduled' : 'Round rescheduled — check your email')
       setShowReschedule(false)
       const updated = await interviewsApi.getRound(roundId)
       setRound(updated)

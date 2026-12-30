@@ -135,7 +135,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
           round?.is_sample
             ? 'Sample complete — see your mini feedback below'
             : r.passed
-              ? 'Cleared — schedule your next round within 48 hours'
+              ? (IS_DESKTOP ? 'Cleared — your next round is ready' : 'Cleared — schedule your next round within 48 hours')
               : 'Keep practicing — review gaps below'
         }
       />
