@@ -12,6 +12,7 @@ import JiraTicketLink from '../JiraTicketLink'
 import IncidentWorkflow from './IncidentWorkflow'
 import { ConfirmDialog } from '../ConfirmModal'
 import VmwareSshTerminal from './VmwareSshTerminal'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 const TOAST = { style: { background: '#1b2a3b', color: '#e8edf2', border: '1px solid #2d3a4a', fontSize: '12px' } }
 
@@ -263,6 +264,7 @@ export default function VmwareLabChrome({
           <Terminal size={13} className="text-[#5DB85D]" />
           SSH
         </button>
+        <DirectoryAccountSignIn console="" sessionId={sessionId} />
 
         <div className="flex-1 min-w-[8px]" />
 

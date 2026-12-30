@@ -41,6 +41,7 @@ import './DatacenterSimulator.css'
 import DcAmbientAudio from './DcAmbientAudio'
 import { detectWebGL } from './webglSupport'
 import { mouseOnly, pressable } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 const LazyDatacenterTwin3D = lazyWithRetry(() => import('./DatacenterTwin3D'))
 const LazyAiHall = lazyWithRetry(() => import('./AiHall'))
@@ -706,6 +707,7 @@ export default function DatacenterSimulator({
               }
             }}
           />
+          <DirectoryAccountSignIn console="datacenter" sessionId={sessionId} />
           {onToggleTerminal && (
             <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={onToggleTerminal}>
               <Terminal size={13} /> {simTerminalOpen ? 'Hide terminal' : 'Terminal'}

@@ -18,6 +18,7 @@ import {
 } from '../../simFixtures/awx'
 import '../../styles/sim-products.css'
 import { mouseOnly } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 // Lab sign-in credentials, consistent with the other simulators
 // (lab_<product> / lab_<product>@123). The AWX default admin/admin is also accepted.
@@ -687,6 +688,7 @@ export default function AwxSimulator({
     <div className={simPanelRoot(embedded, 'awx-shell sim-product')}>
       <LabChromeBar title={`Ansible AWX · ${inv?.summary?.version || '24'}`} subtitle={scenario?.title || slug}
         accent="#EE0000" className="lab-chrome-bar !bg-[#2c2c54]" {...chromeProps}>
+        <DirectoryAccountSignIn console="awx" sessionId={sessionId} />
         {onToggleTerminal && (
           <button
             type="button"

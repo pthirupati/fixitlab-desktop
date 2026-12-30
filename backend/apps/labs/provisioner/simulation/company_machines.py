@@ -56,7 +56,8 @@ def machines(env_id) -> dict[str, dict]:
         if row["engine"] not in item["platforms"]:
             item["platforms"].append(row["engine"])
         item["ip"] = str((row["attrs"] or {}).get("ip") or "") or item["ip"]
-        if row["status"] == "down":
+        # Only a machine that went down here: one a console was seeded with as off is not carried into the others.
+        if row["status"] == "down" and company_env.outage(env_id, row["name"]):
             item["status"] = "down"
     return out
 
