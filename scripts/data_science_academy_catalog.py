@@ -995,7 +995,8 @@ def catalog(topic: str, n: int) -> dict | None:
         return None
     variant = VARIANTS.get((topic, n))
     spec = dict(variant) if variant else fn(n)
-    hints = academy_hints(topic, n, _d(n))
+    # a variant task brings its own hints; the shared ones describe the dataset-1 task
+    hints = None if variant and topic == "observability-exports" else academy_hints(topic, n, _d(n))
     if hints:
         spec["hints"] = hints
     return spec

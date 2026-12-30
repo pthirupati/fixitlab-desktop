@@ -688,7 +688,7 @@ F("acl-order", "firewall rules in the wrong order", "PC-WEB must reach the web p
   "The broad deny sits above the permit for https, so the permit is never reached.", "show access-lists",
   ios("R1", "ip access-list extended KIOSK-IN", "no 20", "5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443"),
   "ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.",
-  ("firewall", "security", "tls", "harden", "load"), _seed_acl_order, tcp_ok("PC-WEB", SRV, 443),
+  ("firewall", "security", "harden"), _seed_acl_order, tcp_ok("PC-WEB", SRV, 443),
   keep=_still_closed("PC-WEB", 22, "Gi0/27", "KIOSK-IN"))
 
 
@@ -710,7 +710,7 @@ F("acl-dns", "firewall that blocks DNS", "PC-FW opens http://10.0.0.10 but every
   "CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit deny.", "dig files.corp.local",
   ios("R1", "ip access-list extended CONTRACT-IN", "30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53"),
   "Everything an ACL does not permit is denied, including the name lookups that come before a web request.",
-  ("firewall", "dns", "security", "capture"), _seed_acl_dns, _acl_dns_pred, keep=_still_closed("PC-FW", 22, "Gi0/28", "CONTRACT-IN"))
+  ("firewall", "dns", "security"), _seed_acl_dns, _acl_dns_pred, keep=_still_closed("PC-FW", 22, "Gi0/28", "CONTRACT-IN"))
 
 
 def _seed_nat(s):
@@ -835,9 +835,43 @@ F("ntp-filter", "filter that drops time synchronisation", "EDGE-TM never synchro
   "EDGE-IN permits ICMP and SSH only; NTP uses udp/123.", "show access-lists",
   ios("R1", "ip access-list extended EDGE-IN", "30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123"),
   "Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.",
-  ("ntp", "firewall", "observability", "capture"), _seed_ntp_acl, _ntp_acl_pred,
+  ("ntp", "firewall", "observability"), _seed_ntp_acl, _ntp_acl_pred,
   keep=lambda s: ((s["devices"]["R1"]["ifaces"]["Gi0/33"]["acl_in"] == "EDGE-IN" and not Net(s).tcp("EDGE-TM", SRV, 80)["ok"]),
                   "the EDGE-IN filter was removed or loosened too far"))
+
+def _seed_lag_member(s):
+    _lan(s, 40)
+    for sw, mode in (("AGG3", "active"), ("AGG4", "passive")):
+        add_switch(s, sw, ["Gi0/1", "Gi0/2", "Gi0/3"], {140: "DATA"})
+        for p in ("Gi0/1", "Gi0/2"):
+            s["devices"][sw]["ifaces"][p].update(mode="trunk", channel=2, chmode=mode)
+        s["devices"][sw]["ifaces"]["Gi0/3"].update(mode="access", vlan=140)
+    s["devices"]["AGG4"]["ifaces"]["Gi0/2"].update(channel=None, chmode=None)
+    add_host(s, "PC-LB", "10.40.0.50", 24, "10.40.0.1", role="PC on AGG4")
+    link(s, "R1", "Gi0/40", "AGG3", "Gi0/3")
+    link(s, "AGG3", "Gi0/1", "AGG4", "Gi0/1")
+    link(s, "AGG3", "Gi0/2", "AGG4", "Gi0/2")
+    link(s, "PC-LB", "eth0", "AGG4", "Gi0/3")
+
+
+def _lag_member_pred(state):
+    n = Net(state)
+    for sw in ("AGG3", "AGG4"):
+        for p in ("Gi0/1", "Gi0/2"):
+            if n.channel_pair_state(sw, p)["state"] != "bundled":
+                return False, f"{sw} {p} is not bundled, so no traffic is balanced onto it"
+    return ping_ok("PC-LB", SRV, "PC-LB -> SRV1")(state)
+
+
+F("lag-member", "uplink left out of the load-sharing bundle",
+  "Traffic between AGG3 and AGG4 should be balanced over two uplinks, but the Port-channel carries it all on one.",
+  "Both uplinks between AGG3 and AGG4 are members of the Port-channel and PC-LB reaches SRV1",
+  "`show etherchannel summary` on AGG3 and AGG4 lists the member ports of the bundle.",
+  "AGG4 Gi0/2 was never put into channel-group 2, so only one link carries the bundle's traffic.", "show etherchannel summary",
+  ios("AGG4", "interface gi0/2", "channel-group 2 mode passive"),
+  "A Port-channel balances traffic only over the links that are members of it on both ends.",
+  ("load", "balancing", "bonding", "switching"), _seed_lag_member, _lag_member_pred)
+
 
 try:
     from .practice_net_map import MAP
@@ -847,6 +881,7 @@ except ImportError:  # not generated yet
 # lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
 TOPICS = {
     "bonding": ("etherchannel", "duplex", "trunk-native"),
+    "load-balancing": ("etherchannel", "lag-member"),
     "dns": ("resolver", "acl-dns", "dhcp-relay"),
     "firewall": ("acl-order", "acl-dns", "ntp-filter"),
     "nat": ("nat",),

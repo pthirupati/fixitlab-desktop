@@ -1,5 +1,5 @@
-title: 'Guardduty: the deploy role can do anything, the task role cannot be assumed and failed orders have nowhere
-  to go'
+title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+  server and the deploy role can do anything'
 slug: academy-aws-170-integration-guardduty-4
 technology: aws
 category: Project
@@ -19,12 +19,14 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
-  to assume role''. The orders pipeline needs a FIFO dead-letter queue that was never created.
+  SYMPTOM: GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool. GuardDuty
+  finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address. Security review:
+  ci-deploy-role is an account administrator.
 
 
-  OBJECTIVE: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
-  Let ECS tasks assume nightly-task-role. Create the FIFO queue orders-dlq.fifo.
+  OBJECTIVE: Contain the finding: stop etl-worker-07 and keep the instance for forensics. Cut forms-web-01 off from
+  the internet: remove the outbound rule of forms-web-sg and leave the host running. Narrow CiDeployPolicy so the
+  role can still update Lambda code but cannot manage IAM or delete buckets.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,43 +36,46 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+- 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave the host running.'
 - Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
-- Let ECS tasks assume nightly-task-role.
-- Create the FIFO queue orders-dlq.fifo.
-initial_state: 'Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
-  to assume role''. The orders pipeline needs a FIFO dead-letter queue that was never created.'
+initial_state: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+  GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+  Security review: ci-deploy-role is an account administrator.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) IAM > Policies > CiDeployPolicy, JSON. (2) IAM > Roles > nightly-task-role > Trust
-    relationships. (3) SQS > Queues.
+  content: Where to look. (1) The GuardDuty finding names the instance; act on it under EC2 > Instances > etl-worker-07.
+    (2) The finding names forms-web-01; look at EC2 > Security Groups > forms-web-sg, Outbound rules. (3) IAM >
+    Policies > CiDeployPolicy, JSON.
 - order: 2
   cost: 10
-  content: What is wrong. (1) CiDeployPolicy allows Action * on Resource *. (2) The trust policy of nightly-task-role
-    names ec2.amazonaws.com. (3) There is no dead-letter queue.
+  content: What is wrong. (1) etl-worker-07 is running a miner. (2) forms-web-sg lets the host open any connection
+    to 0.0.0.0/0. (3) CiDeployPolicy allows Action * on Resource *.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the policy document of CiDeployPolicy. (2) Edit trust policy. (3)
-    Create it from SQS > Queues.
+  content: Which control changes it. (1) Instance state > Stop instance on etl-worker-07. (2) Delete the outbound
+    rule of forms-web-sg. (3) Edit the policy document of CiDeployPolicy.
 - order: 4
   cost: 40
-  content: Target state. (1) Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action. (2)
-    Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal. (3) Name orders-dlq.fifo,
-    type FIFO.
+  content: Target state. (1) etl-worker-07 is stopped, not terminated. (2) forms-web-sg has no outbound rule to
+    0.0.0.0/0 and forms-web-01 is still running (its memory is evidence). (3) Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no '*' action.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
-    (and similar lambda actions); no ''*'' action.
+    1. GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07. etl-worker-07
+    is stopped, not terminated.
 
-    2. the task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
-    and no wildcard principal.
+    2. GuardDuty reports a host calling a command server: Delete the outbound rule of forms-web-sg. forms-web-sg
+    has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-    3. failed orders have nowhere to go: Create it from SQS > Queues. Name orders-dlq.fifo, type FIFO.'
+    3. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+    (and similar lambda actions); no ''*'' action.'
 cross_technology: true
-summary: 'Fix 3 problems: the deploy role can do anything; the task role cannot be assumed; failed orders have nowhere
-  to go.'
+summary: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+  a command server; the deploy role can do anything.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +86,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- etl-worker-07 is running a miner.
+- forms-web-sg lets the host open any connection to 0.0.0.0/0.
 - CiDeployPolicy allows Action * on Resource *.
-- The trust policy of nightly-task-role names ec2.amazonaws.com.
-- There is no dead-letter queue.
 environment:
   nodes:
   - role: primary
@@ -101,32 +106,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
-    (and similar lambda actions); no ''*'' action. The task role cannot be assumed: Edit trust policy. Principal
-    Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal. Failed orders have nowhere to
-    go: Create it from SQS > Queues. Name orders-dlq.fifo, type FIFO.'
+  summary: 'GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07.
+    etl-worker-07 is stopped, not terminated. GuardDuty reports a host calling a command server: Delete the outbound
+    rule of forms-web-sg. forms-web-sg has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its
+    memory is evidence). The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only
+    lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.'
   files_changed: []
   commands_run:
+  - instance_action(op='stop', instance_ids=['i-0a11etlworker000044'])
+  - remove_sg_rule(group_id='sg-0a11formsweb00045', direction='outbound', port=0, source='0.0.0.0/0')
   - 'update_iam_policy(name=''CiDeployPolicy'', patch={''document'': {''Version'': ''2012-10-17'', ''Statement'':
     [{''Effect'': ''Allow'', ''Action'': [''lambda:UpdateFunctionCode'', ''lambda:GetFunction''], ''Resource'':
     ''*''}]}})'
-  - 'update_assume_role_policy(role=''nightly-task-role'', policy={''Version'': ''2012-10-17'', ''Statement'': [{''Effect'':
-    ''Allow'', ''Principal'': {''Service'': ''ecs-tasks.amazonaws.com''}, ''Action'': ''sts:AssumeRole''}]})'
-  - create_sqs_queue(service='sqs', resource='queues', name='orders-dlq.fifo', type='FIFO')
   reference_docs: aws-fundamentals
-solution_explanation: '1. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy.
-  Allow only lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.
+solution_explanation: '1. etl-worker-07 is running a miner. Instance state > Stop instance on etl-worker-07. etl-worker-07
+  is stopped, not terminated.
 
-  2. The trust policy of nightly-task-role names ec2.amazonaws.com. Edit trust policy. Principal Service ecs-tasks.amazonaws.com
-  with sts:AssumeRole, and no wildcard principal.
+  2. forms-web-sg lets the host open any connection to 0.0.0.0/0. Delete the outbound rule of forms-web-sg. forms-web-sg
+  has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-  3. There is no dead-letter queue. Create it from SQS > Queues. Name orders-dlq.fifo, type FIFO.'
+  3. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
+  (and similar lambda actions); no ''*'' action.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: gd_mining
+    command: '# task:gd_mining'
+    next_on: task_check
+    title: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+    instruction: Instance state > Stop instance on etl-worker-07. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+  - step: 2
+    task: gd_c2
+    command: '# task:gd_c2'
+    next_on: task_check
+    title: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-s…'
+    instruction: Delete the outbound rule of forms-web-sg. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave
+      the host running.'
+  - step: 3
     task: iam_wildcard
     command: '# task:iam_wildcard'
     next_on: task_check
@@ -135,29 +158,15 @@ guided_mode:
       reads the live state.
     expected_output: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete
       buckets.
-  - step: 2
-    task: iam_trust
-    command: '# task:iam_trust'
-    next_on: task_check
-    title: Let ECS tasks assume nightly-task-role.
-    instruction: Edit trust policy. Press Check this task when you are done; the check reads the live state.
-    expected_output: Let ECS tasks assume nightly-task-role.
-  - step: 3
-    task: sqs_dlq
-    command: '# task:sqs_dlq'
-    next_on: task_check
-    title: Create the FIFO queue orders-dlq.fifo.
-    instruction: Create it from SQS > Queues. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Create the FIFO queue orders-dlq.fifo.
 tasks:
 - id: task_1
-  title: 'Guardduty: the deploy role can do anything, the task role cannot be assumed and failed orders have nowhere
-    to go'
-  description: 'Fix 3 problems: the deploy role can do anything; the task role cannot be assumed; failed orders
-    have nowhere to go.'
-  background: 'Security review: ci-deploy-role is an account administrator. The nightly ECS task fails with ''unable
-    to assume role''. The orders pipeline needs a FIFO dead-letter queue that was never created.'
+  title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+    server and the deploy role can do anything'
+  description: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+    a command server; the deploy role can do anything.'
+  background: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+    GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+    Security review: ci-deploy-role is an account administrator.'
   validation:
     type: custom_script
     script: check.sh

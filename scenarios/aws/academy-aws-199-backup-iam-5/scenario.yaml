@@ -1,5 +1,5 @@
-title: 'Iam: the mail store has never been backed up, jump host SSH is open to the world and a leftover test volume
-  is being billed'
+title: 'Iam: invoices are readable by anyone, the mail store has never been backed up and jump host SSH is open
+  to the world'
 slug: academy-aws-199-backup-iam-5
 technology: aws
 category: Fix
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. A scanner reports SSH on the
-  jump host reachable from any address. A 500 GiB volume tagged as a finished load test still appears on the bill.
+  SYMPTOM: A customer found invoices downloadable without signing in. The restore drill failed: there is no snapshot
+  of the mail store volume. A scanner reports SSH on the jump host reachable from any address.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Restrict SSH on jumphost-sg to the
-  office range only. Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+  OBJECTIVE: Remove the public read access from the bucket policy of fixitlab-invoice-archive. Create a snapshot
+  of the mail store volume vol-0a11mailstore0017. Restrict SSH on jumphost-sg to the office range only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,45 +34,43 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Remove the public read access from the bucket policy of fixitlab-invoice-archive.
 - Create a snapshot of the mail store volume vol-0a11mailstore0017.
 - Restrict SSH on jumphost-sg to the office range only.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. A scanner reports SSH on
-  the jump host reachable from any address. A 500 GiB volume tagged as a finished load test still appears on the
-  bill.'
+initial_state: 'A customer found invoices downloadable without signing in. The restore drill failed: there is no
+  snapshot of the mail store volume. A scanner reports SSH on the jump host reachable from any address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) EC2 > Security Groups > jumphost-sg, Inbound
-    rules. (3) EC2 > Volumes, filter by state available; compare the tags.
+  content: Where to look. (1) S3 > fixitlab-invoice-archive > Permissions > Bucket policy. (2) EC2 > Volumes and
+    EC2 > Snapshots. (3) EC2 > Security Groups > jumphost-sg, Inbound rules.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) jumphost-sg allows TCP 22 from 0.0.0.0/0.
-    (3) vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-    the archive.
+  content: What is wrong. (1) A statement in the fixitlab-invoice-archive policy allows s3:GetObject to Principal
+    '*'. (2) No snapshot exists for vol-0a11mailstore0017. (3) jumphost-sg allows TCP 22 from 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Delete the world rule on jumphost-sg
-    and add a scoped one. (3) Delete volume on the load-test volume only.
+  content: Which control changes it. (1) Delete (or rewrite) the bucket policy. (2) Actions > Create snapshot on
+    the volume. (3) Delete the world rule on jumphost-sg and add a scoped one.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) SSH
-    (22) is allowed from 198.51.100.0/24 and from nowhere wider. (3) vol-0a11orphan000018 is deleted; vol-0a11archive00019
-    stays.
+  content: Target state. (1) No statement allows a public principal; the objects stay. (2) A completed snapshot
+    of vol-0a11mailstore0017 exists and the volume is kept. (3) SSH (22) is allowed from 198.51.100.0/24 and from
+    nowhere wider.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
+    1. invoices are readable by anyone: Delete (or rewrite) the bucket policy. No statement allows a public principal;
+    the objects stay.
+
+    2. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
     vol-0a11mailstore0017 exists and the volume is kept.
 
-    2. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.
-
-    3. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.'
-summary: 'Fix 3 problems: the mail store has never been backed up; jump host SSH is open to the world; a leftover
-  test volume is being billed.'
+    3. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.'
+summary: 'Fix 3 problems: invoices are readable by anyone; the mail store has never been backed up; jump host SSH
+  is open to the world.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,10 +81,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- A statement in the fixitlab-invoice-archive policy allows s3:GetObject to Principal '*'.
 - No snapshot exists for vol-0a11mailstore0017.
 - jumphost-sg allows TCP 22 from 0.0.0.0/0.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
 environment:
   nodes:
   - role: primary
@@ -104,34 +101,41 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. Jump host SSH is open to the world: Delete the world
-    rule on jumphost-sg and add a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. A
-    leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted;
-    vol-0a11archive00019 stays.'
+  summary: 'Invoices are readable by anyone: Delete (or rewrite) the bucket policy. No statement allows a public
+    principal; the objects stay. The mail store has never been backed up: Actions > Create snapshot on the volume.
+    A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. Jump host SSH is open to the world:
+    Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from
+    nowhere wider.'
   files_changed: []
   commands_run:
+  - delete_bucket_policy(bucket='fixitlab-invoice-archive')
   - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
   - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
   - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
     to_port=22, source='198.51.100.0/24')
-  - delete_volume(volume_id='vol-0a11orphan000018')
   reference_docs: aws-fundamentals
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. A statement in the fixitlab-invoice-archive policy allows s3:GetObject to Principal ''*''.
+  Delete (or rewrite) the bucket policy. No statement allows a public principal; the objects stay.
 
-  2. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-  is allowed from 198.51.100.0/24 and from nowhere wider.
+  2. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume. A completed snapshot
+  of vol-0a11mailstore0017 exists and the volume is kept.
 
-  3. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.'
+  3. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+  is allowed from 198.51.100.0/24 and from nowhere wider.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: s3_policy
+    command: '# task:s3_policy'
+    next_on: task_check
+    title: Remove the public read access from the bucket policy of fixitlab-invoice-archiv…
+    instruction: Delete (or rewrite) the bucket policy. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Remove the public read access from the bucket policy of fixitlab-invoice-archive.
+  - step: 2
     task: ebs_snapshot
     command: '# task:ebs_snapshot'
     next_on: task_check
@@ -139,7 +143,7 @@ guided_mode:
     instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-  - step: 2
+  - step: 3
     task: ssh_open
     command: '# task:ssh_open'
     next_on: task_check
@@ -147,23 +151,14 @@ guided_mode:
     instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
       the check reads the live state.
     expected_output: Restrict SSH on jumphost-sg to the office range only.
-  - step: 3
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
-    next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
 tasks:
 - id: task_1
-  title: 'Iam: the mail store has never been backed up, jump host SSH is open to the world and a leftover test volume
-    is being billed'
-  description: 'Fix 3 problems: the mail store has never been backed up; jump host SSH is open to the world; a leftover
-    test volume is being billed.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. A scanner reports SSH on
-    the jump host reachable from any address. A 500 GiB volume tagged as a finished load test still appears on the
-    bill.'
+  title: 'Iam: invoices are readable by anyone, the mail store has never been backed up and jump host SSH is open
+    to the world'
+  description: 'Fix 3 problems: invoices are readable by anyone; the mail store has never been backed up; jump host
+    SSH is open to the world.'
+  background: 'A customer found invoices downloadable without signing in. The restore drill failed: there is no
+    snapshot of the mail store volume. A scanner reports SSH on the jump host reachable from any address.'
   validation:
     type: custom_script
     script: check.sh

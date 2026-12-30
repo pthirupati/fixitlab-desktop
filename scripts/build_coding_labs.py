@@ -274,7 +274,9 @@ def write(tech: str) -> None:
                          for i, (cost, text) in enumerate(zip((0, 10, 25, 45), hints))]
         data["solution"] = {"summary": "", "files_changed": [file], "commands_run": [],
                             "reference_docs": f"{tech}-fundamentals"}
-        data["solution_explanation"] = ""
+        # The app shows this after the lab is solved; the same text scripts/author_lab_content.py writes.
+        data["solution_explanation"] = "\n\n".join(f"Reference solution ({name}):\n{text.rstrip()}"
+                                                   for name, text in reference_files(tech, lab).items())
         for t in data.get("tasks") or []:
             t["title"], t["description"] = title, task.splitlines()[0]
             t.pop("background", None)
