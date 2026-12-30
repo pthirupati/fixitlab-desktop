@@ -1,4 +1,5 @@
-title: 'Modules: a server has no cost tag, a key is never rotated and a key has no alias'
+title: 'Modules: a module is called with the wrong input, a module hard-codes its log retention and a server has
+  no cost tag'
 slug: academy-terraform-024-troubleshoot-modules-3
 technology: terraform
 category: Fix
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Finance cannot allocate the cost of the mailer server. Audit: the payroll KMS key has rotation off. Applications
-  look up alias/exports and it does not exist.
+  SYMPTOM: Report jobs are redelivered while they still run. Payment service logs vanish after a day. Finance cannot
+  allocate the cost of the mailer server.
 
 
-  OBJECTIVE: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply. Enable key rotation
-  on aws_kms_key.payroll and apply. Give aws_kms_key.exports the alias alias/exports and apply.
+  OBJECTIVE: Pass a visibility of 120 seconds to module reports and apply. Make retention an input of modules/service_logs,
+  pass 30 from module payments and apply. Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name)
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,36 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Pass a visibility of 120 seconds to module reports and apply.
+- Make retention an input of modules/service_logs, pass 30 from module payments and apply.
 - Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-- Enable key rotation on aws_kms_key.payroll and apply.
-- Give aws_kms_key.exports the alias alias/exports and apply.
-initial_state: 'Finance cannot allocate the cost of the mailer server. Audit: the payroll KMS key has rotation off.
-  Applications look up alias/exports and it does not exist.'
+initial_state: Report jobs are redelivered while they still run. Payment service logs vanish after a day. Finance
+  cannot allocate the cost of the mailer server.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) vm_tags.tf, the tags map. (2) kms_rotation.tf. (3) kms_alias.tf.
+  content: Where to look. (1) mod_input.tf and modules/report_queue/. (2) mod_variable.tf and modules/service_logs/.
+    (3) vm_tags.tf, the tags map.
 - order: 2
   cost: 10
-  content: What is wrong. (1) There is no CostCenter tag. (2) enable_key_rotation is false. (3) No aws_kms_alias
-    exists.
+  content: What is wrong. (1) module reports passes visibility = 30. (2) The module sets retention_in_days = 1 itself.
+    (3) There is no CostCenter tag.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add the key to tags and apply. (2) Set it to true. (3) Add aws_kms_alias.
+  content: Which control changes it. (1) Change the module argument, not the module, then apply. (2) Add a variable
+    to the module, use it, and pass it from the module block. (3) Add the key to tags and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) CostCenter "platform" and Name "mailer". (2) enable_key_rotation true on the same key.
-    (3) alias/exports pointing at the exports key.
+  content: Target state. (1) module.reports.aws_sqs_queue.this has a 120 second visibility timeout. (2) module.payments
+    keeps 30 days, through a module variable. (3) CostCenter "platform" and Name "mailer".
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".
+    1. a module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout.
 
-    2. a key is never rotated: Set it to true. enable_key_rotation true on the same key.
+    2. a module hard-codes its log retention: Add a variable to the module, use it, and pass it from the module
+    block. module.payments keeps 30 days, through a module variable.
 
-    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
-summary: 'Fix 3 problems: a server has no cost tag; a key is never rotated; a key has no alias.'
+    3. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+summary: 'Fix 3 problems: a module is called with the wrong input; a module hard-codes its log retention; a server
+  has no cost tag.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -73,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- module reports passes visibility = 30.
+- The module sets retention_in_days = 1 itself.
 - There is no CostCenter tag.
-- enable_key_rotation is false.
-- No aws_kms_alias exists.
 environment:
   nodes:
   - role: primary
@@ -91,31 +98,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer". A
-    key is never rotated: Set it to true. enable_key_rotation true on the same key. A key has no alias: Add aws_kms_alias.
-    alias/exports pointing at the exports key.'
+  summary: 'A module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout. A module hard-codes its log retention: Add a variable to the module, use
+    it, and pass it from the module block. module.payments keeps 30 days, through a module variable. A server has
+    no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
   files_changed: []
   commands_run:
+  - In mod_input.tf, replace `visibility = 30` with `visibility = 120`
+  - terraform apply -auto-approve
+  - In modules/service_logs/main.tf, replace `retention_in_days = 1` with `retention_in_days = var.retention_days`
+  - "Add to modules/service_logs/variables.tf:\nvariable \"retention_days\" {\n  type = number\n}"
+  - "In mod_variable.tf, replace `name   = \"/prod/payments\"\n` with `name   = \"/prod/payments\"\n  retention_days\
+    \ = 30\n`"
+  - terraform apply -auto-approve
   - "In vm_tags.tf, replace `Name = \"mailer\"` with `Name = \"mailer\"\n    CostCenter = \"platform\"`"
   - terraform apply -auto-approve
-  - In kms_rotation.tf, replace `= false` with `= true`
-  - terraform apply -auto-approve
-  - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
-    \ = aws_kms_key.exports.id\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name
-  "mailer".
+solution_explanation: '1. module reports passes visibility = 30. Change the module argument, not the module, then
+  apply. module.reports.aws_sqs_queue.this has a 120 second visibility timeout.
 
-  2. enable_key_rotation is false. Set it to true. enable_key_rotation true on the same key.
+  2. The module sets retention_in_days = 1 itself. Add a variable to the module, use it, and pass it from the module
+  block. module.payments keeps 30 days, through a module variable.
 
-  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
+  3. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: mod_input
+    command: '# task:mod_input'
+    next_on: task_check
+    title: Pass a visibility of 120 seconds to module reports and apply.
+    instruction: Change the module argument, not the module, then apply. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pass a visibility of 120 seconds to module reports and apply.
+  - step: 2
+    task: mod_variable
+    command: '# task:mod_variable'
+    next_on: task_check
+    title: Make retention an input of modules/service_logs, pass 30 from module payments a…
+    instruction: Add a variable to the module, use it, and pass it from the module block. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Make retention an input of modules/service_logs, pass 30 from module payments and apply.
+  - step: 3
     task: vm_tags
     command: '# task:vm_tags'
     next_on: task_check
@@ -123,26 +150,14 @@ guided_mode:
     instruction: Add the key to tags and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-  - step: 2
-    task: kms_rotation
-    command: '# task:kms_rotation'
-    next_on: task_check
-    title: Enable key rotation on aws_kms_key.payroll and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable key rotation on aws_kms_key.payroll and apply.
-  - step: 3
-    task: kms_alias
-    command: '# task:kms_alias'
-    next_on: task_check
-    title: Give aws_kms_key.exports the alias alias/exports and apply.
-    instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
 tasks:
 - id: task_1
-  title: 'Modules: a server has no cost tag, a key is never rotated and a key has no alias'
-  description: 'Fix 3 problems: a server has no cost tag; a key is never rotated; a key has no alias.'
-  background: 'Finance cannot allocate the cost of the mailer server. Audit: the payroll KMS key has rotation off.
-    Applications look up alias/exports and it does not exist.'
+  title: 'Modules: a module is called with the wrong input, a module hard-codes its log retention and a server has
+    no cost tag'
+  description: 'Fix 3 problems: a module is called with the wrong input; a module hard-codes its log retention;
+    a server has no cost tag.'
+  background: Report jobs are redelivered while they still run. Payment service logs vanish after a day. Finance
+    cannot allocate the cost of the mailer server.
   validation:
     type: custom_script
     script: check.sh

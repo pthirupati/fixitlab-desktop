@@ -1,5 +1,5 @@
-title: 'Providers: count-indexed resources must become keyed, a database can be destroyed by a plan and a database
-  has no backups'
+title: 'Providers: European logs have nowhere to go, the AWS provider version floats and count-indexed resources
+  must become keyed'
 slug: academy-terraform-021-learn-providers-3
 technology: terraform
 category: Learn
@@ -19,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Removing a name from the count list would shift indexes. A colleague nearly ran destroy against the ledger
-  database. stock-db cannot be restored: backup retention is 0.
+  SYMPTOM: EU traffic must be logged in eu-west-1. CI picked a newer provider than the one that was reviewed. Removing
+  a name from the count list would shift indexes.
 
 
-  OBJECTIVE: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating
-  anything, and apply. Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy). Keep
-  automated backups of aws_db_instance.stock for 7 days and apply.
+  OBJECTIVE: Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias. Pin
+  the AWS provider to exactly 5.82.0 and update the dependency lock file. Convert aws_cloudwatch_log_group.svc from
+  count to for_each keyed "auth" and "cart" without recreating anything, and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,40 +35,44 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias.
+- Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
 - Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
   and apply.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-- Keep automated backups of aws_db_instance.stock for 7 days and apply.
-initial_state: 'Removing a name from the count list would shift indexes. A colleague nearly ran destroy against
-  the ledger database. stock-db cannot be restored: backup retention is 0.'
+initial_state: EU traffic must be logged in eu-west-1. CI picked a newer provider than the one that was reviewed.
+  Removing a name from the count list would shift indexes.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) log_foreach.tf and terraform plan. (2) db_protect.tf. (3) db_backup.tf.
+  content: Where to look. (1) prov_eu.tf. (2) main.tf required_providers, .terraform.lock.hcl. (3) log_foreach.tf
+    and terraform plan.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The groups are addressed svc[0] and svc[1]. (2) The resource has no lifecycle protection.
-    (3) backup_retention_period is 0.
+  content: What is wrong. (1) Only the us-east-1 provider is configured. (2) "~> 5.0" allows any 5.x release. (3)
+    The groups are addressed svc[0] and svc[1].
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use for_each = toset([...]) and two moved blocks. (2) Add a lifecycle block.
-    (3) Change the retention and apply.
+  content: Which control changes it. (1) Add a provider "aws" block with alias "eu" and set provider = aws.eu on
+    the resource. (2) Set version = "5.82.0" and run terraform init -upgrade. (3) Use for_each = toset([...]) and
+    two moved blocks.
 - order: 4
   cost: 40
-  content: Target state. (1) State addresses svc["auth"] and svc["cart"], same log groups. (2) A destroy plan for
-    the ledger database fails. (3) backup_retention_period 7.
+  content: Target state. (1) /eu/api exists in eu-west-1. (2) Lock file and constraint both say 5.82.0. (3) State
+    addresses svc["auth"] and svc["cart"], same log groups.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
-    svc["auth"] and svc["cart"], same log groups.
+    1. European logs have nowhere to go: Add a provider "aws" block with alias "eu" and set provider = aws.eu on
+    the resource. /eu/api exists in eu-west-1.
 
-    2. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.
+    2. the AWS provider version floats: Set version = "5.82.0" and run terraform init -upgrade. Lock file and constraint
+    both say 5.82.0.
 
-    3. a database has no backups: Change the retention and apply. backup_retention_period 7.'
-summary: 'Fix 3 problems: count-indexed resources must become keyed; a database can be destroyed by a plan; a database
-  has no backups.'
+    3. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
+    svc["auth"] and svc["cart"], same log groups.'
+summary: 'Fix 3 problems: European logs have nowhere to go; the AWS provider version floats; count-indexed resources
+  must become keyed.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +83,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the us-east-1 provider is configured.
+- '"~> 5.0" allows any 5.x release.'
 - The groups are addressed svc[0] and svc[1].
-- The resource has no lifecycle protection.
-- backup_retention_period is 0.
 environment:
   nodes:
   - role: primary
@@ -97,35 +101,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
-    svc["auth"] and svc["cart"], same log groups. A database can be destroyed by a plan: Add a lifecycle block.
-    A destroy plan for the ledger database fails. A database has no backups: Change the retention and apply. backup_retention_period
-    7.'
+  summary: 'European logs have nowhere to go: Add a provider "aws" block with alias "eu" and set provider = aws.eu
+    on the resource. /eu/api exists in eu-west-1. The AWS provider version floats: Set version = "5.82.0" and run
+    terraform init -upgrade. Lock file and constraint both say 5.82.0. Count-indexed resources must become keyed:
+    Use for_each = toset([...]) and two moved blocks. State addresses svc["auth"] and svc["cart"], same log groups.'
   files_changed: []
   commands_run:
+  - "Add to prov_eu.tf:\nprovider \"aws\" {\n  alias  = \"eu\"\n  region = \"eu-west-1\"\n}\n\nresource \"aws_cloudwatch_log_group\"\
+    \ \"eu_api\" {\n  provider = aws.eu\n  name = \"/eu/api\"\n}"
+  - terraform apply -auto-approve
+  - In main.tf, replace `"~> 5.0"` with `"5.82.0"`
+  - terraform init -upgrade
   - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
     \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
   - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
     auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
     ]\n}"
   - terraform apply -auto-approve
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
-  - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved
-  blocks. State addresses svc["auth"] and svc["cart"], same log groups.
+solution_explanation: '1. Only the us-east-1 provider is configured. Add a provider "aws" block with alias "eu"
+  and set provider = aws.eu on the resource. /eu/api exists in eu-west-1.
 
-  2. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.
+  2. "~> 5.0" allows any 5.x release. Set version = "5.82.0" and run terraform init -upgrade. Lock file and constraint
+  both say 5.82.0.
 
-  3. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.'
+  3. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved blocks. State addresses
+  svc["auth"] and svc["cart"], same log groups.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: prov_eu
+    command: '# task:prov_eu'
+    next_on: task_check
+    title: Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a …
+    instruction: Add a provider "aws" block with alias "eu" and set provider = aws.eu on the resource. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias.
+  - step: 2
+    task: prov_pin
+    command: '# task:prov_pin'
+    next_on: task_check
+    title: Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
+    instruction: Set version = "5.82.0" and run terraform init -upgrade. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
+  - step: 3
     task: log_foreach
     command: '# task:log_foreach'
     next_on: task_check
@@ -134,29 +157,14 @@ guided_mode:
       check reads the live state.
     expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
       recreating anything, and apply.
-  - step: 2
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-  - step: 3
-    task: db_backup
-    command: '# task:db_backup'
-    next_on: task_check
-    title: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-    instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
 tasks:
 - id: task_1
-  title: 'Providers: count-indexed resources must become keyed, a database can be destroyed by a plan and a database
-    has no backups'
-  description: 'Fix 3 problems: count-indexed resources must become keyed; a database can be destroyed by a plan;
-    a database has no backups.'
-  background: 'Removing a name from the count list would shift indexes. A colleague nearly ran destroy against the
-    ledger database. stock-db cannot be restored: backup retention is 0.'
+  title: 'Providers: European logs have nowhere to go, the AWS provider version floats and count-indexed resources
+    must become keyed'
+  description: 'Fix 3 problems: European logs have nowhere to go; the AWS provider version floats; count-indexed
+    resources must become keyed.'
+  background: EU traffic must be logged in eu-west-1. CI picked a newer provider than the one that was reviewed.
+    Removing a name from the count list would shift indexes.
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,4 @@
-title: 'Drift: a bucket has no versioning, a bucket can be made public and count-indexed resources must become keyed'
+title: 'Drift: a managed queue was deleted by hand, log retention was lowered by hand and a bucket has no versioning'
 slug: academy-terraform-059-backup-drift-6
 technology: terraform
 category: Fix
@@ -18,13 +18,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  Removing a name from the count list would shift indexes.
+  SYMPTOM: Publishing to billing-retries fails: the queue no longer exists. The security log group now keeps one
+  day instead of 90. An overwritten report could not be recovered.
 
 
-  OBJECTIVE: Enable versioning on aws_s3_bucket.reports and apply. Block all public access on aws_s3_bucket.invoices
-  and apply. Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating
-  anything, and apply.
+  OBJECTIVE: Restore the queue aws_sqs_queue.retries from code. Restore the retention declared for aws_cloudwatch_log_group.security.
+  Enable versioning on aws_s3_bucket.reports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +33,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Restore the queue aws_sqs_queue.retries from code.
+- Restore the retention declared for aws_cloudwatch_log_group.security.
 - Enable versioning on aws_s3_bucket.reports and apply.
-- Block all public access on aws_s3_bucket.invoices and apply.
-- Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
-  and apply.
-initial_state: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  Removing a name from the count list would shift indexes.'
+initial_state: 'Publishing to billing-retries fails: the queue no longer exists. The security log group now keeps
+  one day instead of 90. An overwritten report could not be recovered.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_versioning.tf. (2) s3_public.tf. (3) log_foreach.tf and terraform plan.
+  content: Where to look. (1) terraform plan. (2) terraform plan. (3) s3_versioning.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_versioning resource exists for it. (2) No aws_s3_bucket_public_access_block
-    exists. (3) The groups are addressed svc[0] and svc[1].
+  content: What is wrong. (1) State still lists it, the account does not. (2) The setting was changed in the console.
+    (3) No aws_s3_bucket_versioning resource exists for it.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_s3_bucket_versioning with a versioning_configuration block. (2)
-    Add the public access block resource. (3) Use for_each = toset([...]) and two moved blocks.
+  content: Which control changes it. (1) Plan shows it must be created; apply it. (2) Read the plan, apply it for
+    the log group. (3) Add aws_s3_bucket_versioning with a versioning_configuration block.
 - order: 4
   cost: 40
-  content: Target state. (1) Versioning status "Enabled" for the reports bucket. (2) All four block/ignore/restrict
-    settings true. (3) State addresses svc["auth"] and svc["cart"], same log groups.
+  content: Target state. (1) billing-retries exists again and the plan is clean. (2) retention_in_days 90. (3) Versioning
+    status "Enabled" for the reports bucket.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket.
+    1. a managed queue was deleted by hand: Plan shows it must be created; apply it. billing-retries exists again
+    and the plan is clean.
 
-    2. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.
+    2. log retention was lowered by hand: Read the plan, apply it for the log group. retention_in_days 90.
 
-    3. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
-    svc["auth"] and svc["cart"], same log groups.'
-summary: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; count-indexed resources must
-  become keyed.'
+    3. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
+summary: 'Fix 3 problems: a managed queue was deleted by hand; log retention was lowered by hand; a bucket has no
+  versioning.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +77,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- State still lists it, the account does not.
+- The setting was changed in the console.
 - No aws_s3_bucket_versioning resource exists for it.
-- No aws_s3_bucket_public_access_block exists.
-- The groups are addressed svc[0] and svc[1].
 environment:
   nodes:
   - role: primary
@@ -98,40 +95,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket. A bucket can be made public: Add the public access block resource.
-    All four block/ignore/restrict settings true. Count-indexed resources must become keyed: Use for_each = toset([...])
-    and two moved blocks. State addresses svc["auth"] and svc["cart"], same log groups.'
+  summary: 'A managed queue was deleted by hand: Plan shows it must be created; apply it. billing-retries exists
+    again and the plan is clean. Log retention was lowered by hand: Read the plan, apply it for the log group. retention_in_days
+    90. A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
   files_changed: []
   commands_run:
+  - terraform apply -target=aws_sqs_queue.retries -auto-approve
+  - terraform apply -target=aws_cloudwatch_log_group.security -auto-approve
   - "Add to s3_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"reports\" {\n  bucket = aws_s3_bucket.reports.id\n\
     \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
   - terraform apply -auto-approve
-  - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
-    \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
-    \      = true\n  restrict_public_buckets = true\n}"
-  - terraform apply -auto-approve
-  - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
-    \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
-  - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
-    auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
-    ]\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with
-  a versioning_configuration block. Versioning status "Enabled" for the reports bucket.
+solution_explanation: '1. State still lists it, the account does not. Plan shows it must be created; apply it. billing-retries
+  exists again and the plan is clean.
 
-  2. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
-  settings true.
+  2. The setting was changed in the console. Read the plan, apply it for the log group. retention_in_days 90.
 
-  3. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved blocks. State addresses
-  svc["auth"] and svc["cart"], same log groups.'
+  3. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with a versioning_configuration
+  block. Versioning status "Enabled" for the reports bucket.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: drift_deleted
+    command: '# task:drift_deleted'
+    next_on: task_check
+    title: Restore the queue aws_sqs_queue.retries from code.
+    instruction: Plan shows it must be created; apply it. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restore the queue aws_sqs_queue.retries from code.
+  - step: 2
+    task: drift_retention
+    command: '# task:drift_retention'
+    next_on: task_check
+    title: Restore the retention declared for aws_cloudwatch_log_group.security.
+    instruction: Read the plan, apply it for the log group. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restore the retention declared for aws_cloudwatch_log_group.security.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
@@ -139,31 +143,13 @@ guided_mode:
     instruction: Add aws_s3_bucket_versioning with a versioning_configuration block. Press Check this task when
       you are done; the check reads the live state.
     expected_output: Enable versioning on aws_s3_bucket.reports and apply.
-  - step: 2
-    task: s3_public
-    command: '# task:s3_public'
-    next_on: task_check
-    title: Block all public access on aws_s3_bucket.invoices and apply.
-    instruction: Add the public access block resource. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Block all public access on aws_s3_bucket.invoices and apply.
-  - step: 3
-    task: log_foreach
-    command: '# task:log_foreach'
-    next_on: task_check
-    title: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "c…
-    instruction: Use for_each = toset([...]) and two moved blocks. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
-      recreating anything, and apply.
 tasks:
 - id: task_1
-  title: 'Drift: a bucket has no versioning, a bucket can be made public and count-indexed resources must become
-    keyed'
-  description: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; count-indexed resources
-    must become keyed.'
-  background: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-    Removing a name from the count list would shift indexes.'
+  title: 'Drift: a managed queue was deleted by hand, log retention was lowered by hand and a bucket has no versioning'
+  description: 'Fix 3 problems: a managed queue was deleted by hand; log retention was lowered by hand; a bucket
+    has no versioning.'
+  background: 'Publishing to billing-retries fails: the queue no longer exists. The security log group now keeps
+    one day instead of 90. An overwritten report could not be recovered.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,5 @@
-title: 'Workspaces: a database has no backups, a server is undersized and instances get no DNS names'
+title: 'Workspaces: there is no staging copy of the jobs queue, the default workspace falls back to the smallest
+  size and a database has no backups'
 slug: academy-terraform-087-automation-workspaces-9
 technology: terraform
 category: Optimize
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-  Service discovery fails in the data VPC.
+  SYMPTOM: QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs as
+  t3.micro. stock-db cannot be restored: backup retention is 0.
 
 
-  OBJECTIVE: Keep automated backups of aws_db_instance.stock for 7 days and apply. Change aws_instance.batch to
-  t3.large in place and apply. Enable DNS hostnames on aws_vpc.data and apply.
+  OBJECTIVE: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again. Give
+  the default workspace t3.medium in the per-workspace size map and apply. Keep automated backups of aws_db_instance.stock
+  for 7 days and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,37 +35,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+- Give the default workspace t3.medium in the per-workspace size map and apply.
 - Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Change aws_instance.batch to t3.large in place and apply.
-- Enable DNS hostnames on aws_vpc.data and apply.
-initial_state: 'stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-  Service discovery fails in the data VPC.'
+initial_state: 'QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs
+  as t3.micro. stock-db cannot be restored: backup retention is 0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_backup.tf. (2) vm_size.tf. (3) vpc_dns.tf.
+  content: Where to look. (1) ws_new.tf and terraform workspace list. (2) ws_size.tf. (3) db_backup.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) backup_retention_period is 0. (2) instance_type is "t3.micro". (3) enable_dns_hostnames
-    is false.
+  content: What is wrong. (1) Only the default workspace exists. (2) local.indexer_sizes has no entry for default,
+    so lookup() returns its fallback. (3) backup_retention_period is 0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the retention and apply. (2) Change instance_type, read the plan,
-    apply. (3) Set it to true.
+  content: Which control changes it. (1) terraform workspace new staging, apply with -target, then workspace select
+    default. (2) Add default to the map; keep the lookup by terraform.workspace. (3) Change the retention and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) backup_retention_period 7. (2) t3.large on the same instance. (3) enable_dns_hostnames
-    true on the same VPC.
+  content: Target state. (1) State of workspace staging holds queue jobs-staging; jobs-default is unchanged. (2)
+    The indexer is a t3.medium chosen by workspace. (3) backup_retention_period 7.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    1. there is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then workspace
+    select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-    2. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.
+    2. the default workspace falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace.
+    The indexer is a t3.medium chosen by workspace.
 
-    3. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.'
-summary: 'Fix 3 problems: a database has no backups; a server is undersized; instances get no DNS names.'
+    3. a database has no backups: Change the retention and apply. backup_retention_period 7.'
+summary: 'Fix 3 problems: there is no staging copy of the jobs queue; the default workspace falls back to the smallest
+  size; a database has no backups.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -74,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the default workspace exists.
+- local.indexer_sizes has no entry for default, so lookup() returns its fallback.
 - backup_retention_period is 0.
-- instance_type is "t3.micro".
-- enable_dns_hostnames is false.
 environment:
   nodes:
   - role: primary
@@ -92,30 +97,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database has no backups: Change the retention and apply. backup_retention_period 7. A server is undersized:
-    Change instance_type, read the plan, apply. t3.large on the same instance. Instances get no DNS names: Set it
-    to true. enable_dns_hostnames true on the same VPC.'
+  summary: 'There is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then
+    workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged. The
+    default workspace falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace.
+    The indexer is a t3.medium chosen by workspace. A database has no backups: Change the retention and apply. backup_retention_period
+    7.'
   files_changed: []
   commands_run:
+  - terraform workspace new staging
+  - terraform apply -target=aws_sqs_queue.ws_jobs -auto-approve
+  - terraform workspace select default
+  - "In ws_size.tf, replace `    prod = \"t3.large\"\n` with `    prod    = \"t3.large\"\n    default = \"t3.medium\"\
+    \n`"
+  - terraform apply -auto-approve
   - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
   - terraform apply -auto-approve
-  - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
-  - terraform apply -auto-approve
-  - In vpc_dns.tf, replace `enable_dns_hostnames = false` with `enable_dns_hostnames = true`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. backup_retention_period is 0. Change the retention and apply. backup_retention_period
-  7.
+solution_explanation: '1. Only the default workspace exists. terraform workspace new staging, apply with -target,
+  then workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-  2. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.
+  2. local.indexer_sizes has no entry for default, so lookup() returns its fallback. Add default to the map; keep
+  the lookup by terraform.workspace. The indexer is a t3.medium chosen by workspace.
 
-  3. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.'
+  3. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_new
+    command: '# task:ws_new'
+    next_on: task_check
+    title: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then sele…
+    instruction: terraform workspace new staging, apply with -target, then workspace select default. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+  - step: 2
+    task: ws_size
+    command: '# task:ws_size'
+    next_on: task_check
+    title: Give the default workspace t3.medium in the per-workspace size map and apply.
+    instruction: Add default to the map; keep the lookup by terraform.workspace. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Give the default workspace t3.medium in the per-workspace size map and apply.
+  - step: 3
     task: db_backup
     command: '# task:db_backup'
     next_on: task_check
@@ -123,27 +149,14 @@ guided_mode:
     instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 2
-    task: vm_size
-    command: '# task:vm_size'
-    next_on: task_check
-    title: Change aws_instance.batch to t3.large in place and apply.
-    instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Change aws_instance.batch to t3.large in place and apply.
-  - step: 3
-    task: vpc_dns
-    command: '# task:vpc_dns'
-    next_on: task_check
-    title: Enable DNS hostnames on aws_vpc.data and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable DNS hostnames on aws_vpc.data and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: a database has no backups, a server is undersized and instances get no DNS names'
-  description: 'Fix 3 problems: a database has no backups; a server is undersized; instances get no DNS names.'
-  background: 'stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-    Service discovery fails in the data VPC.'
+  title: 'Workspaces: there is no staging copy of the jobs queue, the default workspace falls back to the smallest
+    size and a database has no backups'
+  description: 'Fix 3 problems: there is no staging copy of the jobs queue; the default workspace falls back to
+    the smallest size; a database has no backups.'
+  background: 'QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs
+    as t3.micro. stock-db cannot be restored: backup retention is 0.'
   validation:
     type: custom_script
     script: check.sh

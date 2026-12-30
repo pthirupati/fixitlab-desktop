@@ -1,5 +1,5 @@
-title: 'Variables: a consumer needs an output, an output prints a secret in the clear and a server has basic monitoring
-  only'
+title: 'Variables: a tfvars value overrides the log retention, a server size is hard-coded and a consumer needs
+  an output'
 slug: academy-terraform-023-operate-variables-3
 technology: terraform
 category: Build
@@ -19,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-  api_token. The gateway server has 5 minute metrics.
+  SYMPTOM: The worker log group only keeps one day of logs. Each environment needs its own runner size but it is
+  typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
 
 
-  OBJECTIVE: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply. Mark the output api_token
-  as sensitive and apply. Enable detailed monitoring on aws_instance.gateway and apply.
+  OBJECTIVE: Keep /prod/worker logs for 30 days by correcting the variable value, and apply. Declare variable runner_type
+  (default "t3.medium") and use it for aws_instance.runner. Add an output uploads_arn with the ARN of aws_sqs_queue.uploads
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +35,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+- Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
 - Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-- Mark the output api_token as sensitive and apply.
-- Enable detailed monitoring on aws_instance.gateway and apply.
-initial_state: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-  output api_token. The gateway server has 5 minute metrics.
+initial_state: The worker log group only keeps one day of logs. Each environment needs its own runner size but it
+  is typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) output_add.tf. (2) output_secret.tf. (3) vm_monitoring.tf.
+  content: Where to look. (1) var_value.tf and var_value.auto.tfvars. (2) var_extract.tf. (3) output_add.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No output is declared. (2) The output is not marked sensitive. (3) monitoring is false.
+  content: What is wrong. (1) An auto.tfvars file sets worker_log_days to 1, which overrides the default. (2) instance_type
+    is a literal. (3) No output is declared.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an output block, apply. (2) Add sensitive = true to the output. (3)
-    Set monitoring = true.
+  content: Which control changes it. (1) Change the value in the tfvars file, plan, apply. (2) Add a variable block
+    and set instance_type = var.runner_type. (3) Add an output block, apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Output uploads_arn equals the queue ARN. (2) Output api_token is sensitive and keeps
-    its value. (3) monitoring true on the same instance.
+  content: Target state. (1) retention_in_days 30, still set through var.worker_log_days. (2) The plan is clean
+    by default and -var runner_type=t3.large resizes only the runner. (3) Output uploads_arn equals the queue ARN.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.
+    1. a tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days.
 
-    2. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
-    and keeps its value.
+    2. a server size is hard-coded: Add a variable block and set instance_type = var.runner_type. The plan is clean
+    by default and -var runner_type=t3.large resizes only the runner.
 
-    3. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.'
-summary: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; a server has basic
-  monitoring only.'
+    3. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
+summary: 'Fix 3 problems: a tfvars value overrides the log retention; a server size is hard-coded; a consumer needs
+  an output.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- An auto.tfvars file sets worker_log_days to 1, which overrides the default.
+- instance_type is a literal.
 - No output is declared.
-- The output is not marked sensitive.
-- monitoring is false.
 environment:
   nodes:
   - role: primary
@@ -94,61 +97,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN. An
-    output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps
-    its value. A server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.'
+  summary: 'A tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days. A server size is hard-coded: Add a variable block and set instance_type
+    = var.runner_type. The plan is clean by default and -var runner_type=t3.large resizes only the runner. A consumer
+    needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
   files_changed: []
   commands_run:
+  - 'In var_value.auto.tfvars, replace `= 1
+
+    ` with `= 30
+
+    `'
+  - terraform apply -auto-approve
+  - In var_extract.tf, replace `instance_type = "t3.medium"` with `instance_type = var.runner_type`
+  - "Add to var_extract.tf:\nvariable \"runner_type\" {\n  type    = string\n  default = \"t3.medium\"\n}"
+  - terraform apply -auto-approve
   - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
   - terraform apply -auto-approve
-  - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
-    `"
-  - terraform apply -auto-approve
-  - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No output is declared. Add an output block, apply. Output uploads_arn equals the queue
-  ARN.
+solution_explanation: '1. An auto.tfvars file sets worker_log_days to 1, which overrides the default. Change the
+  value in the tfvars file, plan, apply. retention_in_days 30, still set through var.worker_log_days.
 
-  2. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
-  its value.
+  2. instance_type is a literal. Add a variable block and set instance_type = var.runner_type. The plan is clean
+  by default and -var runner_type=t3.large resizes only the runner.
 
-  3. monitoring is false. Set monitoring = true. monitoring true on the same instance.'
+  3. No output is declared. Add an output block, apply. Output uploads_arn equals the queue ARN.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: var_value
+    command: '# task:var_value'
+    next_on: task_check
+    title: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+    instruction: Change the value in the tfvars file, plan, apply. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+  - step: 2
+    task: var_extract
+    command: '# task:var_extract'
+    next_on: task_check
+    title: Declare variable runner_type (default "t3.medium") and use it for aws_instance.…
+    instruction: Add a variable block and set instance_type = var.runner_type. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
+  - step: 3
     task: output_add
     command: '# task:output_add'
     next_on: task_check
     title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
     instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
     expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-  - step: 2
-    task: output_secret
-    command: '# task:output_secret'
-    next_on: task_check
-    title: Mark the output api_token as sensitive and apply.
-    instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Mark the output api_token as sensitive and apply.
-  - step: 3
-    task: vm_monitoring
-    command: '# task:vm_monitoring'
-    next_on: task_check
-    title: Enable detailed monitoring on aws_instance.gateway and apply.
-    instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
 tasks:
 - id: task_1
-  title: 'Variables: a consumer needs an output, an output prints a secret in the clear and a server has basic monitoring
-    only'
-  description: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; a server has
-    basic monitoring only.'
-  background: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-    api_token. The gateway server has 5 minute metrics.
+  title: 'Variables: a tfvars value overrides the log retention, a server size is hard-coded and a consumer needs
+    an output'
+  description: 'Fix 3 problems: a tfvars value overrides the log retention; a server size is hard-coded; a consumer
+    needs an output.'
+  background: The worker log group only keeps one day of logs. Each environment needs its own runner size but it
+    is typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
   validation:
     type: custom_script
     script: check.sh

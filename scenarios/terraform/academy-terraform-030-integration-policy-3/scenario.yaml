@@ -1,5 +1,5 @@
-title: 'Policy: logs are kept forever, count-indexed resources must become keyed and a database can be destroyed
-  by a plan'
+title: 'Policy: nothing stops a public warehouse database, a database can be destroyed by a plan and logs are kept
+  forever'
 slug: academy-terraform-030-integration-policy-3
 technology: terraform
 category: Project
@@ -19,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The API log group never expires and the bill grows. Removing a name from the count list would shift indexes.
-  A colleague nearly ran destroy against the ledger database.
+  SYMPTOM: Policy: the warehouse database must never be public, but a variable can make it so. A colleague nearly
+  ran destroy against the ledger database. The API log group never expires and the bill grows.
 
 
-  OBJECTIVE: Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Convert aws_cloudwatch_log_group.svc
-  from count to for_each keyed "auth" and "cart" without recreating anything, and apply. Make Terraform refuse to
-  destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+  OBJECTIVE: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+  Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy). Set a 90 day retention on
+  aws_cloudwatch_log_group.api and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,42 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-- Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without recreating anything,
-  and apply.
+- Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
 - Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-initial_state: The API log group never expires and the bill grows. Removing a name from the count list would shift
-  indexes. A colleague nearly ran destroy against the ledger database.
+- Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
+initial_state: 'Policy: the warehouse database must never be public, but a variable can make it so. A colleague
+  nearly ran destroy against the ledger database. The API log group never expires and the bill grows.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) log_retention.tf. (2) log_foreach.tf and terraform plan. (3) db_protect.tf.
+  content: Where to look. (1) pol_precondition.tf. (2) db_protect.tf. (3) log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) retention_in_days is 0 (never expire). (2) The groups are addressed svc[0] and svc[1].
-    (3) The resource has no lifecycle protection.
+  content: What is wrong. (1) The variable is passed straight to publicly_accessible. (2) The resource has no lifecycle
+    protection. (3) retention_in_days is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change retention_in_days and apply. (2) Use for_each = toset([...]) and
-    two moved blocks. (3) Add a lifecycle block.
+  content: Which control changes it. (1) Add lifecycle { precondition { condition, error_message } }. (2) Add a
+    lifecycle block. (3) Change retention_in_days and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) retention_in_days 90. (2) State addresses svc["auth"] and svc["cart"], same log groups.
-    (3) A destroy plan for the ledger database fails.
+  content: Target state. (1) A plan with -var warehouse_public=true fails. (2) A destroy plan for the ledger database
+    fails. (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
+    1. nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message } }. A
+    plan with -var warehouse_public=true fails.
 
-    2. count-indexed resources must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses
-    svc["auth"] and svc["cart"], same log groups.
+    2. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.
 
-    3. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
+    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
 cross_technology: true
 vmware_link: true
-summary: 'Fix 3 problems: logs are kept forever; count-indexed resources must become keyed; a database can be destroyed
-  by a plan.'
+summary: 'Fix 3 problems: nothing stops a public warehouse database; a database can be destroyed by a plan; logs
+  are kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- retention_in_days is 0 (never expire).
-- The groups are addressed svc[0] and svc[1].
+- The variable is passed straight to publicly_accessible.
 - The resource has no lifecycle protection.
+- retention_in_days is 0 (never expire).
 environment:
   nodes:
   - role: primary
@@ -99,37 +98,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Logs are kept forever: Change retention_in_days and apply. retention_in_days 90. Count-indexed resources
-    must become keyed: Use for_each = toset([...]) and two moved blocks. State addresses svc["auth"] and svc["cart"],
-    same log groups. A database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger
-    database fails.'
+  summary: 'Nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message }
+    }. A plan with -var warehouse_public=true fails. A database can be destroyed by a plan: Add a lifecycle block.
+    A destroy plan for the ledger database fails. Logs are kept forever: Change retention_in_days and apply. retention_in_days
+    90.'
   files_changed: []
   commands_run:
-  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
-  - terraform apply -auto-approve
-  - "In log_foreach.tf, replace `count = 2\n  name  = \"/svc/${[\"auth\", \"cart\"][count.index]}\"` with `for_each\
-    \ = toset([\"auth\", \"cart\"])\n  name     = \"/svc/${each.key}\"`"
-  - "Add to log_foreach.tf:\nmoved {\n  from = aws_cloudwatch_log_group.svc[0]\n  to   = aws_cloudwatch_log_group.svc[\"\
-    auth\"]\n}\n\nmoved {\n  from = aws_cloudwatch_log_group.svc[1]\n  to   = aws_cloudwatch_log_group.svc[\"cart\"\
-    ]\n}"
-  - terraform apply -auto-approve
+  - "In pol_precondition.tf, replace `publicly_accessible = var.warehouse_public\n` with `publicly_accessible =\
+    \ var.warehouse_public\n\n  lifecycle {\n    precondition {\n      condition     = !var.warehouse_public\n \
+    \     error_message = \"The warehouse must stay private.\"\n    }\n  }\n`"
   - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
     \    prevent_destroy = true\n  }\n`"
+  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
+  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-solution_explanation: '1. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days
-  90.
+solution_explanation: '1. The variable is passed straight to publicly_accessible. Add lifecycle { precondition {
+  condition, error_message } }. A plan with -var warehouse_public=true fails.
 
-  2. The groups are addressed svc[0] and svc[1]. Use for_each = toset([...]) and two moved blocks. State addresses
-  svc["auth"] and svc["cart"], same log groups.
+  2. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.
 
-  3. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.'
+  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pol_precondition
+    command: '# task:pol_precondition'
+    next_on: task_check
+    title: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.ware…
+    instruction: Add lifecycle { precondition { condition, error_message } }. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public
+      = true.
+  - step: 2
+    task: db_protect
+    command: '# task:db_protect'
+    next_on: task_check
+    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
+    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+  - step: 3
     task: log_retention
     command: '# task:log_retention'
     next_on: task_check
@@ -137,30 +148,14 @@ guided_mode:
     instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-  - step: 2
-    task: log_foreach
-    command: '# task:log_foreach'
-    next_on: task_check
-    title: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "c…
-    instruction: Use for_each = toset([...]) and two moved blocks. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Convert aws_cloudwatch_log_group.svc from count to for_each keyed "auth" and "cart" without
-      recreating anything, and apply.
-  - step: 3
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
 tasks:
 - id: task_1
-  title: 'Policy: logs are kept forever, count-indexed resources must become keyed and a database can be destroyed
-    by a plan'
-  description: 'Fix 3 problems: logs are kept forever; count-indexed resources must become keyed; a database can
-    be destroyed by a plan.'
-  background: The API log group never expires and the bill grows. Removing a name from the count list would shift
-    indexes. A colleague nearly ran destroy against the ledger database.
+  title: 'Policy: nothing stops a public warehouse database, a database can be destroyed by a plan and logs are
+    kept forever'
+  description: 'Fix 3 problems: nothing stops a public warehouse database; a database can be destroyed by a plan;
+    logs are kept forever.'
+  background: 'Policy: the warehouse database must never be public, but a variable can make it so. A colleague nearly
+    ran destroy against the ledger database. The API log group never expires and the bill grows.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,5 @@
-title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and logs are kept forever'
+title: 'Policy: nothing stops a public warehouse database, a bucket breaks the tagging policy and SSH is open to
+  the internet'
 slug: academy-terraform-020-integration-policy-2
 technology: terraform
 category: Project
@@ -18,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only allows
-  port 80. The API log group never expires and the bill grows.
+  SYMPTOM: Policy: the warehouse database must never be public, but a variable can make it so. Policy check: every
+  data bucket needs Owner and DataClass tags. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
 
 
-  OBJECTIVE: Restrict SSH in aws_security_group.bastion to the office range and apply. Add an ingress rule for TCP
-  443 from 0.0.0.0/0 to aws_security_group.edge and apply. Set a 90 day retention on aws_cloudwatch_log_group.api
-  and apply.
+  OBJECTIVE: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+  Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" and apply. Restrict SSH in aws_security_group.bastion
+  to the office range and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,39 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+- Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" and apply.
 - Restrict SSH in aws_security_group.bastion to the office range and apply.
-- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-- Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-initial_state: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-  allows port 80. The API log group never expires and the bill grows.'
+initial_state: 'Policy: the warehouse database must never be public, but a variable can make it so. Policy check:
+  every data bucket needs Owner and DataClass tags. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sg_ssh.tf, the ingress block. (2) sg_https.tf. (3) log_retention.tf.
+  content: Where to look. (1) pol_precondition.tf. (2) pol_tags.tf. (3) sg_ssh.tf, the ingress block.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The ingress rule for 22 uses 0.0.0.0/0. (2) There is no 443 ingress block. (3) retention_in_days
-    is 0 (never expire).
+  content: What is wrong. (1) The variable is passed straight to publicly_accessible. (2) The bucket has no tags.
+    (3) The ingress rule for 22 uses 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit cidr_blocks, then plan and apply. (2) Add a second ingress block.
-    (3) Change retention_in_days and apply.
+  content: Which control changes it. (1) Add lifecycle { precondition { condition, error_message } }. (2) Add a
+    tags map. (3) Edit cidr_blocks, then plan and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Port 22 only from 198.51.100.0/24. (2) Ingress 443 from anywhere, port 80 kept. (3)
-    retention_in_days 90.
+  content: Target state. (1) A plan with -var warehouse_public=true fails. (2) Both tags on the same bucket. (3)
+    Port 22 only from 198.51.100.0/24.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
+    1. nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message } }. A
+    plan with -var warehouse_public=true fails.
 
-    2. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+    2. a bucket breaks the tagging policy: Add a tags map. Both tags on the same bucket.
 
-    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
+    3. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 cross_technology: true
 vmware_link: true
-summary: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; logs are kept forever.'
+summary: 'Fix 3 problems: nothing stops a public warehouse database; a bucket breaks the tagging policy; SSH is
+  open to the internet.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The variable is passed straight to publicly_accessible.
+- The bucket has no tags.
 - The ingress rule for 22 uses 0.0.0.0/0.
-- There is no 443 ingress block.
-- retention_in_days is 0 (never expire).
 environment:
   nodes:
   - role: primary
@@ -95,33 +98,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
-    HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept. Logs are kept
-    forever: Change retention_in_days and apply. retention_in_days 90.'
+  summary: 'Nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message }
+    }. A plan with -var warehouse_public=true fails. A bucket breaks the tagging policy: Add a tags map. Both tags
+    on the same bucket. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
   files_changed: []
   commands_run:
+  - "In pol_precondition.tf, replace `publicly_accessible = var.warehouse_public\n` with `publicly_accessible =\
+    \ var.warehouse_public\n\n  lifecycle {\n    precondition {\n      condition     = !var.warehouse_public\n \
+    \     error_message = \"The warehouse must stay private.\"\n    }\n  }\n`"
+  - "In pol_tags.tf, replace `bucket = \"fixitlab-exports-data\"\n` with `bucket = \"fixitlab-exports-data\"\n \
+    \ tags = {\n    Owner     = \"data\"\n    DataClass = \"internal\"\n  }\n`"
+  - terraform apply -auto-approve
   - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
-  - terraform apply -auto-approve
-  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
-    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
-    \  }\n`"
-  - terraform apply -auto-approve
-  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-solution_explanation: '1. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22
-  only from 198.51.100.0/24.
+solution_explanation: '1. The variable is passed straight to publicly_accessible. Add lifecycle { precondition {
+  condition, error_message } }. A plan with -var warehouse_public=true fails.
 
-  2. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+  2. The bucket has no tags. Add a tags map. Both tags on the same bucket.
 
-  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
+  3. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pol_precondition
+    command: '# task:pol_precondition'
+    next_on: task_check
+    title: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.ware…
+    instruction: Add lifecycle { precondition { condition, error_message } }. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public
+      = true.
+  - step: 2
+    task: pol_tags
+    command: '# task:pol_tags'
+    next_on: task_check
+    title: Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" a…
+    instruction: Add a tags map. Press Check this task when you are done; the check reads the live state.
+    expected_output: Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" and apply.
+  - step: 3
     task: sg_ssh
     command: '# task:sg_ssh'
     next_on: task_check
@@ -129,27 +148,14 @@ guided_mode:
     instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
-  - step: 2
-    task: sg_https
-    command: '# task:sg_https'
-    next_on: task_check
-    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
-    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-  - step: 3
-    task: log_retention
-    command: '# task:log_retention'
-    next_on: task_check
-    title: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-    instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
 tasks:
 - id: task_1
-  title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and logs are kept forever'
-  description: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; logs are kept forever.'
-  background: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-    allows port 80. The API log group never expires and the bill grows.'
+  title: 'Policy: nothing stops a public warehouse database, a bucket breaks the tagging policy and SSH is open
+    to the internet'
+  description: 'Fix 3 problems: nothing stops a public warehouse database; a bucket breaks the tagging policy; SSH
+    is open to the internet.'
+  background: 'Policy: the warehouse database must never be public, but a variable can make it so. Policy check:
+    every data bucket needs Owner and DataClass tags. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
   validation:
     type: custom_script
     script: check.sh

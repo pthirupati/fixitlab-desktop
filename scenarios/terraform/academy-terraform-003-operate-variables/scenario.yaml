@@ -1,4 +1,5 @@
-title: 'Variables: a consumer needs an output, an output prints a secret in the clear and a bucket can be made public'
+title: 'Variables: a tfvars value overrides the log retention, a variable accepts any instance size and a consumer
+  needs an output'
 slug: academy-terraform-003-operate-variables
 technology: terraform
 category: Build
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-  api_token. Audit: the invoices bucket has no public access block.
+  SYMPTOM: The worker log group only keeps one day of logs. Someone applied the renderer with a 96 vCPU instance
+  type. The deploy job reads the output uploads_arn, which does not exist.
 
 
-  OBJECTIVE: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply. Mark the output api_token
-  as sensitive and apply. Block all public access on aws_s3_bucket.invoices and apply.
+  OBJECTIVE: Keep /prod/worker logs for 30 days by correcting the variable value, and apply. Make variable renderer_type
+  reject anything outside the t3 family with a validation block. Add an output uploads_arn with the ARN of aws_sqs_queue.uploads
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,40 +35,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+- Make variable renderer_type reject anything outside the t3 family with a validation block.
 - Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-- Mark the output api_token as sensitive and apply.
-- Block all public access on aws_s3_bucket.invoices and apply.
-initial_state: 'The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-  output api_token. Audit: the invoices bucket has no public access block.'
+initial_state: The worker log group only keeps one day of logs. Someone applied the renderer with a 96 vCPU instance
+  type. The deploy job reads the output uploads_arn, which does not exist.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) output_add.tf. (2) output_secret.tf. (3) s3_public.tf.
+  content: Where to look. (1) var_value.tf and var_value.auto.tfvars. (2) var_validation.tf. (3) output_add.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No output is declared. (2) The output is not marked sensitive. (3) No aws_s3_bucket_public_access_block
-    exists.
+  content: What is wrong. (1) An auto.tfvars file sets worker_log_days to 1, which overrides the default. (2) The
+    variable has no validation block. (3) No output is declared.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an output block, apply. (2) Add sensitive = true to the output. (3)
-    Add the public access block resource.
+  content: Which control changes it. (1) Change the value in the tfvars file, plan, apply. (2) Add validation {
+    condition, error_message } using startswith or regex. (3) Add an output block, apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Output uploads_arn equals the queue ARN. (2) Output api_token is sensitive and keeps
-    its value. (3) All four block/ignore/restrict settings true.
+  content: Target state. (1) retention_in_days 30, still set through var.worker_log_days. (2) A plan with -var renderer_type=m5.24xlarge
+    fails; the normal plan stays clean. (3) Output uploads_arn equals the queue ARN.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.
+    1. a tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days.
 
-    2. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
-    and keeps its value.
+    2. a variable accepts any instance size: Add validation { condition, error_message } using startswith or regex.
+    A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean.
 
-    3. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.'
-summary: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; a bucket can be made
-  public.'
+    3. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
+summary: 'Fix 3 problems: a tfvars value overrides the log retention; a variable accepts any instance size; a consumer
+  needs an output.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- An auto.tfvars file sets worker_log_days to 1, which overrides the default.
+- The variable has no validation block.
 - No output is declared.
-- The output is not marked sensitive.
-- No aws_s3_bucket_public_access_block exists.
 environment:
   nodes:
   - role: primary
@@ -95,66 +97,67 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN. An
-    output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps
-    its value. A bucket can be made public: Add the public access block resource. All four block/ignore/restrict
-    settings true.'
+  summary: 'A tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days. A variable accepts any instance size: Add validation { condition,
+    error_message } using startswith or regex. A plan with -var renderer_type=m5.24xlarge fails; the normal plan
+    stays clean. A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
   files_changed: []
   commands_run:
+  - 'In var_value.auto.tfvars, replace `= 1
+
+    ` with `= 30
+
+    `'
+  - terraform apply -auto-approve
+  - "In var_validation.tf, replace `  default = \"t3.small\"\n` with `  default = \"t3.small\"\n\n  validation {\n\
+    \    condition     = startswith(var.renderer_type, \"t3.\")\n    error_message = \"Only t3 instance types are\
+    \ allowed.\"\n  }\n`"
   - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
   - terraform apply -auto-approve
-  - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
-    `"
-  - terraform apply -auto-approve
-  - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
-    \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
-    \      = true\n  restrict_public_buckets = true\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No output is declared. Add an output block, apply. Output uploads_arn equals the queue
-  ARN.
+solution_explanation: '1. An auto.tfvars file sets worker_log_days to 1, which overrides the default. Change the
+  value in the tfvars file, plan, apply. retention_in_days 30, still set through var.worker_log_days.
 
-  2. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
-  its value.
+  2. The variable has no validation block. Add validation { condition, error_message } using startswith or regex.
+  A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean.
 
-  3. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
-  settings true.'
+  3. No output is declared. Add an output block, apply. Output uploads_arn equals the queue ARN.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: var_value
+    command: '# task:var_value'
+    next_on: task_check
+    title: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+    instruction: Change the value in the tfvars file, plan, apply. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+  - step: 2
+    task: var_validation
+    command: '# task:var_validation'
+    next_on: task_check
+    title: Make variable renderer_type reject anything outside the t3 family with a valida…
+    instruction: Add validation { condition, error_message } using startswith or regex. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Make variable renderer_type reject anything outside the t3 family with a validation block.
+  - step: 3
     task: output_add
     command: '# task:output_add'
     next_on: task_check
     title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
     instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
     expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-  - step: 2
-    task: output_secret
-    command: '# task:output_secret'
-    next_on: task_check
-    title: Mark the output api_token as sensitive and apply.
-    instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Mark the output api_token as sensitive and apply.
-  - step: 3
-    task: s3_public
-    command: '# task:s3_public'
-    next_on: task_check
-    title: Block all public access on aws_s3_bucket.invoices and apply.
-    instruction: Add the public access block resource. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Block all public access on aws_s3_bucket.invoices and apply.
 tasks:
 - id: task_1
-  title: 'Variables: a consumer needs an output, an output prints a secret in the clear and a bucket can be made
-    public'
-  description: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; a bucket can
-    be made public.'
-  background: 'The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-    output api_token. Audit: the invoices bucket has no public access block.'
+  title: 'Variables: a tfvars value overrides the log retention, a variable accepts any instance size and a consumer
+    needs an output'
+  description: 'Fix 3 problems: a tfvars value overrides the log retention; a variable accepts any instance size;
+    a consumer needs an output.'
+  background: The worker log group only keeps one day of logs. Someone applied the renderer with a 96 vCPU instance
+    type. The deploy job reads the output uploads_arn, which does not exist.
   validation:
     type: custom_script
     script: check.sh

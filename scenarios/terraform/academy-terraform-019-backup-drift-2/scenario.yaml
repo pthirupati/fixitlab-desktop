@@ -1,4 +1,4 @@
-title: 'Drift: a bucket has no versioning, a bucket can be made public and a queue moves to another team'
+title: 'Drift: a port was opened by hand, a managed queue was deleted by hand and a bucket has no versioning'
 slug: academy-terraform-019-backup-drift-2
 technology: terraform
 category: Fix
@@ -18,12 +18,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  The partner team now owns the queue partner-feed.
+  SYMPTOM: Someone added RDP from anywhere to ops-sg in the console. Publishing to billing-retries fails: the queue
+  no longer exists. An overwritten report could not be recovered.
 
 
-  OBJECTIVE: Enable versioning on aws_s3_bucket.reports and apply. Block all public access on aws_s3_bucket.invoices
-  and apply. Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.
+  OBJECTIVE: Bring aws_security_group.ops back to what the code declares. Restore the queue aws_sqs_queue.retries
+  from code. Enable versioning on aws_s3_bucket.reports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,40 +33,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Bring aws_security_group.ops back to what the code declares.
+- Restore the queue aws_sqs_queue.retries from code.
 - Enable versioning on aws_s3_bucket.reports and apply.
-- Block all public access on aws_s3_bucket.invoices and apply.
-- 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.'
-initial_state: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  The partner team now owns the queue partner-feed.'
+initial_state: 'Someone added RDP from anywhere to ops-sg in the console. Publishing to billing-retries fails: the
+  queue no longer exists. An overwritten report could not be recovered.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_versioning.tf. (2) s3_public.tf. (3) sqs_handover.tf and terraform state list.
+  content: Where to look. (1) terraform plan. (2) terraform plan. (3) s3_versioning.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_versioning resource exists for it. (2) No aws_s3_bucket_public_access_block
-    exists. (3) This workspace still manages the queue.
+  content: What is wrong. (1) The live group has a rule the code does not. (2) State still lists it, the account
+    does not. (3) No aws_s3_bucket_versioning resource exists for it.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_s3_bucket_versioning with a versioning_configuration block. (2)
-    Add the public access block resource. (3) terraform state rm, then delete the block.
+  content: Which control changes it. (1) Read the plan, then apply it for the group. (2) Plan shows it must be created;
+    apply it. (3) Add aws_s3_bucket_versioning with a versioning_configuration block.
 - order: 4
   cost: 40
-  content: Target state. (1) Versioning status "Enabled" for the reports bucket. (2) All four block/ignore/restrict
-    settings true. (3) Not in state, not in code, queue still in the account.
+  content: Target state. (1) No 3389 rule; port 22 from the office stays. (2) billing-retries exists again and the
+    plan is clean. (3) Versioning status "Enabled" for the reports bucket.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket.
+    1. a port was opened by hand: Read the plan, then apply it for the group. No 3389 rule; port 22 from the office
+    stays.
 
-    2. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.
+    2. a managed queue was deleted by hand: Plan shows it must be created; apply it. billing-retries exists again
+    and the plan is clean.
 
-    3. a queue moves to another team: terraform state rm, then delete the block. Not in state, not in code, queue
-    still in the account.'
-summary: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; a queue moves to another team.'
+    3. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
+summary: 'Fix 3 problems: a port was opened by hand; a managed queue was deleted by hand; a bucket has no versioning.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +77,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The live group has a rule the code does not.
+- State still lists it, the account does not.
 - No aws_s3_bucket_versioning resource exists for it.
-- No aws_s3_bucket_public_access_block exists.
-- This workspace still manages the queue.
 environment:
   nodes:
   - role: primary
@@ -95,37 +95,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket. A bucket can be made public: Add the public access block resource.
-    All four block/ignore/restrict settings true. A queue moves to another team: terraform state rm, then delete
-    the block. Not in state, not in code, queue still in the account.'
+  summary: 'A port was opened by hand: Read the plan, then apply it for the group. No 3389 rule; port 22 from the
+    office stays. A managed queue was deleted by hand: Plan shows it must be created; apply it. billing-retries
+    exists again and the plan is clean. A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration
+    block. Versioning status "Enabled" for the reports bucket.'
   files_changed: []
   commands_run:
+  - terraform apply -target=aws_security_group.ops -auto-approve
+  - terraform apply -target=aws_sqs_queue.retries -auto-approve
   - "Add to s3_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"reports\" {\n  bucket = aws_s3_bucket.reports.id\n\
     \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
   - terraform apply -auto-approve
-  - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
-    \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
-    \      = true\n  restrict_public_buckets = true\n}"
-  - terraform apply -auto-approve
-  - terraform state rm aws_sqs_queue.partner
-  - "In sqs_handover.tf, replace `resource \"aws_sqs_queue\" \"partner\" {\n  name = \"partner-feed\"\n}\n` with\
-    \ `# partner-feed is now owned by the partner team.\n`"
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with
-  a versioning_configuration block. Versioning status "Enabled" for the reports bucket.
+solution_explanation: '1. The live group has a rule the code does not. Read the plan, then apply it for the group.
+  No 3389 rule; port 22 from the office stays.
 
-  2. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
-  settings true.
+  2. State still lists it, the account does not. Plan shows it must be created; apply it. billing-retries exists
+  again and the plan is clean.
 
-  3. This workspace still manages the queue. terraform state rm, then delete the block. Not in state, not in code,
-  queue still in the account.'
+  3. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with a versioning_configuration
+  block. Versioning status "Enabled" for the reports bucket.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: drift_sg
+    command: '# task:drift_sg'
+    next_on: task_check
+    title: Bring aws_security_group.ops back to what the code declares.
+    instruction: Read the plan, then apply it for the group. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Bring aws_security_group.ops back to what the code declares.
+  - step: 2
+    task: drift_deleted
+    command: '# task:drift_deleted'
+    next_on: task_check
+    title: Restore the queue aws_sqs_queue.retries from code.
+    instruction: Plan shows it must be created; apply it. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restore the queue aws_sqs_queue.retries from code.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
@@ -133,30 +144,13 @@ guided_mode:
     instruction: Add aws_s3_bucket_versioning with a versioning_configuration block. Press Check this task when
       you are done; the check reads the live state.
     expected_output: Enable versioning on aws_s3_bucket.reports and apply.
-  - step: 2
-    task: s3_public
-    command: '# task:s3_public'
-    next_on: task_check
-    title: Block all public access on aws_s3_bucket.invoices and apply.
-    instruction: Add the public access block resource. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Block all public access on aws_s3_bucket.invoices and apply.
-  - step: 3
-    task: sqs_handover
-    command: '# task:sqs_handover'
-    next_on: task_check
-    title: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from …'
-    instruction: terraform state rm, then delete the block. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from
-      the configuration.'
 tasks:
 - id: task_1
-  title: 'Drift: a bucket has no versioning, a bucket can be made public and a queue moves to another team'
-  description: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; a queue moves to another
-    team.'
-  background: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-    The partner team now owns the queue partner-feed.'
+  title: 'Drift: a port was opened by hand, a managed queue was deleted by hand and a bucket has no versioning'
+  description: 'Fix 3 problems: a port was opened by hand; a managed queue was deleted by hand; a bucket has no
+    versioning.'
+  background: 'Someone added RDP from anywhere to ops-sg in the console. Publishing to billing-retries fails: the
+    queue no longer exists. An overwritten report could not be recovered.'
   validation:
     type: custom_script
     script: check.sh

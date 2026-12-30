@@ -1,4 +1,5 @@
-title: 'Modules: a database is publicly accessible, a database has no backups and a server is undersized'
+title: 'Modules: a module is called with the wrong input, a second queue was never created from the module and a
+  database is publicly accessible'
 slug: academy-terraform-014-troubleshoot-modules-2
 technology: terraform
 category: Fix
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. The batch server
-  runs out of memory on a t3.micro.
+  SYMPTOM: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. crm-db
+  resolves to a public address.
 
 
-  OBJECTIVE: Make aws_db_instance.crm private and apply. Keep automated backups of aws_db_instance.stock for 7 days
-  and apply. Change aws_instance.batch to t3.large in place and apply.
+  OBJECTIVE: Pass a visibility of 120 seconds to module reports and apply. Call the module in modules/export_queue
+  a second time, as module exports_dlq with name "exports-dlq", and apply. Make aws_db_instance.crm private and
+  apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Pass a visibility of 120 seconds to module reports and apply.
+- Call the module in modules/export_queue a second time, as module exports_dlq with name "exports-dlq", and apply.
 - Make aws_db_instance.crm private and apply.
-- Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Change aws_instance.batch to t3.large in place and apply.
-initial_state: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. The batch
-  server runs out of memory on a t3.micro.'
+initial_state: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. crm-db
+  resolves to a public address.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_public.tf. (2) db_backup.tf. (3) vm_size.tf.
+  content: Where to look. (1) mod_input.tf and modules/report_queue/. (2) mod_reuse.tf. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) publicly_accessible is true. (2) backup_retention_period is 0. (3) instance_type is
-    "t3.micro".
+  content: What is wrong. (1) module reports passes visibility = 30. (2) The module is only called once. (3) publicly_accessible
+    is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the argument and apply. (2) Change the retention and apply. (3)
-    Change instance_type, read the plan, apply.
+  content: Which control changes it. (1) Change the module argument, not the module, then apply. (2) Add a second
+    module block with the same source, run terraform init, apply. (3) Change the argument and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) publicly_accessible false, database not replaced. (2) backup_retention_period 7. (3)
-    t3.large on the same instance.
+  content: Target state. (1) module.reports.aws_sqs_queue.this has a 120 second visibility timeout. (2) module.exports_dlq
+    manages a queue named exports-dlq; module.exports is unchanged. (3) publicly_accessible false, database not
+    replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.
+    1. a module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout.
 
-    2. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    2. a second queue was never created from the module: Add a second module block with the same source, run terraform
+    init, apply. module.exports_dlq manages a queue named exports-dlq; module.exports is unchanged.
 
-    3. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
-summary: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a server is undersized.'
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: a module is called with the wrong input; a second queue was never created from the module;
+  a database is publicly accessible.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- module reports passes visibility = 30.
+- The module is only called once.
 - publicly_accessible is true.
-- backup_retention_period is 0.
-- instance_type is "t3.micro".
 environment:
   nodes:
   - role: primary
@@ -93,30 +99,52 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
-    not replaced. A database has no backups: Change the retention and apply. backup_retention_period 7. A server
-    is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
+  summary: 'A module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout. A second queue was never created from the module: Add a second module block
+    with the same source, run terraform init, apply. module.exports_dlq manages a queue named exports-dlq; module.exports
+    is unchanged. A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
+    not replaced.'
   files_changed: []
   commands_run:
+  - In mod_input.tf, replace `visibility = 30` with `visibility = 120`
+  - terraform apply -auto-approve
+  - "Add to mod_reuse.tf:\nmodule \"exports_dlq\" {\n  source = \"./modules/export_queue\"\n  name   = \"exports-dlq\"\
+    \n}"
+  - terraform init
+  - terraform apply -auto-approve
   - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
   - terraform apply -auto-approve
-  - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
-  - terraform apply -auto-approve
-  - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. publicly_accessible is true. Change the argument and apply. publicly_accessible false,
-  database not replaced.
+solution_explanation: '1. module reports passes visibility = 30. Change the module argument, not the module, then
+  apply. module.reports.aws_sqs_queue.this has a 120 second visibility timeout.
 
-  2. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.
+  2. The module is only called once. Add a second module block with the same source, run terraform init, apply.
+  module.exports_dlq manages a queue named exports-dlq; module.exports is unchanged.
 
-  3. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: mod_input
+    command: '# task:mod_input'
+    next_on: task_check
+    title: Pass a visibility of 120 seconds to module reports and apply.
+    instruction: Change the module argument, not the module, then apply. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pass a visibility of 120 seconds to module reports and apply.
+  - step: 2
+    task: mod_reuse
+    command: '# task:mod_reuse'
+    next_on: task_check
+    title: Call the module in modules/export_queue a second time, as module exports_dlq wi…
+    instruction: Add a second module block with the same source, run terraform init, apply. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Call the module in modules/export_queue a second time, as module exports_dlq with name "exports-dlq",
+      and apply.
+  - step: 3
     task: db_public
     command: '# task:db_public'
     next_on: task_check
@@ -124,28 +152,14 @@ guided_mode:
     instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make aws_db_instance.crm private and apply.
-  - step: 2
-    task: db_backup
-    command: '# task:db_backup'
-    next_on: task_check
-    title: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-    instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 3
-    task: vm_size
-    command: '# task:vm_size'
-    next_on: task_check
-    title: Change aws_instance.batch to t3.large in place and apply.
-    instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Change aws_instance.batch to t3.large in place and apply.
 tasks:
 - id: task_1
-  title: 'Modules: a database is publicly accessible, a database has no backups and a server is undersized'
-  description: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a server is undersized.'
-  background: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. The batch
-    server runs out of memory on a t3.micro.'
+  title: 'Modules: a module is called with the wrong input, a second queue was never created from the module and
+    a database is publicly accessible'
+  description: 'Fix 3 problems: a module is called with the wrong input; a second queue was never created from the
+    module; a database is publicly accessible.'
+  background: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. crm-db
+    resolves to a public address.
   validation:
     type: custom_script
     script: check.sh
