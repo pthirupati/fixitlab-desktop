@@ -314,3 +314,105 @@ def netlab(entry) -> list[dict]:
         if isinstance(dev, dict):
             idx.add("network_device", name, role=dev.get("kind"))
     return idx.out
+
+
+# ── consoles whose rows describe applications, jobs and captures ─────────
+# None of these kinds is a machine, so they reach the event feed and the resource index without adding to the company's
+# inventory (the Windows console's host is the one machine among them).
+
+def aiml(entry) -> list[dict]:
+    idx = _Index("aiml")
+    for node in _rows((_state(entry).get("graph") or {}).get("nodes")):
+        idx.add("workflow_node", node.get("label") or node.get("id"), key=node.get("id"), role=node.get("type"))
+    return idx.out
+
+
+def awx(entry) -> list[dict]:
+    idx, state = _Index("awx"), _state(entry)
+    for host in _rows(state.get("hosts")):
+        status = "maintenance" if not host.get("enabled", True) else (
+            "degraded" if host.get("status") == "failed" else "up")
+        idx.add("automation_host", host.get("name"), status, key=host.get("id"))
+    for kind, table in (("automation_project", "projects"), ("automation_job", "job_templates")):
+        for row in _rows(state.get(table)):
+            status = "degraded" if row.get("status") in ("failed", "error") else "up"
+            idx.add(kind, row.get("name"), status, key=row.get("id"))
+    return idx.out
+
+
+def datascience(entry) -> list[dict]:
+    idx, state = _Index("datascience"), _state(entry)
+    data = idx.add("dataset", (state.get("dataset") or {}).get("name"))
+    if state.get("dashboard") is not None:
+        idx.add("dashboard", state.get("title") or "dashboard", depends_on=[data])
+    return idx.out
+
+
+def nmap(entry) -> list[dict]:
+    """Only what a scan has found: the hosts a graded lab hides stay hidden."""
+    idx = _Index("nmap")
+    for ip, meta in ((_state(entry).get("discovered") or {}).get("live_hosts") or {}).items():
+        idx.add("scan_target", (meta or {}).get("hostname") or ip, key=ip, ip=ip)
+    return idx.out
+
+
+def peoplesoft(entry) -> list[dict]:
+    idx, world = _Index("peoplesoft"), _state(entry).get("world") or {}
+    for server in _rows((world.get("process") or {}).get("servers")):
+        idx.add("service", server.get("name"), "up" if server.get("status") == "up" else "down", role="scheduler")
+    integration = world.get("integration") or {}
+    for node in _rows(integration.get("nodes")):
+        idx.add("integration_node", node.get("name"), "up" if node.get("status") == "active" else "down")
+    for svc in _rows(integration.get("services")):
+        idx.add("integration_service", svc.get("name"), "up" if svc.get("active") else "down")
+    return idx.out
+
+
+def secops(entry) -> list[dict]:
+    idx = _Index("secops")
+    for path in _state(entry).get("files") or {}:
+        idx.add("repository_file", path)
+    return idx.out
+
+
+def terraform(entry) -> list[dict]:
+    """What Terraform manages: the resources recorded in its state."""
+    idx, tf = _Index("terraform"), _state(entry).get("terraform") or {}
+    for address in (tf.get("state_file") or {}).get("resources") or {}:
+        idx.add("terraform_resource", address)
+    return idx.out
+
+
+def vyos(entry) -> list[dict]:
+    idx = _Index("vyos")
+    if isinstance(entry, dict) and "vyos_running" in entry:  # this engine saves its state bare
+        idx.add("router", "vyos-router", "up" if entry.get("vyos_running") else "down")
+    return idx.out
+
+
+def windows(entry) -> list[dict]:
+    idx, world = _Index("windows"), _state(entry)
+    host = idx.add("server", world.get("computer_name"), os="windows")
+    for svc in _rows(world.get("services")):
+        if svc.get("status") == "running":
+            status = "up"
+        else:  # a manual service that is stopped is as designed
+            status = "down" if svc.get("startup") == "automatic" else "maintenance"
+        idx.add("service", svc.get("name"), status, depends_on=[host])
+    return idx.out
+
+
+def wireshark(entry) -> list[dict]:
+    idx = _Index("wireshark")
+    if _state(entry):
+        idx.add("capture", "eth0 capture")
+    return idx.out
+
+
+def otel(entry) -> list[dict]:
+    idx, state = _Index("otel"), _state(entry)
+    if state.get("world") and state.get("applied"):
+        from apps.vmware_sim.otel_labs import run_state
+
+        idx.add("service", "otel-collector", "up" if run_state(state).status == "running" else "down")
+    return idx.out

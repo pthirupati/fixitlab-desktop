@@ -152,6 +152,8 @@ def guard(view, console: str):
         if console in fabric_k8s.SOURCES and not signing_in and response.status_code == 200 and not _READS.match(action):
             fabric_k8s.note_deploy(env_id, console)
             _mirror(env_id)
+        if console == "k8s" and not signing_in and response.status_code == 200 and not _READS.match(action):
+            _mirror(env_id)  # writes a change to a CI/CD or mesh Deployment back to the console that owns it
         return response
 
     return gated

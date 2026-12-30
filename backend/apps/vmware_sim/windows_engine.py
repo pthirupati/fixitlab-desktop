@@ -38,7 +38,7 @@ import copy
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from .windows_v2_facades import apply_v2_action, ensure_v2
 
@@ -2614,4 +2614,5 @@ def validate_windows_task(session_id: str, scenario_slug: str, task_id: str) -> 
     return False, f"Unknown task '{task_id}'"
 
 
-sim_store.register("windows", prefix="windows_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("windows", prefix="windows_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.windows)

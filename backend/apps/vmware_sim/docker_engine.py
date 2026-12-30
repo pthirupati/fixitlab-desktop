@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 from apps.labs.editor_core import console_request, descriptor
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import company_env, company_machines, event_bus, sim_store
 
 from .docker_v2_facades import apply_v2_action, ensure_v2
 
@@ -582,8 +582,49 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+def follow_host(env_id: str) -> None:
+    """The daemon's machine stops or starts, and its containers with it. Stopped ones come back only where their
+    restart policy says so, as a real daemon does; only containers this stopped are touched."""
+    host = company_gate_host()
+    with sim_store.lock(env_id):
+        entry = _load_session(str(env_id))
+        state = (entry or {}).get("state")
+        if not state:
+            return
+        seen = state.get("hostSeq", 0)
+        events = company_env.machine_events(env_id, after=seen)
+        booted = any(e["op"] == "boot" and company_machines.canonical(e["name"]) == host for e in events)
+        down = company_env.outage(env_id, host)
+        changed = False
+        for c in state.get("containers", []):
+            if (down or booted) and c.get("state") == "running":
+                c.update(state="exited", status="Exited (255)", exitCode=255, started=None, finished=_now_iso(),
+                         uptime=None, cpuPercent=0.0, memUsageMb=0.0, memPercent=0.0, ipAddress=None,
+                         hostStopped=True)
+                changed = True
+        for c in state.get("containers", []):
+            if not down and c.get("hostStopped"):
+                if c.get("restartPolicy") in ("always", "unless-stopped"):
+                    c.update(state="running", status="Up Less than a second", exitCode=0, started=_now_iso(),
+                             finished=None, uptime="Less than a second", ipAddress=f"172.17.0.{random.randint(2, 250)}")
+                del c["hostStopped"]
+                changed = True
+        if events:
+            state["hostSeq"], changed = events[-1]["seq"], True
+        if changed:
+            _save_session(str(env_id), entry)
+
+
+def company_gate_host() -> str:
+    from .company_gate import DAEMONS
+
+    return DAEMONS["docker"]
+
+
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
+    _ensure_session(session_id, scenario_slug)
+    follow_host(str(session_id))
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"])
     _save_session(str(session_id), entry)
@@ -858,6 +899,7 @@ def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
 @sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
+    follow_host(str(session_id))
     entry = _load_session(str(session_id))
     if not entry:
         return {"ok": False, "error": "Docker session not found"}
@@ -1102,6 +1144,12 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             repo, tag = image, "latest"
         if _find_image(state, f"{repo}:{tag}"):
             return {"ok": True, "message": f"Image '{repo}:{tag}' already up to date"}
+        # The environment's CI/CD registry is the same registry: a tag its pipelines never pushed is not there.
+        pipelines = (sim_store.load(str(session_id), "cicd") or {}).get("state") or {}
+        published = ((pipelines.get("registry") or {}).get("images") or {}).get(repo)
+        if published is not None and tag not in (published.get("tags") or {}):
+            return {"ok": False, "error": f"Error response from daemon: manifest for {repo}:{tag} not found: "
+                                          "manifest unknown"}
         size_mb = random.randint(50, 600)
         state["images"].append(_image(repo, tag, size_mb=size_mb, age_seconds=5))
         state["disk_usage"]["imagesMb"] += size_mb
@@ -1763,3 +1811,4 @@ def validate_docker_task(session_id: str, scenario_slug: str, task_id: str) -> t
 
 
 sim_store.register("docker", prefix="docker_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)
+event_bus.subscribe(follow_host)

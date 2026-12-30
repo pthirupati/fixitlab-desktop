@@ -13,7 +13,7 @@ import json
 import re
 import time
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import cfglab
 from . import graded_labs
@@ -25,7 +25,7 @@ from . import otel_sim as S
 from .otel_labs import LABS
 
 PREFIX = "otel"
-cfglab.register(PREFIX)
+cfglab.register(PREFIX, resources=sim_adapters.otel)
 EDITABLE = ("collector.yaml", "services.yaml")
 MAX_FILE = 60_000
 CMD_LOG_CAP = 80

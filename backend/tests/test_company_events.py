@@ -215,3 +215,48 @@ class HardwareFaultBusTests(_Case):
         ticket.refresh_from_db()
         self.assertEqual(ticket.state, "resolved")
         self.assertEqual(event_bus.faults(sid), [])
+
+
+class CrossConsoleTests(_Case):
+    def test_consoles_publish_resource_rows(self):
+        from apps.vmware_sim import aiml_engine, awx_engine, datascience_engine, otel_engine, peoplesoft_engine
+        from apps.vmware_sim import vyos_views, windows_engine, wireshark_engine
+
+        sid = str(self._session().id)
+        for module in (aiml_engine, awx_engine, datascience_engine, otel_engine, peoplesoft_engine, windows_engine,
+                       wireshark_engine):
+            module.get_state(sid)
+        vyos_views.load_networking(sid)
+        published = {r["engine"] for r in sim_store.resources(sid)}
+        self.assertEqual({"aiml", "awx", "datascience", "otel", "peoplesoft", "windows", "wireshark", "vyos"}
+                         - published, set())
+
+    def test_containers_stop_with_their_host_and_return_by_restart_policy(self):
+        from apps.vmware_sim import docker_engine
+
+        sid = str(self._session().id)
+        before = {c["shortName"]: c for c in docker_engine.get_state(sid)["containers"] if c["state"] == "running"}
+        event_bus.emit(sid, "app-prod-01", "down", source="injected", kind="power")
+        rows = [r for r in sim_store.resources(sid) if r["engine"] == "docker" and r["kind"] == "container"]
+        self.assertEqual({r["status"] for r in rows}, {"down"})
+        event_bus.emit(sid, "app-prod-01", "up", source="injected", kind="power")
+        after = {c["shortName"]: c["state"] for c in docker_engine.get_state(sid)["containers"]}
+        for name, container in before.items():
+            expected = "running" if container["restartPolicy"] in ("always", "unless-stopped") else "exited"
+            self.assertEqual(after[name], expected, name)
+
+    def test_scaling_in_the_cluster_console_reaches_the_console_that_deployed(self):
+        from apps.vmware_sim import fabric_k8s, k8s_engine, mesh_engine
+
+        sid = str(self._session().id)
+        k8s_engine.get_state(sid)
+        mesh_engine.get_state(sid)
+        fabric_k8s.note_deploy(sid, "mesh")
+        fabric_k8s.mirror(sid)
+        entry = sim_store.load(sid, "kubernetes")
+        dep = next(d for d in entry["state"]["deployments"] if d.get("source") == "mesh")
+        dep["replicas"] += 1
+        sim_store.save(sid, "kubernetes", entry)
+        fabric_k8s.mirror(sid)
+        world = sim_store.load(sid, "mesh")["state"]["world"]
+        self.assertEqual(world["deploys"][f"{dep['namespace']}/{dep['name']}"]["replicas"], dep["replicas"])

@@ -28,7 +28,7 @@ import copy
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from .datascience_v2_facades import apply_v2_action, ensure_v2, v2_public
 
@@ -594,4 +594,5 @@ def validate_datascience_lab(session_id: str, scenario_slug: str = "") -> tuple[
         f"({len(expected)} buckets) — validation passed")
 
 
-sim_store.register("datascience", prefix="datascience_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("datascience", prefix="datascience_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.datascience)

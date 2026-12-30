@@ -63,6 +63,42 @@ def resources(source: str, entry: dict) -> list[dict]:
             for w in read((entry or {}).get("state") or {})]
 
 
+def reflect(env_id, state: dict) -> bool:
+    """The other direction: a Deployment scaled or re-imaged in the Kubernetes console is changed in the console that
+    deployed it, so the two do not disagree (and the next mirror does not undo it)."""
+    changed = False
+    for dep in state.get("deployments", []):
+        source, mirrored = dep.get("source"), dep.get("mirrored")
+        if source not in SOURCES or not mirrored or [dep["replicas"], dep["image"]] == mirrored:
+            continue
+        entry = sim_store.load(str(env_id), source)
+        theirs = (entry or {}).get("state") or {}
+        if source == "cicd":
+            obj = ((theirs.get("cluster") or {}).get("objects") or {}).get(
+                f"{dep['namespace']}/Deployment/{dep['name']}")
+            if obj is None:
+                continue
+            obj["spec"]["replicas"] = dep["replicas"]
+            containers = ((obj["spec"].get("template") or {}).get("spec") or {}).get("containers")
+            if containers and dep["image"] != mirrored[1]:
+                containers[0]["image"] = dep["image"]
+        else:
+            key = f"{dep['namespace']}/{dep['name']}"
+            deploy = ((theirs.get("world") or {}).get("deploys") or {}).get(key)
+            if deploy is None:
+                continue
+            from . import mesh_labs
+
+            deploy["replicas"] = dep["replicas"]
+            cluster = theirs["cluster"]
+            cluster["pods"] = mesh_labs.build_pods(theirs["world"], cluster["ns_labels"], cluster["gen"], only=key,
+                                                   old=cluster["pods"])
+        sim_store.save(str(env_id), source, entry)
+        dep["mirrored"] = [dep["replicas"], dep["image"]]
+        changed = True
+    return changed
+
+
 @sim_store.locked
 def mirror(env_id) -> bool:
     """Bring the Kubernetes console up to date with what was deployed. True when it changed."""
@@ -74,6 +110,7 @@ def mirror(env_id) -> bool:
     state = (entry or {}).get("state")
     if not state or state.get("graded"):
         return False
+    reflected = reflect(env_id, state)
     wanted = []
     for source, read in (("cicd", _cicd_workloads), ("mesh", _mesh_workloads)):
         if not acted.get(source):
@@ -83,7 +120,7 @@ def mirror(env_id) -> bool:
             wanted += [{**w, "source": source} for w in read(found)]
         except Exception:  # a console that cannot be read is left out
             logger.warning("could not read the %s deployments of %s", source, env_id, exc_info=True)
-    changed = False
+    changed = reflected
     for workload in wanted:
         changed = _apply(state, workload) or changed
     if changed:
@@ -107,7 +144,9 @@ def _apply(state: dict, workload: dict) -> bool:
     elif dep.get("source") != workload["source"]:
         return False  # the cluster's own workload of that name
     elif (dep["replicas"], dep["readyReplicas"], dep["image"]) == (replicas, ready, image):
-        return False
+        if dep.get("mirrored") == [replicas, image]:
+            return False
+    dep["mirrored"] = [replicas, image]  # what the source console holds; a later difference was made here
     dep.update(replicas=replicas, readyReplicas=ready, availableReplicas=ready, updatedReplicas=replicas, image=image)
     namespaces = state.setdefault("namespaces", [])
     if not any(n["name"] == namespace for n in namespaces):

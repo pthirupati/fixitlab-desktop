@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.labs.models import LabSession
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from apps.labs.provisioner.simulation.networking_state import NetworkingState
 
 from . import vyos_vpn_qos
@@ -17,7 +17,7 @@ from . import vyos_vpn_qos
 SESSION_TTL = 60 * 60 * 6  # 6 hours
 
 
-sim_store.register("vyos", prefix="vyos_net", ttl=SESSION_TTL)
+sim_store.register("vyos", prefix="vyos_net", ttl=SESSION_TTL, resources=sim_adapters.vyos)
 
 
 def load_networking(session_id, scenario_slug: str = "") -> NetworkingState:
