@@ -22,7 +22,7 @@
  */
 
 import { createGitSim } from './gitSim'
-import { divertStreams, globRegExp, parseRedirects, shellWords, splitList, splitPipes, stripComment } from './shellSyntax'
+import { divertStreams, globRegExp, groupLoops, isErrorLine, parseRedirects, shellWords, splitList, splitPipes, stripComment } from './shellSyntax'
 
 const HUMAN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -1519,6 +1519,13 @@ export function createLinuxShell(vm, opts = {}) {
   }
   const history = []
   let nextPid = 19000
+  // Commands the console adds to this shell (aws, terraform): name -> (args) => lines.
+  const programs = opts.programs || {}
+  const MAX_LOOP = 200
+  const MAX_NESTING = 4
+  let loopBudget = MAX_LOOP
+  let nesting = 0
+  let depth = 0 // run() calls itself for lists, pipes and `$( )`; 0 is a line someone entered
 
   const prompt = () => {
     const shortHost = hostname.split('.')[0]
@@ -1700,7 +1707,7 @@ export function createLinuxShell(vm, opts = {}) {
   }
 
   const applyPipeStage = (stage, inputLines) => {
-    const stageParts = shellWords(stage, { env, expand: !/^\s*g?awk\b|^\s*sed\b/.test(stage) })
+    const stageParts = shellWords(stage, { env, expand: !/^\s*g?awk\b|^\s*sed\b/.test(stage), substitute: (line) => substitute(line).text })
     const pcmd = (stageParts[0] || '').toLowerCase()
     const pargs = stageParts.slice(1)
     const ppos = pargs.filter(a => !a.startsWith('-'))
@@ -1836,8 +1843,9 @@ export function createLinuxShell(vm, opts = {}) {
     if (!redirects.stdout && !redirects.stderr) return lines
     const { toTerminal, toFile } = divertStreams(lines.filter((l, i) => l !== '' || i < lines.length - 1), redirects)
     for (const [target, content] of toFile) {
-      if (target.path === '/dev/null') continue
-      const path = abs(target.path)
+      const name = target.path.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (m, v) => env[v] ?? m)
+      if (name === '/dev/null') continue
+      const path = abs(name)
       const node = vfs.resolveNode(path)
       const existing = target.append && node && node.type === 'file' ? node.content : ''
       vfs.writeFile(path, existing + content.join('\n') + (content.length ? '\n' : ''))
@@ -1845,31 +1853,133 @@ export function createLinuxShell(vm, opts = {}) {
     return toTerminal.length ? toTerminal : ['']
   }
 
+  // `$( )` runs in a subshell: its directory and variables do not leak into this one.
+  const substitute = (command) => {
+    if (nesting >= MAX_NESTING) return { text: '', errors: ['bash: command substitution nested too deeply'], status: 1 }
+    const dir = cwd.path
+    const saved = { ...env }
+    nesting += 1
+    const res = run(command, { noHistory: true })
+    nesting -= 1
+    cwd.path = dir
+    Object.keys(env).forEach((k) => { if (!(k in saved)) delete env[k] })
+    Object.assign(env, saved)
+    const lines = res.lines || []
+    return {
+      text: lines.filter((l) => !isErrorLine(l)).join('\n').replace(/\n+$/, ''),
+      errors: lines.filter(isErrorLine),
+      status: res.exitCode || 0,
+    }
+  }
+
+  const interrupts = (res) => res.editor || res.confirm || res.stream || res.reboot || res.poweroff || res.exit || res.clear
+
+  /* ----- `a; b && c` and loops ----- */
+  const runNodes = (nodes) => {
+    let collected = []
+    let failed = false
+    let sideEffect
+    for (const node of nodes) {
+      if ((node.op === '&&' && failed) || (node.op === '||' && !failed)) continue
+      const res = node.loop ? runLoop(node.loop) : run(node.text, { noHistory: true })
+      if (interrupts(res)) return res
+      if (!res.silent) collected = collected.concat((res.lines || []).filter((l, i, all) => l !== '' || all.length > 1))
+      sideEffect = res.sideEffect || sideEffect
+      // Prefer real exitCode when present; fall back to text heuristics for
+      // older call paths that omit it.
+      failed = typeof res.exitCode === 'number'
+        ? res.exitCode !== 0
+        : (res.lines || []).some(l => /No such file|not found|failed|error/i.test(l))
+      if (typeof res.exitCode === 'number') lastExitCode = res.exitCode
+    }
+    return { lines: collected.length ? collected : [''], prompt: prompt(), sideEffect, exitCode: lastExitCode }
+  }
+
+  const runLoop = ({ kind, header, body, tail }) => {
+    let collected = []
+    let sideEffect
+    let status = 0
+    const collect = (res) => {
+      collected = collected.concat((res.lines || []).filter((l, i, all) => l !== '' || all.length > 1))
+      sideEffect = res.sideEffect || sideEffect
+    }
+    const spend = () => {
+      if (loopBudget > 0) { loopBudget -= 1; return true }
+      collected.push(`bash: loop stopped after ${MAX_LOOP} iterations (the limit of this simulated shell)`)
+      status = 1
+      return false
+    }
+    const round = () => {
+      const res = runNodes(body)
+      if (interrupts(res)) return res
+      collect(res)
+      status = res.exitCode
+      return null
+    }
+    if (kind === 'for') {
+      const m = /^([A-Za-z_]\w*)(?:\s+in\b\s*([\s\S]*))?$/.exec(header[0]?.text || '')
+      if (!m || header.length > 1) return { lines: ['bash: syntax error in for loop'], prompt: prompt(), exitCode: 2 }
+      const items = shellWords(m[2] || '', {
+        env: { ...env, '?': lastExitCode },
+        glob: globPaths,
+        substitute: (line) => { const r = substitute(line); collected.push(...r.errors); return r.text },
+      })
+      for (const item of items) {
+        if (!spend()) break
+        env[m[1]] = item
+        const stop = round()
+        if (stop) return stop
+      }
+    } else {
+      const condition = groupLoops(header)
+      while (spend()) {
+        const test = runNodes(condition)
+        if (interrupts(test)) return test
+        collect(test)
+        if ((kind === 'while') !== (test.exitCode === 0)) break
+        const stop = round()
+        if (stop) return stop
+      }
+    }
+    if (tail.startsWith('|')) {
+      let last = {}
+      for (const stage of splitPipes(tail.slice(1))) {
+        last = parseRedirects(stage)
+        collected = applyPipeStage(last.command, collected)
+      }
+      collected = redirectOutput(collected, last)
+    } else if (tail) {
+      collected = redirectOutput(collected, parseRedirects(tail))
+    }
+    lastExitCode = status
+    return { lines: collected.length ? collected : [''], prompt: prompt(), sideEffect, exitCode: status }
+  }
+
   const run = (raw, opts = {}) => {
+    if (!depth) loopBudget = MAX_LOOP
+    depth += 1
+    try {
+      return runLine(raw, opts)
+    } catch (e) {
+      // Syntax the shell refuses (an unfinished loop, bad arithmetic).
+      lastExitCode = 2
+      return { lines: [`bash: ${e.message}`], prompt: prompt(), exitCode: 2 }
+    } finally {
+      depth -= 1
+    }
+  }
+
+  const runLine = (raw, opts) => {
     getOrCreateGuestShared(vmRef.current)
     const typed = raw.trim()
     if (typed && !opts.noHistory) history.push(typed)
-    const line = stripComment(typed)
-    if (!line) return { lines: [''], prompt: prompt() }
+    const stripped = stripComment(typed)
+    if (!stripped) return { lines: [''], prompt: prompt() }
 
-    const list = splitList(line)
-    if (list.length > 1) {
-      let collected = []
-      let failed = false
-      for (const { op, text } of list) {
-        if ((op === '&&' && failed) || (op === '||' && !failed)) continue
-        const res = run(text, { noHistory: true })
-        if (res.editor || res.confirm || res.stream || res.reboot || res.poweroff || res.exit || res.clear) return res
-        collected = collected.concat((res.lines || []).filter((l, i, all) => l !== '' || all.length > 1))
-        // Prefer real exitCode when present; fall back to text heuristics for
-        // older call paths that omit it.
-        failed = typeof res.exitCode === 'number'
-          ? res.exitCode !== 0
-          : (res.lines || []).some(l => /No such file|not found|failed|error/i.test(l))
-        if (typeof res.exitCode === 'number') lastExitCode = res.exitCode
-      }
-      return { lines: collected.length ? collected : [''], prompt: prompt(), exitCode: lastExitCode }
-    }
+    const nodes = groupLoops(splitList(stripped))
+    if (!nodes.length) return { lines: [''], prompt: prompt() }
+    if (nodes.length > 1 || nodes[0].loop) return runNodes(nodes)
+    const line = nodes[0].text
 
     const pipeline = splitPipes(line)
     if (pipeline.length > 1) {
@@ -1897,13 +2007,31 @@ export function createLinuxShell(vm, opts = {}) {
 
     const name = shellWords(work, { env })[0] || ''
     const lc = name.toLowerCase()
+    const subErrors = []
+    let subStatus = 0
     const [cmd = '', ...args] = shellWords(work, {
       env: { ...env, '?': lastExitCode },
       expand: !['awk', 'gawk', 'sed'].includes(lc),
       glob: globPaths,
+      substitute: (command) => {
+        const r = substitute(command)
+        subErrors.push(...r.errors)
+        subStatus = r.status
+        return r.text
+      },
     })
+    // `name=value` on its own sets a shell variable.
+    const assignment = /^([A-Za-z_]\w*)=([\s\S]*)$/
+    if ([cmd, ...args].every((w) => assignment.test(w))) {
+      for (const w of [cmd, ...args]) {
+        const [, key, value] = assignment.exec(w)
+        env[key] = value
+      }
+      lastExitCode = subStatus
+      return { lines: subErrors, silent: !subErrors.length, prompt: prompt(), exitCode: subStatus }
+    }
     const { positional, has } = parseArgs(args)
-    const out = []
+    const out = [...subErrors]
     let sideEffect = null
     let editor = null
     // Default success; specific handlers override via setExit / fail paths.
@@ -1914,7 +2042,8 @@ export function createLinuxShell(vm, opts = {}) {
     const emit = (s) => { if (Array.isArray(s)) out.push(...s); else String(s).split('\n').forEach(l => out.push(l)) }
 
     /* =================== file system =================== */
-    if (!isRhel && ['dnf', 'yum', 'rpm', 'firewall-cmd'].includes(lc)) { emit(`bash: ${cmd}: command not found`); setExit(127) }
+    if (Object.prototype.hasOwnProperty.call(programs, lc)) emit(programs[lc](args))
+    else if (!isRhel && ['dnf', 'yum', 'rpm', 'firewall-cmd'].includes(lc)) { emit(`bash: ${cmd}: command not found`); setExit(127) }
     else if (isRhel && ['apt', 'apt-get', 'apt-cache', 'dpkg', 'dpkg-query', 'ufw'].includes(lc)) { emit(`bash: ${cmd}: command not found`); setExit(127) }
     else if (lc === 'pwd') emit(cwd.path)
     else if (lc === 'cd') {
@@ -3414,10 +3543,30 @@ export function createLinuxShell(vm, opts = {}) {
     }
     else if (lc === 'man' || lc === 'info' || lc === 'apropos') emit(`What manual page do you want?\n(try '${positional[0] || 'command'} --help')`)
     else if (lc === 'tldr') emit(`# ${positional[0] || 'command'}\n(tldr page)`)
-    else if (lc === 'sleep' || lc === 'true' || lc === ':' ) emit('')
+    else if (lc === 'sleep') emit('')
+    else if (lc === 'true' || lc === ':') return { lines: [''], silent: true, prompt: prompt(), exitCode: (lastExitCode = 0) }
     else if (lc === 'false') { setExit(1); return { lines: [''], prompt: prompt(), exitCode: 1 } }
-    else if (lc === 'test' || lc === '[') emit('')
-    else if (lc === 'seq') { const n = parseInt(positional[0], 10) || 5; emit(Array.from({ length: Math.min(n, 50) }, (_, i) => String(i + 1))) }
+    else if (lc === 'test' || lc === '[') {
+      let words = args
+      if (lc === '[') {
+        if (words[words.length - 1] !== ']') { emit("bash: [: missing `]'"); setExit(2) }
+        words = words.slice(0, -1)
+      }
+      if (!cmdExit) {
+        const result = testExpression(words, (path) => vfs.resolveNode(abs(path)))
+        if (typeof result === 'string') { emit(`bash: ${cmd}: ${result}`); setExit(2) }
+        else {
+          lastExitCode = result ? 0 : 1
+          return { lines: [''], silent: true, prompt: prompt(), exitCode: lastExitCode }
+        }
+      }
+    }
+    else if (lc === 'seq') {
+      const n = args.map(Number)
+      const [from, step, to] = n.length > 2 ? n : n.length === 2 ? [n[0], 1, n[1]] : [1, 1, n[0]]
+      if (!n.length || n.some((v) => !Number.isFinite(v)) || !step) { emit('seq: invalid arguments'); setExit(1) }
+      else for (let v = from, i = 0; i < MAX_LOOP && (step > 0 ? v <= to : v >= to); v += step, i += 1) emit(String(v))
+    }
     else if (lc === 'yes') emit('y')
     else if (lc === 'basename') emit(basename(positional[0] || ''))
     else if (lc === 'dirname') emit(dirname(positional[0] || ''))
@@ -3636,9 +3785,9 @@ export function createLinuxShell(vm, opts = {}) {
     return { lines: out.length ? out : [''], prompt: prompt(), sideEffect, exitCode: cmdExit }
   }
 
-  const COMMANDS = ('cat cd chmod chown clear cp curl cut date df dig dmesg dnf du echo exit find firewall-cmd free grep head help history hostname ' +
+  const COMMANDS = [...Object.keys(programs), ...('cat cd chmod chown clear cp curl cut date df dig dmesg dnf du echo exit find firewall-cmd free grep head help history hostname ' +
     'hostnamectl id ip journalctl kill less ln ls lsblk man mkdir more mount mv nano netstat ping ps pwd rm rmdir rpm sed ss ssh ' +
-    'sudo systemctl tail tar tee top touch umount uname uptime vi vim wc which whoami').split(' ')
+    'sudo systemctl tail tar tee top touch umount uname uptime vi vim wc which whoami').split(' ')]
 
   // Tab: command names for the first word, file names after it.
   const complete = (before) => {
@@ -3688,6 +3837,36 @@ export function createLinuxShell(vm, opts = {}) {
   }
 }
 
+/** `test` and `[ ]`: true, false, or the message bash would print. */
+function testExpression(words, lookup) {
+  if (words[0] === '!') {
+    const inner = testExpression(words.slice(1), lookup)
+    return typeof inner === 'string' ? inner : !inner
+  }
+  if (words.length === 0) return false
+  if (words.length === 1) return words[0] !== ''
+  if (words.length === 2) {
+    const [op, value] = words
+    if (op === '-z') return value === ''
+    if (op === '-n') return value !== ''
+    const node = lookup(value)
+    if (op === '-e') return Boolean(node)
+    if (op === '-f') return node?.type === 'file'
+    if (op === '-d') return node?.type === 'dir'
+    if (op === '-s') return node?.type === 'file' && node.content.length > 0
+    if (op === '-x') return Boolean(node) && (parseInt(node.mode, 8) & 0o111) !== 0
+    return `${op}: unary operator expected`
+  }
+  if (words.length > 3) return 'too many arguments'
+  const [a, op, b] = words
+  if (op === '=' || op === '==') return a === b
+  if (op === '!=') return a !== b
+  const compare = { '-eq': (x, y) => x === y, '-ne': (x, y) => x !== y, '-lt': (x, y) => x < y, '-le': (x, y) => x <= y, '-gt': (x, y) => x > y, '-ge': (x, y) => x >= y }[op]
+  if (!compare) return `${op}: binary operator expected`
+  if (![a, b].every((v) => /^\s*-?\d+\s*$/.test(v))) return `${/^\s*-?\d+\s*$/.test(a) ? b : a}: integer expression expected`
+  return compare(Number(a), Number(b))
+}
+
 function buildHelp(isRhel) {
   return `${isRhel ? 'RHEL 9' : 'Ubuntu 22.04'} shell — backed by a real in-memory filesystem.
   Files     ls (-l -a) cd pwd cat head tail echo (> >>) touch mkdir (-p) rm (-rf) cp (-r) mv
@@ -3701,6 +3880,7 @@ function buildHelp(isRhel) {
   Storage   lsblk blkid fdisk -l mkfs.ext4 mount umount  pvs vgs lvs  swapon
   Kernel    lsmod modprobe modinfo sysctl (-a -p)
   Security  getenforce setenforce sestatus  firewall-cmd  iptables  ufw  crontab -l
+  Scripting name=value  $( )  $(( ))  for / while / until loops  (no if, case or functions)
   Other     env export history clear exit help  — 180+ commands recognized`.split('\n')
 }
 

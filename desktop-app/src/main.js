@@ -4,6 +4,7 @@ const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed, withLaunchToken } = require('./security')
 const { menuTemplate, navigateScript, actionScript } = require('./menu')
+const { contextMenuTemplate } = require('./contextMenu')
 const { openExternal } = require('./external')
 const { recoveryDialog, confirmReset } = require('./recovery')
 const { ensureMediaAccess } = require('./media')
@@ -85,6 +86,11 @@ function guardContents(contents, port) {
       contents.executeJavaScript(navigateScript(pathname + search + hash)).catch(() => {})
     }
     return { action: 'deny' }
+  })
+  // Right click: cut, copy and paste, in terminals too. A page with its own menu cancels this event before it gets here.
+  contents.on('context-menu', (_e, params) => {
+    const items = contextMenuTemplate(params)
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(contents) || win })
   })
   contents.on('did-create-window', (child) => guardContents(child.webContents, port))
   const keepInApp = (e, url) => {
