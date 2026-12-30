@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: checkout breaks the trace context, payment reports no service name and a duration without
-  a unit crashes the Collector'
+title: 'OpenTelemetry: the metrics pipeline never exposes metrics, inventory metrics are switched off and a pipeline
+  names a processor that is not defined'
 slug: academy-opentelemetry-102-build-metrics-11
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. One request shows up in Tempo as several unconnected traces.
+  1. Prometheus has no application metrics.
 
-  2. Tempo lists a service called unknown_service:java and none called payment.
+  2. Every service except `inventory` has request metrics.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  OBJECTIVE: Resolve every reported problem: Each request is one complete trace across the services; payment telemetry
-  arrives as service.name=payment; The Collector configuration validates and the pod stays Running.
+  OBJECTIVE: Resolve every reported problem: Metrics are exposed to Prometheus; inventory exports metrics that reach
+  Prometheus; Every component used by a pipeline is defined and the Collector runs.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Keep context propagation consistent
-- Name every service
-- Validate a configuration before applying it
-initial_state: '1. One request shows up in Tempo as several unconnected traces.
+- Expose metrics for scraping
+- Enable the metrics signal
+- Fix a component reference
+initial_state: '1. Prometheus has no application metrics.
 
-  2. Tempo lists a service called unknown_service:java and none called payment.
+  2. Every service except `inventory` has request metrics.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_PROPAGATORS in services.yaml
-    (2) services.yaml, the payment environment (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) service.pipelines.metrics in
+    collector.yaml (2) the inventory environment (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) checkout propagates B3 while the others use W3C tracecontext. (2) OTEL_SERVICE_NAME
-    is missing. (3) batch.timeout is a bare number.'
+  content: 'What is wrong underneath: (1) The metrics pipeline exports only to `debug`. (2) OTEL_METRICS_EXPORTER
+    is set to none. (3) The traces pipeline references attributes/cleanup, which does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) All services must use the same propagation format, tracecontext. (2)
-    Set OTEL_SERVICE_NAME for payment. (3) Run otelcol validate --config collector.yaml: durations need a unit.'
+  content: 'How to approach each repair: (1) Use the prometheus exporter in the metrics pipeline. (2) Check the
+    OTEL_METRICS_EXPORTER setting. (3) Remove the reference to the missing processor, or define it.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Each request is one complete trace across the services. (2)
-    payment telemetry arrives as service.name=payment. (3) The Collector configuration validates and the pod stays
-    Running.'
+  content: 'What has to be true when you finish: (1) Metrics are exposed to Prometheus. (2) inventory exports metrics
+    that reach Prometheus. (3) Every component used by a pipeline is defined and the Collector runs.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_PROPAGATORS from checkout.
+  summary: 'In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Each request is one complete trace across the services. Cause: checkout propagates B3
-  while the others use W3C tracecontext.
+solution_explanation: '1. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
-  In services.yaml remove OTEL_PROPAGATORS from checkout.
-
-
-  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
-
-  In services.yaml add OTEL_SERVICE_NAME: "payment".
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
 
-  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to none.
 
-  In collector.yaml set processors.batch.timeout to 2s.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. Each request is one complete trace across the services
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTEL_PROPAGATORS
-- OTEL_SERVICE_NAME
-- otelcol validate
-summary: 'Resolve every reported problem: Each request is one complete trace across the services; payment telemetry
-  arrives as service.name=payment; The Collector configuration validates and the pod stays Running.'
+- The prometheus exporter
+- Per-signal exporters
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: Metrics are exposed to Prometheus; inventory exports metrics that reach
+  Prometheus; Every component used by a pipeline is defined and the Collector runs.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: checkout breaks the trace context, payment reports no service name and a duration without
-    a unit crashes the Collector'
-  description: 'Resolve every reported problem: Each request is one complete trace across the services; payment
-    telemetry arrives as service.name=payment; The Collector configuration validates and the pod stays Running.'
-  background: '1. One request shows up in Tempo as several unconnected traces.
+  title: 'OpenTelemetry: the metrics pipeline never exposes metrics, inventory metrics are switched off and a pipeline
+    names a processor that is not defined'
+  description: 'Resolve every reported problem: Metrics are exposed to Prometheus; inventory exports metrics that
+    reach Prometheus; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. Prometheus has no application metrics.
 
-    2. Tempo lists a service called unknown_service:java and none called payment.
+    2. Every service except `inventory` has request metrics.
 
-    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+    3. The Collector will not start since someone edited the traces pipeline.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: almost every trace is sampled away, checkout breaks the trace context and payment logs are
-  switched off'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and almost every
+  trace is sampled away'
 slug: academy-opentelemetry-076-security-context-propagation-8
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Only about one request in ten has a trace.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
   2. One request shows up in Tempo as several unconnected traces.
 
-  3. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  3. Only about one request in ten has a trace.
 
 
-  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; Each request is one complete
-  trace across the services; payment log records reach Loki.
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; At least 95% of requests are traced in Tempo.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Find where traces are being dropped
+- Correlate logs with traces
 - Keep context propagation consistent
-- Enable the logs signal
-initial_state: '1. Only about one request in ten has a trace.
+- Find where traces are being dropped
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
   2. One request shows up in Tempo as several unconnected traces.
 
-  3. Loki has no lines from `payment`, so declined cards cannot be investigated.'
+  3. Only about one request in ten has a trace.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) OTEL_PROPAGATORS
-    in services.yaml (3) the payment environment
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) the traces pipeline'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) checkout propagates B3 while the
-    others use W3C tracecontext. (3) OTEL_LOGS_EXPORTER is set to none.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) probabilistic_sampler keeps 10%.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) All services
-    must use the same propagation format, tracecontext. (3) Check the OTEL_LOGS_EXPORTER setting of payment.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) A leftover probabilistic_sampler
+    limits traces to 10%.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) Each request
-    is one complete trace across the services. (3) payment log records reach Loki.'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) At least 95% of requests are traced in Tempo.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
     In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
     In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
@@ -94,9 +95,9 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
   2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
@@ -105,9 +106,9 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
   In services.yaml remove OTEL_PROPAGATORS from checkout.
 
 
-  3. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+  3. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
 
   Then:
@@ -116,25 +117,25 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Head sampling in the Collector
+- Log correlation
 - OTEL_PROPAGATORS
-- Per-signal exporters
-summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Each request is one complete
-  trace across the services; payment log records reach Loki.'
+- Head sampling in the Collector
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; At least 95% of requests are traced in Tempo.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: almost every trace is sampled away, checkout breaks the trace context and payment logs
-    are switched off'
-  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Each request is one
-    complete trace across the services; payment log records reach Loki.'
-  background: '1. Only about one request in ten has a trace.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and almost
+    every trace is sampled away'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; At least 95% of requests are traced in Tempo.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
     2. One request shows up in Tempo as several unconnected traces.
 
-    3. Loki has no lines from `payment`, so declined cards cannot be investigated.'
+    3. Only about one request in ten has a trace.'
   validation:
     type: custom_script
     script: check.sh

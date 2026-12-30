@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment logs are switched off, the Collector never becomes ready and the Tempo exporter insists
-  on TLS'
+title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory metrics are switched off and the Tempo
+  exporter insists on TLS'
 slug: academy-opentelemetry-092-build-metrics-10
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  1. The Prometheus target for the Collector is down.
 
-  2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  2. Every service except `inventory` has request metrics.
 
   3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
 
 
-  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; The Collector passes its readiness
-  probe on port 13133; Traces reach Tempo (which serves plaintext inside the cluster).
+  OBJECTIVE: Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports metrics
+  that reach Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,40 +39,38 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable the logs signal
-- Enable a Collector extension
+- Align the scrape port
+- Enable the metrics signal
 - Match exporter TLS settings to the backend
-initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+initial_state: '1. The Prometheus target for the Collector is down.
 
-  2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  2. Every service except `inventory` has request metrics.
 
   3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
-    `kubectl describe` of the Collector pod; the extensions section (3) the Collector log and the backend list in
-    environment.txt
+  content: Treat the 3 reports separately and inspect before changing anything. (1) exporters.prometheus and environment.txt
+    (2) the inventory environment (3) the Collector log and the backend list in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) health_check is defined but not
-    enabled in service.extensions. (3) The exporter attempts TLS against a plaintext backend.'
+  content: 'What is wrong underneath: (1) The exporter listens on 9999 while Prometheus scrapes 8889. (2) OTEL_METRICS_EXPORTER
+    is set to none. (3) The exporter attempts TLS against a plaintext backend.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) An extension only
-    runs when it is listed under service.extensions. (3) environment.txt says Tempo is plaintext: set tls.insecure
-    to true.'
+  content: 'How to approach each repair: (1) environment.txt names the scraped address: otel-collector:8889. (2)
+    Check the OTEL_METRICS_EXPORTER setting. (3) environment.txt says Tempo is plaintext: set tls.insecure to true.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) The Collector passes its
-    readiness probe on port 13133. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
+  content: 'What has to be true when you finish: (1) Prometheus can scrape the Collector''s metrics. (2) inventory
+    exports metrics that reach Prometheus. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
     In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
@@ -80,9 +78,9 @@ hints:
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  summary: 'In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
     In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
@@ -96,14 +94,15 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while
+  Prometheus scrapes 8889.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
 
-  2. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
+  2. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to none.
 
-  In collector.yaml add `extensions: [health_check]` under service.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
   3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
@@ -118,23 +117,23 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
+- Pull-based metric export
 - Per-signal exporters
-- service.extensions
 - tls.insecure
-summary: 'Resolve every reported problem: payment log records reach Loki; The Collector passes its readiness probe
-  on port 13133; Traces reach Tempo (which serves plaintext inside the cluster).'
+summary: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports metrics
+  that reach Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment logs are switched off, the Collector never becomes ready and the Tempo exporter
-    insists on TLS'
-  description: 'Resolve every reported problem: payment log records reach Loki; The Collector passes its readiness
-    probe on port 13133; Traces reach Tempo (which serves plaintext inside the cluster).'
-  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory metrics are switched off and the Tempo
+    exporter insists on TLS'
+  description: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; inventory exports
+    metrics that reach Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).'
+  background: '1. The Prometheus target for the Collector is down.
 
-    2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+    2. Every service except `inventory` has request metrics.
 
     3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
   validation:

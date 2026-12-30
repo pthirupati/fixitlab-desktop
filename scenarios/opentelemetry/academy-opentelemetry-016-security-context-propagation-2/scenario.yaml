@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and a duration
-  without a unit crashes the Collector'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and a pipeline
+  names a processor that is not defined'
 slug: academy-opentelemetry-016-security-context-propagation-2
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No application logs have appeared in Loki.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Users report failed checkouts, but Tempo never shows an error span.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector
-  configuration validates and the pod stays Running.
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Every component used by a pipeline is defined and the Collector runs.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Repair a log exporter
-- Check what a filter discards
-- Validate a configuration before applying it
-initial_state: '1. No application logs have appeared in Loki.
+- Correlate logs with traces
+- Keep context propagation consistent
+- Fix a component reference
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Users report failed checkouts, but Tempo never shows an error span.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
-    refused) (2) the filter processors in the traces pipeline (3) `otelcol validate --config collector.yaml`
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) `otelcol validate --config collector.yaml`'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) filter/noise drops every span with
-    error status. (3) batch.timeout is a bare number.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) The traces pipeline references attributes/cleanup, which does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Look at what filter/noise matches.
-    (3) Run otelcol validate --config collector.yaml: durations need a unit.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) Remove the reference to the
+    missing processor, or define it.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Spans of failed requests reach Tempo.
-    (3) The Collector configuration validates and the pod stays Running.'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) Every component used by a pipeline is defined and the Collector
+    runs.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
@@ -94,19 +96,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
-
-
-  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
-
-  In collector.yaml remove filter/noise from the traces pipeline.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
-  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
+  W3C tracecontext.
 
-  In collector.yaml set processors.batch.timeout to 2s.
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
 
   Then:
@@ -115,25 +119,25 @@ solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 32
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- The otlphttp exporter
-- filter processor conditions
-- otelcol validate
-summary: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector configuration
-  validates and the pod stays Running.'
+- Log correlation
+- OTEL_PROPAGATORS
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Every component used by a pipeline is defined and the Collector runs.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: log export targets the wrong Loki port, a filter throws away failed spans and a duration
-    without a unit crashes the Collector'
-  description: 'Resolve every reported problem: Logs reach Loki; Spans of failed requests reach Tempo; The Collector
-    configuration validates and the pod stays Running.'
-  background: '1. No application logs have appeared in Loki.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and a pipeline
+    names a processor that is not defined'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-    2. Users report failed checkouts, but Tempo never shows an error span.
+    2. One request shows up in Tempo as several unconnected traces.
 
-    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+    3. The Collector will not start since someone edited the traces pipeline.'
   validation:
     type: custom_script
     script: check.sh

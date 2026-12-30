@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: almost every trace is sampled away, the Tempo exporter insists on TLS and log export targets
-  the wrong Loki port'
+title: 'OpenTelemetry: payment reports no service name, frontend speaks gRPC to the HTTP port and the memory limiter
+  is not first'
 slug: academy-opentelemetry-108-observability-instrumentation-11
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Only about one request in ten has a trace.
+  1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  2. `frontend` exports fail with a protocol error.
 
-  3. No application logs have appeared in Loki.
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; Traces reach Tempo (which
-  serves plaintext inside the cluster); Logs reach Loki.
+  OBJECTIVE: Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from frontend
+  reaches the Collector; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Find where traces are being dropped
-- Match exporter TLS settings to the backend
-- Repair a log exporter
-initial_state: '1. Only about one request in ten has a trace.
+- Name every service
+- Match protocol and port
+- Order processors correctly
+initial_state: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  2. `frontend` exports fail with a protocol error.
 
-  3. No application logs have appeared in Loki.'
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) the
-    Collector log and the backend list in environment.txt (3) the Collector log (connection refused)
+  content: Treat the 3 reports separately and inspect before changing anything. (1) services.yaml, the payment environment
+    (2) the frontend environment in services.yaml (3) the processors order in each pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) The exporter attempts TLS against
-    a plaintext backend. (3) The Loki exporter uses port 3200.'
+  content: 'What is wrong underneath: (1) OTEL_SERVICE_NAME is missing. (2) OTLP/gRPC is sent to the HTTP port 4318.
+    (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) environment.txt
-    says Tempo is plaintext: set tls.insecure to true. (3) Loki ingests OTLP on port 3100.'
+  content: 'How to approach each repair: (1) Set OTEL_SERVICE_NAME for payment. (2) Protocol and port must agree:
+    gRPC uses 4317, http/protobuf uses 4318. (3) Put memory_limiter at the start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) Traces reach
-    Tempo (which serves plaintext inside the cluster). (3) Logs reach Loki.'
+  content: 'What has to be true when you finish: (1) payment telemetry arrives as service.name=payment. (2) Telemetry
+    from frontend reaches the Collector. (3) memory_limiter is the first processor of every pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  summary: 'In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -94,20 +94,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+solution_explanation: '1. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
-
-
-  2. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
-  plaintext backend.
-
-  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
 
 
-  3. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+
+  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+
+  In collector.yaml list memory_limiter first in all three pipelines.
 
 
   Then:
@@ -116,25 +115,25 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Head sampling in the Collector
-- tls.insecure
-- The otlphttp exporter
-summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Traces reach Tempo (which
-  serves plaintext inside the cluster); Logs reach Loki.'
+- OTEL_SERVICE_NAME
+- OTLP transports
+- Why memory_limiter goes first
+summary: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from frontend
+  reaches the Collector; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: almost every trace is sampled away, the Tempo exporter insists on TLS and log export targets
-    the wrong Loki port'
-  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Traces reach Tempo
-    (which serves plaintext inside the cluster); Logs reach Loki.'
-  background: '1. Only about one request in ten has a trace.
+  title: 'OpenTelemetry: payment reports no service name, frontend speaks gRPC to the HTTP port and the memory limiter
+    is not first'
+  description: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from
+    frontend reaches the Collector; memory_limiter is the first processor of every pipeline.'
+  background: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-    2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+    2. `frontend` exports fail with a protocol error.
 
-    3. No application logs have appeared in Loki.'
+    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:
     type: custom_script
     script: check.sh

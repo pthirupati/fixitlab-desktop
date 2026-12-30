@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: inventory metrics are switched off, traces are sent to the wrong Tempo port and checkout
-  logs cannot be joined to traces'
+title: 'OpenTelemetry: a filter throws away failed spans, almost every trace is sampled away and checkout exports
+  to localhost'
 slug: academy-opentelemetry-035-production-sampling-4
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every service except `inventory` has request metrics.
+  1. Users report failed checkouts, but Tempo never shows an error span.
 
-  2. Tempo shows no traces at all, although the Collector pod is up.
+  2. Only about one request in ten has a trace.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
 
 
-  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Traces reach Tempo
-  through the otlp/tempo exporter; checkout log records carry the trace id.
+  OBJECTIVE: Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are
+  traced in Tempo; Telemetry from checkout reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable the metrics signal
-- Read an exporter error and correct the backend address
-- Correlate logs with traces
-initial_state: '1. Every service except `inventory` has request metrics.
+- Check what a filter discards
+- Find where traces are being dropped
+- Use the Collector Service address
+initial_state: '1. Users report failed checkouts, but Tempo never shows an error span.
 
-  2. Tempo shows no traces at all, although the Collector pod is up.
+  2. Only about one request in ten has a trace.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.'
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
-    `kubectl logs` of the Collector (export errors) and environment.txt (3) `backend logs` for checkout: the trace_id
-    column'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the filter processors in the
+    traces pipeline (2) the traces pipeline (3) the checkout endpoint in services.yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The gRPC exporter points at
-    Tempo''s HTTP port. (3) OTEL_PYTHON_LOG_CORRELATION is not set.'
+  content: 'What is wrong underneath: (1) filter/noise drops every span with error status. (2) probabilistic_sampler
+    keeps 10%. (3) The endpoint is localhost, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) Tempo''s OTLP gRPC port
-    is 4317 (see environment.txt). (3) Python services add trace ids to logs only when log correlation is enabled.'
+  content: 'How to approach each repair: (1) Look at what filter/noise matches. (2) A leftover probabilistic_sampler
+    limits traces to 10%. (3) The Collector runs in its own pod: use the Service name otel-collector.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Traces
-    reach Tempo through the otlp/tempo exporter. (3) checkout log records carry the trace id.'
+  content: 'What has to be true when you finish: (1) Spans of failed requests reach Tempo. (2) At least 95% of requests
+    are traced in Tempo. (3) Telemetry from checkout reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+  summary: 'In collector.yaml remove filter/noise from the traces pipeline.
 
-    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
-  none.
+solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error
+  status.
 
-  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
-
-
-  2. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
-
-  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+  In collector.yaml remove filter/noise from the traces pipeline.
 
 
-  3. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
+
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Per-signal exporters
-- OTLP gRPC and HTTP ports
-- Log correlation
-summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Traces reach Tempo through
-  the otlp/tempo exporter; checkout log records carry the trace id.'
+- filter processor conditions
+- Head sampling in the Collector
+- In-cluster endpoints
+summary: 'Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are traced
+  in Tempo; Telemetry from checkout reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: inventory metrics are switched off, traces are sent to the wrong Tempo port and checkout
-    logs cannot be joined to traces'
-  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Traces reach Tempo
-    through the otlp/tempo exporter; checkout log records carry the trace id.'
-  background: '1. Every service except `inventory` has request metrics.
+  title: 'OpenTelemetry: a filter throws away failed spans, almost every trace is sampled away and checkout exports
+    to localhost'
+  description: 'Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are
+    traced in Tempo; Telemetry from checkout reaches the Collector.'
+  background: '1. Users report failed checkouts, but Tempo never shows an error span.
 
-    2. Tempo shows no traces at all, although the Collector pod is up.
+    2. Only about one request in ten has a trace.
 
-    3. From a failed checkout trace there is no way to find the matching log lines.'
+    3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
   validation:
     type: custom_script
     script: check.sh

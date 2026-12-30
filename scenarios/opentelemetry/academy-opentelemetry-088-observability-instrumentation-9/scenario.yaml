@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: a filter throws away failed spans, a duration without a unit crashes the Collector and almost
-  every trace is sampled away'
+title: 'OpenTelemetry: payment logs are switched off, frontend speaks gRPC to the HTTP port and a duration without
+  a unit crashes the Collector'
 slug: academy-opentelemetry-088-observability-instrumentation-9
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Users report failed checkouts, but Tempo never shows an error span.
+  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. `frontend` exports fail with a protocol error.
 
-  3. Only about one request in ten has a trace.
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: Spans of failed requests reach Tempo; The Collector configuration validates
-  and the pod stays Running; At least 95% of requests are traced in Tempo.
+  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches the
+  Collector; The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Check what a filter discards
+- Enable the logs signal
+- Match protocol and port
 - Validate a configuration before applying it
-- Find where traces are being dropped
-initial_state: '1. Users report failed checkouts, but Tempo never shows an error span.
+initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. `frontend` exports fail with a protocol error.
 
-  3. Only about one request in ten has a trace.'
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the filter processors in the
-    traces pipeline (2) `otelcol validate --config collector.yaml` (3) the traces pipeline
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
+    the frontend environment in services.yaml (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) filter/noise drops every span with error status. (2) batch.timeout is
-    a bare number. (3) probabilistic_sampler keeps 10%.'
+  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) OTLP/gRPC is sent to the HTTP port
+    4318. (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Look at what filter/noise matches. (2) Run otelcol validate --config
-    collector.yaml: durations need a unit. (3) A leftover probabilistic_sampler limits traces to 10%.'
+  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Protocol and port
+    must agree: gRPC uses 4317, http/protobuf uses 4318. (3) Run otelcol validate --config collector.yaml: durations
+    need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Spans of failed requests reach Tempo. (2) The Collector configuration
-    validates and the pod stays Running. (3) At least 95% of requests are traced in Tempo.'
+  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Telemetry from frontend
+    reaches the Collector. (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
     In collector.yaml set processors.batch.timeout to 2s.
-
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove filter/noise from the traces pipeline.
+  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
     In collector.yaml set processors.batch.timeout to 2s.
-
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
@@ -94,20 +95,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error
-  status.
+solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
-  In collector.yaml remove filter/noise from the traces pipeline.
+  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
 
-  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
+
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
 
   In collector.yaml set processors.batch.timeout to 2s.
-
-
-  3. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
-
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
 
   Then:
@@ -116,25 +116,25 @@ solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/no
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- filter processor conditions
+- Per-signal exporters
+- OTLP transports
 - otelcol validate
-- Head sampling in the Collector
-summary: 'Resolve every reported problem: Spans of failed requests reach Tempo; The Collector configuration validates
-  and the pod stays Running; At least 95% of requests are traced in Tempo.'
+summary: 'Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches the Collector;
+  The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: a filter throws away failed spans, a duration without a unit crashes the Collector and
-    almost every trace is sampled away'
-  description: 'Resolve every reported problem: Spans of failed requests reach Tempo; The Collector configuration
-    validates and the pod stays Running; At least 95% of requests are traced in Tempo.'
-  background: '1. Users report failed checkouts, but Tempo never shows an error span.
+  title: 'OpenTelemetry: payment logs are switched off, frontend speaks gRPC to the HTTP port and a duration without
+    a unit crashes the Collector'
+  description: 'Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches
+    the Collector; The Collector configuration validates and the pod stays Running.'
+  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+    2. `frontend` exports fail with a protocol error.
 
-    3. Only about one request in ten has a trace.'
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:
     type: custom_script
     script: check.sh

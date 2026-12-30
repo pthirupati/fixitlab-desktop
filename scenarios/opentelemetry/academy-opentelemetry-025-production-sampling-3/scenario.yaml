@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: log export targets the wrong Loki port, a pipeline names a processor that is not defined
-  and a filter throws away failed spans'
+title: 'OpenTelemetry: a filter throws away failed spans, almost every trace is sampled away and inventory exports
+  to a closed port'
 slug: academy-opentelemetry-025-production-sampling-3
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No application logs have appeared in Loki.
+  1. Users report failed checkouts, but Tempo never shows an error span.
 
-  2. The Collector will not start since someone edited the traces pipeline.
+  2. Only about one request in ten has a trace.
 
-  3. Users report failed checkouts, but Tempo never shows an error span.
+  3. Nothing from `inventory` appears in Tempo.
 
 
-  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Every component used by a pipeline is defined and
-  the Collector runs; Spans of failed requests reach Tempo.
+  OBJECTIVE: Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are
+  traced in Tempo; Telemetry from inventory reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Repair a log exporter
-- Fix a component reference
 - Check what a filter discards
-initial_state: '1. No application logs have appeared in Loki.
+- Find where traces are being dropped
+- Point an SDK at the Collector
+initial_state: '1. Users report failed checkouts, but Tempo never shows an error span.
 
-  2. The Collector will not start since someone edited the traces pipeline.
+  2. Only about one request in ten has a trace.
 
-  3. Users report failed checkouts, but Tempo never shows an error span.'
+  3. Nothing from `inventory` appears in Tempo.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
-    refused) (2) `otelcol validate --config collector.yaml` (3) the filter processors in the traces pipeline
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the filter processors in the
+    traces pipeline (2) the traces pipeline (3) the inventory SDK log and its endpoint
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) The traces pipeline references attributes/cleanup,
-    which does not exist. (3) filter/noise drops every span with error status.'
+  content: 'What is wrong underneath: (1) filter/noise drops every span with error status. (2) probabilistic_sampler
+    keeps 10%. (3) The endpoint uses port 4319.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Remove the reference to the missing
-    processor, or define it. (3) Look at what filter/noise matches.'
+  content: 'How to approach each repair: (1) Look at what filter/noise matches. (2) A leftover probabilistic_sampler
+    limits traces to 10%. (3) The Service exposes 4317 (gRPC) and 4318 (HTTP).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Every component used by a pipeline is
-    defined and the Collector runs. (3) Spans of failed requests reach Tempo.'
+  content: 'What has to be true when you finish: (1) Spans of failed requests reach Tempo. (2) At least 95% of requests
+    are traced in Tempo. (3) Telemetry from inventory reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
-
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
-
     In collector.yaml remove filter/noise from the traces pipeline.
+
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+  summary: 'In collector.yaml remove filter/noise from the traces pipeline.
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -94,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
-
-  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
-
-
-  2. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
-  attributes/cleanup, which does not exist.
-
-  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
-
-
-  3. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
+solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error
+  status.
 
   In collector.yaml remove filter/noise from the traces pipeline.
+
+
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+
+  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
 
   Then:
@@ -116,25 +116,25 @@ solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 32
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- The otlphttp exporter
-- Pipelines refer to defined component ids
 - filter processor conditions
-summary: 'Resolve every reported problem: Logs reach Loki; Every component used by a pipeline is defined and the
-  Collector runs; Spans of failed requests reach Tempo.'
+- Head sampling in the Collector
+- OTEL_EXPORTER_OTLP_ENDPOINT
+summary: 'Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are traced
+  in Tempo; Telemetry from inventory reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: log export targets the wrong Loki port, a pipeline names a processor that is not defined
-    and a filter throws away failed spans'
-  description: 'Resolve every reported problem: Logs reach Loki; Every component used by a pipeline is defined and
-    the Collector runs; Spans of failed requests reach Tempo.'
-  background: '1. No application logs have appeared in Loki.
+  title: 'OpenTelemetry: a filter throws away failed spans, almost every trace is sampled away and inventory exports
+    to a closed port'
+  description: 'Resolve every reported problem: Spans of failed requests reach Tempo; At least 95% of requests are
+    traced in Tempo; Telemetry from inventory reaches the Collector.'
+  background: '1. Users report failed checkouts, but Tempo never shows an error span.
 
-    2. The Collector will not start since someone edited the traces pipeline.
+    2. Only about one request in ten has a trace.
 
-    3. Users report failed checkouts, but Tempo never shows an error span.'
+    3. Nothing from `inventory` appears in Tempo.'
   validation:
     type: custom_script
     script: check.sh

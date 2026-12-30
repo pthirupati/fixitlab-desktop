@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment logs are switched off, checkout exports to localhost and checkout logs cannot be
-  joined to traces'
+title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and a pipeline
+  names a processor that is not defined'
 slug: academy-opentelemetry-122-build-metrics-13
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  1. Every service except `inventory` has request metrics.
 
-  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  2. The Prometheus target for the Collector is down.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches the
-  Collector; checkout log records carry the trace id.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable the logs signal
-- Use the Collector Service address
-- Correlate logs with traces
-initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+- Enable the metrics signal
+- Align the scrape port
+- Fix a component reference
+initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  2. The Prometheus target for the Collector is down.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.'
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
-    the checkout endpoint in services.yaml (3) `backend logs` for checkout: the trace_id column'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
+    exporters.prometheus and environment.txt (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) The endpoint is localhost, where
-    nothing listens. (3) OTEL_PYTHON_LOG_CORRELATION is not set.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The exporter listens on 9999
+    while Prometheus scrapes 8889. (3) The traces pipeline references attributes/cleanup, which does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) The Collector
-    runs in its own pod: use the Service name otel-collector. (3) Python services add trace ids to logs only when
-    log correlation is enabled.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) environment.txt names
+    the scraped address: otel-collector:8889. (3) Remove the reference to the missing processor, or define it.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Telemetry from checkout
-    reaches the Collector. (3) checkout log records carry the trace id.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Prometheus
+    can scrape the Collector''s metrics. (3) Every component used by a pipeline is defined and the Collector runs.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
@@ -95,19 +94,22 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
+  none.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
-
-
-  2. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
-
-  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  3. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
+  8889.
 
-  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
 
   Then:
@@ -117,24 +119,24 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
   kubectl apply -f services.yaml'
 what_you_will_learn:
 - Per-signal exporters
-- In-cluster endpoints
-- Log correlation
-summary: 'Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches the Collector;
-  checkout log records carry the trace id.'
+- Pull-based metric export
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment logs are switched off, checkout exports to localhost and checkout logs cannot be
-    joined to traces'
-  description: 'Resolve every reported problem: payment log records reach Loki; Telemetry from checkout reaches
-    the Collector; checkout log records carry the trace id.'
-  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and a pipeline
+    names a processor that is not defined'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can
+    scrape the Collector''s metrics; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. Every service except `inventory` has request metrics.
 
-    2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+    2. The Prometheus target for the Collector is down.
 
-    3. From a failed checkout trace there is no way to find the matching log lines.'
+    3. The Collector will not start since someone edited the traces pipeline.'
   validation:
     type: custom_script
     script: check.sh

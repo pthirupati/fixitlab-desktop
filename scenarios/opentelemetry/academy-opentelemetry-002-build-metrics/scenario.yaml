@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: traces are sent to the wrong Tempo port, the memory limiter is not first and the metrics
-  pipeline never exposes metrics'
+title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and the memory
+  limiter is not first'
 slug: academy-opentelemetry-002-build-metrics
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Tempo shows no traces at all, although the Collector pod is up.
+  1. Every service except `inventory` has request metrics.
 
-  2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  2. Prometheus has no application metrics.
 
-  3. Prometheus has no application metrics.
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; memory_limiter
-  is the first processor of every pipeline; Metrics are exposed to Prometheus.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+  to Prometheus; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Read an exporter error and correct the backend address
-- Order processors correctly
+- Enable the metrics signal
 - Expose metrics for scraping
-initial_state: '1. Tempo shows no traces at all, although the Collector pod is up.
+- Order processors correctly
+initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  2. Prometheus has no application metrics.
 
-  3. Prometheus has no application metrics.'
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl logs` of the Collector
-    (export errors) and environment.txt (2) the processors order in each pipeline (3) service.pipelines.metrics
-    in collector.yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
+    service.pipelines.metrics in collector.yaml (3) the processors order in each pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The gRPC exporter points at Tempo''s HTTP port. (2) memory_limiter comes
-    after batching. (3) The metrics pipeline exports only to `debug`.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The metrics pipeline exports
+    only to `debug`. (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Tempo''s OTLP gRPC port is 4317 (see environment.txt). (2) Put memory_limiter
-    at the start of each processors list. (3) Use the prometheus exporter in the metrics pipeline.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) Use the prometheus exporter
+    in the metrics pipeline. (3) Put memory_limiter at the start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Traces reach Tempo through the otlp/tempo exporter. (2) memory_limiter
-    is the first processor of every pipeline. (3) Metrics are exposed to Prometheus.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Metrics
+    are exposed to Prometheus. (3) memory_limiter is the first processor of every pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
     In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-    In collector.yaml list memory_limiter first in all three pipelines.
+  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
     In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at
-  Tempo''s HTTP port.
+solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
+  none.
 
-  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-
-  2. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
-
-  In collector.yaml list memory_limiter first in all three pipelines.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  3. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
   In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+
+  In collector.yaml list memory_limiter first in all three pipelines.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. Traces reach Tempo through the otlp/tempo exporter. Ca
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTLP gRPC and HTTP ports
-- Why memory_limiter goes first
+- Per-signal exporters
 - The prometheus exporter
-summary: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; memory_limiter is
-  the first processor of every pipeline; Metrics are exposed to Prometheus.'
+- Why memory_limiter goes first
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed to
+  Prometheus; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: traces are sent to the wrong Tempo port, the memory limiter is not first and the metrics
-    pipeline never exposes metrics'
-  description: 'Resolve every reported problem: Traces reach Tempo through the otlp/tempo exporter; memory_limiter
-    is the first processor of every pipeline; Metrics are exposed to Prometheus.'
-  background: '1. Tempo shows no traces at all, although the Collector pod is up.
+  title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and the
+    memory limiter is not first'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+    to Prometheus; memory_limiter is the first processor of every pipeline.'
+  background: '1. Every service except `inventory` has request metrics.
 
-    2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+    2. Prometheus has no application metrics.
 
-    3. Prometheus has no application metrics.'
+    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:
     type: custom_script
     script: check.sh

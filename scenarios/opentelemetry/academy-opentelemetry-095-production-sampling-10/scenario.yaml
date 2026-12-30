@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: health checks flood the traces, a duration without a unit crashes the Collector and payment
-  reports no service name'
+title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the memory limiter refuses
+  everything'
 slug: academy-opentelemetry-095-production-sampling-10
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Most traces in Tempo are /healthz probes.
+  1. Traces often stop before `payment`.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Users report failed checkouts, but Tempo never shows an error span.
 
-  3. Tempo lists a service called unknown_service:java and none called payment.
+  3. The Collector is up but logs that data is refused due to high memory usage.
 
 
-  OBJECTIVE: Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
-  The Collector configuration validates and the pod stays Running; payment telemetry arrives as service.name=payment.
+  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
+  reach Tempo; The Collector accepts data again while keeping a memory limiter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,54 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Drop noise before it is stored
-- Validate a configuration before applying it
-- Name every service
-initial_state: '1. Most traces in Tempo are /healthz probes.
+- Use consistent sampling decisions
+- Check what a filter discards
+- Size the memory limiter
+initial_state: '1. Traces often stop before `payment`.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Users report failed checkouts, but Tempo never shows an error span.
 
-  3. Tempo lists a service called unknown_service:java and none called payment.'
+  3. The Collector is up but logs that data is refused due to high memory usage.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend traces` (2) `otelcol
-    validate --config collector.yaml` (3) services.yaml, the payment environment
+  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
+    (2) the filter processors in the traces pipeline (3) processors.memory_limiter and the container limit in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Nothing filters health check spans. (2) batch.timeout is a bare number.
-    (3) OTEL_SERVICE_NAME is missing.'
+  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
+    filter/noise drops every span with error status. (3) limit_mib is below what the Collector uses when idle.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add a filter processor with the condition attributes["http.route"]
-    == "/healthz" to the traces pipeline. (2) Run otelcol validate --config collector.yaml: durations need a unit.
-    (3) Set OTEL_SERVICE_NAME for payment.'
+  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) Look at what
+    filter/noise matches. (3) The limit must leave headroom above the baseline: 400 MiB with a 100 MiB spike suits
+    a 512 MiB container.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Spans for /healthz are dropped while real requests are still
-    traced. (2) The Collector configuration validates and the pod stays Running. (3) payment telemetry arrives as
-    service.name=payment.'
+  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) Spans of
+    failed requests reach Tempo. (3) The Collector accepts data again while keeping a memory limiter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-    pipeline.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to
-    the traces pipeline.
+  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml remove filter/noise from the traces pipeline.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
@@ -98,21 +95,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters
-  health check spans.
+solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
+  ignores the caller''s decision.
 
-  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-  pipeline.
-
-
-  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
-
-  In collector.yaml set processors.batch.timeout to 2s.
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  3. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
+  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
 
-  In services.yaml add OTEL_SERVICE_NAME: "payment".
+  In collector.yaml remove filter/noise from the traces pipeline.
+
+
+  3. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
+
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
 
   Then:
@@ -121,25 +118,25 @@ solution_explanation: '1. Spans for /healthz are dropped while real requests are
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- The filter processor
-- otelcol validate
-- OTEL_SERVICE_NAME
-summary: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced; The
-  Collector configuration validates and the pod stays Running; payment telemetry arrives as service.name=payment.'
+- parentbased samplers
+- filter processor conditions
+- limit_mib and spike_limit_mib
+summary: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
+  reach Tempo; The Collector accepts data again while keeping a memory limiter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: health checks flood the traces, a duration without a unit crashes the Collector and payment
-    reports no service name'
-  description: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
-    The Collector configuration validates and the pod stays Running; payment telemetry arrives as service.name=payment.'
-  background: '1. Most traces in Tempo are /healthz probes.
+  title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the memory limiter refuses
+    everything'
+  description: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed
+    requests reach Tempo; The Collector accepts data again while keeping a memory limiter.'
+  background: '1. Traces often stop before `payment`.
 
-    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+    2. Users report failed checkouts, but Tempo never shows an error span.
 
-    3. Tempo lists a service called unknown_service:java and none called payment.'
+    3. The Collector is up but logs that data is refused due to high memory usage.'
   validation:
     type: custom_script
     script: check.sh

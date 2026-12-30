@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: almost every trace is sampled away, payment samples on its own and payment logs are switched
-  off'
+title: 'OpenTelemetry: the logs pipeline only writes to the console, customer e-mail addresses are stored in logs
+  and a duration without a unit crashes the Collector'
 slug: academy-opentelemetry-103-operate-logs-11
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Only about one request in ten has a trace.
+  1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  2. Traces often stop before `payment`.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans
-  whenever its caller does; payment log records reach Loki.
+  OBJECTIVE: Resolve every reported problem: The logs pipeline delivers to Loki; user.email is removed from every
+  log record before export; The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Find where traces are being dropped
-- Use consistent sampling decisions
-- Enable the logs signal
-initial_state: '1. Only about one request in ten has a trace.
+- Wire a pipeline to its backend
+- Apply redaction to every signal that carries the data
+- Validate a configuration before applying it
+initial_state: '1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  2. Traces often stop before `payment`.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. Loki has no lines from `payment`, so declined cards cannot be investigated.'
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) OTEL_TRACES_SAMPLER
-    in services.yaml (3) the payment environment
+  content: Treat the 3 reports separately and inspect before changing anything. (1) service.pipelines.logs in collector.yaml
+    (2) `backend logs` (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) payment uses traceidratio 0.2 and
-    ignores the caller''s decision. (3) OTEL_LOGS_EXPORTER is set to none.'
+  content: 'What is wrong underneath: (1) The logs pipeline exports only to `debug`. (2) Nothing removes the attribute
+    from logs. (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) Use a parent
-    based sampler, or remove the override. (3) Check the OTEL_LOGS_EXPORTER setting of payment.'
+  content: 'How to approach each repair: (1) The otlphttp/loki exporter is defined but no pipeline uses it. (2)
+    Add an attributes processor deleting user.email to the logs pipeline. (3) Run otelcol validate --config collector.yaml:
+    durations need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) payment records
-    spans whenever its caller does. (3) payment log records reach Loki.'
+  content: 'What has to be true when you finish: (1) The logs pipeline delivers to Loki. (2) user.email is removed
+    from every log record before export. (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  summary: 'In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
@@ -94,20 +95,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+solution_explanation: '1. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
-
-
-  2. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
-  decision.
-
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
 
-  3. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+  2. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
 
 
   Then:
@@ -116,25 +116,25 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Head sampling in the Collector
-- parentbased samplers
-- Per-signal exporters
-summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans whenever
-  its caller does; payment log records reach Loki.'
+- Defined components do nothing until a pipeline uses them
+- Processors are per pipeline
+- otelcol validate
+summary: 'Resolve every reported problem: The logs pipeline delivers to Loki; user.email is removed from every log
+  record before export; The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: almost every trace is sampled away, payment samples on its own and payment logs are switched
-    off'
-  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans
-    whenever its caller does; payment log records reach Loki.'
-  background: '1. Only about one request in ten has a trace.
+  title: 'OpenTelemetry: the logs pipeline only writes to the console, customer e-mail addresses are stored in logs
+    and a duration without a unit crashes the Collector'
+  description: 'Resolve every reported problem: The logs pipeline delivers to Loki; user.email is removed from every
+    log record before export; The Collector configuration validates and the pod stays Running.'
+  background: '1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-    2. Traces often stop before `payment`.
+    2. Log records in Loki contain customer e-mail addresses.
 
-    3. Loki has no lines from `payment`, so declined cards cannot be investigated.'
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:
     type: custom_script
     script: check.sh

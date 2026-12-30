@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and a pipeline names a processor
-  that is not defined'
+title: 'OpenTelemetry: payment reports no service name, frontend speaks gRPC to the HTTP port and the Tempo exporter
+  insists on TLS'
 slug: academy-opentelemetry-118-observability-instrumentation-12
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Traces often stop before `payment`.
+  1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. Only about one request in ten has a trace.
+  2. `frontend` exports fail with a protocol error.
 
-  3. The Collector will not start since someone edited the traces pipeline.
+  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
 
 
-  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
-  are traced in Tempo; Every component used by a pipeline is defined and the Collector runs.
+  OBJECTIVE: Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from frontend
+  reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Use consistent sampling decisions
-- Find where traces are being dropped
-- Fix a component reference
-initial_state: '1. Traces often stop before `payment`.
+- Name every service
+- Match protocol and port
+- Match exporter TLS settings to the backend
+initial_state: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. Only about one request in ten has a trace.
+  2. `frontend` exports fail with a protocol error.
 
-  3. The Collector will not start since someone edited the traces pipeline.'
+  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
-    (2) the traces pipeline (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) services.yaml, the payment environment
+    (2) the frontend environment in services.yaml (3) the Collector log and the backend list in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
-    probabilistic_sampler keeps 10%. (3) The traces pipeline references attributes/cleanup, which does not exist.'
+  content: 'What is wrong underneath: (1) OTEL_SERVICE_NAME is missing. (2) OTLP/gRPC is sent to the HTTP port 4318.
+    (3) The exporter attempts TLS against a plaintext backend.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) A leftover
-    probabilistic_sampler limits traces to 10%. (3) Remove the reference to the missing processor, or define it.'
+  content: 'How to approach each repair: (1) Set OTEL_SERVICE_NAME for payment. (2) Protocol and port must agree:
+    gRPC uses 4317, http/protobuf uses 4318. (3) environment.txt says Tempo is plaintext: set tls.insecure to true.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) At least
-    95% of requests are traced in Tempo. (3) Every component used by a pipeline is defined and the Collector runs.'
+  content: 'What has to be true when you finish: (1) payment telemetry arrives as service.name=payment. (2) Telemetry
+    from frontend reaches the Collector. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+  summary: 'In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
     kubectl apply -f collector.yaml
 
@@ -94,21 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
-  ignores the caller''s decision.
+solution_explanation: '1. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
-
-
-  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
-
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
 
 
-  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
-  attributes/cleanup, which does not exist.
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+
+
+  3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
+  plaintext backend.
+
+  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. payment records spans whenever its caller does. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- parentbased samplers
-- Head sampling in the Collector
-- Pipelines refer to defined component ids
-summary: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
-  are traced in Tempo; Every component used by a pipeline is defined and the Collector runs.'
+- OTEL_SERVICE_NAME
+- OTLP transports
+- tls.insecure
+summary: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from frontend
+  reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and a pipeline names a processor
-    that is not defined'
-  description: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of
-    requests are traced in Tempo; Every component used by a pipeline is defined and the Collector runs.'
-  background: '1. Traces often stop before `payment`.
+  title: 'OpenTelemetry: payment reports no service name, frontend speaks gRPC to the HTTP port and the Tempo exporter
+    insists on TLS'
+  description: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from
+    frontend reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).'
+  background: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-    2. Only about one request in ten has a trace.
+    2. `frontend` exports fail with a protocol error.
 
-    3. The Collector will not start since someone edited the traces pipeline.'
+    3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
   validation:
     type: custom_script
     script: check.sh
