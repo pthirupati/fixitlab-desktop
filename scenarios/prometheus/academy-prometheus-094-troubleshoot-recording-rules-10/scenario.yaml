@@ -1,5 +1,5 @@
-title: 'Prometheus: disk threshold in the wrong unit, alert summary without a host and slow SNMP exporter timing
-  out'
+title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and disk threshold in
+  the wrong unit'
 slug: academy-prometheus-094-troubleshoot-recording-rules-10
 technology: prometheus
 category: Fix
@@ -21,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. disk-1 has 3 percent free and no disk alert fired.
+  1. The per-instance request panel shows a single nameless line for billing.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The snmp target fails with ''context deadline exceeded''.
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  OBJECTIVE: Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half
-  empty disk; The BrokerBusy summary names the broken instance; snmp-1 is scraped within its timeout.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  LedgerSLOBurn fires from the recorded error ratio; DiskAlmostFull fires below 10 percent free and stays quiet
+  on a half empty disk.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +40,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
+- Aggregate without losing labels
+- Chain an alert onto a recording rule
 - Choose thresholds in the right unit
-- Write useful alert annotations
-- Size a scrape timeout
-initial_state: '1. disk-1 has 3 percent free and no disk alert fired.
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The snmp target fails with ''context deadline exceeded''.'
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the threshold of DiskAlmostFull
-    (2) the annotations of BrokerBusy (3) scrape_timeout of job snmp
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) recording.yml next to the LedgerSLOBurn expression (3) the threshold of DiskAlmostFull
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the threshold is a hundred times too small. (2) the template refers to
-    a label that does not exist. (3) the exporter needs 8s and the job allows 5s.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the alert queries a
+    series name that is never recorded. (3) the threshold is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The expression is a ratio between 0 and 1. (2) Template with a label
-    the series really has. (3) It needs about 8 seconds; the timeout may not exceed the scrape interval.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the name the
+    alert queries with the name the recording rule writes. (3) The expression is a ratio between 0 and 1.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) DiskAlmostFull fires below 10 percent free and stays quiet
-    on a half empty disk. (2) The BrokerBusy summary names the broken instance. (3) snmp-1 is scraped within its
-    timeout.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) LedgerSLOBurn fires from the recorded error ratio. (3) DiskAlmostFull fires below 10 percent free and stays
+    quiet on a half empty disk.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
-summary: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
-  disk; The BrokerBusy summary names the broken instance; snmp-1 is scraped within its timeout.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; LedgerSLOBurn
+  fires from the recorded error ratio; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
+  disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +88,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
+- by ()
+- recorded series names
 - ratios versus percentages
-- templating $labels
-- scrape_timeout
 environment:
   nodes:
   - role: primary
@@ -106,43 +108,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compare the DiskAlmostFull ratio with 0.10, then reload.
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
   - Compare the DiskAlmostFull ratio with 0.10, then reload.
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause:
-  the threshold is a hundred times too small.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  Compare the DiskAlmostFull ratio with 0.10, then reload.
-
-
-  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
-
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  3. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Set `scrape_timeout: 10s` on job snmp, then reload.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
+
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: disk threshold in the wrong unit, alert summary without a host and slow SNMP exporter timing
-    out'
-  description: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a
-    half empty disk; The BrokerBusy summary names the broken instance; snmp-1 is scraped within its timeout.'
-  background: '1. disk-1 has 3 percent free and no disk alert fired.
+  title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and disk threshold
+    in the wrong unit'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    LedgerSLOBurn fires from the recorded error ratio; DiskAlmostFull fires below 10 percent free and stays quiet
+    on a half empty disk.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    3. The snmp target fails with ''context deadline exceeded''.'
+    3. disk-1 has 3 percent free and no disk alert fired.'
   validation:
     type: custom_script
     script: check.sh

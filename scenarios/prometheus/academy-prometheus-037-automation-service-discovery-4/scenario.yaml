@@ -1,5 +1,5 @@
-title: 'Prometheus: per-user series flooding storage, gateway alert without severity and error ratio that is always
-  one'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and memory alert on a missing
+  metric'
 slug: academy-prometheus-037-automation-service-discovery-4
 technology: prometheus
 category: Optimize
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Series count jumped: the search service exports one series per user id.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. CheckoutErrors fires all the time, even when almost every request succeeds.
+  3. mem-1 is out of memory and HighMemory never fired.
 
 
-  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-  metrics stay; GatewaySaturated is labelled severity=critical; CheckoutErrors fires above 5 percent errors and
-  is quiet on a healthy service.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,44 +39,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Control label cardinality
-- Label alerts for routing
-- Compute an error ratio
-initial_state: '1. Series count jumped: the search service exports one series per user id.
+- Add a scrape job
+- Debug dropped targets
+- Validate metric names in rules
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. CheckoutErrors fires all the time, even when almost every request succeeds.'
+  3. mem-1 is out of memory and HighMemory never fired.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
-    (2) the labels of GatewaySaturated (3) run both halves of the CheckoutErrors expression
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the HighMemory expression in alerts.yml'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the rule has no severity
-    label, so no route matches it. (3) without sum() each 5xx series is only divided by itself.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the expression uses a metric name no exporter exposes.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Routing
-    decides by labels; give the rule a severity label. (3) Aggregate numerator and denominator before dividing.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Query the metric name on its own
+    and see what exists.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
-    other metrics stay. (2) GatewaySaturated is labelled severity=critical. (3) CheckoutErrors fires above 5 percent
-    errors and is quiet on a healthy service.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) HighMemory fires for mem-1 and only when memory is
+    low.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
-summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
-  stay; GatewaySaturated is labelled severity=critical; CheckoutErrors fires above 5 percent errors and is quiet
-  on a healthy service.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +88,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- dropping series at ingestion
-- alert labels
-- vector matching and aggregation
+- static_configs and target labels
+- relabel_configs keep
+- an empty vector never alerts
 environment:
   nodes:
   - role: primary
@@ -108,46 +108,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
   files_changed: []
   commands_run:
-  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
-  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
-  http_requests_by_user_total has a user_id label.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-
-
-  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
-  it.
-
-  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
-  series is only divided by itself.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
+
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: per-user series flooding storage, gateway alert without severity and error ratio that is always
-    one'
-  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-    metrics stay; GatewaySaturated is labelled severity=critical; CheckoutErrors fires above 5 percent errors and
-    is quiet on a healthy service.'
-  background: '1. Series count jumped: the search service exports one series per user id.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and memory alert on a missing
+    metric'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; HighMemory fires for mem-1 and only when memory is low.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. CheckoutErrors fires all the time, even when almost every request succeeds.'
+    3. mem-1 is out of memory and HighMemory never fired.'
   validation:
     type: custom_script
     script: check.sh

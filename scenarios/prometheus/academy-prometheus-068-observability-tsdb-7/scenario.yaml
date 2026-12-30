@@ -1,5 +1,4 @@
-title: 'Prometheus: disk threshold in the wrong unit, payments route never matching and database-down alert watching
-  no job'
+title: 'Prometheus: kubelet rejected by sample_limit, per-user series flooding storage and etcd certificate name'
 slug: academy-prometheus-068-observability-tsdb-7
 technology: prometheus
 category: Optimize
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. disk-1 has 3 percent free and no disk alert fired.
+  1. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  2. The payments team never receives its warnings.
+  2. Series count jumped: the search service exports one series per user id.
 
-  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  OBJECTIVE: Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half
-  empty disk; team=payments alerts are delivered to payments-pager; DatabaseDown would fire if pg-1 stopped answering.
+  OBJECTIVE: Resolve every reported problem: kubelet is scraped and still has a sample limit; The per-user series
+  of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Choose thresholds in the right unit
-- Test routing with real labels
-- Test that an alert can actually fire
-initial_state: '1. disk-1 has 3 percent free and no disk alert fired.
+- Keep a sample limit that fits the target
+- Control label cardinality
+- Verify a certificate under its real name
+initial_state: '1. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  2. The payments team never receives its warnings.
+  2. Series count jumped: the search service exports one series per user id.
 
-  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the threshold of DiskAlmostFull
-    (2) the matchers of the payments route (3) the matcher in DatabaseDown
+  content: Treat the 3 reports separately and inspect before changing anything. (1) sample_limit of job kubelet
+    (2) count by (__name__) ({job="search"}) (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the threshold is a hundred times too small. (2) the matcher value is misspelled.
-    (3) the rule selects a job name that does not exist.'
+  content: 'What is wrong underneath: (1) the limit is far below what the exporter returns. (2) http_requests_by_user_total
+    has a user_id label. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The expression is a ratio between 0 and 1. (2) Use the routing test
-    with team=payments. (3) Compare the job matcher of the rule with the job name on the Targets page.'
+  content: 'How to approach each repair: (1) Raise the limit to fit the exporter (under 1000); do not remove it.
+    (2) Drop http_requests_by_user_total with metric_relabel_configs. (3) The certificate is issued to etcd.internal:
+    tell Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) DiskAlmostFull fires below 10 percent free and stays quiet
-    on a half empty disk. (2) team=payments alerts are delivered to payments-pager. (3) DatabaseDown would fire
-    if pg-1 stopped answering.'
+  content: 'What has to be true when you finish: (1) kubelet is scraped and still has a sample limit. (2) The per-user
+    series of search are dropped at scrape time, the other metrics stay. (3) etcd-1 is scraped with its certificate
+    name verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Correct the matcher to team="payments" and reload Alertmanager.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Match job="payments-db" in DatabaseDown, then reload.'
-summary: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
-  disk; team=payments alerts are delivered to payments-pager; DatabaseDown would fire if pg-1 stopped answering.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; The per-user series of
+  search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- ratios versus percentages
-- matchers
-- label matchers
+- sample_limit
+- dropping series at ingestion
+- server_name
 environment:
   nodes:
   - role: primary
@@ -106,44 +106,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compare the DiskAlmostFull ratio with 0.10, then reload.
+  summary: 'Set `sample_limit: 500` on job kubelet, then reload.
 
-    Correct the matcher to team="payments" and reload Alertmanager.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Match job="payments-db" in DatabaseDown, then reload.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - Compare the DiskAlmostFull ratio with 0.10, then reload.
-  - Correct the matcher to team="payments" and reload Alertmanager.
-  - Match job="payments-db" in DatabaseDown, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause:
-  the threshold is a hundred times too small.
+solution_explanation: '1. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the
+  exporter returns.
 
-  Compare the DiskAlmostFull ratio with 0.10, then reload.
-
-
-  2. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
-
-  Correct the matcher to team="payments" and reload Alertmanager.
+  Set `sample_limit: 500` on job kubelet, then reload.
 
 
-  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+  2. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
 
-  Match job="payments-db" in DatabaseDown, then reload.'
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: disk threshold in the wrong unit, payments route never matching and database-down alert watching
-    no job'
-  description: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a
-    half empty disk; team=payments alerts are delivered to payments-pager; DatabaseDown would fire if pg-1 stopped
-    answering.'
-  background: '1. disk-1 has 3 percent free and no disk alert fired.
+  title: 'Prometheus: kubelet rejected by sample_limit, per-user series flooding storage and etcd certificate name'
+  description: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; The per-user series
+    of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name verified.'
+  background: '1. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    2. The payments team never receives its warnings.
+    2. Series count jumped: the search service exports one series per user id.
 
-    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
+    3. The etcd target reports that its certificate is valid for a different name.'
   validation:
     type: custom_script
     script: check.sh

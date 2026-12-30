@@ -1,5 +1,5 @@
-title: 'Prometheus: redis exporter on the wrong port, memory alert on a missing metric and load balancer metrics
-  path'
+title: 'Prometheus: recording rule losing the instance, latency percentile without buckets and per-user series flooding
+  storage'
 slug: academy-prometheus-044-troubleshoot-recording-rules-5
 technology: prometheus
 category: Fix
@@ -21,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The redis job has been DOWN since it was added.
+  1. The per-instance request panel shows a single nameless line for billing.
 
-  2. mem-1 is out of memory and HighMemory never fired.
+  2. The recorded p95 latency of catalog returns nothing.
 
-  3. The haproxy target answers 404 to every scrape.
+  3. Series count jumped: the search service exports one series per user id.
 
 
-  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and only
-  when memory is low; lb-1 is scraped successfully.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  job:request_seconds:p95 returns a real percentile; The per-user series of search are dropped at scrape time, the
+  other metrics stay.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +40,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Read a scrape error and correct the target
-- Validate metric names in rules
-- Fix a metrics_path
-initial_state: '1. The redis job has been DOWN since it was added.
+- Aggregate without losing labels
+- Query percentiles from histograms
+- Control label cardinality
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. mem-1 is out of memory and HighMemory never fired.
+  2. The recorded p95 latency of catalog returns nothing.
 
-  3. The haproxy target answers 404 to every scrape.'
+  3. Series count jumped: the search service exports one series per user id.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
-    (2) the HighMemory expression in alerts.yml (3) the scrape URL of job haproxy
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) the job:request_seconds:p95 rule (3) count by (__name__) ({job="search"})
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) the expression uses
-    a metric name no exporter exposes. (3) metrics_path is misspelled.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the aggregation drops
+    le. (3) http_requests_by_user_total has a user_id label.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) Query the metric
-    name on its own and see what exists. (3) The load balancer serves the default /metrics path.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) histogram_quantile
+    needs the le label. (3) Drop http_requests_by_user_total with metric_relabel_configs.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) HighMemory fires for mem-1
-    and only when memory is low. (3) lb-1 is scraped successfully.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) job:request_seconds:p95 returns a real percentile. (3) The per-user series of search are dropped at scrape
+    time, the other metrics stay.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
-summary: 'Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and only when
-  memory is low; lb-1 is scraped successfully.'
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; job:request_seconds:p95
+  returns a real percentile; The per-user series of search are dropped at scrape time, the other metrics stay.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- connection refused versus name lookup failures
-- an empty vector never alerts
-- metrics_path
+- by ()
+- histogram_quantile and le
+- dropping series at ingestion
 environment:
   nodes:
   - role: primary
@@ -105,43 +107,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
   files_changed: []
   commands_run:
-  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
-  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
-
-
-  2. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
-  exposes.
-
-  Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  3. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+
+  3. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
+
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: redis exporter on the wrong port, memory alert on a missing metric and load balancer metrics
-    path'
-  description: 'Resolve every reported problem: redis-1 is scraped successfully; HighMemory fires for mem-1 and
-    only when memory is low; lb-1 is scraped successfully.'
-  background: '1. The redis job has been DOWN since it was added.
+  title: 'Prometheus: recording rule losing the instance, latency percentile without buckets and per-user series
+    flooding storage'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    job:request_seconds:p95 returns a real percentile; The per-user series of search are dropped at scrape time,
+    the other metrics stay.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-    2. mem-1 is out of memory and HighMemory never fired.
+    2. The recorded p95 latency of catalog returns nothing.
 
-    3. The haproxy target answers 404 to every scrape.'
+    3. Series count jumped: the search service exports one series per user id.'
   validation:
     type: custom_script
     script: check.sh

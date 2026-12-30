@@ -1,4 +1,4 @@
-title: 'Prometheus: payments route never matching, request metrics thrown away and per-user series flooding storage'
+title: 'Prometheus: alert on a raw counter, error ratio that is always one and payments route never matching'
 slug: academy-prometheus-092-build-promql-10
 technology: prometheus
 category: Build
@@ -20,16 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The payments team never receives its warnings.
+  1. LoginFailures has been firing for weeks although logins work.
 
-  2. nginx is up but it has no request metrics at all.
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Series count jumped: the search service exports one series per user id.
+  3. The payments team never receives its warnings.
 
 
-  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-  counters are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time,
-  the other metrics stay.
+  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; team=payments alerts are delivered
+  to payments-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
+- Alert on rates
+- Compute an error ratio
 - Test routing with real labels
-- Drop only the unwanted series
-- Control label cardinality
-initial_state: '1. The payments team never receives its warnings.
+initial_state: '1. LoginFailures has been firing for weeks although logins work.
 
-  2. nginx is up but it has no request metrics at all.
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Series count jumped: the search service exports one series per user id.'
+  3. The payments team never receives its warnings.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
-    route (2) metric_relabel_configs of job nginx (3) count by (__name__) ({job="search"})
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
+    (2) run both halves of the CheckoutErrors expression (3) the matchers of the payments route
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the drop regex also matches http_requests_total.
-    (3) http_requests_by_user_total has a user_id label.'
+  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) without
+    sum() each 5xx series is only divided by itself. (3) the matcher value is misspelled.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Only the go_ runtime metrics
-    were meant to be dropped. (3) Drop http_requests_by_user_total with metric_relabel_configs.'
+  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
+    second. (2) Aggregate numerator and denominator before dividing. (3) Use the routing test with team=payments.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) nginx
-    request counters are stored while its go_ series stay dropped. (3) The per-user series of search are dropped
-    at scrape time, the other metrics stay.'
+  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
+    total. (2) CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. (3) team=payments
+    alerts are delivered to payments-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Correct the matcher to team="payments" and reload Alertmanager.
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
-summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request counters
-  are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time, the other
-  metrics stay.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
+summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; team=payments alerts are delivered
+  to payments-pager.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -87,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
+- rate() on counters
+- vector matching and aggregation
 - matchers
-- metric_relabel_configs
-- dropping series at ingestion
 environment:
   nodes:
   - role: primary
@@ -107,43 +107,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
   files_changed: []
   commands_run:
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
   - Correct the matcher to team="payments" and reload Alertmanager.
-  - Make the drop regex of job nginx `go_.*`, then reload.
-  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
+  the ever-growing counter with a fixed number.
 
-  Correct the matcher to team="payments" and reload Alertmanager.
-
-
-  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
-
-  Make the drop regex of job nginx `go_.*`, then reload.
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
-  3. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
-  has a user_id label.
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.'
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+
+  3. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+
+  Correct the matcher to team="payments" and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: payments route never matching, request metrics thrown away and per-user series flooding storage'
-  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-    counters are stored while its go_ series stay dropped; The per-user series of search are dropped at scrape time,
-    the other metrics stay.'
-  background: '1. The payments team never receives its warnings.
+  title: 'Prometheus: alert on a raw counter, error ratio that is always one and payments route never matching'
+  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
+    total; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; team=payments alerts are
+    delivered to payments-pager.'
+  background: '1. LoginFailures has been firing for weeks although logins work.
 
-    2. nginx is up but it has no request metrics at all.
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-    3. Series count jumped: the search service exports one series per user id.'
+    3. The payments team never receives its warnings.'
   validation:
     type: custom_script
     script: check.sh

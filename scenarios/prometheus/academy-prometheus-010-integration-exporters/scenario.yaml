@@ -1,5 +1,4 @@
-title: 'Prometheus: kubelet rejected by sample_limit, latency percentile without buckets and slow SNMP exporter
-  timing out'
+title: 'Prometheus: slow SNMP exporter timing out, load balancer metrics path and one critical silencing all warnings'
 slug: academy-prometheus-010-integration-exporters
 technology: prometheus
 category: Project
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The kubelet target is DOWN with ''sample limit exceeded''.
+  1. The snmp target fails with ''context deadline exceeded''.
 
-  2. The recorded p95 latency of catalog returns nothing.
+  2. The haproxy target answers 404 to every scrape.
 
-  3. The snmp target fails with ''context deadline exceeded''.
+  3. While any critical alert fires, every warning in the company goes quiet.
 
 
-  OBJECTIVE: Resolve every reported problem: kubelet is scraped and still has a sample limit; job:request_seconds:p95
-  returns a real percentile; snmp-1 is scraped within its timeout.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; lb-1 is scraped successfully;
+  Inhibition only applies between alerts of the same instance.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +38,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Keep a sample limit that fits the target
-- Query percentiles from histograms
 - Size a scrape timeout
-initial_state: '1. The kubelet target is DOWN with ''sample limit exceeded''.
+- Fix a metrics_path
+- Scope an inhibit rule
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
 
-  2. The recorded p95 latency of catalog returns nothing.
+  2. The haproxy target answers 404 to every scrape.
 
-  3. The snmp target fails with ''context deadline exceeded''.'
+  3. While any critical alert fires, every warning in the company goes quiet.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) sample_limit of job kubelet
-    (2) the job:request_seconds:p95 rule (3) scrape_timeout of job snmp
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    the scrape URL of job haproxy (3) inhibit_rules in alertmanager.yml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the limit is far below what the exporter returns. (2) the aggregation
-    drops le. (3) the exporter needs 8s and the job allows 5s.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) metrics_path is misspelled.
+    (3) the inhibit rule has no equal: list.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Raise the limit to fit the exporter (under 1000); do not remove it.
-    (2) histogram_quantile needs the le label. (3) It needs about 8 seconds; the timeout may not exceed the scrape
-    interval.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) The load balancer serves the default /metrics path. (3) An inhibit rule needs an equal: list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) kubelet is scraped and still has a sample limit. (2) job:request_seconds:p95
-    returns a real percentile. (3) snmp-1 is scraped within its timeout.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) lb-1 is scraped successfully.
+    (3) Inhibition only applies between alerts of the same instance.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
 cross_technology: true
-summary: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; job:request_seconds:p95
-  returns a real percentile; snmp-1 is scraped within its timeout.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; lb-1 is scraped successfully; Inhibition
+  only applies between alerts of the same instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- sample_limit
-- histogram_quantile and le
 - scrape_timeout
+- metrics_path
+- inhibit_rules equal
 environment:
   nodes:
   - role: primary
@@ -107,43 +105,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set `sample_limit: 500` on job kubelet, then reload.
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
+    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the
-  exporter returns.
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  Set `sample_limit: 500` on job kubelet, then reload.
-
-
-  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
-
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  3. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  Set `scrape_timeout: 10s` on job snmp, then reload.'
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+
+  3. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
+
+  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: kubelet rejected by sample_limit, latency percentile without buckets and slow SNMP exporter
-    timing out'
-  description: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; job:request_seconds:p95
-    returns a real percentile; snmp-1 is scraped within its timeout.'
-  background: '1. The kubelet target is DOWN with ''sample limit exceeded''.
+  title: 'Prometheus: slow SNMP exporter timing out, load balancer metrics path and one critical silencing all warnings'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; lb-1 is scraped successfully;
+    Inhibition only applies between alerts of the same instance.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
 
-    2. The recorded p95 latency of catalog returns nothing.
+    2. The haproxy target answers 404 to every scrape.
 
-    3. The snmp target fails with ''context deadline exceeded''.'
+    3. While any critical alert fires, every warning in the company goes quiet.'
   validation:
     type: custom_script
     script: check.sh

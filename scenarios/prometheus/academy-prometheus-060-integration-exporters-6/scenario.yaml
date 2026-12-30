@@ -1,4 +1,4 @@
-title: 'Prometheus: vault scraped in plain HTTP, etcd certificate name and alert reading a misnamed recording'
+title: 'Prometheus: load balancer metrics path, slow SNMP exporter timing out and etcd certificate name'
 slug: academy-prometheus-060-integration-exporters-6
 technology: prometheus
 category: Project
@@ -20,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The vault target returns HTTP 400 on every scrape.
+  1. The haproxy target answers 404 to every scrape.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The snmp target fails with ''context deadline exceeded''.
 
-  3. The ledger error budget burned down and LedgerSLOBurn never fired.
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its
-  certificate name verified; LedgerSLOBurn fires from the recorded error ratio.
+  OBJECTIVE: Resolve every reported problem: lb-1 is scraped successfully; snmp-1 is scraped within its timeout;
+  etcd-1 is scraped with its certificate name verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,45 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Scrape a TLS-only exporter
+- Fix a metrics_path
+- Size a scrape timeout
 - Verify a certificate under its real name
-- Chain an alert onto a recording rule
-initial_state: '1. The vault target returns HTTP 400 on every scrape.
+initial_state: '1. The haproxy target answers 404 to every scrape.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The snmp target fails with ''context deadline exceeded''.
 
-  3. The ledger error budget burned down and LedgerSLOBurn never fired.'
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
-    the error text of job etcd (3) recording.yml next to the LedgerSLOBurn expression
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scrape URL of job haproxy
+    (2) scrape_timeout of job snmp (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) the certificate
-    is for etcd.internal but the target is addressed as etcd-1. (3) the alert queries a series name that is never
-    recorded.'
+  content: 'What is wrong underneath: (1) metrics_path is misspelled. (2) the exporter needs 8s and the job allows
+    5s. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
-    The certificate is issued to etcd.internal: tell Prometheus to verify that name. (3) Compare the name the alert
-    queries with the name the recording rule writes.'
+  content: 'How to approach each repair: (1) The load balancer serves the default /metrics path. (2) It needs about
+    8 seconds; the timeout may not exceed the scrape interval. (3) The certificate is issued to etcd.internal: tell
+    Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) etcd-1 is scraped
-    with its certificate name verified. (3) LedgerSLOBurn fires from the recorded error ratio.'
+  content: 'What has to be true when you finish: (1) lb-1 is scraped successfully. (2) snmp-1 is scraped within
+    its timeout. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 cross_technology: true
-summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its certificate
-  name verified; LedgerSLOBurn fires from the recorded error ratio.'
+summary: 'Resolve every reported problem: lb-1 is scraped successfully; snmp-1 is scraped within its timeout; etcd-1
+  is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- scheme and tls_config
+- metrics_path
+- scrape_timeout
 - server_name
-- recorded series names
 environment:
   nodes:
   - role: primary
@@ -107,44 +106,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
-    reload.
+  summary: 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
   - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
-  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
-  plain HTTP.
+solution_explanation: '1. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
 
-  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  2. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+
+  Set `scrape_timeout: 10s` on job snmp, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
   is addressed as etcd-1.
 
-  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
-
-
-  3. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
-
-  Make LedgerSLOBurn query job:http_errors:ratio, then reload.'
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: vault scraped in plain HTTP, etcd certificate name and alert reading a misnamed recording'
-  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; etcd-1 is scraped with its
-    certificate name verified; LedgerSLOBurn fires from the recorded error ratio.'
-  background: '1. The vault target returns HTTP 400 on every scrape.
+  title: 'Prometheus: load balancer metrics path, slow SNMP exporter timing out and etcd certificate name'
+  description: 'Resolve every reported problem: lb-1 is scraped successfully; snmp-1 is scraped within its timeout;
+    etcd-1 is scraped with its certificate name verified.'
+  background: '1. The haproxy target answers 404 to every scrape.
 
-    2. The etcd target reports that its certificate is valid for a different name.
+    2. The snmp target fails with ''context deadline exceeded''.
 
-    3. The ledger error budget burned down and LedgerSLOBurn never fired.'
+    3. The etcd target reports that its certificate is valid for a different name.'
   validation:
     type: custom_script
     script: check.sh

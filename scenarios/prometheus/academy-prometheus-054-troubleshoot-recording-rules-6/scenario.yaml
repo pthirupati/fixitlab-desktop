@@ -1,5 +1,5 @@
-title: 'Prometheus: network alerts merged into one page, registry certificate distrusted and cart targets missing
-  env'
+title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and unacknowledged pages
+  repeating weekly'
 slug: academy-prometheus-054-troubleshoot-recording-rules-6
 technology: prometheus
 category: Fix
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Unrelated network problems on different devices arrive as one unreadable notification.
+  1. The per-instance request panel shows a single nameless line for billing.
 
-  2. The registry target fails with an unknown-authority certificate error.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The cart service is missing from every dashboard filtered on env="prod".
+  3. An ops alert paged once and was not sent again for a week while it kept firing.
 
 
-  OBJECTIVE: Resolve every reported problem: The net route groups notifications by alertname and instance; registry-1
-  is scraped with its certificate verified; The cart series carry env=prod.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  LedgerSLOBurn fires from the recorded error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Group notifications sensibly
-- Trust the correct certificate authority
-- Attach target labels
-initial_state: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+- Aggregate without losing labels
+- Chain an alert onto a recording rule
+- Tune notification repetition
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. The registry target fails with an unknown-authority certificate error.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The cart service is missing from every dashboard filtered on env="prod".'
+  3. An ops alert paged once and was not sent again for a week while it kept firing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) group_by of the team="net" route
-    (2) the tls_config of job registry (3) the labels of job cart
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) recording.yml next to the LedgerSLOBurn expression (3) the team="ops" route
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) everything with the same env is grouped together. (2) the job trusts a
-    decommissioned CA. (3) the target group has no env label.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the alert queries a
+    series name that is never recorded. (3) repeat_interval is a week.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) group_by decides which alerts share a notification. (2) Point ca_file
-    at the platform CA, do not switch verification off. (3) Add labels under the static_configs entry, as the other
-    jobs do.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the name the
+    alert queries with the name the recording rule writes. (3) Look at repeat_interval on the ops route.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The net route groups notifications by alertname and instance.
-    (2) registry-1 is scraped with its certificate verified. (3) The cart series carry env=prod.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) LedgerSLOBurn fires from the recorded error ratio. (3) The ops route repeats unresolved alerts every 1 to
+    12 hours.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
-summary: 'Resolve every reported problem: The net route groups notifications by alertname and instance; registry-1
-  is scraped with its certificate verified; The cart series carry env=prod.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; LedgerSLOBurn
+  fires from the recorded error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- group_by
-- ca_file
-- static labels
+- by ()
+- recorded series names
+- repeat_interval
 environment:
   nodes:
   - role: primary
@@ -106,43 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
-  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The net route groups notifications by alertname and instance. Cause: everything with the
-  same env is grouped together.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
-
-
-  2. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
-
-  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  3. The cart series carry env=prod. Cause: the target group has no env label.
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: network alerts merged into one page, registry certificate distrusted and cart targets missing
-    env'
-  description: 'Resolve every reported problem: The net route groups notifications by alertname and instance; registry-1
-    is scraped with its certificate verified; The cart series carry env=prod.'
-  background: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+  title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and unacknowledged
+    pages repeating weekly'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    LedgerSLOBurn fires from the recorded error ratio; The ops route repeats unresolved alerts every 1 to 12 hours.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-    2. The registry target fails with an unknown-authority certificate error.
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    3. The cart service is missing from every dashboard filtered on env="prod".'
+    3. An ops alert paged once and was not sent again for a week while it kept firing.'
   validation:
     type: custom_script
     script: check.sh

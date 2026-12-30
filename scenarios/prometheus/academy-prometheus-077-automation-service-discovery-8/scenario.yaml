@@ -1,5 +1,5 @@
-title: 'Prometheus: registry certificate distrusted, latency percentile without buckets and unacknowledged pages
-  repeating weekly'
+title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and security webhook pointing
+  nowhere'
 slug: academy-prometheus-077-automation-service-discovery-8
 technology: prometheus
 category: Optimize
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The registry target fails with an unknown-authority certificate error.
+  1. The jmx job shows zero targets although one is configured.
 
-  2. The recorded p95 latency of catalog returns nothing.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. An ops alert paged once and was not sent again for a week while it kept firing.
+  3. Security alerts are routed but the webhook never arrives.
 
 
-  OBJECTIVE: Resolve every reported problem: registry-1 is scraped with its certificate verified; job:request_seconds:p95
-  returns a real percentile; The ops route repeats unresolved alerts every 1 to 12 hours.
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; sec-webhook posts to the pager bridge.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +39,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Trust the correct certificate authority
-- Query percentiles from histograms
-- Tune notification repetition
-initial_state: '1. The registry target fails with an unknown-authority certificate error.
+- Debug dropped targets
+- Add a scrape job
+- Fix a webhook receiver
+initial_state: '1. The jmx job shows zero targets although one is configured.
 
-  2. The recorded p95 latency of catalog returns nothing.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. An ops alert paged once and was not sent again for a week while it kept firing.'
+  3. Security alerts are routed but the webhook never arrives.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the tls_config of job registry
-    (2) the job:request_seconds:p95 rule (3) the team="ops" route
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the list of scrape jobs (3) the sec-webhook receiver'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the job trusts a decommissioned CA. (2) the aggregation drops le. (3)
-    repeat_interval is a week.'
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) nobody added
+    a job for them. (3) the webhook URL has the wrong port.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Point ca_file at the platform CA, do not switch verification off. (2)
-    histogram_quantile needs the le label. (3) Look at repeat_interval on the ops route.'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) Add a scrape_configs entry with static_configs and labels. (3) The pager bridge listens at http://pager-bridge:9094/alert.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) registry-1 is scraped with its certificate verified. (2) job:request_seconds:p95
-    returns a real percentile. (3) The ops route repeats unresolved alerts every 1 to 12 hours.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) Both MySQL exporters
+    are scraped by a job named mysql with env=prod. (3) sec-webhook posts to the pager bridge.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; job:request_seconds:p95
-  returns a real percentile; The ops route repeats unresolved alerts every 1 to 12 hours.'
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; sec-webhook posts to the pager bridge.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- ca_file
-- histogram_quantile and le
-- repeat_interval
+- relabel_configs keep
+- static_configs and target labels
+- webhook_configs
 environment:
   nodes:
   - role: primary
@@ -105,43 +105,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
-  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned
-  CA.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
 
-  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-
-
-  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
-
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+  2. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
 
-  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+
+  3. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+
+  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: registry certificate distrusted, latency percentile without buckets and unacknowledged pages
-    repeating weekly'
-  description: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; job:request_seconds:p95
-    returns a real percentile; The ops route repeats unresolved alerts every 1 to 12 hours.'
-  background: '1. The registry target fails with an unknown-authority certificate error.
+  title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and security webhook pointing
+    nowhere'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are
+    scraped by a job named mysql with env=prod; sec-webhook posts to the pager bridge.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-    2. The recorded p95 latency of catalog returns nothing.
+    2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    3. An ops alert paged once and was not sent again for a week while it kept firing.'
+    3. Security alerts are routed but the webhook never arrives.'
   validation:
     type: custom_script
     script: check.sh

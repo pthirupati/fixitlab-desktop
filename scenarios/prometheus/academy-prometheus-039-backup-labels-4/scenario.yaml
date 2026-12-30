@@ -1,5 +1,4 @@
-title: 'Prometheus: alert summary without a host, database-down alert watching no job and latency percentile without
-  buckets'
+title: 'Prometheus: cart targets missing env, gateway alert without severity and disk threshold in the wrong unit'
 slug: academy-prometheus-039-backup-labels-4
 technology: prometheus
 category: Fix
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  1. The cart service is missing from every dashboard filtered on env="prod".
 
-  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. The recorded p95 latency of catalog returns nothing.
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  OBJECTIVE: Resolve every reported problem: The BrokerBusy summary names the broken instance; DatabaseDown would
-  fire if pg-1 stopped answering; job:request_seconds:p95 returns a real percentile.
+  OBJECTIVE: Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+  DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +38,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Write useful alert annotations
-- Test that an alert can actually fire
-- Query percentiles from histograms
-initial_state: '1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+- Attach target labels
+- Label alerts for routing
+- Choose thresholds in the right unit
+initial_state: '1. The cart service is missing from every dashboard filtered on env="prod".
 
-  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. The recorded p95 latency of catalog returns nothing.'
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the annotations of BrokerBusy
-    (2) the matcher in DatabaseDown (3) the job:request_seconds:p95 rule
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of job cart (2) the
+    labels of GatewaySaturated (3) the threshold of DiskAlmostFull
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the template refers to a label that does not exist. (2) the rule selects
-    a job name that does not exist. (3) the aggregation drops le.'
+  content: 'What is wrong underneath: (1) the target group has no env label. (2) the rule has no severity label,
+    so no route matches it. (3) the threshold is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Template with a label the series really has. (2) Compare the job matcher
-    of the rule with the job name on the Targets page. (3) histogram_quantile needs the le label.'
+  content: 'How to approach each repair: (1) Add labels under the static_configs entry, as the other jobs do. (2)
+    Routing decides by labels; give the rule a severity label. (3) The expression is a ratio between 0 and 1.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The BrokerBusy summary names the broken instance. (2) DatabaseDown
-    would fire if pg-1 stopped answering. (3) job:request_seconds:p95 returns a real percentile.'
+  content: 'What has to be true when you finish: (1) The cart series carry env=prod. (2) GatewaySaturated is labelled
+    severity=critical. (3) DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
-summary: 'Resolve every reported problem: The BrokerBusy summary names the broken instance; DatabaseDown would fire
-  if pg-1 stopped answering; job:request_seconds:p95 returns a real percentile.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
+summary: 'Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+  DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +84,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- templating $labels
-- label matchers
-- histogram_quantile and le
+- static labels
+- alert labels
+- ratios versus percentages
 environment:
   nodes:
   - role: primary
@@ -105,43 +104,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  summary: 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-  - Match job="payments-db" in DatabaseDown, then reload.
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The BrokerBusy summary names the broken instance. Cause: the template refers to a label
-  that does not exist.
+solution_explanation: '1. The cart series carry env=prod. Cause: the target group has no env label.
 
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-
-
-  2. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
-
-  Match job="payments-db" in DatabaseDown, then reload.
+  Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
 
-  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
+  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
+
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: alert summary without a host, database-down alert watching no job and latency percentile without
-    buckets'
-  description: 'Resolve every reported problem: The BrokerBusy summary names the broken instance; DatabaseDown would
-    fire if pg-1 stopped answering; job:request_seconds:p95 returns a real percentile.'
-  background: '1. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  title: 'Prometheus: cart targets missing env, gateway alert without severity and disk threshold in the wrong unit'
+  description: 'Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+    DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
+  background: '1. The cart service is missing from every dashboard filtered on env="prod".
 
-    2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-    3. The recorded p95 latency of catalog returns nothing.'
+    3. disk-1 has 3 percent free and no disk alert fired.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Prometheus: error ratio that is always one, kubelet rejected by sample_limit and finance alerts skipping
-  a receiver'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and database alerts going
+  to chat'
 slug: academy-prometheus-047-automation-service-discovery-5
 technology: prometheus
 category: Optimize
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. CheckoutErrors fires all the time, even when almost every request succeeds.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. The kubelet target is DOWN with ''sample limit exceeded''.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. Finance alerts are written to the audit log but never page finance.
+  3. A critical database alert showed up in chat instead of paging the database on-call.
 
 
-  OBJECTIVE: Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
-  service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; team=db alerts are delivered to db-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Compute an error ratio
-- Keep a sample limit that fits the target
-- Deliver to several receivers
-initial_state: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
+- Add a scrape job
+- Debug dropped targets
+- Route alerts to the owning team
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. The kubelet target is DOWN with ''sample limit exceeded''.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. Finance alerts are written to the audit log but never page finance.'
+  3. A critical database alert showed up in chat instead of paging the database on-call.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) run both halves of the CheckoutErrors
-    expression (2) sample_limit of job kubelet (3) the two team="fin" routes
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the team="db" route in alertmanager.yml'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) without sum() each 5xx series is only divided by itself. (2) the limit
-    is far below what the exporter returns. (3) the first matching route stops evaluation.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the route names the wrong receiver.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Aggregate numerator and denominator before dividing. (2) Raise the
-    limit to fit the exporter (under 1000); do not remove it. (3) Sibling routes are only tried when the first match
-    says to go on.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Check the receiver of the team="db"
+    route.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) CheckoutErrors fires above 5 percent errors and is quiet on
-    a healthy service. (2) kubelet is scraped and still has a sample limit. (3) team=fin alerts reach both audit-log
-    and finance-pager.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) team=db alerts are delivered to db-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.'
-summary: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
-  service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.'
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; team=db alerts are delivered to db-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- vector matching and aggregation
-- sample_limit
-- continue
+- static_configs and target labels
+- relabel_configs keep
+- routes and receivers
 environment:
   nodes:
   - role: primary
@@ -107,43 +107,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.'
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
-  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause:
-  without sum() each 5xx series is only divided by itself.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
-
-
-  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
-
-  Set `sample_limit: 500` on job kubelet, then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Add `continue: true` to the audit-log route and reload Alertmanager.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
+
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: error ratio that is always one, kubelet rejected by sample_limit and finance alerts skipping
-    a receiver'
-  description: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
-    service; kubelet is scraped and still has a sample limit; team=fin alerts reach both audit-log and finance-pager.'
-  background: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and database alerts going
+    to chat'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; team=db alerts are delivered to db-pager.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. The kubelet target is DOWN with ''sample limit exceeded''.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. Finance alerts are written to the audit log but never page finance.'
+    3. A critical database alert showed up in chat instead of paging the database on-call.'
   validation:
     type: custom_script
     script: check.sh

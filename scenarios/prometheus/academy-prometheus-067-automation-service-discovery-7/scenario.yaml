@@ -1,4 +1,5 @@
-title: 'Prometheus: finance alerts skipping a receiver, per-user series flooding storage and etcd certificate name'
+title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and unacknowledged pages repeating
+  weekly'
 slug: academy-prometheus-067-automation-service-discovery-7
 technology: prometheus
 category: Optimize
@@ -20,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Finance alerts are written to the audit log but never page finance.
+  1. The jmx job shows zero targets although one is configured.
 
-  2. Series count jumped: the search service exports one series per user id.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. The etcd target reports that its certificate is valid for a different name.
+  3. An ops alert paged once and was not sent again for a week while it kept firing.
 
 
-  OBJECTIVE: Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user
-  series of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name
-  verified.
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; The ops route repeats unresolved alerts every 1 to 12 hours.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Deliver to several receivers
-- Control label cardinality
-- Verify a certificate under its real name
-initial_state: '1. Finance alerts are written to the audit log but never page finance.
+- Debug dropped targets
+- Add a scrape job
+- Tune notification repetition
+initial_state: '1. The jmx job shows zero targets although one is configured.
 
-  2. Series count jumped: the search service exports one series per user id.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. The etcd target reports that its certificate is valid for a different name.'
+  3. An ops alert paged once and was not sent again for a week while it kept firing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the two team="fin" routes (2)
-    count by (__name__) ({job="search"}) (3) the error text of job etcd
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the list of scrape jobs (3) the team="ops" route'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the first matching route stops evaluation. (2) http_requests_by_user_total
-    has a user_id label. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) nobody added
+    a job for them. (3) repeat_interval is a week.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Sibling routes are only tried when the first match says to go on. (2)
-    Drop http_requests_by_user_total with metric_relabel_configs. (3) The certificate is issued to etcd.internal:
-    tell Prometheus to verify that name.'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) Add a scrape_configs entry with static_configs and labels. (3) Look at repeat_interval on the
+    ops route.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=fin alerts reach both audit-log and finance-pager. (2)
-    The per-user series of search are dropped at scrape time, the other metrics stay. (3) etcd-1 is scraped with
-    its certificate name verified.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) Both MySQL exporters
+    are scraped by a job named mysql with env=prod. (3) The ops route repeats unresolved alerts every 1 to 12 hours.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
-summary: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user series
-  of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate name verified.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; The ops route repeats unresolved alerts every 1 to 12 hours.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- continue
-- dropping series at ingestion
-- server_name
+- relabel_configs keep
+- static_configs and target labels
+- repeat_interval
 environment:
   nodes:
   - role: primary
@@ -107,46 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add `continue: true` to the audit-log route and reload Alertmanager.
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
-  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route
-  stops evaluation.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
 
-  Add `continue: true` to the audit-log route and reload Alertmanager.
-
-
-  2. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
-  has a user_id label.
-
-  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
-  is addressed as etcd-1.
+  2. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
 
-  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+
+  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: finance alerts skipping a receiver, per-user series flooding storage and etcd certificate
-    name'
-  description: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; The per-user
-    series of search are dropped at scrape time, the other metrics stay; etcd-1 is scraped with its certificate
-    name verified.'
-  background: '1. Finance alerts are written to the audit log but never page finance.
+  title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and unacknowledged pages
+    repeating weekly'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are
+    scraped by a job named mysql with env=prod; The ops route repeats unresolved alerts every 1 to 12 hours.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-    2. Series count jumped: the search service exports one series per user id.
+    2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    3. The etcd target reports that its certificate is valid for a different name.'
+    3. An ops alert paged once and was not sent again for a week while it kept firing.'
   validation:
     type: custom_script
     script: check.sh

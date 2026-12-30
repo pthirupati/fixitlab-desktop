@@ -1,5 +1,5 @@
-title: 'Prometheus: registry certificate distrusted, recording rule losing the instance and kubelet rejected by
-  sample_limit'
+title: 'Prometheus: slow SNMP exporter timing out, vault scraped in plain HTTP and database-down alert watching
+  no job'
 slug: academy-prometheus-070-integration-exporters-7
 technology: prometheus
 category: Project
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The registry target fails with an unknown-authority certificate error.
+  1. The snmp target fails with ''context deadline exceeded''.
 
-  2. The per-instance request panel shows a single nameless line for billing.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. The kubelet target is DOWN with ''sample limit exceeded''.
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  OBJECTIVE: Resolve every reported problem: registry-1 is scraped with its certificate verified; instance:http_requests:rate5m
-  has one series per billing instance; kubelet is scraped and still has a sample limit.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+  HTTPS; DatabaseDown would fire if pg-1 stopped answering.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Trust the correct certificate authority
-- Aggregate without losing labels
-- Keep a sample limit that fits the target
-initial_state: '1. The registry target fails with an unknown-authority certificate error.
+- Size a scrape timeout
+- Scrape a TLS-only exporter
+- Test that an alert can actually fire
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
 
-  2. The per-instance request panel shows a single nameless line for billing.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. The kubelet target is DOWN with ''sample limit exceeded''.'
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the tls_config of job registry
-    (2) query instance:http_requests:rate5m (3) sample_limit of job kubelet
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    the scheme of job vault (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the job trusts a decommissioned CA. (2) sum() without by (instance) removes
-    the label. (3) the limit is far below what the exporter returns.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) vault only serves TLS,
+    and the job speaks plain HTTP. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Point ca_file at the platform CA, do not switch verification off. (2)
-    Keep the instance label in the aggregation. (3) Raise the limit to fit the exporter (under 1000); do not remove
-    it.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (3) Compare the job matcher of the rule
+    with the job name on the Targets page.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) registry-1 is scraped with its certificate verified. (2) instance:http_requests:rate5m
-    has one series per billing instance. (3) kubelet is scraped and still has a sample limit.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) vault-1 is scraped
+    over verified HTTPS. (3) DatabaseDown would fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.'
+    Match job="payments-db" in DatabaseDown, then reload.'
 cross_technology: true
-summary: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; instance:http_requests:rate5m
-  has one series per billing instance; kubelet is scraped and still has a sample limit.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+  HTTPS; DatabaseDown would fire if pg-1 stopped answering.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- ca_file
-- by ()
-- sample_limit
+- scrape_timeout
+- scheme and tls_config
+- label matchers
 environment:
   nodes:
   - role: primary
@@ -107,44 +107,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.'
+    Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
-  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - Match job="payments-db" in DatabaseDown, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned
-  CA.
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-
-
-  2. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
-  the label.
-
-  Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  3. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
+  2. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
 
-  Set `sample_limit: 500` on job kubelet, then reload.'
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+
+
+  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+
+  Match job="payments-db" in DatabaseDown, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: registry certificate distrusted, recording rule losing the instance and kubelet rejected by
-    sample_limit'
-  description: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; instance:http_requests:rate5m
-    has one series per billing instance; kubelet is scraped and still has a sample limit.'
-  background: '1. The registry target fails with an unknown-authority certificate error.
+  title: 'Prometheus: slow SNMP exporter timing out, vault scraped in plain HTTP and database-down alert watching
+    no job'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+    HTTPS; DatabaseDown would fire if pg-1 stopped answering.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
 
-    2. The per-instance request panel shows a single nameless line for billing.
+    2. The vault target returns HTTP 400 on every scrape.
 
-    3. The kubelet target is DOWN with ''sample limit exceeded''.'
+    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
   validation:
     type: custom_script
     script: check.sh

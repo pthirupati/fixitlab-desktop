@@ -1,4 +1,5 @@
-title: 'Prometheus: payments route never matching, request metrics thrown away and database exporters not scraped'
+title: 'Prometheus: latency percentile without buckets, alert reading a misnamed recording and overload alert waiting
+  for hours'
 slug: academy-prometheus-024-troubleshoot-recording-rules-3
 technology: prometheus
 category: Fix
@@ -20,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The payments team never receives its warnings.
+  1. The recorded p95 latency of catalog returns nothing.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.
 
 
-  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-  counters are stored while its go_ series stay dropped; Both MySQL exporters are scraped by a job named mysql with
-  env=prod.
+  OBJECTIVE: Resolve every reported problem: job:request_seconds:p95 returns a real percentile; LedgerSLOBurn fires
+  from the recorded error ratio; WorkerOverloaded fires after between 1 and 15 minutes.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +39,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Test routing with real labels
-- Drop only the unwanted series
-- Add a scrape job
-initial_state: '1. The payments team never receives its warnings.
+- Query percentiles from histograms
+- Chain an alert onto a recording rule
+- Tune the pending period
+initial_state: '1. The recorded p95 latency of catalog returns nothing.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
-    route (2) metric_relabel_configs of job nginx (3) the list of scrape jobs
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the job:request_seconds:p95
+    rule (2) recording.yml next to the LedgerSLOBurn expression (3) the Alerts page: WorkerOverloaded'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the drop regex also matches http_requests_total.
-    (3) nobody added a job for them.'
+  content: 'What is wrong underneath: (1) the aggregation drops le. (2) the alert queries a series name that is
+    never recorded. (3) for: is six hours.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Only the go_ runtime metrics
-    were meant to be dropped. (3) Add a scrape_configs entry with static_configs and labels.'
+  content: 'How to approach each repair: (1) histogram_quantile needs the le label. (2) Compare the name the alert
+    queries with the name the recording rule writes. (3) Look at the for: duration of the rule.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) nginx
-    request counters are stored while its go_ series stay dropped. (3) Both MySQL exporters are scraped by a job
-    named mysql with env=prod.'
+  content: 'What has to be true when you finish: (1) job:request_seconds:p95 returns a real percentile. (2) LedgerSLOBurn
+    fires from the recorded error ratio. (3) WorkerOverloaded fires after between 1 and 15 minutes.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Correct the matcher to team="payments" and reload Alertmanager.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request counters
-  are stored while its go_ series stay dropped; Both MySQL exporters are scraped by a job named mysql with env=prod.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
+summary: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; LedgerSLOBurn fires
+  from the recorded error ratio; WorkerOverloaded fires after between 1 and 15 minutes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- matchers
-- metric_relabel_configs
-- static_configs and target labels
+- histogram_quantile and le
+- recorded series names
+- 'for:'
 environment:
   nodes:
   - role: primary
@@ -106,42 +105,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+  summary: 'Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
   files_changed: []
   commands_run:
-  - Correct the matcher to team="payments" and reload Alertmanager.
-  - Make the drop regex of job nginx `go_.*`, then reload.
-  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+solution_explanation: '1. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Correct the matcher to team="payments" and reload Alertmanager.
-
-
-  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
-
-  Make the drop regex of job nginx `go_.*`, then reload.
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
 
-  3. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
+
+  Set `for: 5m` on WorkerOverloaded, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: payments route never matching, request metrics thrown away and database exporters not scraped'
-  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-    counters are stored while its go_ series stay dropped; Both MySQL exporters are scraped by a job named mysql
-    with env=prod.'
-  background: '1. The payments team never receives its warnings.
+  title: 'Prometheus: latency percentile without buckets, alert reading a misnamed recording and overload alert
+    waiting for hours'
+  description: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; LedgerSLOBurn
+    fires from the recorded error ratio; WorkerOverloaded fires after between 1 and 15 minutes.'
+  background: '1. The recorded p95 latency of catalog returns nothing.
 
-    2. nginx is up but it has no request metrics at all.
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+    3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
   validation:
     type: custom_script
     script: check.sh

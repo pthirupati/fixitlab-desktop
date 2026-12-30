@@ -1,4 +1,4 @@
-title: 'Prometheus: critical route shadowed, error ratio that is always one and kubelet rejected by sample_limit'
+title: 'Prometheus: slow SNMP exporter timing out, vault scraped in plain HTTP and finance alerts skipping a receiver'
 slug: academy-prometheus-100-integration-exporters-10
 technology: prometheus
 category: Project
@@ -20,16 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Critical platform alerts only reach chat.
+  1. The snmp target fails with ''context deadline exceeded''.
 
-  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. The kubelet target is DOWN with ''sample limit exceeded''.
+  3. Finance alerts are written to the audit log but never page finance.
 
 
-  OBJECTIVE: Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in
-  team-slack; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; kubelet is scraped
-  and still has a sample limit.
+  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+  HTTPS; team=fin alerts reach both audit-log and finance-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,46 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Order a routing tree
-- Compute an error ratio
-- Keep a sample limit that fits the target
-initial_state: '1. Critical platform alerts only reach chat.
+- Size a scrape timeout
+- Scrape a TLS-only exporter
+- Deliver to several receivers
+initial_state: '1. The snmp target fails with ''context deadline exceeded''.
 
-  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. The kubelet target is DOWN with ''sample limit exceeded''.'
+  3. Finance alerts are written to the audit log but never page finance.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the order of the platform routes
-    (2) run both halves of the CheckoutErrors expression (3) sample_limit of job kubelet
+  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
+    the scheme of job vault (3) the two team="fin" routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) a broad route stands before the specific one. (2) without sum() each 5xx
-    series is only divided by itself. (3) the limit is far below what the exporter returns.'
+  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) vault only serves TLS,
+    and the job speaks plain HTTP. (3) the first matching route stops evaluation.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The first matching route wins: put the more specific one first. (2)
-    Aggregate numerator and denominator before dividing. (3) Raise the limit to fit the exporter (under 1000); do
-    not remove it.'
+  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
+    (2) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (3) Sibling routes are only tried when
+    the first match says to go on.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Critical platform alerts page platform-pager while warnings
-    stay in team-slack. (2) CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. (3) kubelet
-    is scraped and still has a sample limit.'
+  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) vault-1 is scraped
+    over verified HTTPS. (3) team=fin alerts reach both audit-log and finance-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
 cross_technology: true
-summary: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in team-slack;
-  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; kubelet is scraped and still has
-  a sample limit.'
+summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+  HTTPS; team=fin alerts reach both audit-log and finance-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -89,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- first match wins
-- vector matching and aggregation
-- sample_limit
+- scrape_timeout
+- scheme and tls_config
+- continue
 environment:
   nodes:
   - role: primary
@@ -109,45 +106,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload
-    Alertmanager.
+  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause:
-  a broad route stands before the specific one.
+solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
+  5s.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-
-
-  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
-  series is only divided by itself.
-
-  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  Set `scrape_timeout: 10s` on job snmp, then reload.
 
 
-  3. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
+  2. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
 
-  Set `sample_limit: 500` on job kubelet, then reload.'
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+
+
+  3. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
+
+  Add `continue: true` to the audit-log route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: critical route shadowed, error ratio that is always one and kubelet rejected by sample_limit'
-  description: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay
-    in team-slack; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; kubelet is scraped
-    and still has a sample limit.'
-  background: '1. Critical platform alerts only reach chat.
+  title: 'Prometheus: slow SNMP exporter timing out, vault scraped in plain HTTP and finance alerts skipping a receiver'
+  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; vault-1 is scraped over verified
+    HTTPS; team=fin alerts reach both audit-log and finance-pager.'
+  background: '1. The snmp target fails with ''context deadline exceeded''.
 
-    2. CheckoutErrors fires all the time, even when almost every request succeeds.
+    2. The vault target returns HTTP 400 on every scrape.
 
-    3. The kubelet target is DOWN with ''sample limit exceeded''.'
+    3. Finance alerts are written to the audit log but never page finance.'
   validation:
     type: custom_script
     script: check.sh
