@@ -163,8 +163,21 @@ def _sweep() -> None:
                 pass
 
 
+def _compile(source: str, target: str) -> int:
+    """Compile a module for this computer. Done here, in a process of its own, because the compiler keeps several
+    hundred megabytes that the app would otherwise hold for as long as it stays open."""
+    compiled = wasmtime.Module.from_file(engine(), source).serialize()
+    handle, temporary = tempfile.mkstemp(dir=os.path.dirname(target))
+    with os.fdopen(handle, "wb") as fh:
+        fh.write(compiled)
+    os.replace(temporary, target)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     spec = json.loads(argv[1])
+    if "compile" in spec:
+        return _compile(spec["compile"], spec["target"])
     _sweep()
     tmp = tempfile.mkdtemp(prefix="fixitlab_wasmtmp_")
     outdir = tempfile.mkdtemp(prefix="fixitlab_wasmout_")  # never shown to the guest

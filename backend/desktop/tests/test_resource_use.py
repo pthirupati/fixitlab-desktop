@@ -1,4 +1,5 @@
 """Idle memory is given back, expired files do not pile up, and a start without migrations skips them."""
+import json
 import os
 import tempfile
 import time
@@ -107,7 +108,8 @@ class MigrateTests(TestCase):
 
 class CompiledModuleTests(SimpleTestCase):
     def test_copies_for_earlier_versions_are_removed(self):
-        import wasmtime
+        def compile_elsewhere(argv, **kwargs):  # the compiler runs in a process of its own
+            Path(json.loads(argv[-1])["target"]).write_bytes(b"compiled")
 
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "python.wasm").write_bytes(b"module")
@@ -116,8 +118,7 @@ class CompiledModuleTests(SimpleTestCase):
             (cache / "python-old.cwasm").write_bytes(b"x")
             (cache / "shell-old.cwasm").write_bytes(b"x")
             with mock.patch.dict(os.environ, {"FIXITLAB_DATA_DIR": folder, "FIXITLAB_WASM_DIR": folder}), \
-                    mock.patch.object(wasmtime.Module, "from_file") as compiled:
-                compiled.return_value.serialize.return_value = b"compiled"
+                    mock.patch.object(wasm_sandbox.subprocess, "run", side_effect=compile_elsewhere):
                 target = Path(wasm_sandbox._compiled(wasm_sandbox.PYTHON))
             self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted([target.name, "shell-old.cwasm"]))
 
