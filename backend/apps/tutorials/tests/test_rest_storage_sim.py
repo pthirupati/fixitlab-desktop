@@ -30,3 +30,18 @@ class QuietIsActiveTests(SimpleTestCase):
         env = runtime.LessonEnv(get_lesson("linux-permissions"))
         self.assertEqual(env.run("systemctl is-active --quiet sshd"), ("", 0))
         self.assertEqual(env.run("systemctl is-active sshd"), ("active", 0))
+
+
+class AzureCliTests(SimpleTestCase):
+    def _env(self):
+        return runtime.LessonEnv(get_lesson("azure-data-disk-swap"))
+
+    def test_attach_names_the_disk_with_name(self):
+        env = self._env()
+        env.run("az disk create --resource-group rg-data --name disk-new --size-gb 8")
+        self.assertEqual(env.run("az vm disk attach --vm-name vm-db01 --name disk-new")[1], 0)
+
+    def test_snapshot_create_keeps_the_given_name(self):
+        env = self._env()
+        self.assertEqual(env.run("az snapshot create --name snap-a --source disk-db-old")[1], 0)
+        self.assertIn("snap-a", env.run("az snapshot list")[0])
