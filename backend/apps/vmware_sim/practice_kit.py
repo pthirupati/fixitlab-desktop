@@ -89,6 +89,8 @@ def command_text(step: Any) -> str:
         return f"In {step[1]}, replace `{step[2]}` with `{step[3]}`"
     if step[0] == "__append__":
         return f"Add to {step[1]}:\n{step[2].strip()}"
+    if step[0] == "__new_fip__":
+        return f"openstack server add floating ip {step[1]['instance_id']} <the address the previous command printed>"
     if step[0] == "__settle__":
         return "Wait until the instance has stopped"
     action, payload = step
