@@ -43,6 +43,10 @@ _DISK_MARGIN = 1_000_000_000  # left free for the learner and the database
 # Waits between automatic attempts while setup cannot finish (no network, disk full).
 _RETRY_SECONDS = (30, 120, 600, 1800)
 _retry_wake = threading.Event()
+# A download under way is let go of before the server is stopped, so that the server can note how far it got.
+_closing = threading.Event()
+_pull_idle = threading.Event()
+_pull_idle.set()
 # The system checks every file of a program the first time it runs, which can take a while.
 FIRST_START_SECONDS = 180.0
 _setup_lock = threading.Lock()
@@ -231,6 +235,33 @@ def _log_file():
         return None
 
 
+def _repair_unfinished_models() -> None:
+    """A server that was killed while noting its progress leaves an empty or half-written record, and Ollama then
+    fails every later download of that model with "EOF". Rewrite such a record as "nothing of this part yet", which
+    keeps the rest of what arrived. Ollama splits a file into equal parts of total/16, 100 MB to 1 GB."""
+    blobs = models_dir() / "blobs"
+    broken: set[Path] = set()
+    for record in blobs.glob("sha256-*-partial-*"):
+        try:
+            json.loads(record.read_text(encoding="utf-8"))["Offset"]
+        except (OSError, ValueError, KeyError, TypeError):
+            broken.add(record.with_name(record.name.rsplit("-", 1)[0]))
+    for data in broken:
+        total = data.stat().st_size if data.is_file() else 0
+        if not total:  # nothing arrived: let it be planned again
+            for record in blobs.glob(f"{data.name}-*"):
+                record.unlink(missing_ok=True)
+            continue
+        size = min(max(total // 16, 100_000_000), 1_000_000_000)
+        for n in range((total + size - 1) // size):
+            record = data.with_name(f"{data.name}-{n}")
+            try:
+                json.loads(record.read_text(encoding="utf-8"))["Offset"]
+            except (OSError, ValueError, KeyError, TypeError):
+                record.write_text(json.dumps(
+                    {"N": n, "Offset": n * size, "Size": min(size, total - n * size), "Completed": 0}))
+
+
 def _start_server(wait: float) -> bool:
     global _started_proc
     if running():
@@ -243,6 +274,11 @@ def _start_server(wait: float) -> bool:
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
+    if binary != user_binary():
+        try:
+            _repair_unfinished_models()
+        except OSError:
+            logger.warning("Could not check unfinished model downloads", exc_info=True)
     log = _log_file()
     try:
         _started_proc = subprocess.Popen([binary, "serve"], env=_server_env(binary),  # noqa: S603
@@ -267,6 +303,11 @@ def stop_server_we_started() -> None:
     """Called on app exit. Never touches an Ollama the user was already running."""
     global _started_proc
     if _started_proc and _started_proc.poll() is None:
+        if not _pull_idle.is_set():
+            _closing.set()  # the pull closes its connection; the server then saves where each part got to
+            _pull_idle.wait(3)
+            time.sleep(1.5)
+            _closing.clear()
         if sys.platform == "win32":  # terminate() would leave the model runner it started behind
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(_started_proc.pid)], check=False,  # noqa: S603,S607
                            capture_output=True, timeout=20, creationflags=0x08000000)
@@ -297,23 +338,29 @@ def pull_model(job: Job, model: str) -> None:
     )
     before = _tags()  # None when it cannot be read: then ownership is never claimed
     job.update(0, f"Starting download of {model}…")
-    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 loopback
-        for raw in resp:
-            job.checkpoint()  # closing the connection stops Ollama's download; a later pull resumes it
-            line = raw.decode().strip()
-            if not line:
-                continue
-            ev = json.loads(line)
-            if ev.get("error"):
-                raise RuntimeError(str(ev["error"]))
-            total, done = ev.get("total"), ev.get("completed")
-            status_text = ev.get("status", "")
-            if total and done is not None:
-                job.update(done * 100 / total, f"{status_text} ({done // (1024 * 1024)} / {total // (1024 * 1024)} MB)")
-            elif status_text:
-                job.update(message=status_text)
-            if status_text == "success":
-                break
+    _pull_idle.clear()
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 loopback
+            for raw in resp:
+                if _closing.is_set():
+                    raise RuntimeError("The download stopped because the app is closing; it carries on next time")
+                job.checkpoint()  # closing the connection stops Ollama's download; a later pull resumes it
+                line = raw.decode().strip()
+                if not line:
+                    continue
+                ev = json.loads(line)
+                if ev.get("error"):
+                    raise RuntimeError(str(ev["error"]))
+                total, done = ev.get("total"), ev.get("completed")
+                status_text = ev.get("status", "")
+                if total and done is not None:
+                    job.update(done * 100 / total, f"{status_text} ({done // (1024 * 1024)} / {total // (1024 * 1024)} MB)")
+                elif status_text:
+                    job.update(message=status_text)
+                if status_text == "success":
+                    break
+    finally:
+        _pull_idle.set()
     if not has_model(model):
         raise RuntimeError("Download finished but the model is not available")
     _remember_download(model, before)

@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import shutil
 import tarfile
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -278,3 +280,43 @@ class SetupTests(Base):
         self.assertIsNotNone(jobs.latest("ai-setup"))
         r = APIClient().post("/api/desktop/ollama/setup/", {"model": "evil:1b"}, format="json", HTTP_HOST="127.0.0.1")
         self.assertEqual(r.status_code, 400)
+
+class UnfinishedModelTests(Base):
+    def record(self, name, n, offset, size, done):
+        (self.dir / "models" / "blobs" / f"{name}-partial-{n}").write_text(
+            json.dumps({"N": n, "Offset": offset, "Size": size, "Completed": done}))
+
+    def test_a_record_cut_off_by_a_killed_server_is_rewritten_and_the_rest_kept(self):
+        blobs = self.dir / "models" / "blobs"
+        blobs.mkdir(parents=True)
+        with open(blobs / "sha256-aa-partial", "wb") as f:
+            f.truncate(250_000_000)
+        self.record("sha256-aa", 0, 0, 100_000_000, 7)
+        (blobs / "sha256-aa-partial-1").write_text("")
+        self.record("sha256-aa", 2, 200_000_000, 50_000_000, 9)
+        (blobs / "sha256-bb-partial-0").write_text("{")  # no data file yet: planned again
+        ollama._repair_unfinished_models()
+        kept = [json.loads((blobs / f"sha256-aa-partial-{n}").read_text()) for n in range(3)]
+        self.assertEqual([p["Completed"] for p in kept], [7, 0, 9])
+        self.assertEqual((kept[1]["Offset"], kept[1]["Size"]), (100_000_000, 100_000_000))
+        self.assertFalse((blobs / "sha256-bb-partial-0").exists())
+
+    def test_quitting_lets_go_of_a_download_before_stopping_the_server(self):
+        order = []
+        ollama._pull_idle.clear()
+        self.addCleanup(ollama._pull_idle.set)
+
+        def pull():
+            ollama._closing.wait(5)
+            order.append("connection closed")
+            ollama._pull_idle.set()
+
+        server = mock.Mock(pid=1)
+        server.poll.return_value = None
+        server.terminate.side_effect = lambda: order.append("server stopped")
+        thread = threading.Thread(target=pull)
+        thread.start()
+        with mock.patch.object(ollama, "_started_proc", server), mock.patch("sys.platform", "linux"):
+            ollama.stop_server_we_started()
+        thread.join()
+        self.assertEqual(order, ["connection closed", "server stopped"])
