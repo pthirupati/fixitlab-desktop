@@ -13,7 +13,7 @@ from apps.vmware_sim import gpu_shell as sh
 from apps.vmware_sim import gpu_world as W
 from apps.vmware_sim.ai_platform import objects as O
 from apps.vmware_sim.gpu_labs import HONESTY, LABS
-from tests.aiplat_fixes import CALL, FIXES
+from tests.aiplat_fixes import CALL, FIXES, SOURCE
 
 SCEN = pathlib.Path(__file__).resolve().parents[2] / "scenarios" / "ai-infra"
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "aiplat"}}
@@ -92,7 +92,7 @@ class AiPlatformLabTests(SimpleTestCase):
 
     def test_gateway_authenticates_limits_and_falls_back(self):
         S = fresh("aip-gateway-limits")
-        play(S, FIXES["aip-gateway-limits"][2:6])
+        play(S, [*FIXES["aip-gateway-limits"][3:7], SOURCE])
         self.assertIn('"served_by": "chat"', play(S, [CALL])[0]["out"])
         self.assertIn("401", play(S, ["curl -s localhost:4000/v1/chat/completions -d '{\"model\":\"support-chat\"}'"])[0]["out"])
         play(S, ["aiplat deploy scale chat --replicas 0"])
@@ -114,7 +114,7 @@ class AiPlatformLabTests(SimpleTestCase):
             "aip-autoscale": ["aiplat load chat --rps 12 --seconds 120", "aiplat deploy scale chat --replicas 4",
                               "aiplat load chat --rps 12 --seconds 180", "aiplat load chat --rps 2 --seconds 300"],
             # raising the shared key instead of separating the clients
-            "aip-gateway-limits": [*FIXES["aip-gateway-limits"][1:3], CALL],
+            "aip-gateway-limits": [*FIXES["aip-gateway-limits"][:4], SOURCE, CALL],
         }
         for slug, lines in cases.items():
             with self.subTest(slug=slug):

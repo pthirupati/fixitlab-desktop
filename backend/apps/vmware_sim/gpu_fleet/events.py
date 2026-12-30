@@ -48,11 +48,11 @@ def sync_sel(state: dict) -> None:
         if lost == seen:
             continue
         sel = server.setdefault("bmc", {}).setdefault("sel", [])
+        for i in sorted(set(seen) - set(lost)):  # newest entries first: recoveries go under new failures
+            sel.insert(0, {"time": "2026-10-26T08:00:00Z", "severity": "info", "message": f"GPU{i}: device present and healthy"})
         for i in sorted(set(lost) - set(seen)):
             sel.insert(0, {"time": "2026-10-26T08:00:00Z", "severity": "critical",
                            "message": f"GPU{i}: device not responding on PCIe (Xid {XID_LOST})"})
-        for i in sorted(set(seen) - set(lost)):
-            sel.insert(0, {"time": "2026-10-26T08:00:00Z", "severity": "info", "message": f"GPU{i}: device present and healthy"})
         server["gpu_sel"] = lost
 
 

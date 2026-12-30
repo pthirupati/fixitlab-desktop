@@ -1,7 +1,8 @@
 """Reference command sequences for the AI platform labs (``aip-*``)."""
 
 ENV = "/etc/app/gateway.env"
-CALL = ("source /etc/app/gateway.env; curl -s localhost:4000/v1/chat/completions -H \"Authorization: Bearer $GATEWAY_KEY\""
+SOURCE = "source /etc/app/gateway.env"  # on its own line: the lab shell expands a whole line before it runs it
+CALL = ("curl -s localhost:4000/v1/chat/completions -H \"Authorization: Bearer $GATEWAY_KEY\""
         " -d '{\"model\":\"support-chat\"}'")
 
 FIXES = {
@@ -17,12 +18,14 @@ FIXES = {
         "aiplat model promote support-assistant 1 --stage production",
     ],
     "aip-gateway-limits": [
+        SOURCE,
         CALL,
         "aiplat gateway log",
         "aiplat gateway route set support-chat --backend chat --fallback chat-small",
         "echo \"GATEWAY_KEY=$(aiplat gateway key create support-app --rpm 120 -q)\" > /etc/app/gateway.env",
         "echo \"GATEWAY_KEY=$(aiplat gateway key create nightly-batch --rpm 20 -q)\" > /etc/batch/gateway.env",
         "aiplat gateway key revoke shared",
+        SOURCE,
         CALL,
     ],
     "aip-autoscale": [

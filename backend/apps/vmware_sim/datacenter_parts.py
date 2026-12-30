@@ -77,12 +77,16 @@ def ensure_parts(srv: dict) -> dict:
         cable.setdefault("length_m", 3 if ctype == "DAC" else run + 3)
         cable.setdefault("run_m", run)
         cable.setdefault("present", True)
-    # A class fault planted without naming a part belongs to the first one.
+    return hw
+
+
+def attribute(srv: dict) -> None:
+    """A class fault planted without naming a part belongs to the first one. Done before work starts, never in between."""
+    hw = ensure_parts(srv)
     for comp, key in (("cpu", "cpus"), ("gpu", "gpus")):
         parts = hw.get(key) or []
         if parts and (srv.get("components") or {}).get(comp) == "failed" and all(p["status"] == "healthy" for p in parts):
             parts[0]["status"] = "failed"
-    return hw
 
 
 def find(srv: dict, part_id: str) -> tuple[str, dict | None]:
@@ -97,7 +101,7 @@ def find(srv: dict, part_id: str) -> tuple[str, dict | None]:
 
 def sync(srv: dict, kind: str) -> None:
     """Derive the health of the class that was worked on from its parts; other classes are left alone."""
-    hw = ensure_parts(srv)
+    hw = srv["hardware"]
     if kind in ("cpu", "gpu"):
         comp, key = kind, kind + "s"
         bad = any(not p.get("present", True) or p.get("status") != "healthy" for p in hw.get(key) or [])
@@ -228,7 +232,7 @@ def fit(state: dict, srv: dict, part_id: str, spare_id: str) -> dict:
 
 
 def apply(state: dict, srv: dict, action: str, payload: dict) -> dict:
-    ensure_parts(srv)
+    attribute(srv)
     if action == "part_inventory":
         seen = state.setdefault("parts_seen", [])
         if srv["id"] not in seen:

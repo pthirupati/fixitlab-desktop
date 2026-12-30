@@ -85,7 +85,8 @@ def free_gpus(S: dict, need: int = 0) -> list[int]:
     out = []
     for g in S["gpus"]:
         used = sum(p["mem"] for p in M.gpu_procs(S, g["idx"]))
-        if not g["off_bus"] and M.sku_of(g)["mem"] - used >= max(need, 1) and not M.gpu_procs(S, g["idx"]):
+        busy = any(p.get("cmp", True) for p in M.gpu_procs(S, g["idx"]))  # monitoring daemons do not occupy a card
+        if not busy and not g["off_bus"] and M.sku_of(g)["mem"] - used >= max(need, 1):
             out.append(g["idx"])
     return out
 

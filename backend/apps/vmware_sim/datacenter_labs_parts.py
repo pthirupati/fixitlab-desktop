@@ -38,7 +38,8 @@ def _untouched(srv_id: str, part_ids: tuple[str, ...]):
     def pred(state: dict) -> tuple[bool, str]:
         was = state.get("lab_parts") or {}
         for pid in part_ids:
-            if _part(state, srv_id, pid).get("serial") != was.get(pid):
+            part = _part(state, srv_id, pid)
+            if not part.get("present") or part.get("serial") != was.get(pid):
                 return False, f"{pid} was healthy and has been swapped or removed: only the failed part is to be changed"
         return True, ""
     return pred
@@ -125,7 +126,8 @@ def _gpu_setup(state: dict) -> None:
 
 
 def _gpu_boot(state: dict) -> tuple[bool, str]:
-    return _closed_and_up(GPU_SRV)(state)
+    ok, why = _fitted(GPU_SRV, "GPU2")(state)
+    return _closed_and_up(GPU_SRV)(state) if ok else (ok, why)
 
 
 dl.register(

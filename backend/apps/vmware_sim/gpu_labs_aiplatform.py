@@ -151,7 +151,7 @@ def t_gw_verify(S):
 R("aip-gateway-limits", title="Support chat fails through the inference gateway",
   ticket="The support app gets errors from the gateway on port 4000, model `support-chat`. It shares one API key with a nightly batch job. Point the route at the healthy `chat` deployment with `chat-small` as fallback, give each client its own key (app: /etc/app/gateway.env, batch: /etc/batch/gateway.env) with sensible limits, and retire the shared key.",
   setup=setup_gateway,
-  tasks=[("diagnose", "Reproduce the errors and read the gateway log", "source /etc/app/gateway.env; curl -s localhost:4000/v1/chat/completions -H \"Authorization: Bearer $GATEWAY_KEY\" -d '{\"model\":\"support-chat\"}'; aiplat gateway log", t_gw_diag),
+  tasks=[("diagnose", "Reproduce the errors and read the gateway log", "source /etc/app/gateway.env, then on the next line: curl -s localhost:4000/v1/chat/completions -H \"Authorization: Bearer $GATEWAY_KEY\" -d '{\"model\":\"support-chat\"}'; aiplat gateway log", t_gw_diag),
          ("route", "Send support-chat to a healthy backend with a fallback", "aiplat deploy list, then aiplat gateway route set.", t_gw_route),
          ("keys", "Give each client its own limited key and revoke the shared one", "aiplat gateway key create NAME --rpm N -q prints only the key.", t_gw_keys),
          ("verify", "Prove the app's request succeeds", "source the app's env file again and repeat the curl.", t_gw_verify)],
