@@ -28,9 +28,13 @@ sim_store.register(USED, prefix=USED, ttl=4 * 3600)
 
 def firewall_block(env_id, host: str, service: str) -> str:
     """The distributed firewall rule that stops ``service`` to ``host``, or ""."""
+    return blocking_rule(company_env._state(env_id, "vmware"), host, service)  # noqa: SLF001
+
+
+def blocking_rule(state: dict, host: str, service: str) -> str:
+    """``firewall_block`` for a vCenter state already in hand."""
     from .vmware_nsx_srm import _service_matches, _vm_matches
 
-    state = company_env._state(env_id, "vmware")  # noqa: SLF001
     nsx = state.get("nsx") or {}
     if not nsx.get("dfw_enabled", True):
         return ""

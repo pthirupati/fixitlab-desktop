@@ -222,6 +222,18 @@ api.interceptors.response.use(
       return Promise.reject(error)
     }
 
+    // ── 403 directory_account_refused — the directory account a lab console is signed in with has since been disabled
+    //    or locked. The server shows that account nothing, so end its session: the next load is the console's own.
+    const consoleState = error.response.status === 403 && error.response.data?.code === 'directory_account_refused'
+      && /^\/vmware\/(?:([a-z0-9]+)\/)?sessions\/([^/]+)\/$/.exec(path)
+    if (consoleState) {
+      const [, consoleName = '', sessionId] = consoleState
+      try { sessionStorage.removeItem(`fixitlab_directory_${consoleName || 'vsphere'}_${sessionId}`) } catch { /* storage disabled */ }
+      toast.error(`${error.response.data.error}. The console has signed it out; reload to continue.`, { id: 'directory-refused', duration: 8000 })
+      api.post(`${path}action/`, { action: 'logout', payload: {} }, { silentError: true }).catch(() => {})
+      return Promise.reject(error)
+    }
+
     // ── 403 Forbidden — entitlement/permission denial ──
     //
     // Centralized here so every module stops inventing its own message, but

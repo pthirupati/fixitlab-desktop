@@ -133,10 +133,11 @@ class CloudGuestTests(GuestCase):
         self.assert_off(shell)
         with mock.patch.object(aws_engine, "_now", return_value=time.time() + 600):
             self.open("aws")
-        self.act("aws", "modify_instance_type", {**ident, "type": "t3.large"})
+        self.act("aws", "modify_instance_type", {**ident, "type": "m5.xlarge"})  # 4 vCPU, 16 GiB
         self.act("aws", "start_instance", ident)
         self.assert_new_boot(shell)
-        self.assertEqual(shell.run("nproc"), "2")
+        self.assertEqual(shell.run("nproc"), "4")
+        self.assertIn(shell.run("free -g").split("Mem:")[1].split()[0], ("15", "16"))
         boot = shell.state.boot_time
         self.act("aws", "start_instance", ident)  # already starting: not another boot
         self.assert_same_boot(shell, boot)
