@@ -11,6 +11,7 @@ import threading
 import time
 
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 # What moves or colours but prints nothing, for telling whether the cursor is at the start of a line.
 _UNSEEN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r")
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 # A pasted chunk split into keys: whole escape sequences, CR LF as one Enter, otherwise single characters.
 _KEYS = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|O[@-~]|[^\x1b])?|\r\n|.", re.S)
 
@@ -66,7 +67,8 @@ _HEREDOC_OP = re.compile(r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 def _join_continuation(text: str) -> str | None:
     """Return the command ready to run, or None while bash would still be waiting for more input.
 
-    Covers here-documents, unclosed quotes, a trailing backslash and a trailing | or &&.
+    Covers here-documents, unclosed quotes, a trailing backslash, a trailing | or && and an unfinished
+    for / while / until / if / case / { } block.
     """
     lines = text.split("\n")
     quote = ""
@@ -84,7 +86,7 @@ def _join_continuation(text: str) -> str | None:
             elif (len(cmd) - len(cmd.rstrip("\\"))) % 2:
                 cmd = cmd[:-1]
             else:
-                cmd += " "
+                cmd += " " if cmd.rstrip().endswith(("|", "&&")) else "\n"
         i = 0
         while i < len(line):
             ch = line[i]
@@ -120,9 +122,40 @@ def _join_continuation(text: str) -> str | None:
     if pending or quote:
         return None
     tail = cmd.rstrip()
-    if "\n" not in tail and ((len(cmd) - len(cmd.rstrip("\\"))) % 2 or tail.endswith(("|", "&&"))):
+    if (len(cmd) - len(cmd.rstrip("\\"))) % 2 or tail.endswith(("|", "&&")) or _open_block(cmd):
         return None
     return cmd
+
+
+def _open_block(cmd: str) -> bool:
+    """True when bash would still wait for `do`, `done`, `fi`, `esac` or `}`."""
+    from . import shell_lang
+
+    try:
+        if not shell_lang.is_compound(cmd):
+            return False
+        shell_lang.parse(shell_lang.tokens(cmd))
+    except Exception as exc:  # noqa: BLE001 - anything else is reported when the line runs
+        return "unexpected end of file" in str(exc) or str(exc).endswith("token `newline'")
+    return False
+
+
+def _history_line(command: str) -> str:
+    """A block typed over several lines, as one history entry, the way bash keeps it."""
+    if "<<" in command:
+        return command
+    out = ""
+    for part in (p.strip() for p in command.split("\n")):
+        if not part:
+            continue
+        if out:
+            bare = out.endswith((";", "|", "&&", "{", "(")) or re.search(r"(^|[;\s])(do|then|else|in)$", out)
+            out += " " if bare else "; "
+        out += part
+    return out
+
+
+_FOLLOW_LOGS = re.compile(r"^\s*(?:sudo\s+)?kubectl\s(?=.*\blogs\b)(?=.*\s(?:-f|--follow(?:=true)?)(?:\s|$))")
 
 
 class SimulationStreamHolder:
@@ -139,6 +172,7 @@ class SimulationStreamHolder:
         banner: str = "Lab Server — RHEL 9",
         shell: object | None = None,
         secret_line: Callable[[], bool] | None = None,
+        completer: object | None = None,
     ):
         self._handler = handler
         self._prompt = prompt
@@ -150,6 +184,13 @@ class SimulationStreamHolder:
         self._ask: dict | None = None    # hidden prompts in progress (su, passwd)
         self._secret_buf = ""
         self._shell = shell            # RHELShell: tab completion, history expansion and job control (optional)
+        # Tab completion and history for a prompt that is not a RHELShell (the GPU node): `state` and `complete_line`.
+        self._lines = shell if shell is not None else completer
+        # Set by the terminal consumer: a message refuses the line. `submitted` holds the lines as the shell read them.
+        self.command_guard: Callable[[str], str | None] | None = None
+        self.submitted: deque[str] = deque(maxlen=500)
+        self._detached = False
+        self._typed = False
         self._fg = None                # shell_term.FgWait while a foreground command holds the terminal
         self._fg_timer = None
         self._prog = None              # programs.Program that has the screen (top, tail -f, ping, less ...)
@@ -169,6 +210,7 @@ class SimulationStreamHolder:
         self._timeout = 60.0
         self._lock = threading.RLock()
         self.exec_id = f"sim-exec-{uuid.uuid4().hex[:12]}"
+        self._load_rc()
         # Learner-facing banner — never expose the word "Simulation".
         self._emit(f"\r\n\x1b[1;36m[{banner}]\x1b[0m\r\n")
         self._emit_prompt()
@@ -183,6 +225,7 @@ class SimulationStreamHolder:
             self._out_q.get_nowait()
         self._at_line_start = True
         with self._turn():
+            self._load_rc()
             self._emit(f"\r\n\x1b[1;36m[{self._banner}]\x1b[0m\r\n")
             self._emit_prompt()
 
@@ -201,6 +244,62 @@ class SimulationStreamHolder:
                     with self._tab:
                         yield
 
+    def _load_rc(self) -> None:
+        """A new session reads ~/.bashrc (variables, aliases, PS1)."""
+        load = getattr(self._shell, "load_rc", None)
+        if load is None:
+            return
+        try:
+            load()
+        except Exception:  # noqa: BLE001 - a broken startup file must not stop the terminal opening
+            logger.warning("could not read .bashrc", exc_info=True)
+
+    def _posix_prompt(self) -> bool:
+        """True at a Linux shell prompt, including one the learner changed with PS1."""
+        if self.prompt.rstrip().endswith(("$", "#")):
+            return True
+        state = getattr(self._shell, "state", None)
+        return bool(state is not None and self._repl is None and getattr(state, "env", {}).get("PS1")
+                    and getattr(self._shell, "_prompt_override", None) is None and not self._db_repl())
+
+    # ---- a dropped connection: the session waits to be picked up again
+    def detach(self) -> None:
+        """The browser went away. Keep everything; wake the old reader, which holds the old queue."""
+        with self._turn():
+            if self._closed:
+                return
+            self._secret_buf = ""
+            self._save_history()
+            old, self._out_q = self._out_q, queue.Queue()
+            self._detached = True
+            old.put_nowait(b"")
+
+    def attach(self) -> None:
+        """The browser is back: show where the session stands."""
+        with self._turn():
+            self._detached = False
+            session = self._editor_session()
+            if session is not None:
+                self._announce_editor(session)
+            elif self._prog is None and self._fg is None and self._ask is None:
+                buffer = self._editor.buffer
+                self._emit(("" if self._at_line_start else "\r\n") + self._ps() + buffer)
+                trailing = len(buffer) - self._editor.cursor
+                if trailing > 0:
+                    self._emit(f"\x1b[{trailing}D")
+                self._shown = self._editor.cursor
+            elif self._ask is not None:
+                self._emit("\r\n" + self._ask["prompts"][len(self._ask["answers"])])
+
+    def _save_history(self) -> None:
+        if not self._typed or self._shell is None:
+            return
+        try:
+            from . import shell_term
+            shell_term.save_history(self._shell)
+        except Exception:  # noqa: BLE001 - a full or read-only filesystem must not break closing
+            logger.warning("could not write .bash_history", exc_info=True)
+
     @property
     def prompt(self) -> str:
         if self._repl is not None:
@@ -214,6 +313,8 @@ class SimulationStreamHolder:
 
     def _emit(self, text: str) -> None:
         if not self._closed:
+            if self._detached and self._out_q.qsize() > 500:     # `tail -f` with nobody watching
+                self._out_q.get_nowait()
             self._out_q.put(text.encode("utf-8", errors="replace"))
             clear = text.rfind("\x1b[2J\x1b[H")
             plain = _UNSEEN.sub("", text if clear < 0 else text[clear:])
@@ -358,7 +459,7 @@ class SimulationStreamHolder:
         """Start whatever keeps the terminal after this line; False when the prompt comes straight back."""
         from . import programs
         try:
-            program = programs.program_for(self._shell, line, out, lambda: (self._cols or 80, self._rows))
+            program = self._log_follower(line) or programs.program_for(self._shell, line, out, lambda: (self._cols or 80, self._rows))
         except Exception:  # noqa: BLE001 - fall back to printing the output
             logger.warning("could not start a foreground program", exc_info=True)
             program = None
@@ -372,7 +473,7 @@ class SimulationStreamHolder:
         if out:
             # Command handlers build output with bare "\n" line endings. A raw terminal (no line discipline) needs
             # CRLF, otherwise each line starts where the previous one ended (the "staircase" effect).
-            body = _to_crlf(str(out))
+            body = _to_crlf(self._colored(line, str(out)))
             self._emit(body if body.endswith("\r\n") else body + "\r\n")
         if self._shell is None:
             return False
@@ -385,6 +486,27 @@ class SimulationStreamHolder:
             return False
         self._begin_fg(fg)
         return True
+
+    def _colored(self, line: str, out: str) -> str:
+        if self._shell is None:
+            return out
+        try:
+            from . import lw_misc
+            return lw_misc.colorize(self._shell, line, out)
+        except Exception:  # noqa: BLE001 - colour is decoration
+            logger.warning("could not colour output", exc_info=True)
+            return out
+
+    def _log_follower(self, line: str):
+        """`kubectl logs -f` holds the terminal and prints new lines until Ctrl-C."""
+        if self._shell is None or not _FOLLOW_LOGS.match(line) or self._shell.state.last_exit_code not in (0, None):
+            return None
+        if self._shell._split_operators(line) is not None or ">" in line:  # noqa: SLF001
+            return None
+        first, *rest = self._shell._split_pipes(line)  # noqa: SLF001
+        command = re.sub(r"\s(?:-f|--follow(?:=true)?)(?=\s|$)", "", first).strip()
+        from .programs import FollowCommand
+        return FollowCommand(self._shell, command, 10 ** 6, " | ".join(s.strip() for s in rest))
 
     # ---- hidden input: nothing typed here is echoed, kept in history or recorded
     def _hidden(self) -> bool:
@@ -439,7 +561,7 @@ class SimulationStreamHolder:
 
     def _asks_password(self, line: str) -> bool:
         """`passwd` and `su` prompt for passwords as on a real host. True when this line is now waiting for them."""
-        if self._shell is None or self._db_repl() or not self.prompt.rstrip().endswith(("$", "#")):
+        if self._shell is None or self._db_repl() or not self._posix_prompt():
             return False
         if any(ch in line for ch in "|;&<>"):
             return False
@@ -488,7 +610,7 @@ class SimulationStreamHolder:
         words = line.split()
         while words[:1] == ["sudo"]:
             words = words[1:]
-        return (self._shell is not None and not self._db_repl() and self.prompt.rstrip().endswith(("$", "#"))
+        return (self._shell is not None and not self._db_repl() and self._posix_prompt()
                 and len(words) == 1 and words[0].rsplit("/", 1)[-1] in ("python", "python3"))
 
     def _enter_repl(self) -> None:
@@ -629,10 +751,10 @@ class SimulationStreamHolder:
 
     def _feed(self, token: str) -> bool:
         """Handle one key; False once an editor has taken over the terminal."""
-        if self._shell is not None and self._repl is None:
+        if self._lines is not None and self._repl is None:
             from . import shell_term
             # Up arrow and Ctrl-R read the same list `history` shows, so it survives reconnects and `history -c`.
-            self._editor.history[:] = shell_term.hist(self._shell)[-500:]
+            self._editor.history[:] = shell_term.hist(self._lines)[-500:]
         for action, payload in self._editor.process(token):
             if self._repl is not None and action in ("tab", "eof", "interrupt", "suspend", "submit"):
                 if action == "tab":
@@ -640,7 +762,10 @@ class SimulationStreamHolder:
                         self._redraw_line(text) if event == "redraw_line" else self._emit(text)
                 elif action == "submit":
                     self._emit("\r\n")
-                    self._repl_line(self._editor.submit())
+                    code = self._editor.submit()
+                    if code.strip():
+                        self.submitted.append(code.strip())
+                    self._repl_line(code)
                 elif action == "interrupt":
                     self._editor.reset()
                     self._emit(_to_crlf(self._repl.interrupt()) + "\r\n")
@@ -698,10 +823,13 @@ class SimulationStreamHolder:
                     continued, self._continuation = bool(self._continuation), []
                     if continued:
                         line = command
-                if line.strip() and self._shell is not None and "\n" not in line and not self._db_repl():
+                        if "\n" in line and self._lines is not None:
+                            from . import shell_term
+                            shell_term.record_history(self._lines, _history_line(line))
+                if line.strip() and self._lines is not None and "\n" not in line and not self._db_repl():
                     try:
                         from . import shell_term
-                        new_line, changed, err = shell_term.expand_history(self._shell, line)
+                        new_line, changed, err = shell_term.expand_history(self._lines, line)
                         if err:
                             self._emit(err + "\r\n")
                             self._emit_prompt()
@@ -711,9 +839,17 @@ class SimulationStreamHolder:
                             if self._editor.history:
                                 self._editor.history[-1] = new_line
                             line = new_line
-                        shell_term.record_history(self._shell, line)
+                        shell_term.record_history(self._lines, line)
                     except Exception:  # noqa: BLE001
                         pass
+                if line.strip():
+                    refused = self.command_guard(line.strip()) if self.command_guard else None
+                    if refused:
+                        self._emit(refused)
+                        self._emit_prompt()
+                        continue
+                    self.submitted.append(line.strip())
+                    self._typed = True
                 if self._asks_password(line):
                     continue
                 if self._wants_repl(line):
@@ -770,19 +906,20 @@ class SimulationStreamHolder:
         """Only a POSIX shell prompt waits for more input; network and Windows consoles run each line as typed."""
         if self._shell is None:
             return False
-        return self.prompt.rstrip().endswith(("$", "#"))
+        return self._posix_prompt()
 
     def _on_tab(self, payload: str) -> None:
-        if self._shell is None:
+        if self._lines is None:
             return
         from . import shell_term
-        if not self.prompt.rstrip().endswith(("$", "#")):
-            self._emit("\x07")  # not a Linux shell (PowerShell, GRUB, login): do not offer Linux names
+        own = getattr(self._lines, "complete_line", None) is not None    # PowerShell, the GPU node
+        if not own and not self._posix_prompt():
+            self._emit("\x07")  # GRUB, login, a network console: do not offer Linux names
             return
         second, whole = payload[:1] == "1", payload[1:]
         cursor = min(self._editor.cursor, len(whole))
         buffer, rest = whole[:cursor], whole[cursor:]  # complete the word at the cursor, keep what follows it
-        res = shell_term.tab_complete(self._shell, buffer, second)
+        res = shell_term.tab_complete(self._lines, buffer, second, self._cols or 80)
         if res["bell"]:
             self._emit("\x07")
         if res["list"]:
@@ -809,6 +946,8 @@ class SimulationStreamHolder:
         self._timeout = max(0.1, float(seconds))
 
     def close(self) -> None:
+        if not self._closed and not self._detached:
+            self._save_history()
         self._closed = True
         for timer in (self._prog_timer, self._fg_timer):
             if timer is not None:

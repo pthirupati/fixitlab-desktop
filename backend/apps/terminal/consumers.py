@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import time
 from collections import deque
 from channels.exceptions import StopConsumer
@@ -215,6 +216,65 @@ OUTPUT_BYTES_PER_SECOND = 2 * 1024 * 1024
 OUTPUT_THROTTLE_SLEEP = 0.05
 
 
+# A dropped simulation terminal keeps its stream (typed text, running `tail -f`, REPL) this long for the browser to return.
+STREAM_GRACE_SECONDS = 120
+_PARKED: dict[tuple, tuple] = {}     # (session, host, tab) -> (holder, stream key, engine, expiry timer)
+_PARKED_LOCK = threading.Lock()
+
+
+def _discard_stream(key: tuple, holder, stream_key) -> None:
+    from apps.labs.provisioner.simulation_provisioner import evict_sim_stream
+
+    try:
+        holder.close()
+        evict_sim_stream(key[0], key[1], stream_key)
+    except Exception:  # noqa: BLE001 - nothing is left to tell
+        logger.debug("could not discard parked terminal %s", key, exc_info=True)
+
+
+def _expire_parked(key: tuple, holder) -> None:
+    with _PARKED_LOCK:
+        entry = _PARKED.get(key)
+        if entry is None or entry[0] is not holder:
+            return
+        del _PARKED[key]
+    _discard_stream(key, holder, entry[1])
+
+
+def _park_stream(key: tuple, holder, stream_key) -> None:
+    from apps.labs.provisioner.simulation_provisioner import get_sim_session
+
+    holder.detach()
+    entry = get_sim_session(key[0]) or {}
+    timer = threading.Timer(STREAM_GRACE_SECONDS, _expire_parked, args=(key, holder))
+    timer.daemon = True
+    with _PARKED_LOCK:
+        previous = _PARKED.get(key)
+        _PARKED[key] = (holder, stream_key, (entry.get("state") or {}).get("engine"), timer)
+    timer.start()
+    if previous:
+        previous[3].cancel()
+        _discard_stream(key, previous[0], previous[1])
+
+
+def _claim_stream(key: tuple):
+    """The parked stream for this terminal, if the lab it belongs to is still the one running."""
+    from apps.labs.provisioner.simulation_provisioner import get_sim_session
+
+    with _PARKED_LOCK:
+        parked = _PARKED.pop(key, None)
+    if not parked:
+        return None
+    holder, stream_key, engine, timer = parked
+    timer.cancel()
+    entry = get_sim_session(key[0])
+    if (entry and not getattr(holder, "_closed", False) and (entry.get("streams") or {}).get(stream_key) is holder
+            and (entry.get("state") or {}).get("engine") is engine):
+        return holder
+    _discard_stream(key, holder, stream_key)
+    return None
+
+
 class TerminalConsumer(AsyncWebsocketConsumer):
     """
     WebSocket consumer that bridges xterm.js to a lab shell.
@@ -366,6 +426,12 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         # LabSession.objects / .save(), and any sync ORM from the async event-loop
         # thread raises SynchronousOnlyOperation → WS 4500.
         try:
+            if self.provider_type == "simulation":
+                held = await database_sync_to_async(_claim_stream)(self._park_key())
+                if held is not None:
+                    await self._resume(held)
+                    return
+
             exec_error = None
             for attempt in range(5):
                 try:
@@ -428,6 +494,43 @@ class TerminalConsumer(AsyncWebsocketConsumer):
             }))
             await self.close(code=4500)
 
+    def _park_key(self) -> tuple:
+        return (str(self.lab_session.id), getattr(self, "_terminal_host", "primary"), getattr(self, "_terminal_tab", 1))
+
+    async def _resume(self, holder) -> None:
+        """Take up a parked stream: no new shell and no second welcome banner."""
+        self.exec_id, self.raw_socket = holder.exec_id, holder
+        self._sim_stream_key = holder._stream_key
+        self.provisioner = get_provisioner(self.provider_type)
+        await database_sync_to_async(holder.attach)()
+        self._shell_ready = True
+        await self._safe_send(json.dumps({"type": "shell_ready"}))
+        self.reader_task = asyncio.create_task(self._read_output_safe())
+        self._ping_task = asyncio.create_task(self._ping_loop())
+
+    def _blocked_message(self, command: str) -> str:
+        return ("\r\n\x1b[1;31m⛔ Command blocked: "
+                f"\x1b[0;33m{command}\x1b[1;31m is not allowed in this scenario.\x1b[0m\r\n")
+
+    def _guard_line(self, line: str) -> str | None:
+        """Called by the simulated shell with the line it is about to run."""
+        blocked = self._is_command_blocked(line)
+        if not blocked:
+            return None
+        logger.warning("Blocked command in session %s: %s", getattr(self.lab_session, "id", "?"), blocked)
+        return self._blocked_message(blocked)
+
+    async def _save_submitted(self) -> bool:
+        """Store the lines the simulated shell read since last time (edited and recalled lines as they ran)."""
+        lines = getattr(self.raw_socket, "submitted", None)
+        saved = False
+        while isinstance(lines, deque) and lines:
+            command = lines.popleft()
+            if len(command) < 2000 and self.lab_session:
+                await self._save_command(command)
+                saved = True
+        return saved
+
     def _get_resource_id(self):
         """Get the resource ID based on provider type and optional ?host= query."""
         host_key = getattr(self, "_terminal_host", "primary")
@@ -461,6 +564,17 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 # A password typed at a hidden prompt is neither a command nor part of the replay.
                 hidden = getattr(self.raw_socket, "hidden_input", False) is True
 
+                # The simulated shell reports the line it parsed; a real PTY leaves only the keystrokes.
+                if isinstance(self.raw_socket, SimulationStreamHolder):
+                    if self._blocked_patterns:
+                        self.raw_socket.command_guard = self._guard_line
+                    await asyncio.to_thread(self.raw_socket.send, input_bytes)
+                    if await self._save_submitted():
+                        await self._maybe_snapshot_simulation()
+                    if self._session_start_time and not hidden:
+                        self._recording_events.append([time.time() - self._session_start_time, "i", data["input"]])
+                    return
+
                 # Build command buffer and check on Enter key
                 if not hidden:
                     self._input_buffer += data["input"]
@@ -477,11 +591,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                                 f"Blocked command '{cmd}' in session {self.lab_session.id}"
                             )
                             await self.send(text_data=json.dumps({
-                                "output": (
-                                    "\r\n\x1b[1;31m⛔ Command blocked: "
-                                    f"\x1b[0;33m{blocked}\x1b[1;31m "
-                                    "is not allowed in this scenario.\x1b[0m\r\n"
-                                ),
+                                "output": self._blocked_message(blocked),
                                 "blocked": True,
                                 "blocked_command": blocked,
                             }))
@@ -920,18 +1030,25 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         if self.lab_session and self._recording_events:
             await self._save_recording()
 
-        # Always flush the engine snapshot on the way out, so debouncing above can
-        # never lose a learner's work — even if the last command landed inside the
-        # interval window.
-        if self.provider_type == "simulation":
-            await self._maybe_snapshot_simulation(force=True)
-
+        # Stop reading first: a parked stream's output belongs to whoever picks it up.
         if self.reader_task:
             self.reader_task.cancel()
             try:
                 await self.reader_task
             except asyncio.CancelledError:
                 pass
+        if self.lab_session and isinstance(self.raw_socket, SimulationStreamHolder):
+            await self._save_submitted()
+            if self.provider_type == "simulation" and not getattr(self.raw_socket, "_closed", False):
+                await database_sync_to_async(_park_stream)(self._park_key(), self.raw_socket, self._sim_stream_key)
+                self.raw_socket = None
+                self._sim_stream_key = None
+
+        # Always flush the engine snapshot on the way out, so debouncing above can
+        # never lose a learner's work — even if the last command landed inside the
+        # interval window.
+        if self.provider_type == "simulation":
+            await self._maybe_snapshot_simulation(force=True)
 
         if self._ping_task:
             self._ping_task.cancel()
@@ -1015,10 +1132,10 @@ class TerminalConsumer(AsyncWebsocketConsumer):
 
         # Split on common shell separators to catch chained commands
         # e.g. "echo hi; reboot" or "true && shutdown -h now"
-        parts = re.split(r"\s*(?:;|&&|\|\||\|)\s*", clean)
+        parts = re.split(r"\s*(?:;|&&|\|\||\||\n)\s*", clean)
 
         for part in parts:
-            part = part.strip()
+            part = re.sub(r"^(?:(?:do|then|else)\s+)+", "", part.strip())
             if not part:
                 continue
             for pattern, label in self._blocked_patterns:
