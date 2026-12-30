@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 
 const getProfile = vi.fn()
 const interviewGetProfile = vi.fn()
@@ -32,7 +33,7 @@ describe('Profile (local, single user)', () => {
   afterEach(() => cleanup())
 
   it('shows the display-name form and no account, billing or team controls', async () => {
-    render(<Profile />)
+    render(<MemoryRouter><Profile /></MemoryRouter>)
     await waitFor(() => expect(screen.getByLabelText('First name')).toBeTruthy())
     expect(screen.getByLabelText('First name').value).toBe('Al')
     for (const gone of [/password/i, /subscri/i, /billing/i, /team/i, /delete account/i, /two-factor|mfa/i]) {
@@ -42,7 +43,7 @@ describe('Profile (local, single user)', () => {
 
   it('reports a failed profile load', async () => {
     getProfile.mockRejectedValue(new Error('503'))
-    render(<Profile />)
+    render(<MemoryRouter><Profile /></MemoryRouter>)
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Failed to load your profile'))
   })
 })
