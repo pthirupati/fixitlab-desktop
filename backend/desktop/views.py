@@ -13,7 +13,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery, run_server, self_update, ui_state, updater, version_report, workspaces,
+    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery, run_server,
+    self_update, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
