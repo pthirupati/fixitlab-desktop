@@ -8,6 +8,7 @@ from __future__ import annotations
 from .lesson_consoles import ONTAP_PROGRAMS, NetAppConsole
 from .lesson_consoles_depth import WORLDS, _World, _build
 from .lesson_consoles_more import NmapConsole, WiresharkConsole, _answer, _rows, _words
+from .lesson_consoles_tracks import PowerMaxAdminConsole
 
 
 class NmapWorld(NmapConsole):
@@ -140,4 +141,36 @@ class NetAppWorld(_World, NetAppConsole):
         return []
 
 
-CONSOLES: dict = {"storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
+class PowerMaxWorld(_World, PowerMaxAdminConsole):
+    """`pmax` on an array the lesson wrote: every Unisphere action the lessons use, plus the derived views."""
+
+    ACTIONS = (*PowerMaxAdminConsole.ACTIONS, "create_host", "create_zone", "create_port_group", "expand_volume", "rescan_host",
+               "set_host_io_limit", "create_user", "modify_user", "lock_user", "switch_user", "terminate_snapshot", "advance_time",
+               "srdf_split", "srdf_establish", "srdf_failover", "srdf_failback", "simulate_write", "delete_masking_view",
+               "remove_volumes_from_sg", "delete_storage_group", "delete_volume", "delete_host", "delete_zone")
+
+    def open(self):
+        _build(self, "dellemc_engine")
+        self.act("login")
+
+    def run(self, command):
+        import json
+
+        from apps.vmware_sim import dellemc_model as model
+
+        w = _words(command)[1:]
+        if w == ["show", "srp"]:
+            return json.dumps(model.srp_stats(self.data()), indent=2), 0
+        if w == ["show", "performance"]:
+            return json.dumps(model.performance(self.data()), indent=2), 0
+        if w[:2] == ["show", "host"] and len(w) == 3:
+            state = self.data()
+            logins = {i: model.initiator_logins(state, i) for h in state["hosts"] if h["name"] == w[2] for i in h["initiators"]}
+            return json.dumps({**model.host_view(state, w[2]), "logins": logins}, indent=2), 0
+        return super().run(command)
+
+    def tasks(self):
+        return []
+
+
+CONSOLES: dict = {"storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
