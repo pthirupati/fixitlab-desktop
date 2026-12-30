@@ -19,6 +19,7 @@ const LabRunner = lazyWithRetry(() => import('../pages/LabRunner'))
 const JiraTicketPage = lazyWithRetry(() => import('../pages/JiraTicketPage'))
 const JiraBoard = lazyWithRetry(() => import('../pages/JiraBoard'))
 const CompanyCmdb = lazyWithRetry(() => import('../pages/CompanyCmdb'))
+const DatacenterEstate = lazyWithRetry(() => import('../pages/DatacenterEstate'))
 const Profile = lazyWithRetry(() => import('../pages/Profile'))
 const Bookmarks = lazyWithRetry(() => import('../pages/Bookmarks'))
 const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
@@ -112,6 +113,7 @@ export default function AppRouter() {
           <Route path="/lab/:sessionId" element={<LabRunner />} />
           <Route path="/jira" element={<JiraBoard />} />
           <Route path="/cmdb" element={<CompanyCmdb />} />
+          <Route path="/datacenter-estate" element={<DatacenterEstate />} />
           <Route path="/jira/:issueKey" element={<JiraTicketPage />} />
           <Route path="/tutorials" element={<Tutorials />} />
           <Route path="/tutorials/learn" element={<Lessons />} />

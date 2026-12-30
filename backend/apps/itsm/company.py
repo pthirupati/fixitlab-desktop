@@ -1,4 +1,6 @@
-"""The FixItLab company: one static inventory, with the user's running labs laid over it.
+"""The FixItLab company: its inventory (``inventory``), with the user's running labs laid over it.
+
+``CATALOGUE`` is the core of that inventory: the services and the machines terminals know.
 
 Read-only towards every lab engine. It only loads sessions that already exist and never creates or saves one,
 and it never adds company hosts to a lab's server registry (that would change what `ssh` and `ping` find in a
@@ -12,12 +14,13 @@ from django.core.cache import cache
 from apps.labs.models import LabSession
 
 from . import constants as C
+from . import estate, inventory
 from .models import ItsmTicket
 
 COMPANY = {
     "name": "FixItLab",
     "domain": "fixitlab.local",
-    "sites": [{"id": "dc1", "name": "DC1 primary datacenter"}, {"id": "dr", "name": "DR site"}],
+    "sites": estate.SITES,
 }
 
 
@@ -208,24 +211,56 @@ def _open_tickets(user) -> list[dict]:
     ]
 
 
+# Engines whose rows are views of hosts other consoles hold, not machines of their own.
+_HOST_VIEWS = ("soc", "monitoring")
+
+
+def _discovered(items: list[dict], seen: dict) -> list[dict]:
+    """Machines a running lab holds that no console seeds (created in the lab, or set up by its scenario)."""
+    known = {name for item in items for name in inventory.names_of(item)}
+    out = []
+    for name, facts in sorted(seen.items()):
+        if name in known or set(facts["engines"]) <= set(_HOST_VIEWS):
+            continue
+        out.append({
+            "id": f"lab-{name}", "name": name, "kind": "server", "owner": "Platform", "ip": "", "mgmt_ip": "",
+            "depends_on": [], "site": "lab", "note": "Made in a running lab.", "environment": "lab",
+            "role": "lab machine", "lifecycle": "in service", "location": None, "physical": False,
+            "network": "lab", "aliases": [], "interfaces": [], "services": [], "powered_by": [], "hosted_on": "",
+            "sources": [e for e in facts["engines"] if e not in _HOST_VIEWS], "consoles": [],
+        })
+    return out
+
+
 def snapshot(user) -> dict:
     from apps.labs.provisioner.simulation import sim_graph
 
     labs, seen, machines = _lab_overlay(user)
+    records = inventory.records()
+    records += _discovered(records, seen)
+    # A running lab's facts go to one record per machine name: the first that carries it.
+    facts_for: dict[str, dict] = {}
+    claimed = set()
+    for record in records:
+        name = sim_graph.short_name(record["name"])
+        if name in seen and name not in claimed:
+            claimed.add(name)
+            facts_for[record["id"]] = seen[name]
     items = []
-    for ci in CATALOGUE:
-        live = seen.get(sim_graph.short_name(ci["name"])) or {}
-        item = {**ci, "status": live.get("status", "up"), "lab": live.get("lab", ""),
-                "serial": live.get("serial", ""), "seen_in": live.get("engines", []),
-                "pending_patches": live.get("pending_patches"), "backup": live.get("backup", "")}
-        item["ip"] = live.get("ip") or ci["ip"]
+    for record in records:
+        live = facts_for.get(record["id"]) or {}
+        item = {**record, "status": live.get("status", "up"), "lab": live.get("lab", ""),
+                "seen_in": live.get("engines", []), "pending_patches": live.get("pending_patches"),
+                "backup": live.get("backup", "")}
+        item["serial"] = live.get("serial") or record.get("serial", "")
+        item["ip"] = live.get("ip") or record["ip"]
         items.append(item)
 
     effective = sim_graph.propagate(items)
     for item in items:
         item.update(effective[item["id"]])
         if item["kind"] in SERVER_KINDS:
-            live = seen.get(sim_graph.short_name(item["name"])) or {}
+            live = facts_for.get(item["id"]) or {}
             running = item["status"] != "down"
             item["cpu"] = _series(user, item["name"], "cpu", live.get("cpu_samples") or []) if running else []
             item["memory"] = _series(user, item["name"], "memory", live.get("memory_samples") or []) if running else []
