@@ -1,4 +1,127 @@
-"""Consoles added for the infra lessons (see rest_infra.py)."""
+"""Consoles added for the infra lessons (see lessons/rest_infra.py).
+
+The engines are the ones behind the graded labs, but every world here starts healthy and is furnished for one lesson, so a
+lesson never repeats a graded lab's fault.  A lesson names its world as `consoles=(("infra-windows", "key"),)`.
+"""
 from __future__ import annotations
 
-CONSOLES: dict = {}
+from .lesson_consoles_more import WindowsConsole
+
+# ═══════════════════════════════════════════════════════════════════ Windows
+WINDOWS_WORLDS: dict = {}
+
+
+def windows_world(key: str):
+    def register(build):
+        WINDOWS_WORLDS[key] = build
+        return build
+    return register
+
+
+class InfraWindowsConsole(WindowsConsole):
+    """PowerShell on a healthy Windows estate that the lesson furnished."""
+
+    def open(self):
+        from apps.vmware_sim import windows_engine as engine, windows_labs
+        from apps.vmware_sim.windows_v2_facades import ensure_v2
+
+        self.engine = engine
+        world = engine._base_world()  # noqa: SLF001
+        state = {"scenario_slug": "", "world": world, "goal": {}, "events": []}
+        windows_labs.prep(state, "WIN-SRV-APP01", modules=("ActiveDirectory", "DnsServer", "GroupPolicy"))
+        ensure_v2(world)
+        state["graded"], state["lab_slug"] = True, ""
+        WINDOWS_WORLDS[self.slug](world)
+        engine._save_session(self.sid, {"session_id": self.sid, "scenario_slug": "", "state": state,  # noqa: SLF001
+                                        "created_at": engine._now_iso()})  # noqa: SLF001
+
+    def data(self) -> dict:
+        return self.engine._load_session(self.sid)["state"]["world"]  # noqa: SLF001
+
+    def tasks(self):
+        return [] if self.engine._load_session(self.sid) else None  # noqa: SLF001
+
+
+def _win_service(world, name, display, status, startup):
+    world["services"].append({"name": name, "display": display, "status": status, "startup": startup, "depends_on": [],
+                              "logon": "LocalSystem"})
+
+
+@windows_world("services")
+def _win_services(world):
+    _win_service(world, "Fax", "Fax", "running", "automatic")
+    _win_service(world, "FixitSync", "Fixit Inventory Sync", "stopped", "automatic")
+
+
+@windows_world("new-starter")
+def _win_new_starter(world):
+    from apps.vmware_sim.windows_labs import add_user
+
+    add_user(world, "rpatel", "Riya Patel", enabled=False)
+
+
+@windows_world("share")
+def _win_share(world):
+    from apps.vmware_sim.windows_labs import add_dir
+
+    win = world["win"]
+    add_dir(win, "WIN-SRV-APP01", "D:\\Projects")
+    win["shares"]["Projects"] = {"host": "WIN-SRV-APP01", "path": "D:\\Projects", "desc": "Engineering project files",
+                                 "perms": [{"account": "Everyone", "type": "Allow", "right": "Full"},
+                                           {"account": "BUILTIN\\Administrators", "type": "Allow", "right": "Full"}]}
+    win["acl"]["D:\\Projects"] = {"aces": [{"principal": "Eng-Staff", "type": "Allow", "rights": "Modify"},
+                                           {"principal": "BUILTIN\\Administrators", "type": "Allow", "rights": "FullControl"}]}
+
+
+@windows_world("dns")
+def _win_dns(world):
+    world["win"]["dns"]["zones"]["apps.corp.fixitlab.local"] = {
+        "type": "Primary", "ds": True, "dynamic": "Secure", "serial": 1,
+        "aging": {"enabled": False, "refresh_h": 168, "norefresh_h": 168, "avail": 0}, "secure_secondaries": "NoTransfer",
+        "secondary_servers": [], "notify": "NoNotify", "notify_servers": [],
+        "records": [{"name": "web01", "type": "A", "data": "10.0.1.40", "ttl": 3600, "ts": 0}]}
+
+
+@windows_world("scheduled")
+def _win_scheduled(world):
+    from apps.vmware_sim.windows_labs import add_dir, add_file
+
+    win = world["win"]
+    add_dir(win, "WIN-SRV-APP01", "C:\\Scripts")
+    add_file(win, "WIN-SRV-APP01", "C:\\Scripts\\cleanup.ps1", 2048, 3)
+    win["hosts"]["WIN-SRV-APP01"]["tasks"].append(
+        {"name": "LegacyReport", "state": "Ready", "run_as": "SYSTEM", "author": "CORP\\administrator",
+         "desc": "Old weekly report, replaced by the dashboard",
+         "actions": [{"Execute": "cmd.exe", "Arguments": "/c C:\\Scripts\\report.cmd", "WorkingDirectory": ""}],
+         "triggers": [{"Type": "Weekly", "At": "6am", "Enabled": True}]})
+
+
+@windows_world("firewall")
+def _win_firewall(world):
+    world["win"]["firewall"]["rules"].append(
+        {"name": "APP-LEGACY", "display": "Legacy app (any source)", "group": "", "enabled": True, "direction": "Inbound",
+         "action": "Allow", "protocol": "TCP", "local_port": "8080", "remote": "Any",
+         "profiles": ["Domain", "Private", "Public"]})
+
+
+@windows_world("offboarding")
+def _win_offboarding(world):
+    from apps.vmware_sim import windows_model as m
+    from apps.vmware_sim.windows_labs import add_user
+
+    add_user(world, "dkim", "Daniel Kim", ["Domain Users", "Finance-RW", "Eng-Staff"])
+    win = world["win"]
+    win["computers"]["SALES-WS07"] = {"dn": f"CN=SALES-WS07,OU=Sales,OU=Workstations,{m.BASE_DN}", "groups": [],
+                                      "applied": None, "applied_at": 0}
+    win["ous"] = [f"OU=Workstations,{m.BASE_DN}", f"OU=Sales,OU=Workstations,{m.BASE_DN}", f"OU=Servers,{m.BASE_DN}",
+                  f"CN=Computers,{m.BASE_DN}", f"OU=Retired,{m.BASE_DN}"]
+
+
+@windows_world("password-policy")
+def _win_password_policy(world):
+    from apps.vmware_sim.windows_labs import add_user
+
+    add_user(world, "svc-report", "Report Service", password_never_expires=True)
+
+
+CONSOLES: dict = {"infra-windows": InfraWindowsConsole}
