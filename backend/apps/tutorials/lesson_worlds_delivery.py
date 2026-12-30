@@ -15,7 +15,7 @@ import yaml
 from common import sql_guard
 
 from .lesson_consoles import Console
-from .lesson_consoles_more import MonitoringConsole, MysqlConsole, PostgresConsole, SqlConsole
+from .lesson_consoles_more import MonitoringConsole, MysqlConsole, OtelConsole, PostgresConsole, SqlConsole
 
 _LIBRARY = """
 CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
@@ -434,9 +434,69 @@ class MetricsConsole(MonitoringConsole):
         return []
 
 
+# ------------------------------------------------------------------------------------------------ OpenTelemetry
+def _collector(*, processors: str = "[memory_limiter, batch]", traces: str = "[otlp/tempo]", tempo: str = "tempo:4317",
+               extra_processors: str = "", connectors: str = "", logs: bool = True) -> str:
+    """A small Collector configuration; `service.pipelines` is last so a lesson can append a pipeline to it."""
+    text = (
+        "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n"
+        "processors:\n  memory_limiter:\n    check_interval: 1s\n    limit_mib: 400\n    spike_limit_mib: 100\n  batch: {}\n"
+        + extra_processors +
+        f"exporters:\n  otlp/tempo:\n    endpoint: {tempo}\n    tls:\n      insecure: true\n"
+        "  prometheus:\n    endpoint: 0.0.0.0:8889\n  otlphttp/loki:\n    endpoint: http://loki:3100/otlp\n  debug: {}\n"
+        + connectors +
+        "service:\n  pipelines:\n"
+        f"    traces:\n      receivers: [otlp]\n      processors: {processors}\n      exporters: {traces}\n"
+        "    metrics:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [prometheus]\n"
+    )
+    if logs:
+        text += "    logs:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [otlphttp/loki]\n"
+    return text
+
+
+_STAGING = ("  resource:\n    attributes:\n      - key: deployment.environment\n        value: staging\n"
+            "        action: upsert\n")
+
+# lesson key -> (collector.yaml, per-service environment overrides)
+OTEL_WORLDS = {
+    "delivery-otel-debug": (_collector(traces="[debug]"), {}),
+    "delivery-otel-name": (_collector(), {"checkout": {"OTEL_SERVICE_NAME": None}}),
+    "delivery-otel-environment": (_collector(extra_processors=_STAGING), {}),
+    "delivery-otel-sampling": (_collector(), {}),
+    "delivery-otel-spanmetrics": (_collector(connectors="connectors:\n  spanmetrics: {}\n"), {}),
+    "delivery-otel-logs": (_collector(logs=False), {}),
+    "delivery-otel-export": (_collector(tempo="tempo:4318"), {}),
+    "delivery-otel-crash": (_collector(processors="[memory_limiter, resource, batch]"), {}),
+}
+
+
+class TelemetryPipelineConsole(OtelConsole):
+    """`kubectl`, `otelcol` and `backend` over a Collector configuration written for these lessons."""
+
+    def open(self):
+        from apps.vmware_sim import cfglab, otel_engine, otel_labs, otel_labs_a
+
+        self.engine = otel_engine
+        entry = otel_engine._ensure(self.sid, "")  # noqa: SLF001
+        collector, overrides = OTEL_WORLDS[self.slug]
+        otel_labs.setup(entry["state"], otel_labs_a.world(), collector, otel_labs.svc_yaml(overrides))
+        entry["state"]["graded"] = False
+        cfglab.save_session("otel", self.sid, entry)
+        self.before_shell()
+
+    def alive(self):
+        from apps.vmware_sim import cfglab
+
+        return cfglab.load_session("otel", self.sid) is not None
+
+    def tasks(self):
+        return []
+
+
 CONSOLES: dict = {
     "delivery-argo": ArgoConsole,
     "delivery-library": LibraryDb, "delivery-fleet": FleetDb, "delivery-telemetry": TelemetryDb,
     "delivery-shop": ShopDb, "delivery-helpdesk": HelpdeskDb,
 }
 CONSOLES.update({key: MetricsConsole for key in MONITORING_WORLDS})
+CONSOLES.update({key: TelemetryPipelineConsole for key in OTEL_WORLDS})
