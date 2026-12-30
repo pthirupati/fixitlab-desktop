@@ -256,7 +256,7 @@ $ mongorestore --uri="mongodb://admin@db1:27017/?authSource=admin&directConnecti
 2026-12-29T09:14:03.551+0000	4000000 document(s) restored successfully. 0 document(s) failed to restore.
 ```
 
-Restoring into a separate namespace lets you check the data before copying anything back over production.
+Restoring into a separate namespace lets you check the data before copying anything back over production. This restore does not replay the captured oplog, so the collection is not rolled forward to the moment the dump finished.
 == fail
 **1. `mongorestore` prints many `E11000 duplicate key error` lines and data is unchanged.**
 
@@ -553,7 +553,7 @@ The driver has retryable writes disabled or connects to a single host. Use a rep
 
 **2. A rollback to the previous version is refused after an upgrade.**
 
-The feature compatibility version was raised immediately, allowing newer data formats to be written. Leave it at the old value for a burn-in period and raise it only once the release is accepted.
+The feature compatibility version was raised immediately, allowing newer data formats to be written. Leave it at the old value for a burn-in period and raise it only once the release is accepted. MongoDB does not support downgrading Community Edition binaries at all, and an Enterprise deployment whose feature compatibility version has changed needs help from MongoDB support, so plan the way back as a restore.
 
 **3. A disk fills and a member shuts down.**
 

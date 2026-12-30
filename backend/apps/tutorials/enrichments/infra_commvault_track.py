@@ -95,7 +95,7 @@ $ qoperation backup -c app02 -a Q_LINUX_FS -s appdata -t Q_FULL
 $ qlogout
 ```
 
-The backup command returns a job ID; follow it to completion in Command Center or with the job commands. Then restore one upload and one `/etc` file to `/tmp/restore-test` and compare checksums. Record that test in the onboarding ticket. A server is "onboarded" when a restore worked, not when the agent installed.""",
+The backup command returns a job ID; follow it to completion in Command Center or with the job commands. Commvault lists `qoperation backup` as deprecated in favour of `qoperation execute -af <template>.xml`; it still works, but use the XML form in new scripts. Then restore one upload and one `/etc` file to `/tmp/restore-test` and compare checksums. Record that test in the onboarding ticket. A server is "onboarded" when a restore worked, not when the agent installed.""",
         commands="""sudo commvault list                        # installed Commvault instance on this client
 sudo commvault status                      # services running after install
 qlogin -cs commserve.example.com -u backupadmin   # authenticate the command line
@@ -152,7 +152,7 @@ The aux copy returns a job ID. Watch the backlog (data not yet copied) rather th
         commands="""qlist storagepolicy                                # policies defined in the CommCell
 qlist job -c web01                                  # job history for one client
 qoperation auxcopy -sp Gold-Retention-30d           # start copying jobs to the secondary copy
-qoperation dataaging                                # run pruning after a retention change
+qoperation agedata                                  # start a data aging job after a retention change
 du -sh /mnt/disklib                                 # physical use of a disk library mount
 aws s3api get-object-lock-configuration --bucket example-backups   # confirm immutability on an S3 target""",
         failures=(

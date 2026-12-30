@@ -38,7 +38,7 @@ Found while writing the journey tests; none of them is covered by a test that ex
 Settings → Export backup writes one JSON file: progress, lab history, interview transcripts and reports, certificates, bookmarks, notes and preferences. Resumes and recorded video are not included. Restore only adds what is missing and never changes a record that is already there. Terminal output and recordings beyond 40 MB are left out, oldest sessions first. See `backend/desktop/backup.py` and `backup_history.py`.
 
 ## Online/offline indicator
-The top bar badge is green (Online), red (Offline) or grey (Checking). It polls every 30 s and on the browser online/offline events. `GET /api/desktop/connectivity/` reports `internet` (TCP to public resolvers) and `update_service` (the manifest is reachable) separately, so "internet but update service down" is distinguishable from "no network".
+The top bar badge is green (Online), red (Offline) or grey (Checking). It checks every 10 min while the window is visible (the answer is shared between screens) and on the browser online/offline events. `GET /api/desktop/connectivity/` reports `internet` (TCP to public resolvers) and `update_service` (the manifest is reachable) separately, so "internet but update service down" is distinguishable from "no network".
 
 ## Updates
 - **Scenario packs**: Settings & Updates → Check for updates → Install. Pack SHA-256 and size are verified; the update list is signed and download URLs must be on this project's GitHub Releases.

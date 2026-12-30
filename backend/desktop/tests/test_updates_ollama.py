@@ -531,12 +531,12 @@ class ApiHardeningTests(Base):
     def test_setup_cannot_write_internal_keys(self):
         c = APIClient()
         r = c.post("/api/desktop/setup/", {"packs": {"core": "999"}, "catalog_version": "x",
-                                           "telemetry": True}, format="json")
+                                           "version_report": "no"}, format="json")
         self.assertEqual(r.status_code, 200)
         cfg = config_store.load()
         self.assertEqual(cfg["packs"], {})
         self.assertEqual(cfg["catalog_version"], "")
-        self.assertTrue(cfg["telemetry"])
+        self.assertEqual(cfg["version_report"], "no")
 
     def test_all_new_endpoints_are_loopback_only(self):
         c = APIClient(REMOTE_ADDR="198.51.100.7")

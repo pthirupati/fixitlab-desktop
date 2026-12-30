@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
+from . import backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, self_update, ui_state, updater, version_report, workspaces
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
@@ -81,7 +81,7 @@ class DesktopProbeView(_LoopbackOnly):
 # Keys the UI may change. Internal bookkeeping (installed packs, catalog version)
 # is written only by the updater/seeder, never through this endpoint.
 USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
-                           "telemetry", "update_channel", "offer_model_removal",
+                           "version_report", "update_channel", "offer_model_removal",
                            "auto_update"})
 
 
@@ -99,6 +99,8 @@ class DesktopSetupView(_LoopbackOnly):
             cfg = config_store.save(updates)
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        if updates.get("version_report") == "yes":
+            version_report.send_in_background()
         from .runtime import reset_cache
 
         reset_cache()

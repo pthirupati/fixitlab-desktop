@@ -31,6 +31,7 @@ class Fault:
     control: str             # hint: which control changes it
     target: str              # hint: the exact end state
     fix: tuple               # reference solution: ((action, payload) | command line, ...)
+    cli: tuple = ()          # the same fix as command lines for the lab terminal, where the control alone is not one
 
 
 def check(cond: Any, why: str) -> tuple[bool, str]:
@@ -98,25 +99,46 @@ def command_text(step: Any) -> str:
     return f"{action}({args})"
 
 
+def sentence(control: str) -> str:
+    """A control as a sentence; a bare command stem ("openstack volume set --size") is marked as one."""
+    if control.startswith("openstack "):
+        return f"Use `{control}`."
+    return control if control.endswith(".") else f"{control}."
+
+
+def _steps(f: Fault) -> str:
+    """One fault of the walkthrough. Commands stand on lines of their own, never inside the prose."""
+    if not f.cli:
+        return f"{f.name}: {f.control} {f.target}"
+    typed = "".join(f"\n   `{c}`" for c in f.cli)
+    return f"{f.name}:{typed}\n   Done when: {f.target}"
+
+
+def _explained(f: Fault) -> str:
+    if not f.cli:
+        return f"{f.cause} {f.control} {f.target}"
+    return f"{f.cause}\n```\n" + "\n".join(f.cli) + f"\n```\nDone when: {f.target}"
+
+
 def texts(slug: str, faults: list[Fault]) -> dict:
     """Everything scenario.yaml says about one composed lab."""
     n = len(faults)
     hints = [
         "Where to look. " + " ".join(f"({i}) {f.look}" for i, f in enumerate(faults, 1)),
         "What is wrong. " + " ".join(f"({i}) {f.cause}" for i, f in enumerate(faults, 1)),
-        "Which control changes it. " + " ".join(f"({i}) {f.control}" for i, f in enumerate(faults, 1)),
+        "Which control changes it. " + " ".join(f"({i}) {sentence(f.control) if f.cli else f.control}" for i, f in enumerate(faults, 1)),
         "Target state. " + " ".join(f"({i}) {f.target}" for i, f in enumerate(faults, 1)),
-        "Full walkthrough:\n" + "\n".join(f"{i}. {f.name}: {f.control} {f.target}" for i, f in enumerate(faults, 1)),
+        "Full walkthrough:\n" + "\n".join(f"{i}. {_steps(f)}" for i, f in enumerate(faults, 1)),
     ]
-    solution = " ".join(f"{_cap(f.name)}: {f.control} {f.target}" for f in faults)
+    solution = " ".join(f"{_cap(f.name)}: " + (f"{'; '.join(f.cli)}." if f.cli else f"{f.control} {f.target}") for f in faults)
     return {
         "title": title(slug, faults),
         "ticket": ticket(faults),
         "summary": f"Fix {n} problems: " + "; ".join(f.name for f in faults) + ".",
-        "tasks": [{"id": f.key, "text": f.task, "do": f.control} for f in faults],
+        "tasks": [{"id": f.key, "text": f.task, "do": sentence(f.control) if f.cli else f.control} for f in faults],
         "hints": [{"order": i + 1, "cost": c, "content": h} for i, (c, h) in enumerate(zip(COSTS, hints))],
         "solution": solution,
-        "explanation": "\n".join(f"{i}. {f.cause} {f.control} {f.target}" for i, f in enumerate(faults, 1)),
+        "explanation": "\n".join(f"{i}. {_explained(f)}" for i, f in enumerate(faults, 1)),
     }
 
 

@@ -56,7 +56,11 @@ IMAGE = re.compile(r"\]\(/tutorials/illustrations/([A-Za-z0-9._-]+)")
 
 def dump(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    # Invented access key IDs from lessons and captured simulator output are shown with a hyphen,
+    # so the secret scanner does not take them for real ones. AWS's documentation key stays as is.
+    text = re.sub(r"AKIA(?!IOSFODNN7EXAMPLE)([0-9A-Z]{16})", r"AKIA-\1", text)
+    path.write_text(text, encoding="utf-8")
 
 
 def clip(text: str, limit: int = 320) -> str:

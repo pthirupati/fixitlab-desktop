@@ -107,6 +107,7 @@ SKIP = {"terraform-vmware-vm-clone-from-template"}
 
 def run(tech: str) -> None:
     kit = importlib.import_module("apps.vmware_sim.practice_kit")
+    difficulty = importlib.import_module("apps.vmware_sim.practice_difficulty")
     faults = importlib.import_module(f"apps.vmware_sim.{tech}_practice_faults").BY_KEY
     map_path = SIM / f"{tech}_practice_map.py"
     ns: dict = {}
@@ -129,6 +130,7 @@ def run(tech: str) -> None:
     exec(compile((SIM / f"{tech}_labs_practice.py").read_text().split("LIMITS = ")[1].split("\n\n")[0].join(("LIMITS = ", "")), "limits", "exec"), ns)
     for slug, (path, old) in scen.items():
         d = build(tech, slug, old, [faults[k] for k in mapping[slug]], kit, ns["LIMITS"])
+        d["difficulty"] = difficulty.level(tech, mapping[slug])
         changed += write(path, yaml.dump(d, Dumper=NoAlias, sort_keys=False, allow_unicode=True, width=110))
         check = path.parent / "check.sh"
         changed += write(check, stub(tech))
