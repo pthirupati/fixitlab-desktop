@@ -112,7 +112,7 @@ LESSONS = (
           ("Use a button", "Make it a button with type=\"button\".", (r'<button type="button" class="btn" onclick="refresh\(\)"', r"</button>"), "Use <button type=\"button\" ...>.", (r"<div",),
            "sed -i 's|<div class=\"btn\" onclick=\"refresh()\">\\(.*\\)</div>|<button type=\"button\" class=\"btn\" onclick=\"refresh()\">\\1</button>|' index.html", "Change both tags."),
           ("Give it a name", "Add aria-label=\"Refresh\".", (r'aria-label="Refresh"',), "Add aria-label=\"Refresh\" to the button.", (),
-           "sed -i 's|<button type=\"button\"|<button type=\"button\" aria-label=\"Refresh\"|' index.html", "Icons need words."),
+           "sed -i 's|onclick=\"refresh()\">|onclick=\"refresh()\" aria-label=\"Refresh\">|' index.html", "Icons need words."),
           ("Why is a native button better than a clickable div?", "Keyboard and role support are built in", ["It is smaller", "It is styled", "It is faster"], "You get behaviour for free.")),
 
     _page("html-third-party-integrity", "production", "A script from someone else's server", "Pin a third-party script and protect new tabs.",
