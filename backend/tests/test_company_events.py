@@ -12,6 +12,17 @@ from apps.vmware_sim import monitoring_engine as monitoring
 
 from .test_sim_store import LOCMEM, SimStoreTestCase
 
+# These tests follow a fault from where it happens to every view; change control has its own tests (test_change_policy).
+_UNGOVERNED = override_settings(ITSM_CHANGE_CONTROL=False)
+
+
+def setUpModule():
+    _UNGOVERNED.enable()
+
+
+def tearDownModule():
+    _UNGOVERNED.disable()
+
 
 @override_settings(CACHES=LOCMEM)
 class _Case(SimStoreTestCase):
@@ -50,8 +61,8 @@ class ConsoleFaultTests(_Case):
 
         self.assertTrue(vmw.apply_action(sid, "power_on", {"vm_name": "api-prod-01"})["ok"])
         ticket.refresh_from_db()
-        self.assertEqual(ticket.state, "resolved")
         self.assertEqual(company.snapshot(self.user)["alerts"], [])
+        self.assertEqual(ticket.state, "resolved", [n.body for n in ticket.notes.all()])
         self.assertEqual(len(self.incidents()), 1)
 
     def test_one_users_fault_is_not_another_users(self):
