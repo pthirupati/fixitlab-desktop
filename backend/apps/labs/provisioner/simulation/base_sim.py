@@ -51,6 +51,7 @@ class BaseRHELSimulator:
             save_editor=save_ed,
             clear_editor=clear_ed,
             banner=lab_server_banner("generic", self.scenario_slug),
+            shell=self.shell,
         )
 
     def create_stream_for_state(self, state: RHELOSState) -> SimulationStreamHolder:
@@ -67,6 +68,7 @@ class BaseRHELSimulator:
             save_editor=save_ed,
             clear_editor=clear_ed,
             banner=lab_server_banner("generic", state.scenario_slug or self.scenario_slug),
+            shell=shell,
         )
 
     def _register_extras_on(self, shell: RHELShell) -> None:

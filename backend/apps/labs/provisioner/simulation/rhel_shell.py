@@ -34,6 +34,13 @@ def redis_bind_ok(state) -> bool:
 OUT_OF_BAND = ("ipmitool ", "aws ", "az ", "gcloud ", "openstack ", "govc ")
 
 
+# Real tools a learner may reach for: saying "command not found" would read as "not installed on this server".
+NOT_MODELLED = frozenset((
+    "tmux", "screen", "stty", "tput", "sftp", "telnet", "ssh-copy-id", "ssh-agent", "ssh-add", "mktemp", "pushd", "popd",
+    "dirs", "strace", "ltrace", "make", "gcc", "g++", "npm", "node", "irb", "sar", "mpstat", "iostat", "locate", "updatedb",
+))
+
+
 class RHELShell:
     """Full RHEL-like shell backed by RHELOSState."""
 
@@ -282,6 +289,8 @@ class RHELShell:
             self.state.last_exit_code = pending.get("abort_code", 1)
             return pending.get("abort_message", "Operation aborted.")
 
+        if "\n" not in line:
+            line = self._strip_comment(line)
         if not line:
             return ""
         if line.startswith("#"):
@@ -351,6 +360,10 @@ class RHELShell:
         # next only on failure). We handle them here — before dispatch — so any
         # command can participate, honouring last_exit_code between segments.
         seq = self._split_operators(line)
+        if seq is None and line.startswith("(") and not line.startswith("(("):
+            out = self._run_subshell(line)
+            if out is not None:
+                return out
         if seq is not None:
             chunks: list[str] = []
             for op, segment in seq:
@@ -704,6 +717,8 @@ class RHELShell:
         if "/" in cmd:
             return self._apply_redirect(self._exec_path(cmd, parts), redirect)
         self.state.last_exit_code = 127
+        if cmd in NOT_MODELLED:
+            return self._apply_redirect(f"bash: {cmd}: this tool is not available in this lab terminal", redirect)
         return self._apply_redirect(f"bash: {cmd}: command not found", redirect)
 
     def _exec_path(self, cmd: str, parts: list[str]) -> str:
@@ -739,11 +754,67 @@ class RHELShell:
         return f"bash: {cmd}: cannot execute: required file not found"
 
     @staticmethod
+    def _strip_comment(line: str) -> str:
+        """Drop an unquoted `#` that starts a word, and everything after it."""
+        quote, i = "", 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1] in " \t;&|"):
+                return line[:i].rstrip()
+            i += 1
+        return line
+
+    def _run_subshell(self, line: str) -> str | None:
+        """`( list )`, optionally piped or redirected: directory and variable changes do not outlive it."""
+        quote, depth, i = "", 0, 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if not depth:
+                    break
+            i += 1
+        if depth or i >= len(line):
+            return None
+        inner, tail = line[1:i], line[i + 1:].strip()
+        if tail and not (tail[0] in "|>" or re.match(r"\d>", tail)):
+            return None
+        state = self.state
+        cwd, env, user = state.cwd, dict(state.env), state.current_user
+        try:
+            out = self.run(inner)
+        finally:
+            state.cwd, state.env, state.current_user = cwd, env, user
+        if not tail:
+            return out
+        if tail.startswith("|"):
+            return self.run_with_stdin(tail[1:].strip(), str(out))
+        _, redirect = self._extract_redirect(f"true {tail}")
+        return self._apply_redirect(out, redirect)
+
+    @staticmethod
     def _split_pipes(line: str) -> list[str]:
         """Split on `|` that is not inside quotes."""
         parts: list[str] = []
         buf = ""
         quote = ""
+        depth = 0
         i = 0
         while i < len(line):
             ch = line[i]
@@ -751,6 +822,14 @@ class RHELShell:
                 buf += ch
                 if ch == quote:
                     quote = ""
+            elif ch == "(" and (depth or not buf.strip()):
+                depth += 1
+                buf += ch
+            elif depth:
+                depth -= ch == ")"
+                if ch in "'\"":
+                    quote = ch
+                buf += ch
             elif ch == "\\" and i + 1 < len(line):
                 buf += line[i:i + 2]  # an escaped character (\' \" \|) never opens a quote or splits
                 i += 2
@@ -818,6 +897,8 @@ class RHELShell:
                 continue
             if depth and ch in "()":
                 depth += 1 if ch == "(" else -1
+            elif ch == "(" and not buf.strip():
+                depth = 1
             if depth:
                 buf += ch
                 i += 1
@@ -1032,9 +1113,13 @@ class RHELShell:
             return line
 
         def run_inner(inner: str) -> str:
-            out = self.run(inner.strip())
-            # Command substitution collapses runs of whitespace/newlines.
-            return bounded(" ".join(out.split()))
+            out = str(self.run(inner.strip()))
+            if not double:
+                return bounded(" ".join(out.split()))  # unquoted: word splitting collapses whitespace and newlines
+            out = out.rstrip("\n")
+            if not inside_double:  # the quotes are still on the line, so the text must not be able to close them
+                out = out.replace("\\", "\\\\").replace('"', '\\"')
+            return bounded(out)
 
         # One quote-aware scan: nothing inside single quotes runs; a ' inside double quotes is an ordinary character.
         out = ""
@@ -3288,15 +3373,35 @@ class RHELShell:
                 return self.run(p[at + 1])
             finally:
                 self.state.current_user = previous
-        user = p[-1].lstrip("-") if len(p) > 1 else "root"
-        if not self.state.set_prompt_user(user):
+        names = [a for a in p[1:] if not a.startswith("-")]
+        user = names[0] if names else "root"
+        from .shell_term import switch_user
+        if not switch_user(self.state, user, any(a in ("-", "-l", "--login") for a in p[1:])):
+            self.state.last_exit_code = 1
             return f"su: user {user} does not exist"
-        return f"Password: \n[switched to {user}]"
+        return ""
 
     def _cmd_sudo(self, p: list[str]) -> str:
-        if len(p) < 2:
+        args, target, shell_flag = list(p[1:]), "root", None
+        while args and args[0].startswith("-"):
+            flag = args.pop(0)
+            if flag == "-u" and args:
+                target = args.pop(0)
+            elif flag in ("-i", "-s"):
+                shell_flag = flag
+            elif flag == "--":
+                break
+        if target not in self.state.users:
+            self.state.last_exit_code = 1
+            return f"sudo: unknown user {target}"
+        from .shell_term import run_as, switch_user
+        if not args:
+            if shell_flag:
+                switch_user(self.state, target, shell_flag == "-i")
+                return ""
+            self.state.last_exit_code = 1
             return "usage: sudo command"
-        return self.run(" ".join(p[1:]))
+        return run_as(self, target, shlex.join(args))
 
     def _cmd_journalctl(self, p: list[str]) -> str:
         unit = ""
@@ -7379,6 +7484,7 @@ class RHELShell:
     def _cmd_reboot(self, p: list[str]) -> str:
         if refusal := self._change_block("reboot"):
             return refusal
+        self.state.__dict__.pop("su_stack", None)
         # Restart the uptime clock. The unified engine resets boot_time again in
         # _reboot_from_shell after running the boot sequence; doing it here too
         # keeps the bare-shell (no-engine) path correct and is idempotent.
@@ -7430,6 +7536,10 @@ class RHELShell:
         return "Powering off."
 
     def _cmd_exit(self, p: list[str]) -> str:
+        from .shell_term import pop_session
+        left_session = pop_session(self.state)
+        if left_session:
+            return left_session
         home = self.state.__dict__.get("_peer_of")
         if home is None:
             return "logout"

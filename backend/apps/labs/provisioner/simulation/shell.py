@@ -306,13 +306,19 @@ class SimulationStreamHolder:
             self._fg_key(chunk)
             return
 
+        if self._shell is not None:
+            from . import shell_term
+            # Up arrow and Ctrl-R read the same list `history` shows, so it survives reconnects and `history -c`.
+            self._editor.history[:] = shell_term.hist(self._shell)[-500:]
         for action, payload in self._editor.process(chunk):
             if action == "tab" and self._continuation:
                 self._editor.buffer += "\t"       # a tab inside a here-document is text, not completion
                 self._editor.cursor = len(self._editor.buffer)
                 self._emit("\t")
-            elif action == "tab":
+            elif action == "tab" and not self._db_repl():
                 self._on_tab(payload)
+            elif action == "tab":
+                self._emit("\x07")
             elif action == "search":
                 self._emit("\r" + payload + "\x1b[K")
             elif action == "suspend":
@@ -320,8 +326,7 @@ class SimulationStreamHolder:
                 self._emit_prompt()
                 self._emit(self._editor.buffer)
             elif action == "eof":
-                self._emit("logout\r\n")
-                self._emit_prompt()
+                self._on_eof()
             elif action == "emit":
                 self._emit(payload)
             elif action == "cursor_left":
@@ -336,6 +341,10 @@ class SimulationStreamHolder:
             elif action == "interrupt":
                 self._continuation = []
                 self._editor.reset()
+                if self._db_repl():
+                    self._db_repl()["buf"] = ""
+                elif self._shell is not None:
+                    self._shell.state.last_exit_code = 130
                 self._emit("^C\r\n")
                 self._emit_prompt()
             elif action == "submit":
@@ -350,7 +359,7 @@ class SimulationStreamHolder:
                     continued, self._continuation = bool(self._continuation), []
                     if continued:
                         line = command
-                if line.strip() and self._shell is not None and "\n" not in line:
+                if line.strip() and self._shell is not None and "\n" not in line and not self._db_repl():
                     try:
                         from . import shell_term
                         new_line, changed, err = shell_term.expand_history(self._shell, line)
@@ -414,6 +423,23 @@ class SimulationStreamHolder:
                         self.set_prompt("grub> ")
                 self._emit_prompt()
 
+    def _db_repl(self) -> dict | None:
+        """The mysql / psql / sqlite3 client session open in this shell, if any."""
+        state = getattr(self._shell, "state", None)
+        return state.__dict__.get("lx", {}).get("db", {}).get("repl") if state is not None else None
+
+    def _on_eof(self) -> None:
+        """Ctrl-D on an empty line: leave the database client, the `su` session or the ssh session."""
+        state = getattr(self._shell, "state", None)
+        nested = state is not None and (state.__dict__.get("su_stack") or state.__dict__.get("_peer_of"))
+        if self._db_repl() or nested:
+            out = self._handler("exit")
+            if out:
+                self._emit("\r\n" + _to_crlf(str(out)) + "\r\n")
+        else:
+            self._emit("logout\r\n")
+        self._emit_prompt()
+
     def _takes_continuation(self) -> bool:
         """Only a POSIX shell prompt waits for more input; network and Windows consoles run each line as typed."""
         if self._shell is None:
@@ -424,18 +450,24 @@ class SimulationStreamHolder:
         if self._shell is None:
             return
         from . import shell_term
-        second, buffer = payload[:1] == "1", payload[1:]
+        if not self.prompt.rstrip().endswith(("$", "#")):
+            self._emit("\x07")  # not a Linux shell (PowerShell, GRUB, login): do not offer Linux names
+            return
+        second, whole = payload[:1] == "1", payload[1:]
+        cursor = min(self._editor.cursor, len(whole))
+        buffer, rest = whole[:cursor], whole[cursor:]  # complete the word at the cursor, keep what follows it
         res = shell_term.tab_complete(self._shell, buffer, second)
         if res["bell"]:
             self._emit("\x07")
         if res["list"]:
             self._emit("\r\n" + _to_crlf(res["list"]) + "\r\n")
-            self._emit(self.prompt + res["buffer"])
+            self._editor.buffer = res["buffer"] + rest
+            self._redraw_line(self._editor.buffer)
             return
         if res["buffer"] != buffer:
-            self._editor.buffer = res["buffer"]
+            self._editor.buffer = res["buffer"] + rest
             self._editor.cursor = len(res["buffer"])
-            self._redraw_line(res["buffer"])
+            self._redraw_line(self._editor.buffer)
 
     def recv(self, size: int = 4096) -> bytes:
         if self._closed:

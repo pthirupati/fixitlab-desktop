@@ -350,6 +350,49 @@ def cmd_history(shell, p: list[str]) -> str:
     return "\n".join(f"{i + 1:>5}  {c}" for i, c in enumerate(h) if i >= start)
 
 
+# --------------------------------------------------------------------------- su sessions
+def push_session(state, login: bool) -> None:
+    """Remember who and where we were, so `exit` returns there."""
+    state.__dict__.setdefault("su_stack", []).append([state.current_user, state.cwd, login])
+
+
+def pop_session(state) -> Optional[str]:
+    """Return to the shell `su` was run from: the word bash prints, or None when there is none."""
+    stack = state.__dict__.get("su_stack")
+    if not stack:
+        return None
+    user, cwd, login = stack.pop()
+    state.set_prompt_user(user)
+    state.cwd = cwd
+    return "logout" if login else "exit"
+
+
+def switch_user(state, target: str, login: bool) -> bool:
+    if target not in state.users:
+        return False
+    push_session(state, login)
+    cwd = state.cwd
+    state.set_prompt_user(target)
+    if not login:
+        state.cwd = cwd
+    return True
+
+
+def run_as(shell, user: str, line: str) -> str:
+    """One `sudo` command as `user`. A `su` started inside it stays open, and `exit` returns to the caller."""
+    state = shell.state
+    previous, depth = state.current_user, len(state.__dict__.get("su_stack", []))
+    state.current_user = user
+    try:
+        return shell.run(line)
+    finally:
+        stack = state.__dict__.get("su_stack", [])
+        if len(stack) > depth:
+            stack[depth][0] = previous
+        else:
+            state.current_user = previous
+
+
 # --------------------------------------------------------------------------- jobs
 @dataclass
 class FgWait:

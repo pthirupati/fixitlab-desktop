@@ -960,6 +960,7 @@ class SimulationProvisioner:
                 shell.create_stream_handler(),
                 prompt=shell.prompt,
                 dynamic_prompt=lambda: shell.prompt,
+                shell=shell,
                 banner=(
                     "FixitLab SSH Jump Box\r\n"
                     " Empty shell — use ssh / telnet / ping to reach lab servers by IP.\r\n"
