@@ -1,5 +1,4 @@
-title: A package task without privilege, a role default that overrides the environment and connection settings that
-  use the wrong account
+title: A package task without privilege, a deploy with no way back and an AWX job template that runs the wrong thing
 slug: academy-ansible-062-build-playbooks-7
 technology: ansible
 category: Build
@@ -12,8 +11,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A package task without privilege, a role default that overrides the environment and connection
-  settings that use the wrong account.
+description: 'CONTEXT: A package task without privilege, a deploy with no way back and an AWX job template that
+  runs the wrong thing.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -21,50 +20,52 @@ description: 'CONTEXT: A package task without privilege, a role default that ove
 
 
   TICKET: Three problems were reported on this project. (1) The install fails with a permission error and then ''no
-  package matching''. (2) Production hosts start on the development port despite group_vars. (3) Hosts are UNREACHABLE:
-  publickey denied for root.
+  package matching''. (2) A failed unpack left the application half written and the job green on retry. (3) The
+  job is green but production never changes, and launching on staging fails to authenticate.
 
 
-  OBJECTIVE: Repair a package task without privilege, a role default that overrides the environment and connection
-  settings that use the wrong account in the project files.
+  OBJECTIVE: Repair a package task without privilege, a deploy with no way back and an AWX job template that runs
+  the wrong thing in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The web server package installs with privilege, by its real name, idempotently
-- Inventory can set the port and environment again
-- Ansible connects as deploy with its current key and verifies host keys
-initial_state: 'Three problems were reported on this project. (1) The install fails with a permission error and
-  then ''no package matching''. (2) Production hosts start on the development port despite group_vars. (3) Hosts
-  are UNREACHABLE: publickey denied for root.'
+- A failed release restores the previous one and still reports failure
+- The Deploy web template runs against production with both credentials, one job at a time
+initial_state: Three problems were reported on this project. (1) The install fails with a permission error and then
+  'no package matching'. (2) A failed unpack left the application half written and the job green on retry. (3) The
+  job is green but production never changes, and launching on staging fails to authenticate.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The install fails
-    with a permission error and then ''no package matching''. Production hosts start on the development port despite
-    group_vars. Hosts are UNREACHABLE: publickey denied for root.'
+    with a permission error and then ''no package matching''. A failed unpack left the application half written
+    and the job green on retry. The job is green but production never changes, and launching on staging fails to
+    authenticate.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/packages.yml, check become, the package name and state. In roles/app/vars/main.yml,
-    check which settings live in role vars. In group_vars/all.yml, check the connection variables.
+  content: Where to look. In playbooks/packages.yml, check become, the package name and state. In playbooks/deploy.yml,
+    check the sections of the Release block. In awx/job_template.yml, check job type, inventory, credentials and
+    launch options.
 - order: 3
   cost: 20
-  content: Background. Package managers need root; latest is not idempotent. vars/ in a role has higher precedence
-    than inventory variables. Disabling host key checking invites interception.
+  content: Background. Package managers need root; latest is not idempotent. rescue runs when a task in the block
+    fails. A job template binds project, inventory and credentials; check mode changes nothing.
 - order: 4
   cost: 35
   content: 'Start with playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
-    true. Then roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml, keeping app_workers.
-    For group_vars/all.yml, apply the same thinking to the connection variables.'
+    true. Then playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. For awx/job_template.yml,
+    apply the same thinking to job type, inventory, credentials and launch options.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
-    true. roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml, keeping app_workers.
-    group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
-    argument. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a package task without privilege, a role default that overrides the environment and connection settings
-  that use the wrong account in the project files.
+    true. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. awx/job_template.yml:
+    set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch true and allow_simultaneous
+    false. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a package task without privilege, a deploy with no way back and an AWX job template that runs the
+  wrong thing in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -72,13 +73,13 @@ prerequisites:
 tags:
 - ansible
 - become
-- precedence
-- sshvars
+- block
+- awx
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - Package managers need root; latest is not idempotent.
-- vars/ in a role has higher precedence than inventory variables.
-- Disabling host key checking invites interception.
+- rescue runs when a task in the block fails.
+- A job template binds project, inventory and credentials; check mode changes nothing.
 environment:
   nodes:
   - role: primary
@@ -90,23 +91,25 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true.
-    roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml, keeping app_workers. group_vars/all.yml:
-    set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no argument.'
+    playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. awx/job_template.yml:
+    set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch true and allow_simultaneous
+    false.'
   files_changed:
   - playbooks/packages.yml
-  - roles/app/vars/main.yml
-  - group_vars/all.yml
+  - playbooks/deploy.yml
+  - awx/job_template.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
   true. Why: Package managers need root; latest is not idempotent.
 
-  2. roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml, keeping app_workers. Why:
-  vars/ in a role has higher precedence than inventory variables.
+  2. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. Why: rescue runs
+  when a task in the block fails.
 
-  3. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
-  argument. Why: Disabling host key checking invites interception.'
+  3. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+  true and allow_simultaneous false. Why: A job template binds project, inventory and credentials; check mode changes
+  nothing.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -127,26 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Inventory can set the port and environment again
-    instruction: 'Edit roles/app/vars/main.yml: which settings live in role vars. Press Check this task when you
-      are done.'
-    expected_output: Inventory can set the port and environment again
+    title: A failed release restores the previous one and still reports failure
+    instruction: 'Edit playbooks/deploy.yml: the sections of the Release block. Press Check this task when you are
+      done.'
+    expected_output: A failed release restores the previous one and still reports failure
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Ansible connects as deploy with its current key and verifies host keys
-    instruction: 'Edit group_vars/all.yml: the connection variables. Press Check this task when you are done.'
-    expected_output: Ansible connects as deploy with its current key and verifies host keys
+    title: The Deploy web template runs against production with both credentials, one job at a time
+    instruction: 'Edit awx/job_template.yml: job type, inventory, credentials and launch options. Press Check this
+      task when you are done.'
+    expected_output: The Deploy web template runs against production with both credentials, one job at a time
 tasks:
 - id: task_1
-  title: A package task without privilege, a role default that overrides the environment and connection settings
-    that use the wrong account
-  description: Repair a package task without privilege, a role default that overrides the environment and connection
-    settings that use the wrong account in the project files.
-  background: 'Three problems were reported on this project. (1) The install fails with a permission error and then
-    ''no package matching''. (2) Production hosts start on the development port despite group_vars. (3) Hosts are
-    UNREACHABLE: publickey denied for root.'
+  title: A package task without privilege, a deploy with no way back and an AWX job template that runs the wrong
+    thing
+  description: Repair a package task without privilege, a deploy with no way back and an AWX job template that runs
+    the wrong thing in the project files.
+  background: Three problems were reported on this project. (1) The install fails with a permission error and then
+    'no package matching'. (2) A failed unpack left the application half written and the job green on retry. (3)
+    The job is green but production never changes, and launching on staging fails to authenticate.
   validation:
     type: custom_script
     script: check.sh

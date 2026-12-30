@@ -670,3 +670,14 @@ def _register(slug):
 
 for _slug in PLAN:
     _register(_slug)
+
+
+# academy series -> the faults that teach the topic in its name
+TOPICS = {
+    'exporters': ('port', 'path', 'scheme', 'timeout'),
+    'recording-rules': ('recordagg', 'chain', 'quantile'),
+    'service-discovery': ('nojob', 'relabel'),
+    'promql': ('ratio', 'counter', 'recordagg', 'quantile'),
+    'tsdb': ('cardinality', 'limit', 'mrelabel'),
+    'labels': ('envlabel', 'severity', 'relabel'),
+}

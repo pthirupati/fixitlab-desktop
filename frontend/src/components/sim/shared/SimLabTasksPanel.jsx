@@ -9,7 +9,7 @@ export default function SimLabTasksPanel({ lab, title, onCollapse, accent = '#0f
   const r = 26
   const c = 2 * Math.PI * r
   return (
-    <aside className="w-[290px] shrink-0 border-l bg-white overflow-y-auto" style={{ borderColor: border }} aria-label="Lab tasks" data-testid={`${testPrefix}-lab-tasks`}>
+    <aside className="w-[220px] xl:w-[290px] shrink-0 border-l bg-white overflow-y-auto" style={{ borderColor: border }} aria-label="Lab tasks" data-testid={`${testPrefix}-lab-tasks`}>
       <div className="p-4 border-b" style={{ borderColor: border }}>
         <div className="flex items-start justify-between gap-2">
           <h2 className="text-sm font-semibold leading-snug" style={{ color: ink }}>{title || 'Lab tasks'}</h2>
@@ -28,7 +28,7 @@ export default function SimLabTasksPanel({ lab, title, onCollapse, accent = '#0f
           </div>
         </div>
       </div>
-      <ol className="p-3 space-y-2">
+      <ol className="p-3 pb-10 space-y-2">
         {(lab?.tasks || []).map((t, i) => (
           <li key={t.id} data-testid={`${testPrefix}-task-${t.id}`} data-done={t.done ? 'true' : 'false'}
             className={`rounded border px-3 py-2 text-sm ${t.done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200'}`}>

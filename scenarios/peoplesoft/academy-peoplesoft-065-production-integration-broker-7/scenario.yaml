@@ -1,5 +1,4 @@
-title: Publish/subscribe services switched off, SQR Report concurrency set to zero on PSNT and a run control with
-  an invalid ledger group
+title: Publish/subscribe services switched off, a wrong Integration Gateway URL and too few application server processes
 slug: academy-peoplesoft-065-production-integration-broker-7
 technology: peoplesoft
 category: Fix
@@ -12,20 +11,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) No integration message is processed
-  at all. (2) SQR Report requests on PSNT stay Queued although the server is up. (3) The nightly journal post with
-  run control gl_nightly ends in Error. Fix all of them without breaking or loosening anything that works today.
+  at all. (2) Node pings fail: the gateway URL points at a host that does not answer. (3) Users queue at peak: only
+  2 PSAPPSRV instances may start for 60 users. Fix all of them without breaking or loosening anything that works
+  today.
 
 
   ENVIRONMENT: FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  SYMPTOM: No integration message is processed at all. SQR Report requests on PSNT stay Queued although the server
-  is up. The nightly journal post with run control gl_nightly ends in Error.
+  SYMPTOM: No integration message is processed at all. Node pings fail: the gateway URL points at a host that does
+  not answer. Users queue at peak: only 2 PSAPPSRV instances may start for 60 users.
 
 
-  OBJECTIVE: The application server runs with publish/subscribe servers enabled. PSNT runs SQR Report requests again
-  (Max Concurrent at least 1). Run control gl_nightly uses the ledger group ACTUALS.
+  OBJECTIVE: The application server runs with publish/subscribe servers enabled. The LOCAL gateway has the correct
+  URL and loaded connectors. The running application server allows at least 5 PSAPPSRV instances.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,76 +37,79 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   the SQL console exposes simplified tables.'
 objectives:
 - The application server runs with publish/subscribe servers enabled.
-- PSNT runs SQR Report requests again (Max Concurrent at least 1).
-- Run control gl_nightly uses the ledger group ACTUALS.
+- The LOCAL gateway has the correct URL and loaded connectors.
+- The running application server allows at least 5 PSAPPSRV instances.
 - Leave everything that already works exactly as it was.
-initial_state: No integration message is processed at all. SQR Report requests on PSNT stay Queued although the
-  server is up. The nightly journal post with run control gl_nightly ends in Error.
+initial_state: 'No integration message is processed at all. Node pings fail: the gateway URL points at a host that
+  does not answer. Users queue at peak: only 2 PSAPPSRV instances may start for 60 users.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Look at the application server domain settings.
-    (2) Read the process categories of server PSNT. (3) Read the parameters of run control gl_nightly.'
+    (2) Check the gateway URL against the web server. (3) Compare the user load with PSAPPSRV max instances.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) publish/subscribe services switched off: `PSADMIN > HCM92 configuration`. (2)
-    SQR Report concurrency set to zero on PSNT: `Process Monitor > Server List`. (3) a run control with an invalid ledger group:
-    `Process Monitor > Run Control`.'
+    a wrong Integration Gateway URL: `Integration Broker > Gateways`. (3) too few application server processes:
+    `PSADMIN > HCM92 configuration`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: PUBSUB is set to No. Still to find after that: SQR Report concurrency set to zero
-    on PSNT, a run control with an invalid ledger group.'
+  content: 'Cause of fault 1: PUBSUB is set to No. Still to find after that: a wrong Integration Gateway URL, too
+    few application server processes.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) PUBSUB is set to No. (2) Max Concurrent for SQR Report on PSNT is 0. (3) Its ledger
-    group is ''ACTUAL'', which does not exist.'
+  content: 'All the causes: (1) PUBSUB is set to No. (2) The URL points at port 8001 and the connectors are not
+    loaded. (3) PSAPPSRV_MAX is 2.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Set PUBSUB=Yes for the application server domain and restart it. (2) Set Max Concurrent
-    of category SQR Report on PSNT to 3. (3) Save run control gl_nightly with LEDGER_GROUP = ACTUALS.'
-summary: The application server runs with publish/subscribe servers enabled. PSNT runs SQR Report requests again
-  (Max Concurrent at least 1). Run control gl_nightly uses the ledger group ACTUALS.
+  content: 'Full fix: (1) Set PUBSUB=Yes for the application server domain and restart it. (2) Set the LOCAL gateway
+    URL to http://psweb01:8000/PSIGW/PeopleSoftListeningConnector and load the gateway connectors. (3) Set PSAPPSRV_MAX=10
+    and restart the application server domain.'
+summary: The application server runs with publish/subscribe servers enabled. The LOCAL gateway has the correct URL
+  and loaded connectors. The running application server allows at least 5 PSAPPSRV instances.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic peoplesoft literacy
 tags:
-- app
 - application
-- engine
-- financials
+- broker
+- gateway
 - integration
 - peoplesoft
-- process
-- scheduler
+- performance
+- rest
 - server
+- tuxedo
 linked_tutorial: peoplesoft-zero-hero
 what_you_will_learn:
 - Integration Broker's dispatchers and handlers are pub/sub server processes; configuration applies at restart.
-- A concurrency of 0 holds every request of that category in the queue.
-- An Error request is fixed at its input, then submitted again.
+- Every asynchronous message leaves through the gateway.
+- Requests wait in the APPQ queue when every server is busy.
 environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: Set PUBSUB=Yes for the application server domain and restart it. Set Max Concurrent of category SQR Report
-    on PSNT to 3. Save run control gl_nightly with LEDGER_GROUP = ACTUALS.
+  summary: Set PUBSUB=Yes for the application server domain and restart it. Set the LOCAL gateway URL to http://psweb01:8000/PSIGW/PeopleSoftListeningConnector
+    and load the gateway connectors. Set PSAPPSRV_MAX=10 and restart the application server domain.
   files_changed: []
   commands_run:
   - domain_configure domain=APPSRV, key=PUBSUB, value=Yes
   - domain_admin domain=APPSRV, op=restart
-  - set_category_max server=PSNT, category=SQR Report, max=3
-  - 'save_run_control id=gl_nightly, params={''LEDGER_GROUP'': ''ACTUALS''}'
+  - ib_gateway_url gateway=LOCAL, url=http://psweb01:8000/PSIGW/PeopleSoftListeningConnector
+  - ib_load_connectors gateway=LOCAL
+  - domain_configure domain=APPSRV, key=PSAPPSRV_MAX, value=10
+  - domain_admin domain=APPSRV, op=restart
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
 solution_explanation: '1. Publish/subscribe services switched off: Integration Broker''s dispatchers and handlers
   are pub/sub server processes; configuration applies at restart. Set PUBSUB=Yes for the application server domain
   and restart it.
 
-  2. SQR Report concurrency set to zero on PSNT: A concurrency of 0 holds every request of that category in the
-  queue. Set Max Concurrent of category SQR Report on PSNT to 3.
+  2. A wrong Integration Gateway URL: Every asynchronous message leaves through the gateway. Set the LOCAL gateway
+  URL to http://psweb01:8000/PSIGW/PeopleSoftListeningConnector and load the gateway connectors.
 
-  3. A run control with an invalid ledger group: An Error request is fixed at its input, then submitted again. Save
-  run control gl_nightly with LEDGER_GROUP = ACTUALS.'
+  3. Too few application server processes: Requests wait in the APPQ queue when every server is busy. Set PSAPPSRV_MAX=10
+  and restart the application server domain.'
 graded_family: peoplesoft_practice
 guided_mode:
   authored: true
@@ -121,35 +124,35 @@ guided_mode:
       reads the live state.
     expected_output: The application server runs with publish/subscribe servers enabled
   - step: 2
-    task: cat-sqr
-    command: '# task:cat-sqr'
+    task: gateway
+    command: '# task:gateway'
     next_on: task_check
-    title: PSNT runs SQR Report requests again (Max Concurrent at least 1)
-    instruction: Read the process categories of server PSNT. Press Check this task when you are done; the check
+    title: The LOCAL gateway has the correct URL and loaded connectors
+    instruction: Check the gateway URL against the web server. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: PSNT runs SQR Report requests again (Max Concurrent at least 1)
+    expected_output: The LOCAL gateway has the correct URL and loaded connectors
   - step: 3
-    task: runcontrol
-    command: '# task:runcontrol'
+    task: psappsrv
+    command: '# task:psappsrv'
     next_on: task_check
-    title: Run control gl_nightly uses the ledger group ACTUALS
-    instruction: Read the parameters of run control gl_nightly. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Run control gl_nightly uses the ledger group ACTUALS
+    title: The running application server allows at least 5 PSAPPSRV instances
+    instruction: Compare the user load with PSAPPSRV max instances. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: The running application server allows at least 5 PSAPPSRV instances
 tasks:
 - id: task_1
-  title: Publish/subscribe services switched off, SQR Report concurrency set to zero on PSNT and a run control with
-    an invalid ledger group
-  description: The application server runs with publish/subscribe servers enabled. PSNT runs SQR Report requests
-    again (Max Concurrent at least 1). Run control gl_nightly uses the ledger group ACTUALS.
-  background: 3 problems have been reported. (1) No integration message is processed at all. (2) SQR Report requests
-    on PSNT stay Queued although the server is up. (3) The nightly journal post with run control gl_nightly ends
-    in Error. Fix all of them without breaking or loosening anything that works today.
+  title: Publish/subscribe services switched off, a wrong Integration Gateway URL and too few application server
+    processes
+  description: The application server runs with publish/subscribe servers enabled. The LOCAL gateway has the correct
+    URL and loaded connectors. The running application server allows at least 5 PSAPPSRV instances.
+  background: '3 problems have been reported. (1) No integration message is processed at all. (2) Node pings fail:
+    the gateway URL points at a host that does not answer. (3) Users queue at peak: only 2 PSAPPSRV instances may
+    start for 60 users. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: publish/subscribe services switched off; SQR Report concurrency set to zero on
-      PSNT; a run control with an invalid ledger group.'
+    error_message: 'Not fixed yet: publish/subscribe services switched off; a wrong Integration Gateway URL; too
+      few application server processes.'
 limitations:
 - 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
   not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console

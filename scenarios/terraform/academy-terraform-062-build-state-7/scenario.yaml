@@ -1,8 +1,8 @@
-title: 'State: a hand-made bucket is unmanaged, a database has no backups and a server is undersized'
+title: 'State: a resource has a meaningless name, a queue moves to another team and a database has no backups'
 slug: academy-terraform-062-build-state-7
 technology: terraform
 category: Build
-difficulty: easy
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,13 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. stock-db cannot be restored: backup retention is
-  0. The batch server runs out of memory on a t3.micro.
+  SYMPTOM: The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed. stock-db
+  cannot be restored: backup retention is 0.
 
 
-  OBJECTIVE: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating
-  it. Keep automated backups of aws_db_instance.stock for 7 days and apply. Change aws_instance.batch to t3.large
-  in place and apply.
+  OBJECTIVE: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply. Stop
+  managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration. Keep
+  automated backups of aws_db_instance.stock for 7 days and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +34,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating it.
+- Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
+- 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.'
 - Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Change aws_instance.batch to t3.large in place and apply.
-initial_state: 'The bucket fixitlab-legacy-media was created by hand. stock-db cannot be restored: backup retention
-  is 0. The batch server runs out of memory on a t3.micro.'
+initial_state: 'The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed.
+  stock-db cannot be restored: backup retention is 0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) db_backup.tf. (3) vm_size.tf.
+  content: Where to look. (1) sqs_rename.tf and terraform plan. (2) sqs_handover.tf and terraform state list. (3)
+    db_backup.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) backup_retention_period
-    is 0. (3) instance_type is "t3.micro".
+  content: What is wrong. (1) The resource label is q1. (2) This workspace still manages the queue. (3) backup_retention_period
+    is 0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Change the retention
-    and apply. (3) Change instance_type, read the plan, apply.
+  content: Which control changes it. (1) Rename the block and add moved { from, to }. (2) terraform state rm, then
+    delete the block. (3) Change the retention and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) backup_retention_period
-    7. (3) t3.large on the same instance.
+  content: Target state. (1) State address aws_sqs_queue.orders, same queue. (2) Not in state, not in code, queue
+    still in the account. (3) backup_retention_period 7.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media in
-    state for that bucket and no planned change.
+    1. a resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+    same queue.
 
-    2. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    2. a queue moves to another team: terraform state rm, then delete the block. Not in state, not in code, queue
+    still in the account.
 
-    3. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
-summary: 'Fix 3 problems: a hand-made bucket is unmanaged; a database has no backups; a server is undersized.'
+    3. a database has no backups: Change the retention and apply. backup_retention_period 7.'
+summary: 'Fix 3 problems: a resource has a meaningless name; a queue moves to another team; a database has no backups.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- The bucket exists in the account but not in state or configuration.
+- The resource label is q1.
+- This workspace still manages the queue.
 - backup_retention_period is 0.
-- instance_type is "t3.micro".
 environment:
   nodes:
   - role: primary
@@ -94,39 +96,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media
-    in state for that bucket and no planned change. A database has no backups: Change the retention and apply. backup_retention_period
-    7. A server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
+  summary: 'A resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+    same queue. A queue moves to another team: terraform state rm, then delete the block. Not in state, not in code,
+    queue still in the account. A database has no backups: Change the retention and apply. backup_retention_period
+    7.'
   files_changed: []
   commands_run:
-  - "Add to s3_import.tf:\nresource \"aws_s3_bucket\" \"media\" {\n  bucket = \"fixitlab-legacy-media\"\n}"
-  - terraform import aws_s3_bucket.media fixitlab-legacy-media
+  - In sqs_rename.tf, replace `"aws_sqs_queue" "q1"` with `"aws_sqs_queue" "orders"`
+  - "Add to sqs_rename.tf:\nmoved {\n  from = aws_sqs_queue.q1\n  to   = aws_sqs_queue.orders\n}"
+  - terraform apply -auto-approve
+  - terraform state rm aws_sqs_queue.partner
+  - "In sqs_handover.tf, replace `resource \"aws_sqs_queue\" \"partner\" {\n  name = \"partner-feed\"\n}\n` with\
+    \ `# partner-feed is now owned by the partner team.\n`"
   - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
   - terraform apply -auto-approve
-  - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. The bucket exists in the account but not in state or configuration. Write the resource
-  block, then terraform import. aws_s3_bucket.media in state for that bucket and no planned change.
+solution_explanation: '1. The resource label is q1. Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
+  same queue.
 
-  2. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.
+  2. This workspace still manages the queue. terraform state rm, then delete the block. Not in state, not in code,
+  queue still in the account.
 
-  3. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.'
+  3. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: s3_import
-    command: '# task:s3_import'
+    task: sqs_rename
+    command: '# task:sqs_rename'
     next_on: task_check
-    title: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clea…
-    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
+    title: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved blo…
+    instruction: Rename the block and add moved { from, to }. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without
-      recreating it.
+    expected_output: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
   - step: 2
+    task: sqs_handover
+    command: '# task:sqs_handover'
+    next_on: task_check
+    title: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from …'
+    instruction: terraform state rm, then delete the block. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from
+      the configuration.'
+  - step: 3
     task: db_backup
     command: '# task:db_backup'
     next_on: task_check
@@ -134,20 +148,13 @@ guided_mode:
     instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 3
-    task: vm_size
-    command: '# task:vm_size'
-    next_on: task_check
-    title: Change aws_instance.batch to t3.large in place and apply.
-    instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Change aws_instance.batch to t3.large in place and apply.
 tasks:
 - id: task_1
-  title: 'State: a hand-made bucket is unmanaged, a database has no backups and a server is undersized'
-  description: 'Fix 3 problems: a hand-made bucket is unmanaged; a database has no backups; a server is undersized.'
-  background: 'The bucket fixitlab-legacy-media was created by hand. stock-db cannot be restored: backup retention
-    is 0. The batch server runs out of memory on a t3.micro.'
+  title: 'State: a resource has a meaningless name, a queue moves to another team and a database has no backups'
+  description: 'Fix 3 problems: a resource has a meaningless name; a queue moves to another team; a database has
+    no backups.'
+  background: 'The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed.
+    stock-db cannot be restored: backup retention is 0.'
   validation:
     type: custom_script
     script: check.sh

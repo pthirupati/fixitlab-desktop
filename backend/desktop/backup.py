@@ -26,10 +26,11 @@ from apps.question_bank.models import Bookmark, Scenario, Technology
 from apps.tutorials.lessons import get_lesson
 from apps.tutorials.models import LessonStepProgress, Tutorial, TutorialProgress
 
+from .backup_extras import export_extras, restore_extras, restore_workspaces
 from .backup_history import BackupError, _rows, export_history, restore_history
 
 FORMAT = "fixitlab-desktop-backup"
-VERSION = 2  # 2 added lab history, interview transcripts and certificates
+VERSION = 3  # 2 added lab history, interviews and certificates; 3 projects, tickets, workspaces, interview profile
 MAX_BYTES = 100 * 1024 * 1024
 _MAX_INT = 1_000_000_000
 _MAX_DEPTH = 100  # of a restored preference value; the app's own are a few levels
@@ -83,6 +84,7 @@ def export_backup(user, app_version: str) -> dict:
         "preferences": {p.key: p.value for p in UserPreference.objects.filter(user=user)},
         "environments": _export_environments(user),
         **export_history(user),
+        **export_extras(user),
     }
 
 
@@ -159,7 +161,7 @@ def restore_backup(user, data) -> dict:
     """Merge a backup into `user`. All or nothing: a damaged file changes nothing."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise BackupError("This is not a FixItLab backup file.")
-    if data.get("version") not in (1, VERSION):
+    if data.get("version") not in (1, 2, VERSION):
         raise BackupError("This backup was made by a newer version of FixItLab. Update the app first.")
 
     skipped = 0
@@ -281,4 +283,7 @@ def restore_backup(user, data) -> dict:
     if data.get("environments"):
         counts["environments"], missed = _restore_environments(user, data)
         skipped += missed
-    return {**counts, **history, "skipped": skipped + history["skipped"]}
+    extras, missed_extras = restore_extras(user, data, scenarios, technologies)
+    # Last: files on disk are not undone by the transaction, so write them once everything else has worked.
+    extras["workspaces"], missed_files = restore_workspaces(data)
+    return {**counts, **history, **extras, "skipped": skipped + history["skipped"] + missed_extras + missed_files}

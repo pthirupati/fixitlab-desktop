@@ -33,6 +33,10 @@ export class Shell {
     return this._bridge.history
   }
 
+  complete(before) {
+    return this._bridge.complete?.(before) ?? { partial: before.split(/\s+/).pop(), candidates: [] }
+  }
+
   set onExit(fn) {
     this._onExit = fn
   }
@@ -42,6 +46,6 @@ export class Shell {
   }
 
   async run(rawLine, onWrite) {
-    await this._bridge.run(rawLine, onWrite)
+    return this._bridge.run(rawLine, onWrite)
   }
 }

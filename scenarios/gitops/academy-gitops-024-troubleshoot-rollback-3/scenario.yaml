@@ -1,5 +1,5 @@
-title: A custom resource reported healthy while broken, a Helm release with no remediation and repository credentials
-  committed in the clear
+title: Production tracking a moving branch, a Helm release with no remediation and image automation that ignores
+  release tags
 slug: academy-gitops-024-troubleshoot-rollback-3
 technology: gitops
 category: Troubleshooting
@@ -12,94 +12,100 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A custom resource reported healthy while broken, a Helm release with no remediation and repository
-  credentials committed in the clear.
+description: 'CONTEXT: Production tracking a moving branch, a Helm release with no remediation and image automation
+  that ignores release tags.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A failed database shows a green heart in Argo CD. (2)
-  A new chart version appeared on its own and left the release broken. (3) The repository password is readable by
-  everyone with read access.
+  TICKET: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+  (2) A new chart version appeared on its own and left the release broken. (3) The image updater keeps choosing
+  an old build and once picked a feature branch tag.
 
 
-  OBJECTIVE: Repair a custom resource reported healthy while broken, a Helm release with no remediation and repository
-  credentials committed in the clear in the project files.
+  OBJECTIVE: Repair production tracking a moving branch, a Helm release with no remediation and image automation
+  that ignores release tags in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The Database health check reflects its phase
+- Production is pinned to release v3.2.1 and renders the production overlay
 - The chart is pinned and a failed upgrade is retried and rolled back
-- The repository credential is pulled from Vault, not stored in Git
-initial_state: Three problems were reported on this project. (1) A failed database shows a green heart in Argo CD.
-  (2) A new chart version appeared on its own and left the release broken. (3) The repository password is readable
-  by everyone with read access.
+- Only released 2.x tags are promoted automatically
+initial_state: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+  (2) A new chart version appeared on its own and left the release broken. (3) The image updater keeps choosing
+  an old build and once picked a feature branch tag.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A failed database
-    shows a green heart in Argo CD. A new chart version appeared on its own and left the release broken. The repository
-    password is readable by everyone with read access.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Unreleased staging
+    settings appeared in production. A new chart version appeared on its own and left the release broken. The image
+    updater keeps choosing an old build and once picked a feature branch tag.'
 - order: 2
   cost: 10
-  content: Where to look. In argocd/argocd-cm.yml, check the Lua health script for db.local/Database. In flux/helmrelease.yml,
-    check chart version and remediation settings. In argocd/repo-secret.yml, check what kind of object holds the
-    credential.
+  content: Where to look. In apps/prod.yml, check targetRevision and path of the prod application. In flux/helmrelease.yml,
+    check chart version and remediation settings. In flux/image-policy.yml, check the tag filter and ordering policy.
 - order: 3
   cost: 20
-  content: Background. A health script decides what Healthy means for a custom resource. A wildcard version upgrades
-    without a commit. Git should hold references to secrets, never their values.
+  content: Background. HEAD follows every merge. A wildcard version upgrades without a commit. Alphabetical order
+    is not version order.
 - order: 4
   cost: 35
-  content: 'Start with argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing
-    otherwise. Then flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy
-    rollback. For argocd/repo-secret.yml, apply the same thinking to what kind of object holds the credential.'
+  content: 'Start with apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Then flux/helmrelease.yml:
+    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. For flux/image-policy.yml,
+    apply the same thinking to the tag filter and ordering policy.'
 - order: 5
   cost: 50
-  content: 'Full solution. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and
-    Progressing otherwise. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy
-    rollback. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from
-    ClusterSecretStore vault, labelled secret-type repository. Run `reconcile` until all three pass, then press
+  content: 'Full solution. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/helmrelease.yml:
+    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. flux/image-policy.yml: filter
+    tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Run `reconcile` until all three pass, then press
     Check.'
 solution:
-  summary: 'argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
-    flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. argocd/repo-secret.yml:
-    replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled
-    secret-type repository.'
+  summary: 'apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/helmrelease.yml: pin version
+    1.4.2, give install and upgrade 3 retries and use strategy rollback. flux/image-policy.yml: filter tags with
+    ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0.'
   files_changed:
-  - argocd/argocd-cm.yml
+  - apps/prod.yml
   - flux/helmrelease.yml
-  - argocd/repo-secret.yml
+  - flux/image-policy.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and
-  Progressing otherwise. Why: A health script decides what Healthy means for a custom resource.
+solution_explanation: '1. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows
+  every merge.
 
   2. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
   A wildcard version upgrades without a commit.
 
-  3. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
-  vault, labelled secret-type repository. Why: Git should hold references to secrets, never their values.'
+  3. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
+  order is not version order.'
 what_you_will_learn:
-- A health script decides what Healthy means for a custom resource.
+- HEAD follows every merge.
 - A wildcard version upgrades without a commit.
-- Git should hold references to secrets, never their values.
-summary: Repair a custom resource reported healthy while broken, a Helm release with no remediation and repository
-  credentials committed in the clear in the project files.
-consoles:
-- secops
+- Alphabetical order is not version order.
+summary: Repair production tracking a moving branch, a Helm release with no remediation and image automation that
+  ignores release tags in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- health
+- revision
 - helmrel
-- repocred
+- image
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -108,10 +114,10 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The Database health check reflects its phase
-    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
-      when you are done.'
-    expected_output: The Database health check reflects its phase
+    title: Production is pinned to release v3.2.1 and renders the production overlay
+    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
+      you are done.'
+    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
   - step: 2
     task: t2
     command: '# task:t2'
@@ -124,19 +130,19 @@ guided_mode:
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The repository credential is pulled from Vault, not stored in Git
-    instruction: 'Edit argocd/repo-secret.yml: what kind of object holds the credential. Press Check this task when
-      you are done.'
-    expected_output: The repository credential is pulled from Vault, not stored in Git
+    title: Only released 2.x tags are promoted automatically
+    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
+      are done.'
+    expected_output: Only released 2.x tags are promoted automatically
 tasks:
 - id: task_1
-  title: A custom resource reported healthy while broken, a Helm release with no remediation and repository credentials
-    committed in the clear
-  description: Repair a custom resource reported healthy while broken, a Helm release with no remediation and repository
-    credentials committed in the clear in the project files.
-  background: Three problems were reported on this project. (1) A failed database shows a green heart in Argo CD.
-    (2) A new chart version appeared on its own and left the release broken. (3) The repository password is readable
-    by everyone with read access.
+  title: Production tracking a moving branch, a Helm release with no remediation and image automation that ignores
+    release tags
+  description: Repair production tracking a moving branch, a Helm release with no remediation and image automation
+    that ignores release tags in the project files.
+  background: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+    (2) A new chart version appeared on its own and left the release broken. (3) The image updater keeps choosing
+    an old build and once picked a feature branch tag.
   validation:
     type: custom_script
     script: check.sh
@@ -145,12 +151,3 @@ limitations:
 - The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
   your files; nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

@@ -1,4 +1,4 @@
-title: 'Prometheus: alert on a raw counter, request metrics thrown away and load balancer metrics path'
+title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and critical route shadowed'
 slug: academy-prometheus-014-troubleshoot-recording-rules-2
 technology: prometheus
 category: Fix
@@ -20,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. LoginFailures has been firing for weeks although logins work.
+  1. The per-instance request panel shows a single nameless line for billing.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The haproxy target answers 404 to every scrape.
+  3. Critical platform alerts only reach chat.
 
 
-  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
-  nginx request counters are stored while its go_ series stay dropped; lb-1 is scraped successfully.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  LedgerSLOBurn fires from the recorded error ratio; Critical platform alerts page platform-pager while warnings
+  stay in team-slack.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Alert on rates
-- Drop only the unwanted series
-- Fix a metrics_path
-initial_state: '1. LoginFailures has been firing for weeks although logins work.
+- Aggregate without losing labels
+- Chain an alert onto a recording rule
+- Order a routing tree
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  3. The haproxy target answers 404 to every scrape.'
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
-    (2) metric_relabel_configs of job nginx (3) the scrape URL of job haproxy
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) recording.yml next to the LedgerSLOBurn expression (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) the drop
-    regex also matches http_requests_total. (3) metrics_path is misspelled.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the alert queries a
+    series name that is never recorded. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
-    second. (2) Only the go_ runtime metrics were meant to be dropped. (3) The load balancer serves the default
-    /metrics path.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the name the
+    alert queries with the name the recording rule writes. (3) The first matching route wins: put the more specific
+    one first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
-    total. (2) nginx request counters are stored while its go_ series stay dropped. (3) lb-1 is scraped successfully.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) LedgerSLOBurn fires from the recorded error ratio. (3) Critical platform alerts page platform-pager while
+    warnings stay in team-slack.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
-summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
-  nginx request counters are stored while its go_ series stay dropped; lb-1 is scraped successfully.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; LedgerSLOBurn
+  fires from the recorded error ratio; Critical platform alerts page platform-pager while warnings stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- rate() on counters
-- metric_relabel_configs
-- metrics_path
+- by ()
+- recorded series names
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -105,42 +107,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
-  - Make the drop regex of job nginx `go_.*`, then reload.
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
-  the ever-growing counter with a fixed number.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
-
-
-  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
-
-  Make the drop regex of job nginx `go_.*`, then reload.
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  3. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
 
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: alert on a raw counter, request metrics thrown away and load balancer metrics path'
-  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
-    total; nginx request counters are stored while its go_ series stay dropped; lb-1 is scraped successfully.'
-  background: '1. LoginFailures has been firing for weeks although logins work.
+  title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and critical route
+    shadowed'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    LedgerSLOBurn fires from the recorded error ratio; Critical platform alerts page platform-pager while warnings
+    stay in team-slack.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-    2. nginx is up but it has no request metrics at all.
+    2. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    3. The haproxy target answers 404 to every scrape.'
+    3. Critical platform alerts only reach chat.'
   validation:
     type: custom_script
     script: check.sh

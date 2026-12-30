@@ -1,5 +1,5 @@
-title: A handshake rejected for an old TLS version, a receiver that advertises a zero window and someone guessing
-  passwords against a web page
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and connection attempts
+  that are never answered
 slug: academy-wireshark-064-troubleshoot-tls-7
 technology: wireshark
 category: Fix
@@ -12,22 +12,22 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
-  on 10.0.13.10 fails at connect time. (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss.
-  (3) The admin page on 10.0.10.10 logs many failed logins. Fix all of them without breaking or loosening anything
-  that works today.
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  The reporting job cannot connect to its database and times out. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. Uploads to nas-03 (10.0.3.10) pause
-  for seconds with no packet loss. The admin page on 10.0.10.10 logs many failed logins.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. The reporting job cannot connect to its database and times out.
 
 
-  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the zero-window frames of
-  that upload and record which host is not reading its data. Isolate the rejected requests and record the address
-  that is guessing.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the unanswered connection attempts and record the address of the server that
+  never replies.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -42,50 +42,47 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the TLS alert from 10.0.13.10 and record its alert number.
-- Isolate the zero-window frames of that upload and record which host is not reading its data.
-- Isolate the rejected requests and record the address that is guessing.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
 - Leave everything that already works exactly as it was.
-initial_state: An old integration to billing on 10.0.13.10 fails at connect time. Uploads to nas-03 (10.0.3.10)
-  pause for seconds with no packet loss. The admin page on 10.0.10.10 logs many failed logins.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. The reporting job cannot connect to its database and times out.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
-    number says why. (2) A sender must stop when the receive window is zero. Expert analysis flags it. (3) Status
-    401 marks each rejected attempt.'
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) Look for repeated SYN packets
+    with no SYN-ACK. Statistics > Conversations helps.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a receiver
-    that advertises a zero window: `tcp.analysis.zero_window`. (3) someone guessing passwords against a web page:
-    `http.response.code == 401`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) connection attempts that are never answered: `tcp.flags.syn
+    == 1 && tcp.flags.ack == 0`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    Still to find after that: a receiver that advertises a zero window, someone guessing passwords against a web
-    page.'
+    Still to find after that: a client that does not trust a certificate, connection attempts that are never answered.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    (2) The application on the receiving side stopped reading, so its buffer filled up. (3) One client hammers the
-    admin page with rejected logins.'
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) The SYNs are
+    silently dropped: a filter or a dead host, not a closed port.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
-    description number'' = 70. (2) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and
-    record ''Address of the host advertising the zero window'' = 10.0.3.10. (3) Apply the display filter `http.response.code
-    == 401 && ip.addr == 10.0.10.10` and record ''Address guessing passwords'' = 10.0.0.66.'
-summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the zero-window frames of that
-  upload and record which host is not reading its data. Isolate the rejected requests and record the address that
-  is guessing.
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10`
+    and record ''Address of the server that never answers'' = 10.0.5.10.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the unanswered connection attempts and record the address of the server that
+  never replies.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- filters
-- http
-- latency
-- observability
+- backup
+- production
 - security
 - tcp
 - tls
@@ -94,8 +91,8 @@ tags:
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
-- A zero window is flow control from the receiver, not a network fault.
-- A burst of 401 responses to one client is the signature of password guessing.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
 environment:
   nodes:
   - role: primary
@@ -108,29 +105,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
-    = 70. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
-    host advertising the zero window' = 10.0.3.10. Apply the display filter `http.response.code == 401 && ip.addr
-    == 10.0.10.10` and record 'Address guessing passwords' = 10.0.0.66.
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record 'Address of the server
+    that never answers' = 10.0.5.10.
   files_changed: []
   commands_run:
   - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
   - record finding tls-version = 70
-  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
-  - record finding tcp-zerowin = 10.0.3.10
-  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
-  - record finding http-brute = 10.0.0.66
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
   the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
   == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
-  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
-  the zero window'' = 10.0.3.10.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. Someone guessing passwords against a web page: A burst of 401 responses to one client is the signature of password
-  guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record ''Address guessing
-  passwords'' = 10.0.0.66.'
+  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -145,36 +142,37 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
   - step: 2
-    task: tcp-zerowin
-    command: '# task:tcp-zerowin'
+    task: tls-trust
+    command: '# task:tls-trust'
     next_on: task_check
-    title: Isolate the zero-window frames of that upload and record which host is not read…
-    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
   - step: 3
-    task: http-brute
-    command: '# task:http-brute'
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
     next_on: task_check
-    title: Isolate the rejected requests and record the address that is guessing
-    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the rejected requests and record the address that is guessing
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
 tasks:
 - id: task_1
-  title: A handshake rejected for an old TLS version, a receiver that advertises a zero window and someone guessing
-    passwords against a web page
-  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the zero-window frames
-    of that upload and record which host is not reading its data. Isolate the rejected requests and record the address
-    that is guessing.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and connection
+    attempts that are never answered
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the unanswered connection attempts and record the address of
+    the server that never replies.
   background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
-    (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) The admin page on 10.0.10.10 logs
-    many failed logins. Fix all of them without breaking or loosening anything that works today.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) The reporting job cannot connect
+    to its database and times out. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a receiver that advertises a zero
-      window; someone guessing passwords against a web page.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      connection attempts that are never answered.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

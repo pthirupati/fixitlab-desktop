@@ -1,4 +1,5 @@
-title: 'Variables: a consumer needs an output, an output prints a secret in the clear and SSH is open to the internet'
+title: 'Variables: a tfvars value overrides the log retention, a server size is hard-coded and an output prints
+  a secret in the clear'
 slug: academy-terraform-083-operate-variables-9
 technology: terraform
 category: Build
@@ -18,12 +19,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-  api_token. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
+  SYMPTOM: The worker log group only keeps one day of logs. Each environment needs its own runner size but it is
+  typed into the resource. CI logs show the value of the output api_token.
 
 
-  OBJECTIVE: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply. Mark the output api_token
-  as sensitive and apply. Restrict SSH in aws_security_group.bastion to the office range and apply.
+  OBJECTIVE: Keep /prod/worker logs for 30 days by correcting the variable value, and apply. Declare variable runner_type
+  (default "t3.medium") and use it for aws_instance.runner. Mark the output api_token as sensitive and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,39 +34,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+- Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+- Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
 - Mark the output api_token as sensitive and apply.
-- Restrict SSH in aws_security_group.bastion to the office range and apply.
-initial_state: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-  output api_token. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
+initial_state: The worker log group only keeps one day of logs. Each environment needs its own runner size but it
+  is typed into the resource. CI logs show the value of the output api_token.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) output_add.tf. (2) output_secret.tf. (3) sg_ssh.tf, the ingress block.
+  content: Where to look. (1) var_value.tf and var_value.auto.tfvars. (2) var_extract.tf. (3) output_secret.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No output is declared. (2) The output is not marked sensitive. (3) The ingress rule
-    for 22 uses 0.0.0.0/0.
+  content: What is wrong. (1) An auto.tfvars file sets worker_log_days to 1, which overrides the default. (2) instance_type
+    is a literal. (3) The output is not marked sensitive.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an output block, apply. (2) Add sensitive = true to the output. (3)
-    Edit cidr_blocks, then plan and apply.
+  content: Which control changes it. (1) Change the value in the tfvars file, plan, apply. (2) Add a variable block
+    and set instance_type = var.runner_type. (3) Add sensitive = true to the output.
 - order: 4
   cost: 40
-  content: Target state. (1) Output uploads_arn equals the queue ARN. (2) Output api_token is sensitive and keeps
-    its value. (3) Port 22 only from 198.51.100.0/24.
+  content: Target state. (1) retention_in_days 30, still set through var.worker_log_days. (2) The plan is clean
+    by default and -var runner_type=t3.large resizes only the runner. (3) Output api_token is sensitive and keeps
+    its value.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.
+    1. a tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days.
 
-    2. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
-    and keeps its value.
+    2. a server size is hard-coded: Add a variable block and set instance_type = var.runner_type. The plan is clean
+    by default and -var runner_type=t3.large resizes only the runner.
 
-    3. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
-summary: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; SSH is open to the
-  internet.'
+    3. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
+    and keeps its value.'
+summary: 'Fix 3 problems: a tfvars value overrides the log retention; a server size is hard-coded; an output prints
+  a secret in the clear.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- No output is declared.
+- An auto.tfvars file sets worker_log_days to 1, which overrides the default.
+- instance_type is a literal.
 - The output is not marked sensitive.
-- The ingress rule for 22 uses 0.0.0.0/0.
 environment:
   nodes:
   - role: primary
@@ -94,39 +98,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN. An
-    output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps
-    its value. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
+  summary: 'A tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days. A server size is hard-coded: Add a variable block and set instance_type
+    = var.runner_type. The plan is clean by default and -var runner_type=t3.large resizes only the runner. An output
+    prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps its
+    value.'
   files_changed: []
   commands_run:
-  - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
+  - 'In var_value.auto.tfvars, replace `= 1
+
+    ` with `= 30
+
+    `'
+  - terraform apply -auto-approve
+  - In var_extract.tf, replace `instance_type = "t3.medium"` with `instance_type = var.runner_type`
+  - "Add to var_extract.tf:\nvariable \"runner_type\" {\n  type    = string\n  default = \"t3.medium\"\n}"
   - terraform apply -auto-approve
   - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
     `"
   - terraform apply -auto-approve
-  - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No output is declared. Add an output block, apply. Output uploads_arn equals the queue
-  ARN.
+solution_explanation: '1. An auto.tfvars file sets worker_log_days to 1, which overrides the default. Change the
+  value in the tfvars file, plan, apply. retention_in_days 30, still set through var.worker_log_days.
 
-  2. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
-  its value.
+  2. instance_type is a literal. Add a variable block and set instance_type = var.runner_type. The plan is clean
+  by default and -var runner_type=t3.large resizes only the runner.
 
-  3. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
+  3. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
+  its value.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: output_add
-    command: '# task:output_add'
+    task: var_value
+    command: '# task:var_value'
     next_on: task_check
-    title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-    instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+    title: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+    instruction: Change the value in the tfvars file, plan, apply. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
   - step: 2
+    task: var_extract
+    command: '# task:var_extract'
+    next_on: task_check
+    title: Declare variable runner_type (default "t3.medium") and use it for aws_instance.…
+    instruction: Add a variable block and set instance_type = var.runner_type. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
+  - step: 3
     task: output_secret
     command: '# task:output_secret'
     next_on: task_check
@@ -134,21 +155,14 @@ guided_mode:
     instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Mark the output api_token as sensitive and apply.
-  - step: 3
-    task: sg_ssh
-    command: '# task:sg_ssh'
-    next_on: task_check
-    title: Restrict SSH in aws_security_group.bastion to the office range and apply.
-    instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
 tasks:
 - id: task_1
-  title: 'Variables: a consumer needs an output, an output prints a secret in the clear and SSH is open to the internet'
-  description: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; SSH is open
-    to the internet.'
-  background: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-    api_token. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
+  title: 'Variables: a tfvars value overrides the log retention, a server size is hard-coded and an output prints
+    a secret in the clear'
+  description: 'Fix 3 problems: a tfvars value overrides the log retention; a server size is hard-coded; an output
+    prints a secret in the clear.'
+  background: The worker log group only keeps one day of logs. Each environment needs its own runner size but it
+    is typed into the resource. CI logs show the value of the output api_token.
   validation:
     type: custom_script
     script: check.sh

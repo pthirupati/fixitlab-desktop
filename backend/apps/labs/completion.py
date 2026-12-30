@@ -32,7 +32,10 @@ def compute_score(session) -> int:
     coaching path.
     """
     window = (session.metadata or {}).get("score_window")
-    if window:  # the session may stay open longer than the window the bonus is earned in
+    if getattr(session, "is_untimed", False) is True:  # pauses do not eat into the time bonus
+        window = window or session.duration_limit or 1
+        remaining = int(window - session.elapsed_seconds())
+    elif window:  # the session may stay open longer than the window the bonus is earned in
         remaining = int(window - (timezone.now() - session.started_at).total_seconds())  # as time_remaining does
     else:
         window, remaining = session.duration_limit or 1, session.time_remaining
@@ -65,7 +68,7 @@ def finalize_validated_session(session, request_user, provisioner):
     from apps.jira_integration.sync import sync_lab_completed
     from apps.labs.provisioner import terminate_lab_session
 
-    elapsed = (timezone.now() - session.started_at).total_seconds()
+    elapsed = session.elapsed_seconds()
     score = compute_score(session)
 
     session.validation_passed = True

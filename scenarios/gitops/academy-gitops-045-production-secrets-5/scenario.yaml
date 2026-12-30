@@ -1,5 +1,5 @@
-title: Production tracking a moving branch, a custom resource reported healthy while broken and repository credentials
-  committed in the clear
+title: Encrypted secrets the controller cannot open, repository credentials committed in the clear and a Helm release
+  with no remediation
 slug: academy-gitops-045-production-secrets-5
 technology: gitops
 category: Production
@@ -12,138 +12,92 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Production tracking a moving branch, a custom resource reported healthy while broken and
-  repository credentials committed in the clear.
+description: 'CONTEXT: Encrypted secrets the controller cannot open, repository credentials committed in the clear
+  and a Helm release with no remediation.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) A failed database shows a green heart in Argo CD. (3) The repository password is readable by everyone with
-  read access.
+  TICKET: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted. (2) The
+  repository password is readable by everyone with read access. (3) A new chart version appeared on its own and
+  left the release broken.
 
 
-  OBJECTIVE: Repair production tracking a moving branch, a custom resource reported healthy while broken and repository
-  credentials committed in the clear in the project files.
+  OBJECTIVE: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear
+  and a Helm release with no remediation in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Production is pinned to release v3.2.1 and renders the production overlay
-- The Database health check reflects its phase
+- Flux decrypts the SOPS files with the cluster's age key
 - The repository credential is pulled from Vault, not stored in Git
-initial_state: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) A failed database shows a green heart in Argo CD. (3) The repository password is readable by everyone with
-  read access.
+- The chart is pinned and a failed upgrade is retried and rolled back
+initial_state: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted.
+  (2) The repository password is readable by everyone with read access. (3) A new chart version appeared on its
+  own and left the release broken.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Unreleased staging
-    settings appeared in production. A failed database shows a green heart in Argo CD. The repository password is
-    readable by everyone with read access.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Secrets arrive in
+    the cluster still encrypted. The repository password is readable by everyone with read access. A new chart version
+    appeared on its own and left the release broken.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/prod.yml, check targetRevision and path of the prod application. In argocd/argocd-cm.yml,
-    check the Lua health script for db.local/Database. In argocd/repo-secret.yml, check what kind of object holds
-    the credential.
+  content: Where to look. In flux/secrets-kustomization.yml, check the decryption block of the secrets Kustomization.
+    In argocd/repo-secret.yml, check what kind of object holds the credential. In flux/helmrelease.yml, check chart
+    version and remediation settings.
 - order: 3
   cost: 20
-  content: Background. HEAD follows every merge. A health script decides what Healthy means for a custom resource.
-    Git should hold references to secrets, never their values.
+  content: Background. Decryption is configured per Kustomization. Git should hold references to secrets, never
+    their values. A wildcard version upgrades without a commit.
 - order: 4
   cost: 35
-  content: 'Start with apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Then argocd/argocd-cm.yml:
-    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. For argocd/repo-secret.yml,
-    apply the same thinking to what kind of object holds the credential.'
+  content: 'Start with flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age. Then
+    argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+    vault, labelled secret-type repository. For flux/helmrelease.yml, apply the same thinking to chart version and
+    remediation settings.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. argocd/argocd-cm.yml:
-    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. argocd/repo-secret.yml:
-    replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled
-    secret-type repository. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age.
+    argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+    vault, labelled secret-type repository. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3
+    retries and use strategy rollback. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. argocd/argocd-cm.yml: return
-    Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. argocd/repo-secret.yml: replace
-    the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled secret-type
-    repository.'
+  summary: 'flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age. argocd/repo-secret.yml:
+    replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled
+    secret-type repository. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use
+    strategy rollback.'
   files_changed:
-  - apps/prod.yml
-  - argocd/argocd-cm.yml
+  - flux/secrets-kustomization.yml
   - argocd/repo-secret.yml
+  - flux/helmrelease.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows
-  every merge.
+solution_explanation: '1. flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age.
+  Why: Decryption is configured per Kustomization.
 
-  2. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
-  Why: A health script decides what Healthy means for a custom resource.
+  2. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+  vault, labelled secret-type repository. Why: Git should hold references to secrets, never their values.
 
-  3. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
-  vault, labelled secret-type repository. Why: Git should hold references to secrets, never their values.'
+  3. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
+  A wildcard version upgrades without a commit.'
 what_you_will_learn:
-- HEAD follows every merge.
-- A health script decides what Healthy means for a custom resource.
+- Decryption is configured per Kustomization.
 - Git should hold references to secrets, never their values.
-summary: Repair production tracking a moving branch, a custom resource reported healthy while broken and repository
-  credentials committed in the clear in the project files.
-consoles:
-- secops
+- A wildcard version upgrades without a commit.
+summary: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear and
+  a Helm release with no remediation in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- revision
-- health
+- sops
 - repocred
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The Database health check reflects its phase
-    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
-      when you are done.'
-    expected_output: The Database health check reflects its phase
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The repository credential is pulled from Vault, not stored in Git
-    instruction: 'Edit argocd/repo-secret.yml: what kind of object holds the credential. Press Check this task when
-      you are done.'
-    expected_output: The repository credential is pulled from Vault, not stored in Git
-tasks:
-- id: task_1
-  title: Production tracking a moving branch, a custom resource reported healthy while broken and repository credentials
-    committed in the clear
-  description: Repair production tracking a moving branch, a custom resource reported healthy while broken and repository
-    credentials committed in the clear in the project files.
-  background: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-    (2) A failed database shows a green heart in Argo CD. (3) The repository password is readable by everyone with
-    read access.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- helmrel
 environment:
   nodes:
   - role: primary
@@ -153,3 +107,50 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Flux decrypts the SOPS files with the cluster's age key
+    instruction: 'Edit flux/secrets-kustomization.yml: the decryption block of the secrets Kustomization. Press
+      Check this task when you are done.'
+    expected_output: Flux decrypts the SOPS files with the cluster's age key
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The repository credential is pulled from Vault, not stored in Git
+    instruction: 'Edit argocd/repo-secret.yml: what kind of object holds the credential. Press Check this task when
+      you are done.'
+    expected_output: The repository credential is pulled from Vault, not stored in Git
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The chart is pinned and a failed upgrade is retried and rolled back
+    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
+      you are done.'
+    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
+tasks:
+- id: task_1
+  title: Encrypted secrets the controller cannot open, repository credentials committed in the clear and a Helm
+    release with no remediation
+  description: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear
+    and a Helm release with no remediation in the project files.
+  background: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted. (2)
+    The repository password is readable by everyone with read access. (3) A new chart version appeared on its own
+    and left the release broken.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

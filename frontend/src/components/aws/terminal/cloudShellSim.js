@@ -5,6 +5,7 @@ import { createTerraform } from './terraformSim'
 import { createEc2SimShell } from './ec2SimBridge'
 import { defaultUser } from './vfs'
 import { findInstanceByHost, instanceAllowsInbound } from './sgReachability'
+import { shellWords } from '../../vmware/shellSyntax'
 
 function writeLines(onWrite, lines) {
   ;(lines || []).forEach((line) => onWrite(`${line}\r\n`))
@@ -90,6 +91,7 @@ export function createCloudShellShell(opts = {}) {
     workloadLabel: 'AWS CloudShell',
     prompt: () => (nested ? nested.prompt() : linux.prompt()),
     history: linux.history,
+    complete: linux.complete,
     saveFile: linux.saveFile?.bind(linux),
     readFile: linux.readFile?.bind(linux),
     run(rawLine, onWrite) {
@@ -103,12 +105,11 @@ export function createCloudShellShell(opts = {}) {
           nested = null
           return
         }
-        nested.run(line, onWrite)
-        return
+        return nested.run(line, onWrite)
       }
 
       if (line === 'aws' || line.startsWith('aws ')) {
-        const args = line.split(/\s+/).slice(1)
+        const args = shellWords(line).slice(1)
         const result = awsCli(args, store, { region })
         result.split('\n').forEach((row) => onWrite(`${row}\r\n`))
         linux.history.push(line)
@@ -116,7 +117,7 @@ export function createCloudShellShell(opts = {}) {
       }
 
       if (line === 'terraform' || line.startsWith('terraform ')) {
-        const args = line.split(/\s+/).slice(1)
+        const args = shellWords(line).slice(1)
         writeLines(onWrite, terraform.run(args))
         linux.history.push(line)
         return
@@ -172,9 +173,8 @@ export function createCloudShellShell(opts = {}) {
       const result = linux.run(line)
       if (result.clear) onWrite('\x1b[2J\x1b[H')
       if (result.editor) {
-        onWrite('\r\n\x1b[33m[Editor: use cat > file or your EC2 SSH session for vi/nano overlays.]\x1b[0m\r\n')
         writeLines(onWrite, result.lines)
-        return
+        return { editor: result.editor, shell: linux }
       }
       writeLines(onWrite, result.lines)
     },

@@ -1,9 +1,9 @@
-title: 'Heat: SSH is open to the internet, a server lacks its security group and the public address still points
-  at the old server'
+title: 'Heat: a Heat stack failed on a bad flavor, a service was never deployed from its template and the CRM volume
+  has no snapshot'
 slug: academy-openstack-036-security-heat-4
 technology: openstack
 category: Security
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090: it
-  never got the group metrics-sg. DNS resolves to 172.24.4.160, which is still on portal-old.
+  SYMPTOM: Stack status-page is CREATE_FAILED: its flavor parameter does not exist. The docs service should be a
+  Heat stack named docs-site; none exists. An upgrade starts at 18:00 and vol-crm has no restore point.
 
 
-  OBJECTIVE: In jump-sg allow SSH from the office range only. Add the security group metrics-sg to metrics-01. Move
-  floating IP 172.24.4.160 from portal-old to portal-new.
+  OBJECTIVE: Update stack status-page so that it completes with flavor m1.small. Create the Heat stack docs-site
+  with flavor m1.tiny. Create the snapshot snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +34,80 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- In jump-sg allow SSH from the office range only.
-- Add the security group metrics-sg to metrics-01.
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090:
-  it never got the group metrics-sg. DNS resolves to 172.24.4.160, which is still on portal-old.'
+- Update stack status-page so that it completes with flavor m1.small.
+- Create the Heat stack docs-site with flavor m1.tiny.
+- Create the snapshot snap-crm-preupgrade of vol-crm.
+initial_state: 'Stack status-page is CREATE_FAILED: its flavor parameter does not exist. The docs service should
+  be a Heat stack named docs-site; none exists. An upgrade starts at 18:00 and vol-crm has no restore point.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Security groups > jump-sg. (2) Compute > Instances > metrics-01, security
-    groups. (3) Network > Floating IPs.
+  content: Where to look. (1) Orchestration > Stacks > status-page. (2) Orchestration > Stacks. (3) Volume snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) metrics-01 only has the default group. (3)
-    172.24.4.160 is associated with portal-old.
+  content: What is wrong. (1) The stack asks for flavor m1.smal. (2) There is no stack docs-site. (3) No snapshot
+    of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) openstack server add
-    security group (3) Disassociate it, then associate it with the new server.
+  content: Which control changes it. (1) Use `openstack stack update --parameter`. (2) Use `openstack stack create
+    --parameter`. (3) Use `openstack volume snapshot create`.
 - order: 4
   cost: 40
-  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) metrics-sg attached to metrics-01. (3) 172.24.4.160
-    on portal-new.
+  content: Target state. (1) Stack status ending in _COMPLETE with flavor m1.small. (2) docs-site is CREATE_COMPLETE
+    with flavor m1.tiny. (3) Snapshot snap-crm-preupgrade of vol-crm.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
-
-    2. a server lacks its security group: openstack server add security group metrics-sg attached to metrics-01.
-
-    3. the public address still points at the old server: Disassociate it, then associate it with the new server.
-    172.24.4.160 on portal-new.'
+  content: "Full walkthrough:\n1. a Heat stack failed on a bad flavor:\n   `openstack stack update --existing --parameter\
+    \ flavor=m1.small status-page`\n   Done when: Stack status ending in _COMPLETE with flavor m1.small.\n2. a service\
+    \ was never deployed from its template:\n   `openstack stack create --parameter flavor=m1.tiny docs-site`\n\
+    \   Done when: docs-site is CREATE_COMPLETE with flavor m1.tiny.\n3. the CRM volume has no snapshot:\n   `openstack\
+    \ volume snapshot create --volume vol-crm snap-crm-preupgrade`\n   Done when: Snapshot snap-crm-preupgrade of\
+    \ vol-crm."
 solution:
-  summary: 'SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
-    A server lacks its security group: openstack server add security group metrics-sg attached to metrics-01. The
-    public address still points at the old server: Disassociate it, then associate it with the new server. 172.24.4.160
-    on portal-new.'
+  summary: 'A Heat stack failed on a bad flavor: openstack stack update --existing --parameter flavor=m1.small status-page.
+    A service was never deployed from its template: openstack stack create --parameter flavor=m1.tiny docs-site.
+    The CRM volume has no snapshot: openstack volume snapshot create --volume vol-crm snap-crm-preupgrade.'
   files_changed: []
   commands_run:
-  - delete_security_group_rule(sg='jump-sg', port=22)
-  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
-  - add_server_sg(instance_id='metrics-01', security_group='metrics-sg')
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
+  - 'update_heat_stack(name=''status-page'', parameters={''flavor'': ''m1.small''})'
+  - 'create_heat_stack(name=''docs-site'', parameters={''flavor'': ''m1.tiny''})'
+  - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0. Delete the wide rule and create a narrow one. tcp/22
-  only from 198.51.100.0/24.
+solution_explanation: '1. The stack asks for flavor m1.smal.
 
-  2. metrics-01 only has the default group. openstack server add security group metrics-sg attached to metrics-01.
+  ```
 
-  3. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the new server. 172.24.4.160
-  on portal-new.'
+  openstack stack update --existing --parameter flavor=m1.small status-page
+
+  ```
+
+  Done when: Stack status ending in _COMPLETE with flavor m1.small.
+
+  2. There is no stack docs-site.
+
+  ```
+
+  openstack stack create --parameter flavor=m1.tiny docs-site
+
+  ```
+
+  Done when: docs-site is CREATE_COMPLETE with flavor m1.tiny.
+
+  3. No snapshot of vol-crm exists.
+
+  ```
+
+  openstack volume snapshot create --volume vol-crm snap-crm-preupgrade
+
+  ```
+
+  Done when: Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
-- jump-sg allows tcp/22 from 0.0.0.0/0.
-- metrics-01 only has the default group.
-- 172.24.4.160 is associated with portal-old.
-summary: 'Fix 3 problems: SSH is open to the internet; a server lacks its security group; the public address still
-  points at the old server.'
+- The stack asks for flavor m1.smal.
+- There is no stack docs-site.
+- No snapshot of vol-crm exists.
+summary: 'Fix 3 problems: a Heat stack failed on a bad flavor; a service was never deployed from its template; the
+  CRM volume has no snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -99,37 +115,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sg_ssh
-    command: '# task:sg_ssh'
+    task: stack_fix
+    command: '# task:stack_fix'
     next_on: task_check
-    title: In jump-sg allow SSH from the office range only.
-    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: In jump-sg allow SSH from the office range only.
+    title: Update stack status-page so that it completes with flavor m1.small.
+    instruction: Use `openstack stack update --parameter`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Update stack status-page so that it completes with flavor m1.small.
   - step: 2
-    task: sg_attach
-    command: '# task:sg_attach'
+    task: stack_new
+    command: '# task:stack_new'
     next_on: task_check
-    title: Add the security group metrics-sg to metrics-01.
-    instruction: openstack server add security group Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Add the security group metrics-sg to metrics-01.
+    title: Create the Heat stack docs-site with flavor m1.tiny.
+    instruction: Use `openstack stack create --parameter`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the Heat stack docs-site with flavor m1.tiny.
   - step: 3
-    task: fip_move
-    command: '# task:fip_move'
+    task: vol_snapshot
+    command: '# task:vol_snapshot'
     next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    title: Create the snapshot snap-crm-preupgrade of vol-crm.
+    instruction: Use `openstack volume snapshot create`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
 tasks:
 - id: task_1
-  title: 'Heat: SSH is open to the internet, a server lacks its security group and the public address still points
-    at the old server'
-  description: 'Fix 3 problems: SSH is open to the internet; a server lacks its security group; the public address
-    still points at the old server.'
-  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090:
-    it never got the group metrics-sg. DNS resolves to 172.24.4.160, which is still on portal-old.'
+  title: 'Heat: a Heat stack failed on a bad flavor, a service was never deployed from its template and the CRM
+    volume has no snapshot'
+  description: 'Fix 3 problems: a Heat stack failed on a bad flavor; a service was never deployed from its template;
+    the CRM volume has no snapshot.'
+  background: 'Stack status-page is CREATE_FAILED: its flavor parameter does not exist. The docs service should
+    be a Heat stack named docs-site; none exists. An upgrade starts at 18:00 and vol-crm has no restore point.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,8 +1,9 @@
-title: 'Providers: a database is publicly accessible, a server has basic monitoring only and a key is never rotated'
+title: 'Providers: the DR bucket is missing from the second region, European logs have nowhere to go and a database
+  is publicly accessible'
 slug: academy-terraform-031-learn-providers-4
 technology: terraform
 category: Learn
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: crm-db resolves to a public address. The gateway server has 5 minute metrics. Audit: the payroll KMS
-  key has rotation off.
+  SYMPTOM: Disaster recovery has no bucket in us-west-2. EU traffic must be logged in eu-west-1. crm-db resolves
+  to a public address.
 
 
-  OBJECTIVE: Make aws_db_instance.crm private and apply. Enable detailed monitoring on aws_instance.gateway and
-  apply. Enable key rotation on aws_kms_key.payroll and apply.
+  OBJECTIVE: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias. Create
+  log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias. Make aws_db_instance.crm
+  private and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias.
+- Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias.
 - Make aws_db_instance.crm private and apply.
-- Enable detailed monitoring on aws_instance.gateway and apply.
-- Enable key rotation on aws_kms_key.payroll and apply.
-initial_state: 'crm-db resolves to a public address. The gateway server has 5 minute metrics. Audit: the payroll
-  KMS key has rotation off.'
+initial_state: Disaster recovery has no bucket in us-west-2. EU traffic must be logged in eu-west-1. crm-db resolves
+  to a public address.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_public.tf. (2) vm_monitoring.tf. (3) kms_rotation.tf.
+  content: Where to look. (1) prov_west.tf. (2) prov_eu.tf. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) publicly_accessible is true. (2) monitoring is false. (3) enable_key_rotation is false.
+  content: What is wrong. (1) Only the us-east-1 provider is configured. (2) Only the us-east-1 provider is configured.
+    (3) publicly_accessible is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the argument and apply. (2) Set monitoring = true. (3) Set it to
-    true.
+  content: Which control changes it. (1) Add a provider "aws" block with alias "west" and set provider = aws.west
+    on the resource. (2) Add a provider "aws" block with alias "eu" and set provider = aws.eu on the resource. (3)
+    Change the argument and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) publicly_accessible false, database not replaced. (2) monitoring true on the same instance.
-    (3) enable_key_rotation true on the same key.
+  content: Target state. (1) fixitlab-dr-replica exists in us-west-2. (2) /eu/api exists in eu-west-1. (3) publicly_accessible
+    false, database not replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.
+    1. the DR bucket is missing from the second region: Add a provider "aws" block with alias "west" and set provider
+    = aws.west on the resource. fixitlab-dr-replica exists in us-west-2.
 
-    2. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
+    2. European logs have nowhere to go: Add a provider "aws" block with alias "eu" and set provider = aws.eu on
+    the resource. /eu/api exists in eu-west-1.
 
-    3. a key is never rotated: Set it to true. enable_key_rotation true on the same key.'
-summary: 'Fix 3 problems: a database is publicly accessible; a server has basic monitoring only; a key is never
-  rotated.'
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: the DR bucket is missing from the second region; European logs have nowhere to go; a database
+  is publicly accessible.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the us-east-1 provider is configured.
+- Only the us-east-1 provider is configured.
 - publicly_accessible is true.
-- monitoring is false.
-- enable_key_rotation is false.
 environment:
   nodes:
   - role: primary
@@ -93,30 +99,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
-    not replaced. A server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
-    A key is never rotated: Set it to true. enable_key_rotation true on the same key.'
+  summary: 'The DR bucket is missing from the second region: Add a provider "aws" block with alias "west" and set
+    provider = aws.west on the resource. fixitlab-dr-replica exists in us-west-2. European logs have nowhere to
+    go: Add a provider "aws" block with alias "eu" and set provider = aws.eu on the resource. /eu/api exists in
+    eu-west-1. A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
+    not replaced.'
   files_changed: []
   commands_run:
+  - "Add to prov_west.tf:\nprovider \"aws\" {\n  alias  = \"west\"\n  region = \"us-west-2\"\n}\n\nresource \"aws_s3_bucket\"\
+    \ \"replica\" {\n  provider = aws.west\n  bucket = \"fixitlab-dr-replica\"\n}"
+  - terraform apply -auto-approve
+  - "Add to prov_eu.tf:\nprovider \"aws\" {\n  alias  = \"eu\"\n  region = \"eu-west-1\"\n}\n\nresource \"aws_cloudwatch_log_group\"\
+    \ \"eu_api\" {\n  provider = aws.eu\n  name = \"/eu/api\"\n}"
+  - terraform apply -auto-approve
   - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
   - terraform apply -auto-approve
-  - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
-  - terraform apply -auto-approve
-  - In kms_rotation.tf, replace `= false` with `= true`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. publicly_accessible is true. Change the argument and apply. publicly_accessible false,
-  database not replaced.
+solution_explanation: '1. Only the us-east-1 provider is configured. Add a provider "aws" block with alias "west"
+  and set provider = aws.west on the resource. fixitlab-dr-replica exists in us-west-2.
 
-  2. monitoring is false. Set monitoring = true. monitoring true on the same instance.
+  2. Only the us-east-1 provider is configured. Add a provider "aws" block with alias "eu" and set provider = aws.eu
+  on the resource. /eu/api exists in eu-west-1.
 
-  3. enable_key_rotation is false. Set it to true. enable_key_rotation true on the same key.'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: prov_west
+    command: '# task:prov_west'
+    next_on: task_check
+    title: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a p…
+    instruction: Add a provider "aws" block with alias "west" and set provider = aws.west on the resource. Press
+      Check this task when you are done; the check reads the live state.
+    expected_output: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias.
+  - step: 2
+    task: prov_eu
+    command: '# task:prov_eu'
+    next_on: task_check
+    title: Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a …
+    instruction: Add a provider "aws" block with alias "eu" and set provider = aws.eu on the resource. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create log group /eu/api in eu-west-1 (aws_cloudwatch_log_group.eu_api) with a provider alias.
+  - step: 3
     task: db_public
     command: '# task:db_public'
     next_on: task_check
@@ -124,27 +151,14 @@ guided_mode:
     instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make aws_db_instance.crm private and apply.
-  - step: 2
-    task: vm_monitoring
-    command: '# task:vm_monitoring'
-    next_on: task_check
-    title: Enable detailed monitoring on aws_instance.gateway and apply.
-    instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
-  - step: 3
-    task: kms_rotation
-    command: '# task:kms_rotation'
-    next_on: task_check
-    title: Enable key rotation on aws_kms_key.payroll and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable key rotation on aws_kms_key.payroll and apply.
 tasks:
 - id: task_1
-  title: 'Providers: a database is publicly accessible, a server has basic monitoring only and a key is never rotated'
-  description: 'Fix 3 problems: a database is publicly accessible; a server has basic monitoring only; a key is
-    never rotated.'
-  background: 'crm-db resolves to a public address. The gateway server has 5 minute metrics. Audit: the payroll
-    KMS key has rotation off.'
+  title: 'Providers: the DR bucket is missing from the second region, European logs have nowhere to go and a database
+    is publicly accessible'
+  description: 'Fix 3 problems: the DR bucket is missing from the second region; European logs have nowhere to go;
+    a database is publicly accessible.'
+  background: Disaster recovery has no bucket in us-west-2. EU traffic must be logged in eu-west-1. crm-db resolves
+    to a public address.
   validation:
     type: custom_script
     script: check.sh

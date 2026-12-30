@@ -1,4 +1,4 @@
-title: An expired account, a DHCP scope handing out the wrong gateway and a DNS record pointing at the wrong address
+title: A locked-out user, an expired password and an antivirus exclusion for a whole drive
 slug: academy-windows-051-learn-active-directory-6
 technology: windows
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Priya Nair (pnair) had a contract
-  extension but sign-in says the account has expired. (2) PCs on 10.0.8.0 get an address but cannot leave their
-  subnet; the router is 10.0.8.1. (3) http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15.
-  Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Dana Chen (dchen) typed an old
+  password too many times and cannot sign in. (2) Will Brown (wbrown) cannot reach any file share: his password
+  is past its age limit. (3) Malware ran from D: on FS01 without any alert; scanning excludes too much there. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,13 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Priya Nair (pnair) had a contract extension but sign-in says the account has expired. PCs on 10.0.8.0
-  get an address but cannot leave their subnet; the router is 10.0.8.1. http://intranet.corp.fixitlab.local opens
-  the wrong server; it must be 10.0.1.15.
+  SYMPTOM: Dana Chen (dchen) typed an old password too many times and cannot sign in. Will Brown (wbrown) cannot
+  reach any file share: his password is past its age limit. Malware ran from D: on FS01 without any alert; scanning
+  excludes too much there.
 
 
-  OBJECTIVE: pnair''s account no longer expires in the past and can sign in. Scope 10.0.8.0 offers 10.0.8.1 as the
-  router. intranet resolves only to 10.0.1.15.
+  OBJECTIVE: dchen is unlocked and can sign in. wbrown has a new password that satisfies policy, and password expiry
+  still applies to him. The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,125 +38,125 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- pnair's account no longer expires in the past and can sign in.
-- Scope 10.0.8.0 offers 10.0.8.1 as the router.
-- intranet resolves only to 10.0.1.15.
+- dchen is unlocked and can sign in.
+- wbrown has a new password that satisfies policy, and password expiry still applies to him.
+- The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 - Leave everything that already works exactly as it was.
-initial_state: Priya Nair (pnair) had a contract extension but sign-in says the account has expired. PCs on 10.0.8.0
-  get an address but cannot leave their subnet; the router is 10.0.8.1. http://intranet.corp.fixitlab.local opens
-  the wrong server; it must be 10.0.1.15.
+initial_state: 'Dana Chen (dchen) typed an old password too many times and cannot sign in. Will Brown (wbrown) cannot
+  reach any file share: his password is past its age limit. Malware ran from D: on FS01 without any alert; scanning
+  excludes too much there.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read AccountExpirationDate. (2) Read the option
-    values of the scope. (3) Read the A record in the corp.fixitlab.local zone.'
+  content: 'Several separate faults are present. Start here: (1) Look at the LockedOut property of the account.
+    (2) Compare PasswordLastSet with the domain''s maximum password age. (3) List the Defender exclusions on FS01.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an expired account: `Get-ADUser -Identity pnair -Properties AccountExpirationDate`.
-    (2) a DHCP scope handing out the wrong gateway: `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`. (3) a DNS record
-    pointing at the wrong address: `Get-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet`.'
+  content: 'What shows each one: (1) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (2)
+    an expired password: `Get-ADUser -Identity wbrown -Properties PasswordExpired,PasswordLastSet`. (3) an antivirus
+    exclusion for a whole drive: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-MpPreference }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The account expiry date has passed. Still to find after that: a DHCP scope handing
-    out the wrong gateway, a DNS record pointing at the wrong address.'
+  content: 'Cause of fault 1: The account hit the lockout threshold and is still locked. Still to find after that:
+    an expired password, an antivirus exclusion for a whole drive.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The account expiry date has passed. (2) Option 3 (router) is set to 10.0.8.254.
-    (3) The A record for intranet points at 10.0.9.99.'
+  content: 'All the causes: (1) The account hit the lockout threshold and is still locked. (2) The password is older
+    than the 60-day maximum. (3) The whole D:\ drive is excluded from scanning.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Clear-ADAccountExpiration -Identity pnair` (2) In PowerShell
-    on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1` (3) In PowerShell on DC01 run:
-    `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData 10.0.9.99
-    -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address 10.0.1.15`'
-summary: pnair's account no longer expires in the past and can sign in. Scope 10.0.8.0 offers 10.0.8.1 as the router.
-  intranet resolves only to 10.0.1.15.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (2) In PowerShell on DC01
+    run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q''
+    -AsPlainText -Force)` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference
+    -ExclusionPath ''D:\'' }`'
+summary: dchen is unlocked and can sign in. wbrown has a new password that satisfies policy, and password expiry
+  still applies to him. The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
 - active
-- dhcp
+- backup
 - directory
-- dns
-- iis
+- file
+- harden
+- security
 - troubleshoot
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- Account expiry is separate from password expiry and blocks sign-in outright.
-- Clients trust the gateway the scope gives them.
-- Clients go wherever the authoritative record says.
+- Lockout protects against guessing; unlocking clears it without changing the password.
+- Reset the password rather than switching expiry off for one user.
+- An exclusion should be as narrow as the software that needs it.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Clear-ADAccountExpiration -Identity pnair` In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue
-    -ScopeId 10.0.8.0 -Router 10.0.8.1` In PowerShell on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local
-    -Name intranet -RRType A -RecordData 10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local
-    -Name intranet -IPv4Address 10.0.1.15`'
+  summary: 'In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Set-ADAccountPassword
+    -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q'' -AsPlainText -Force)` In
+    PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath
+    ''D:\'' }`'
   files_changed: []
   commands_run:
-  - Clear-ADAccountExpiration -Identity pnair
-  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
-  - Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData 10.0.9.99
-    -Force
-  - Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address 10.0.1.15
+  - Unlock-ADAccount -Identity dchen
+  - Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString 'Winter#Harbor-2027q' -AsPlainText
+    -Force)
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath 'D:\' }
   reference_docs: windows-fundamentals
-solution_explanation: '1. An expired account: Account expiry is separate from password expiry and blocks sign-in
-  outright. In PowerShell on DC01 run: `Clear-ADAccountExpiration -Identity pnair`
+solution_explanation: '1. A locked-out user: Lockout protects against guessing; unlocking clears it without changing
+  the password. In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
-  2. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
-  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`
+  2. An expired password: Reset the password rather than switching expiry off for one user. In PowerShell on DC01
+  run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q''
+  -AsPlainText -Force)`
 
-  3. A DNS record pointing at the wrong address: Clients go wherever the authoritative record says. In PowerShell
-  on DC01 run: `Remove-DnsServerResourceRecord -ZoneName corp.fixitlab.local -Name intranet -RRType A -RecordData
-  10.0.9.99 -Force`  then  `Add-DnsServerResourceRecordA -ZoneName corp.fixitlab.local -Name intranet -IPv4Address
-  10.0.1.15`'
+  3. An antivirus exclusion for a whole drive: An exclusion should be as narrow as the software that needs it. In
+  PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath ''D:\''
+  }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acct-expired
-    command: '# task:acct-expired'
+    task: acct-locked
+    command: '# task:acct-locked'
     next_on: task_check
-    title: pnair's account no longer expires in the past and can sign in
-    instruction: Read AccountExpirationDate. Press Check this task when you are done; the check reads the live state.
-    expected_output: pnair's account no longer expires in the past and can sign in
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
   - step: 2
-    task: dhcp-router
-    command: '# task:dhcp-router'
+    task: pwd-expired
+    command: '# task:pwd-expired'
     next_on: task_check
-    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
-    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
+    title: wbrown has a new password that satisfies policy, and password expiry still appl…
+    instruction: Compare PasswordLastSet with the domain's maximum password age. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: wbrown has a new password that satisfies policy, and password expiry still applies to him
   - step: 3
-    task: dns-wrong-a
-    command: '# task:dns-wrong-a'
+    task: av-exclusion
+    command: '# task:av-exclusion'
     next_on: task_check
-    title: intranet resolves only to 10.0.1.15
-    instruction: Read the A record in the corp.fixitlab.local zone. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: intranet resolves only to 10.0.1.15
+    title: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
+    instruction: List the Defender exclusions on FS01. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
 tasks:
 - id: task_1
-  title: An expired account, a DHCP scope handing out the wrong gateway and a DNS record pointing at the wrong address
-  description: pnair's account no longer expires in the past and can sign in. Scope 10.0.8.0 offers 10.0.8.1 as
-    the router. intranet resolves only to 10.0.1.15.
-  background: 3 problems have been reported. (1) Priya Nair (pnair) had a contract extension but sign-in says the
-    account has expired. (2) PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
-    (3) http://intranet.corp.fixitlab.local opens the wrong server; it must be 10.0.1.15. Fix all of them without
-    breaking or loosening anything that works today.
+  title: A locked-out user, an expired password and an antivirus exclusion for a whole drive
+  description: dchen is unlocked and can sign in. wbrown has a new password that satisfies policy, and password
+    expiry still applies to him. The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
+  background: '3 problems have been reported. (1) Dana Chen (dchen) typed an old password too many times and cannot
+    sign in. (2) Will Brown (wbrown) cannot reach any file share: his password is past its age limit. (3) Malware
+    ran from D: on FS01 without any alert; scanning excludes too much there. Fix all of them without breaking or
+    loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an expired account; a DHCP scope handing out the wrong gateway; a DNS record
-      pointing at the wrong address.'
+    error_message: 'Not fixed yet: a locked-out user; an expired password; an antivirus exclusion for a whole drive.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

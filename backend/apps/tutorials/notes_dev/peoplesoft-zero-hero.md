@@ -16,12 +16,12 @@ flowchart LR
 == example
 ```bash
 $ cd $PS_HOME/appserv
-$ ./psadmin -c list
+$ ./psadmin -c pslist -d HRDEV
 $ ./psadmin -c sstatus -d HRDEV
 $ ./psadmin -p status -d HRDEV
 ```
 
-`-c` acts on application server domains, `-p` on the Process Scheduler and `-w` on web domains; `sstatus` lists server processes. `HRDEV` is an example domain, and in many installations domains live under `PS_CFG_HOME`.
+`-c` acts on application server domains, `-p` on the Process Scheduler and `-w` on web domains; `pslist` shows the booted processes with their operating system process IDs and `sstatus` the server processes. `HRDEV` is an example domain, and in many installations domains live under `PS_CFG_HOME`.
 == fail
 **1. Sign-in page loads but sign-in fails.**
 
@@ -69,11 +69,11 @@ flowchart TB
 ```bash
 $ ./psadmin -c qstatus -d HRDEV
 $ ./psadmin -c cstatus -d HRDEV
-$ ./psadmin -c boot -d HRDEV
-$ ./psadmin -c shutdown -d HRDEV
+$ ./psadmin -c start -d HRDEV
+$ ./psadmin -c stop -d HRDEV
 ```
 
-`qstatus` shows queue lengths and `cstatus` connected clients. A queue that stays long means too few server processes or slow SQL. `boot` and `shutdown` affect users; run them in an agreed window.
+`qstatus` shows queue lengths and `cstatus` connected clients. A queue that stays long means too few server processes or slow SQL. `start` and `stop` affect users; run them in an agreed window. These are the names in the PeopleTools 8.62 documentation; releases such as 8.56 document them as `boot` and `shutdown` (with `shutdown!` to force).
 == fail
 **1. Users see long waits at peak.**
 
@@ -85,7 +85,7 @@ A previous process is still listening.
 
 **3. Changes to a page do not appear.**
 
-Cached definitions. Purge the domain cache (`./psadmin -c purge -d HRDEV`) during a restart.
+Cached definitions. Purge the domain cache during a restart (`./psadmin -c purge -d HRDEV -noarch`, or `-arch <directory>` to keep a copy).
 == real
 Operations scripts stop in the order web, app, scheduler, and start in reverse dependency order after the database is up.
 == quiz
@@ -118,15 +118,16 @@ flowchart LR
 - **Connect ID** — A limited database account used for the first connection, before the operator's credentials are checked.
 == example
 ```bash
-$ cp psappsrv.cfg psappsrv.cfg.before
-$ ./psadmin -c configure -d HRDEV
-$ grep -A6 '^\[PSAPPSRV\]' appserv/HRDEV/psappsrv.cfg
+$ cd $PS_CFG_HOME/appserv
+$ cp HRDEV/psappsrv.cfg HRDEV/psappsrv.cfg.before
+$ $PS_HOME/appserv/psadmin -c configure -d HRDEV
+$ grep -A6 '^\[PSAPPSRV\]' HRDEV/psappsrv.cfg
 [PSAPPSRV]
 Min Instances=2
 Max Instances=5
 ```
 
-The excerpt is abridged and the numbers are examples. Editing the file alone changes nothing until the domain is configured again and restarted.
+The excerpt is illustrative, not captured from a system: it is abridged and the numbers are examples. Editing the file alone changes nothing until the domain is configured again and restarted.
 == fail
 **1. An edited value has no effect.**
 
@@ -178,10 +179,10 @@ flowchart LR
 | Queue | ordered processing channel | paused or errored |
 
 ```bash
-$ grep -i -E 'exception|error' $PIA_HOME/webserv/PSIGW/logs/errorLog.html | tail -3
+$ grep -i -E 'exception|error' "$GATEWAY_LOG_DIR/errorLog.html" | tail -3
 ```
 
-The gateway log location depends on your installation; set the path from your gateway properties.
+`GATEWAY_LOG_DIR` is not a PeopleSoft variable: set it to the log directory named in your gateway's `integrationGateway.properties`, which depends on the installation.
 == fail
 **1. Messages stay in New or Started status.**
 
@@ -505,12 +506,12 @@ $ cat health.sh
 cd "$PS_HOME/appserv" || exit 1
 ./psadmin -c sstatus -d HRPRD
 ./psadmin -p status -d HRPRD
-curl -s -o /dev/null -w 'web %{http_code}\n' https://hr.example.com/psp/ps/?cmd=login
+curl -s -o /dev/null -w 'web %{http_code}\n' 'https://hr.example.com/psp/ps/?cmd=login'
 $ ./health.sh
 web 200
 ```
 
-The psadmin output (abridged here) lists each server process. A 200 from the sign-in page proves the web tier only, so finish with a real sign-in.
+The output is illustrative; the psadmin lines, which list each server process, are left out. A 200 from the sign-in page proves the web tier only, so finish with a real sign-in.
 == fail
 **1. Started out of order and domains fail to connect.**
 

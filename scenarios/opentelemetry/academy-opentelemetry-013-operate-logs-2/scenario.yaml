@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, a pipeline names a processor that is not defined
-  and checkout exports to localhost'
+title: 'OpenTelemetry: payment logs are switched off, log export targets the wrong Loki port and checkout exports
+  to localhost'
 slug: academy-opentelemetry-013-operate-logs-2
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Prometheus target for the Collector is down.
+  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. The Collector will not start since someone edited the traces pipeline.
+  2. No application logs have appeared in Loki.
 
   3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
 
 
-  OBJECTIVE: Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component used
-  by a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.
+  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Logs reach Loki; Telemetry from checkout
+  reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,39 +39,38 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Align the scrape port
-- Fix a component reference
+- Enable the logs signal
+- Repair a log exporter
 - Use the Collector Service address
-initial_state: '1. The Prometheus target for the Collector is down.
+initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. The Collector will not start since someone edited the traces pipeline.
+  2. No application logs have appeared in Loki.
 
   3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) exporters.prometheus and environment.txt
-    (2) `otelcol validate --config collector.yaml` (3) the checkout endpoint in services.yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
+    the Collector log (connection refused) (3) the checkout endpoint in services.yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The exporter listens on 9999 while Prometheus scrapes 8889. (2) The traces
-    pipeline references attributes/cleanup, which does not exist. (3) The endpoint is localhost, where nothing listens.'
+  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) The Loki exporter uses port 3200.
+    (3) The endpoint is localhost, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) environment.txt names the scraped address: otel-collector:8889. (2)
-    Remove the reference to the missing processor, or define it. (3) The Collector runs in its own pod: use the
-    Service name otel-collector.'
+  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Loki ingests OTLP
+    on port 3100. (3) The Collector runs in its own pod: use the Service name otel-collector.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Prometheus can scrape the Collector''s metrics. (2) Every component
-    used by a pipeline is defined and the Collector runs. (3) Telemetry from checkout reaches the Collector.'
+  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Logs reach Loki. (3) Telemetry
+    from checkout reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
     In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
@@ -79,9 +78,9 @@ hints:
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
     In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
@@ -95,16 +94,14 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while
-  Prometheus scrapes 8889.
+solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
-  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
 
-  2. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
-  attributes/cleanup, which does not exist.
+  2. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
 
   3. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
@@ -118,23 +115,23 @@ solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Pull-based metric export
-- Pipelines refer to defined component ids
+- Per-signal exporters
+- The otlphttp exporter
 - In-cluster endpoints
-summary: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component used by
-  a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.'
+summary: 'Resolve every reported problem: payment log records reach Loki; Logs reach Loki; Telemetry from checkout
+  reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, a pipeline names a processor that is not defined
-    and checkout exports to localhost'
-  description: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Every component
-    used by a pipeline is defined and the Collector runs; Telemetry from checkout reaches the Collector.'
-  background: '1. The Prometheus target for the Collector is down.
+  title: 'OpenTelemetry: payment logs are switched off, log export targets the wrong Loki port and checkout exports
+    to localhost'
+  description: 'Resolve every reported problem: payment log records reach Loki; Logs reach Loki; Telemetry from
+    checkout reaches the Collector.'
+  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    2. The Collector will not start since someone edited the traces pipeline.
+    2. No application logs have appeared in Loki.
 
     3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
   validation:

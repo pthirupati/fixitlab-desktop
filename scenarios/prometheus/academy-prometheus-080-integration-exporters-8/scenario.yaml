@@ -1,5 +1,5 @@
-title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and gateway alert without
-  severity'
+title: 'Prometheus: redis exporter on the wrong port, vault scraped in plain HTTP and finance alerts skipping a
+  receiver'
 slug: academy-prometheus-080-integration-exporters-8
 technology: prometheus
 category: Project
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The per-instance request panel shows a single nameless line for billing.
+  1. The redis job has been DOWN since it was added.
 
-  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  3. Finance alerts are written to the audit log but never page finance.
 
 
-  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-  LedgerSLOBurn fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.
+  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; vault-1 is scraped over verified HTTPS;
+  team=fin alerts reach both audit-log and finance-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Aggregate without losing labels
-- Chain an alert onto a recording rule
-- Label alerts for routing
-initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+- Read a scrape error and correct the target
+- Scrape a TLS-only exporter
+- Deliver to several receivers
+initial_state: '1. The redis job has been DOWN since it was added.
 
-  2. The ledger error budget burned down and LedgerSLOBurn never fired.
+  2. The vault target returns HTTP 400 on every scrape.
 
-  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  3. Finance alerts are written to the audit log but never page finance.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
-    (2) recording.yml next to the LedgerSLOBurn expression (3) the labels of GatewaySaturated
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
+    (2) the scheme of job vault (3) the two team="fin" routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the alert queries a
-    series name that is never recorded. (3) the rule has no severity label, so no route matches it.'
+  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) vault only serves
+    TLS, and the job speaks plain HTTP. (3) the first matching route stops evaluation.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Compare the name the
-    alert queries with the name the recording rule writes. (3) Routing decides by labels; give the rule a severity
-    label.'
+  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) Set scheme https
+    and trust /etc/prometheus/certs/internal-ca.pem. (3) Sibling routes are only tried when the first match says
+    to go on.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
-    (2) LedgerSLOBurn fires from the recorded error ratio. (3) GatewaySaturated is labelled severity=critical.'
+  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) vault-1 is scraped over
+    verified HTTPS. (3) team=fin alerts reach both audit-log and finance-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
 cross_technology: true
-summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; LedgerSLOBurn
-  fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.'
+summary: 'Resolve every reported problem: redis-1 is scraped successfully; vault-1 is scraped over verified HTTPS;
+  team=fin alerts reach both audit-log and finance-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- by ()
-- recorded series names
-- alert labels
+- connection refused versus name lookup failures
+- scheme and tls_config
+- continue
 environment:
   nodes:
   - role: primary
@@ -107,44 +107,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
-  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
-  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
-  by (instance) removes the label.
+solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
 
-  Use sum by (instance) (rate(...)) in the recording rule, then reload.
-
-
-  2. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name that is never recorded.
-
-  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
 
-  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
-  it.
+  2. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
 
-  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+
+
+  3. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
+
+  Add `continue: true` to the audit-log route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: recording rule losing the instance, alert reading a misnamed recording and gateway alert without
-    severity'
-  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-    LedgerSLOBurn fires from the recorded error ratio; GatewaySaturated is labelled severity=critical.'
-  background: '1. The per-instance request panel shows a single nameless line for billing.
+  title: 'Prometheus: redis exporter on the wrong port, vault scraped in plain HTTP and finance alerts skipping
+    a receiver'
+  description: 'Resolve every reported problem: redis-1 is scraped successfully; vault-1 is scraped over verified
+    HTTPS; team=fin alerts reach both audit-log and finance-pager.'
+  background: '1. The redis job has been DOWN since it was added.
 
-    2. The ledger error budget burned down and LedgerSLOBurn never fired.
+    2. The vault target returns HTTP 400 on every scrape.
 
-    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+    3. Finance alerts are written to the audit log but never page finance.'
   validation:
     type: custom_script
     script: check.sh

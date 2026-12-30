@@ -1,4 +1,4 @@
-title: 'Prometheus: slow SNMP exporter timing out, one critical silencing all warnings and etcd certificate name'
+title: 'Prometheus: load balancer metrics path, vault scraped in plain HTTP and etcd certificate name'
 slug: academy-prometheus-090-integration-exporters-9
 technology: prometheus
 category: Project
@@ -20,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The snmp target fails with ''context deadline exceeded''.
+  1. The haproxy target answers 404 to every scrape.
 
-  2. While any critical alert fires, every warning in the company goes quiet.
+  2. The vault target returns HTTP 400 on every scrape.
 
   3. The etcd target reports that its certificate is valid for a different name.
 
 
-  OBJECTIVE: Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
-  alerts of the same instance; etcd-1 is scraped with its certificate name verified.
+  OBJECTIVE: Resolve every reported problem: lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS;
+  etcd-1 is scraped with its certificate name verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,44 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Size a scrape timeout
-- Scope an inhibit rule
+- Fix a metrics_path
+- Scrape a TLS-only exporter
 - Verify a certificate under its real name
-initial_state: '1. The snmp target fails with ''context deadline exceeded''.
+initial_state: '1. The haproxy target answers 404 to every scrape.
 
-  2. While any critical alert fires, every warning in the company goes quiet.
+  2. The vault target returns HTTP 400 on every scrape.
 
   3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) scrape_timeout of job snmp (2)
-    inhibit_rules in alertmanager.yml (3) the error text of job etcd
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scrape URL of job haproxy
+    (2) the scheme of job vault (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the exporter needs 8s and the job allows 5s. (2) the inhibit rule has
-    no equal: list. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
+  content: 'What is wrong underneath: (1) metrics_path is misspelled. (2) vault only serves TLS, and the job speaks
+    plain HTTP. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) It needs about 8 seconds; the timeout may not exceed the scrape interval.
-    (2) An inhibit rule needs an equal: list. (3) The certificate is issued to etcd.internal: tell Prometheus to
-    verify that name.'
+  content: 'How to approach each repair: (1) The load balancer serves the default /metrics path. (2) Set scheme
+    https and trust /etc/prometheus/certs/internal-ca.pem. (3) The certificate is issued to etcd.internal: tell
+    Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) snmp-1 is scraped within its timeout. (2) Inhibition only applies
-    between alerts of the same instance. (3) etcd-1 is scraped with its certificate name verified.'
+  content: 'What has to be true when you finish: (1) lb-1 is scraped successfully. (2) vault-1 is scraped over verified
+    HTTPS. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
     Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 cross_technology: true
-summary: 'Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
-  alerts of the same instance; etcd-1 is scraped with its certificate name verified.'
+summary: 'Resolve every reported problem: lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS;
+  etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,8 +86,8 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- scrape_timeout
-- inhibit_rules equal
+- metrics_path
+- scheme and tls_config
 - server_name
 environment:
   nodes:
@@ -106,26 +106,25 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set `scrape_timeout: 10s` on job snmp, then reload.
+  summary: 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
     Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
-  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows
-  5s.
+solution_explanation: '1. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  Set `scrape_timeout: 10s` on job snmp, then reload.
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
 
-  2. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
+  2. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
 
-  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
 
   3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
@@ -135,12 +134,12 @@ solution_explanation: '1. snmp-1 is scraped within its timeout. Cause: the expor
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: slow SNMP exporter timing out, one critical silencing all warnings and etcd certificate name'
-  description: 'Resolve every reported problem: snmp-1 is scraped within its timeout; Inhibition only applies between
-    alerts of the same instance; etcd-1 is scraped with its certificate name verified.'
-  background: '1. The snmp target fails with ''context deadline exceeded''.
+  title: 'Prometheus: load balancer metrics path, vault scraped in plain HTTP and etcd certificate name'
+  description: 'Resolve every reported problem: lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS;
+    etcd-1 is scraped with its certificate name verified.'
+  background: '1. The haproxy target answers 404 to every scrape.
 
-    2. While any critical alert fires, every warning in the company goes quiet.
+    2. The vault target returns HTTP 400 on every scrape.
 
     3. The etcd target reports that its certificate is valid for a different name.'
   validation:

@@ -1,9 +1,9 @@
-title: 'Route53: the batch subnet has no way out, the payments host can be terminated by accident and a host is
-  missing from the cost report'
+title: 'Route53: a record still points at the old database, an alias name targets a deleted load balancer and the
+  payments host can be terminated by accident'
 slug: academy-aws-130-integration-route53-13
 technology: aws
 category: Project
-difficulty: hard
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Batch hosts in the private subnet cannot download anything from the internet. A runbook typo nearly terminated
-  the production payments host. Finance cannot attribute the cost of the report generator.
+  SYMPTOM: Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. shop.fixitlab.internal
+  fails: its CNAME names a load balancer that no longer exists. A runbook typo nearly terminated the production
+  payments host.
 
 
-  OBJECTIVE: Give batch-private-rtb a default route through the existing NAT gateway. Turn on termination protection
-  for payments-01. Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
+  OBJECTIVE: Point the A record db at the new server 10.0.7.40. Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+  Turn on termination protection for payments-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,44 +35,42 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Give batch-private-rtb a default route through the existing NAT gateway.
+- Point the A record db at the new server 10.0.7.40.
+- Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
 - Turn on termination protection for payments-01.
-- Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
-initial_state: Batch hosts in the private subnet cannot download anything from the internet. A runbook typo nearly
-  terminated the production payments host. Finance cannot attribute the cost of the report generator.
+initial_state: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. shop.fixitlab.internal
+  fails: its CNAME names a load balancer that no longer exists. A runbook typo nearly terminated the production
+  payments host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways. (2) EC2 > Instances
-    > payments-01, Actions > Instance settings. (3) EC2 > Instances > report-gen-01, Tags.
+  content: Where to look. (1) Route 53 > fixitlab.internal > db. (2) Route 53 > fixitlab.internal > shop. (3) EC2
+    > Instances > payments-01, Actions > Instance settings.
 - order: 2
   cost: 10
-  content: What is wrong. (1) batch-private-rtb has only the local route. (2) payments-01 has disableApiTermination
-    set to false. (3) report-gen-01 has no CostCenter tag.
+  content: What is wrong. (1) db resolves to 10.0.7.9, the retired host. (2) shop is a CNAME to shop-alb-v1, which
+    was deleted. (3) payments-01 has disableApiTermination set to false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add a route to batch-private-rtb. (2) Change termination protection on
-    payments-01. (3) Manage tags on report-gen-01.
+  content: Which control changes it. (1) Edit the record value. (2) Edit the record value. (3) Change termination
+    protection on payments-01.
 - order: 4
   cost: 40
-  content: Target state. (1) Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet
-    gateway). (2) Termination protection is enabled and the instance keeps running. (3) Key CostCenter with the
-    value FIN-204; Owner stays as it is.
+  content: Target state. (1) db A 10.0.7.40. (2) shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com. (3) Termination
+    protection is enabled and the instance keeps running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
-    gateway nat-0a11egress0000007 (not the internet gateway).
+    1. a record still points at the old database: Edit the record value. db A 10.0.7.40.
 
-    2. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
-    protection is enabled and the instance keeps running.
+    2. an alias name targets a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-    3. a host is missing from the cost report: Manage tags on report-gen-01. Key CostCenter with the value FIN-204;
-    Owner stays as it is.'
+    3. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
+    protection is enabled and the instance keeps running.'
 cross_technology: true
-summary: 'Fix 3 problems: the batch subnet has no way out; the payments host can be terminated by accident; a host
-  is missing from the cost report.'
+summary: 'Fix 3 problems: a record still points at the old database; an alias name targets a deleted load balancer;
+  the payments host can be terminated by accident.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,9 +82,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- batch-private-rtb has only the local route.
+- db resolves to 10.0.7.9, the retired host.
+- shop is a CNAME to shop-alb-v1, which was deleted.
 - payments-01 has disableApiTermination set to false.
-- report-gen-01 has no CostCenter tag.
 environment:
   nodes:
   - role: primary
@@ -103,40 +102,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the
-    NAT gateway nat-0a11egress0000007 (not the internet gateway). The payments host can be terminated by accident:
-    Change termination protection on payments-01. Termination protection is enabled and the instance keeps running.
-    A host is missing from the cost report: Manage tags on report-gen-01. Key CostCenter with the value FIN-204;
-    Owner stays as it is.'
+  summary: 'A record still points at the old database: Edit the record value. db A 10.0.7.40. An alias name targets
+    a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com. The payments
+    host can be terminated by accident: Change termination protection on payments-01. Termination protection is
+    enabled and the instance keeps running.'
   files_changed: []
   commands_run:
-  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='db', type='A', value='10.0.7.40',
+    ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='shop', type='CNAME', value='shop-alb-v2.us-east-1.elb.amazonaws.com',
+    ttl=300)
   - set_termination_protection(instance_id='i-0a11payments000008', value=True)
-  - 'set_tags(instance_id=''i-0a11reportgen00009'', tags={''CostCenter'': ''FIN-204''})'
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination
-  0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway).
+solution_explanation: '1. db resolves to 10.0.7.9, the retired host. Edit the record value. db A 10.0.7.40.
 
-  2. payments-01 has disableApiTermination set to false. Change termination protection on payments-01. Termination
-  protection is enabled and the instance keeps running.
+  2. shop is a CNAME to shop-alb-v1, which was deleted. Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-  3. report-gen-01 has no CostCenter tag. Manage tags on report-gen-01. Key CostCenter with the value FIN-204; Owner
-  stays as it is.'
+  3. payments-01 has disableApiTermination set to false. Change termination protection on payments-01. Termination
+  protection is enabled and the instance keeps running.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: nat_route
-    command: '# task:nat_route'
+    task: r53_stale
+    command: '# task:r53_stale'
     next_on: task_check
-    title: Give batch-private-rtb a default route through the existing NAT gateway.
-    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
+    title: Point the A record db at the new server 10.0.7.40.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the A record db at the new server 10.0.7.40.
   - step: 2
+    task: r53_cname
+    command: '# task:r53_cname'
+    next_on: task_check
+    title: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+  - step: 3
     task: term_protection
     command: '# task:term_protection'
     next_on: task_check
@@ -144,22 +148,15 @@ guided_mode:
     instruction: Change termination protection on payments-01. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Turn on termination protection for payments-01.
-  - step: 3
-    task: tags
-    command: '# task:tags'
-    next_on: task_check
-    title: Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
-    instruction: Manage tags on report-gen-01. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
 tasks:
 - id: task_1
-  title: 'Route53: the batch subnet has no way out, the payments host can be terminated by accident and a host is
-    missing from the cost report'
-  description: 'Fix 3 problems: the batch subnet has no way out; the payments host can be terminated by accident;
-    a host is missing from the cost report.'
-  background: Batch hosts in the private subnet cannot download anything from the internet. A runbook typo nearly
-    terminated the production payments host. Finance cannot attribute the cost of the report generator.
+  title: 'Route53: a record still points at the old database, an alias name targets a deleted load balancer and
+    the payments host can be terminated by accident'
+  description: 'Fix 3 problems: a record still points at the old database; an alias name targets a deleted load
+    balancer; the payments host can be terminated by accident.'
+  background: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. shop.fixitlab.internal
+    fails: its CNAME names a load balancer that no longer exists. A runbook typo nearly terminated the production
+    payments host.'
   validation:
     type: custom_script
     script: check.sh

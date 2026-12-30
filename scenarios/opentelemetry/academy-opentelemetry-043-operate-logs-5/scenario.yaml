@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the Collector never becomes ready, customer e-mail addresses are stored in logs and the memory
-  limiter is not first'
+title: 'OpenTelemetry: log export targets the wrong Loki port, customer e-mail addresses are stored in logs and
+  traces are sent to the wrong Tempo port'
 slug: academy-opentelemetry-043-operate-logs-5
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  1. No application logs have appeared in Loki.
 
   2. Log records in Loki contain customer e-mail addresses.
 
-  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  3. Tempo shows no traces at all, although the Collector pod is up.
 
 
-  OBJECTIVE: Resolve every reported problem: The Collector passes its readiness probe on port 13133; user.email
-  is removed from every log record before export; memory_limiter is the first processor of every pipeline.
+  OBJECTIVE: Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before
+  export; Traces reach Tempo through the otlp/tempo exporter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable a Collector extension
+- Repair a log exporter
 - Apply redaction to every signal that carries the data
-- Order processors correctly
-initial_state: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+- Read an exporter error and correct the backend address
+initial_state: '1. No application logs have appeared in Loki.
 
   2. Log records in Loki contain customer e-mail addresses.
 
-  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
+  3. Tempo shows no traces at all, although the Collector pod is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl describe` of the Collector
-    pod; the extensions section (2) `backend logs` (3) the processors order in each pipeline
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
+    refused) (2) `backend logs` (3) `kubectl logs` of the Collector (export errors) and environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) health_check is defined but not enabled in service.extensions. (2) Nothing
-    removes the attribute from logs. (3) memory_limiter comes after batching.'
+  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) Nothing removes the attribute from
+    logs. (3) The gRPC exporter points at Tempo''s HTTP port.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) An extension only runs when it is listed under service.extensions.
-    (2) Add an attributes processor deleting user.email to the logs pipeline. (3) Put memory_limiter at the start
-    of each processors list.'
+  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Add an attributes processor deleting
+    user.email to the logs pipeline. (3) Tempo''s OTLP gRPC port is 4317 (see environment.txt).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Collector passes its readiness probe on port 13133. (2)
-    user.email is removed from every log record before export. (3) memory_limiter is the first processor of every
-    pipeline.'
+  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) user.email is removed from every log record
+    before export. (3) Traces reach Tempo through the otlp/tempo exporter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
     In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add `extensions: [health_check]` under service.
+  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
     In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
@@ -96,10 +94,9 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. The Collector passes its readiness probe on port 13133. Cause: health_check is defined
-  but not enabled in service.extensions.
+solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  In collector.yaml add `extensions: [health_check]` under service.
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
 
   2. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
@@ -107,9 +104,9 @@ solution_explanation: '1. The Collector passes its readiness probe on port 13133
   In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
 
-  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
 
-  In collector.yaml list memory_limiter first in all three pipelines.
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
 
   Then:
@@ -118,25 +115,25 @@ solution_explanation: '1. The Collector passes its readiness probe on port 13133
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- service.extensions
+- The otlphttp exporter
 - Processors are per pipeline
-- Why memory_limiter goes first
-summary: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; user.email is
-  removed from every log record before export; memory_limiter is the first processor of every pipeline.'
+- OTLP gRPC and HTTP ports
+summary: 'Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before export;
+  Traces reach Tempo through the otlp/tempo exporter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the Collector never becomes ready, customer e-mail addresses are stored in logs and the
-    memory limiter is not first'
-  description: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; user.email
-    is removed from every log record before export; memory_limiter is the first processor of every pipeline.'
-  background: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  title: 'OpenTelemetry: log export targets the wrong Loki port, customer e-mail addresses are stored in logs and
+    traces are sent to the wrong Tempo port'
+  description: 'Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before
+    export; Traces reach Tempo through the otlp/tempo exporter.'
+  background: '1. No application logs have appeared in Loki.
 
     2. Log records in Loki contain customer e-mail addresses.
 
-    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
+    3. Tempo shows no traces at all, although the Collector pod is up.'
   validation:
     type: custom_script
     script: check.sh

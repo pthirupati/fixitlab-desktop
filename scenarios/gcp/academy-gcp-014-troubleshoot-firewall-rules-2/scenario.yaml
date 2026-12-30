@@ -1,5 +1,5 @@
-title: 'Firewall rules: a deny rule shadows the partner allow rule, the data team has no subnet and private VMs
-  cannot reach Google APIs'
+title: 'Firewall rules: the shop refuses HTTPS, a deny rule shadows the partner allow rule and the on-call engineer
+  cannot manage VMs'
 slug: academy-gcp-014-troubleshoot-firewall-rules-2
 technology: gcp
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The partner is refused although an allow rule exists for its address. A data-processing rollout needs
-  its own subnet, which does not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+  SYMPTOM: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for its
+  address. oncall@fixitlab.io gets 403 when restarting an instance.
 
 
-  OBJECTIVE: Make allow-partner take effect without removing the deny rule. Create subnet subnet-data (10.130.0.0/24,
-  us-central1) in vpc-prod. Turn on Private Google Access for subnet-private.
+  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Make allow-partner take effect without
+  removing the deny rule. Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,59 +34,64 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
+- Allow TCP 443 from the internet to instances tagged vm-shop.
 - Make allow-partner take effect without removing the deny rule.
-- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-- Turn on Private Google Access for subnet-private.
-initial_state: The partner is refused although an allow rule exists for its address. A data-processing rollout needs
-  its own subnet, which does not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+- Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+initial_state: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for
+  its address. oncall@fixitlab.io gets 403 when restarting an instance.
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) VPC network > Firewall: compare priorities of the vm-feed rules. (2) VPC network
-    > vpc-prod > Subnets. (3) VPC network > vpc-prod > subnet-private.'
+  content: 'Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall: compare priorities of the vm-feed
+    rules. (3) IAM & Admin > IAM.'
 - order: 2
   cost: 10
-  content: What is wrong. (1) deny-feed (priority 500) is evaluated before allow-partner (priority 900). (2) subnet-data
-    is missing. (3) Private Google Access is off on subnet-private.
+  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) deny-feed (priority 500) is evaluated before
+    allow-partner (priority 900). (3) oncall@fixitlab.io has no Compute role.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the priority of allow-partner. (2) Add subnet. (3) Edit the subnet.
+  content: Which control changes it. (1) Create a firewall rule. (2) Change the priority of allow-partner. (3) Grant
+    access.
 - order: 4
   cost: 40
-  content: 'Target state. (1) allow-partner priority below 500; deny-feed stays enabled. (2) Name subnet-data, region
-    us-central1, range 10.130.0.0/24. (3) Private Google Access: On.'
+  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
+    allow-partner priority below 500; deny-feed stays enabled. (3) roles/compute.instanceAdmin.v1 only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
+    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
+    network vpc-prod.
+
+    2. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
     below 500; deny-feed stays enabled.
 
-    2. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
-
-    3. private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.'
+    3. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
 solution:
-  summary: 'A deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
-    below 500; deny-feed stays enabled. The data team has no subnet: Add subnet. Name subnet-data, region us-central1,
-    range 10.130.0.0/24. Private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.'
+  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
+    vm-shop, network vpc-prod. A deny rule shadows the partner allow rule: Change the priority of allow-partner.
+    allow-partner priority below 500; deny-feed stays enabled. The on-call engineer cannot manage VMs: Grant access.
+    roles/compute.instanceAdmin.v1 only.'
   files_changed: []
   commands_run:
+  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
+    target_tags=['vm-shop'])
   - update_firewall_rule(name='allow-partner', priority=400)
-  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
-  - update_subnet(network='vpc-prod', subnet='subnet-private', private_google_access=True)
+  - add_iam_binding(member='user:oncall@fixitlab.io', role='roles/compute.instanceAdmin.v1')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the
-  priority of allow-partner. allow-partner priority below 500; deny-feed stays enabled.
+solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
+  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
 
-  2. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+  2. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
+  allow-partner priority below 500; deny-feed stays enabled.
 
-  3. Private Google Access is off on subnet-private. Edit the subnet. Private Google Access: On.'
+  3. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.'
 what_you_will_learn:
+- No ingress rule allows 443 to vm-shop.
 - deny-feed (priority 500) is evaluated before allow-partner (priority 900).
-- subnet-data is missing.
-- Private Google Access is off on subnet-private.
-summary: 'Fix 3 problems: a deny rule shadows the partner allow rule; the data team has no subnet; private VMs cannot
-  reach Google APIs.'
+- oncall@fixitlab.io has no Compute role.
+summary: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; the on-call engineer
+  cannot manage VMs.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -94,6 +99,13 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: fw_web
+    command: '# task:fw_web'
+    next_on: task_check
+    title: Allow TCP 443 from the internet to instances tagged vm-shop.
+    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
+    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
+  - step: 2
     task: fw_priority
     command: '# task:fw_priority'
     next_on: task_check
@@ -101,28 +113,21 @@ guided_mode:
     instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Make allow-partner take effect without removing the deny rule.
-  - step: 2
-    task: subnet_new
-    command: '# task:subnet_new'
-    next_on: task_check
-    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
   - step: 3
-    task: google_access
-    command: '# task:google_access'
+    task: iam_grant
+    command: '# task:iam_grant'
     next_on: task_check
-    title: Turn on Private Google Access for subnet-private.
-    instruction: Edit the subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Turn on Private Google Access for subnet-private.
+    title: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+    instruction: Grant access. Press Check this task when you are done; the check reads the live state.
+    expected_output: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 tasks:
 - id: task_1
-  title: 'Firewall rules: a deny rule shadows the partner allow rule, the data team has no subnet and private VMs
-    cannot reach Google APIs'
-  description: 'Fix 3 problems: a deny rule shadows the partner allow rule; the data team has no subnet; private
-    VMs cannot reach Google APIs.'
-  background: The partner is refused although an allow rule exists for its address. A data-processing rollout needs
-    its own subnet, which does not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+  title: 'Firewall rules: the shop refuses HTTPS, a deny rule shadows the partner allow rule and the on-call engineer
+    cannot manage VMs'
+  description: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; the on-call
+    engineer cannot manage VMs.'
+  background: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for
+    its address. oncall@fixitlab.io gets 403 when restarting an instance.
   validation:
     type: custom_script
     script: check.sh

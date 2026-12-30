@@ -3,8 +3,9 @@ const { app, BrowserWindow, Menu, dialog, screen, shell, session, systemPreferen
 const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed, withLaunchToken } = require('./security')
-const { menuTemplate, navigateScript } = require('./menu')
+const { menuTemplate, navigateScript, actionScript } = require('./menu')
 const { openExternal } = require('./external')
+const { recoveryDialog, confirmReset } = require('./recovery')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
 const { followRoute } = require('./throttle')
@@ -20,6 +21,7 @@ let pendingRoute = null // a menu choice made before the app's page was ready
 const launchedAt = Date.now()
 const dataDir = () => process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data')
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json')
+const zoomFile = () => path.join(app.getPath('userData'), 'zoom.json')
 let writeLog = null
 const log = (level, message) => (writeLog ||= createLog(dataDir()))(level, message)
 
@@ -50,8 +52,13 @@ function goTo(route) {
   if (!win && backend?.port) openApp()
 }
 
+function act(name) {
+  const target = BrowserWindow.getFocusedWindow() || win
+  if (target && !target.isDestroyed()) target.webContents.executeJavaScript(actionScript(name)).catch(() => {})
+}
+
 function buildMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ isMac: process.platform === 'darwin', go: goTo })))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ isMac: process.platform === 'darwin', go: goTo, act })))
 }
 
 // The engine only answers requests carrying this; no other program or web page knows it.
@@ -130,6 +137,15 @@ async function createWindow() {
     windowState.track(stateFile(), win)
   }
   win.on('closed', () => { win = null })
+  // Mouse back/forward buttons (Windows and Linux) and the macOS three-finger swipe.
+  win.on('app-command', (_e, command) => {
+    if (command === 'browser-backward') act('back')
+    if (command === 'browser-forward') act('forward')
+  })
+  win.on('swipe', (_e, direction) => {
+    if (direction === 'left') act('back')
+    if (direction === 'right') act('forward')
+  })
   win.on('unresponsive', () => onUnresponsive(win))
   await win.loadURL(splashHtml('Starting FixItLab…'))
 }
@@ -137,6 +153,7 @@ async function createWindow() {
 async function loadApp() {
   lockDownWindow(win, backend.port)
   await win.loadURL(appUrl())
+  if (!SMOKE) windowState.keepZoom(zoomFile(), win.webContents)
   if (pendingRoute) {
     const route = pendingRoute
     pendingRoute = null
@@ -191,11 +208,25 @@ function logStartup(engineMs) {
   log('INFO', `startup: ready in ${Date.now() - launchedAt} ms (engine ${engineMs} ms), app processes ${memoryMb} MB, version ${app.getVersion()}`)
 }
 
-async function start() {
-  if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
-  watchForCrashes()
-  buildMenu()
-  await createWindow()
+/** The engine could not open the database: let the person choose what to do. Resolves with the choice, or null. */
+async function askRecovery(info) {
+  const { options, choices } = recoveryDialog(info)
+  for (;;) {
+    const { response } = await dialog.showMessageBox(options)
+    const choice = choices[response]
+    if (choice === 'folder') { await shell.openPath(dataDir()); continue }
+    if (choice !== 'reset') return choice
+    if ((await dialog.showMessageBox(confirmReset())).response === 1) return choice
+  }
+}
+
+async function start(recover = '') {
+  if (!recover) {
+    if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
+    watchForCrashes()
+    buildMenu()
+    await createWindow()
+  }
   backend = new Backend({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -207,6 +238,7 @@ async function start() {
            FIXITLAB_LAUNCH_TOKEN: launchToken,
            // The engine leaves by itself if this process dies without stopping it.
            FIXITLAB_PARENT_PID: String(process.pid),
+           ...(recover ? { FIXITLAB_RECOVER: recover } : {}),
            ...updateEnv({ isPackaged: app.isPackaged, execPath: process.execPath, pid: process.pid, args: process.argv.slice(1) }) },
   })
   let started = false
@@ -233,6 +265,13 @@ async function start() {
   } catch (err) {
     log('ERROR', `could not start: ${err.message}`)
     if (SMOKE) { console.log('SMOKE_RESULT ' + JSON.stringify({ ok: false, error: String(err.message || err) })); return shutdown(1) }
+    await new Promise((r) => setTimeout(r, 300)) // the engine's last words may still be on their way
+    if (backend?.recovery) {
+      const choice = await askRecovery(backend.recovery)
+      if (!choice) return shutdown(1)
+      await backend.stop(3000)
+      return start(choice)
+    }
     await dialog.showMessageBox({ type: 'error', message: 'FixItLab could not start.',
       detail: `${err.message}\n\n${(backend?.logTail || []).slice(-8).join('\n')}` })
     shutdown(1)
@@ -262,4 +301,4 @@ app.on('activate', () => { if (!win && backend?.port) openApp() })
 // Ctrl+C or a logout: stop labs the same way as Quit.
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0))
 
-if (gotLock) app.whenReady().then(start)
+if (gotLock) app.whenReady().then(() => start())

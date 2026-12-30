@@ -1,9 +1,9 @@
-title: 'Backup: the CRM disk has no restore point, egress bypasses the firewall appliance and the new project has
-  no resource group'
+title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and a stopped VM is still
+  billed'
 slug: academy-azure-120-integration-backup-12
 technology: azure
 category: Cross-Technology
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -19,13 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The CRM upgrade is tonight and there is no snapshot of its data disk. Policy requires egress from the
-  workload subnet to pass the firewall at 10.50.0.4. The data platform team cannot deploy: their resource group
-  does not exist.
+  SYMPTOM: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. Cost review: vm-loadgen was shut down from the OS but compute charges continue.
 
 
-  OBJECTIVE: Snapshot disk-crm-data as snap-crm-preupgrade. Send 0.0.0.0/0 in rt-workload through the appliance
-  10.50.0.4. Create the resource group rg-dataplatform-dev in westeurope.
+  OBJECTIVE: Snapshot disk-crm-data as snap-crm-preupgrade. Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+  Deallocate vm-loadgen.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -36,28 +35,27 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
 - Snapshot disk-crm-data as snap-crm-preupgrade.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-- Create the resource group rg-dataplatform-dev in westeurope.
-initial_state: 'The CRM upgrade is tonight and there is no snapshot of its data disk. Policy requires egress from
-  the workload subnet to pass the firewall at 10.50.0.4. The data platform team cannot deploy: their resource group
-  does not exist.'
+- Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+- Deallocate vm-loadgen.
+initial_state: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. Cost review: vm-loadgen was shut down from the OS but compute charges continue.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Snapshots (nothing exists for disk-crm-data). (2) Route tables > rt-workload, Routes.
-    (3) Resource groups.
+  content: Where to look. (1) Snapshots (nothing exists for disk-crm-data). (2) Snapshots > snap-wiki-nightly. (3)
+    Virtual machines > vm-loadgen, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of disk-crm-data exists. (2) rt-workload has no default route, so traffic
-    goes straight to the internet. (3) rg-dataplatform-dev is missing.
+  content: What is wrong. (1) No snapshot of disk-crm-data exists. (2) The wiki disk no longer exists; snap-wiki-nightly
+    holds its data. (3) vm-loadgen is Stopped, not Deallocated, so compute is still allocated.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a snapshot (az snapshot create). (2) Add a route with next hop type
-    VirtualAppliance. (3) Create a resource group (az group create).
+  content: Which control changes it. (1) Create a snapshot (az snapshot create). (2) Create a disk from the snapshot
+    (az disk create --source). (3) Deallocate the VM (az vm deallocate).
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot name exactly snap-crm-preupgrade, source disk-crm-data. (2) Address prefix
-    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. (3) Name rg-dataplatform-dev, location westeurope.
+  content: Target state. (1) Snapshot name exactly snap-crm-preupgrade, source disk-crm-data. (2) A disk named disk-wiki-restored
+    sourced from snap-wiki-nightly; keep the snapshot. (3) Power state deallocated; the VM and its disks still exist.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -65,38 +63,37 @@ hints:
     1. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
     source disk-crm-data.
 
-    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.
+    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
+    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-    3. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
-    location westeurope.'
+    3. a stopped VM is still billed: Deallocate the VM (az vm deallocate). Power state deallocated; the VM and its
+    disks still exist.'
 cross_technology: true
 solution:
   summary: 'The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
-    source disk-crm-data. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance.
-    Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. The new project has no resource group: Create
-    a resource group (az group create). Name rg-dataplatform-dev, location westeurope.'
+    source disk-crm-data. A deleted data disk must be restored: Create a disk from the snapshot (az disk create
+    --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. A stopped VM is
+    still billed: Deallocate the VM (az vm deallocate). Power state deallocated; the VM and its disks still exist.'
   files_changed: []
   commands_run:
   - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
-  - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
+  - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
+  - deallocate_vm(vm_name='vm-loadgen')
   reference_docs: azure-fundamentals
 solution_explanation: '1. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot
   name exactly snap-crm-preupgrade, source disk-crm-data.
 
-  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
+  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-  3. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
-  westeurope.'
+  3. vm-loadgen is Stopped, not Deallocated, so compute is still allocated. Deallocate the VM (az vm deallocate).
+  Power state deallocated; the VM and its disks still exist.'
 what_you_will_learn:
 - No snapshot of disk-crm-data exists.
-- rt-workload has no default route, so traffic goes straight to the internet.
-- rg-dataplatform-dev is missing.
-summary: 'Fix 3 problems: the CRM disk has no restore point; egress bypasses the firewall appliance; the new project
-  has no resource group.'
+- The wiki disk no longer exists; snap-wiki-nightly holds its data.
+- vm-loadgen is Stopped, not Deallocated, so compute is still allocated.
+summary: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; a stopped VM
+  is still billed.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -112,30 +109,30 @@ guided_mode:
       the live state.
     expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
   - step: 2
-    task: route_nva
-    command: '# task:route_nva'
+    task: disk_restore
+    command: '# task:disk_restore'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    title: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+    instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
   - step: 3
-    task: rg_new
-    command: '# task:rg_new'
+    task: vm_billing
+    command: '# task:vm_billing'
     next_on: task_check
-    title: Create the resource group rg-dataplatform-dev in westeurope.
-    instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
+    title: Deallocate vm-loadgen.
+    instruction: Deallocate the VM (az vm deallocate). Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Create the resource group rg-dataplatform-dev in westeurope.
+    expected_output: Deallocate vm-loadgen.
 tasks:
 - id: task_1
-  title: 'Backup: the CRM disk has no restore point, egress bypasses the firewall appliance and the new project
-    has no resource group'
-  description: 'Fix 3 problems: the CRM disk has no restore point; egress bypasses the firewall appliance; the new
-    project has no resource group.'
-  background: 'The CRM upgrade is tonight and there is no snapshot of its data disk. Policy requires egress from
-    the workload subnet to pass the firewall at 10.50.0.4. The data platform team cannot deploy: their resource
-    group does not exist.'
+  title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and a stopped VM is still
+    billed'
+  description: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; a stopped
+    VM is still billed.'
+  background: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+    by mistake; only its snapshot is left. Cost review: vm-loadgen was shut down from the OS but compute charges
+    continue.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,5 @@
-title: A disabled user account, an expired account and a DHCP scope handing out the wrong gateway
+title: A disabled user account, a service account in Domain Admins and a temporary firewall block that was left
+  behind
 slug: academy-windows-032-build-users-groups-4
 technology: windows
 category: Fix
@@ -11,9 +12,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Low
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Rosa Lopez (rlopez) is back
-  from leave and is told her account is disabled. (2) Priya Nair (pnair) had a contract extension but sign-in says
-  the account has expired. (3) PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
-  Fix all of them without breaking or loosening anything that works today.
+  from leave and is told her account is disabled. (2) The service account svc-legacy is a member of Domain Admins
+  without any need. (3) Users cannot reach the application on tcp/8443 since a test last week. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,13 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. Priya Nair (pnair) had a
-  contract extension but sign-in says the account has expired. PCs on 10.0.8.0 get an address but cannot leave their
-  subnet; the router is 10.0.8.1.
+  SYMPTOM: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. The service account svc-legacy
+  is a member of Domain Admins without any need. Users cannot reach the application on tcp/8443 since a test last
+  week.
 
 
-  OBJECTIVE: rlopez can sign in again. pnair''s account no longer expires in the past and can sign in. Scope 10.0.8.0
-  offers 10.0.8.1 as the router.
+  OBJECTIVE: rlopez can sign in again. svc-legacy is removed from Domain Admins and stays enabled. The rule blocking
+  tcp/8443 is gone or disabled and the allow rule stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,75 +40,78 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - rlopez can sign in again.
-- pnair's account no longer expires in the past and can sign in.
-- Scope 10.0.8.0 offers 10.0.8.1 as the router.
+- svc-legacy is removed from Domain Admins and stays enabled.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 - Leave everything that already works exactly as it was.
-initial_state: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. Priya Nair (pnair) had
-  a contract extension but sign-in says the account has expired. PCs on 10.0.8.0 get an address but cannot leave
-  their subnet; the router is 10.0.8.1.
+initial_state: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. The service account svc-legacy
+  is a member of Domain Admins without any need. Users cannot reach the application on tcp/8443 since a test last
+  week.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Check the account''s Enabled state with Get-ADUser.
-    (2) Read AccountExpirationDate. (3) Read the option values of the scope.'
+    (2) List the members of Domain Admins. (3) Look for Block rules: a block always beats an allow.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a disabled user account: `Get-ADUser -Identity rlopez`. (2) an expired account:
-    `Get-ADUser -Identity pnair -Properties AccountExpirationDate`. (3) a DHCP scope handing out the wrong gateway:
-    `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`.'
+  content: 'What shows each one: (1) a disabled user account: `Get-ADUser -Identity rlopez`. (2) a service account
+    in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`. (3) a temporary firewall block that was left
+    behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The account was disabled and never re-enabled. Still to find after that: an expired
-    account, a DHCP scope handing out the wrong gateway.'
+  content: 'Cause of fault 1: The account was disabled and never re-enabled. Still to find after that: a service
+    account in Domain Admins, a temporary firewall block that was left behind.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The account was disabled and never re-enabled. (2) The account expiry date has passed.
-    (3) Option 3 (router) is set to 10.0.8.254.'
+  content: 'All the causes: (1) The account was disabled and never re-enabled. (2) A service account was given domain-wide
+    administrator rights. (3) A rule called ''TEMP block 8443'' is still active.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` (2) In PowerShell on DC01
-    run: `Clear-ADAccountExpiration -Identity pnair` (3) In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue
-    -ScopeId 10.0.8.0 -Router 10.0.8.1`'
-summary: rlopez can sign in again. pnair's account no longer expires in the past and can sign in. Scope 10.0.8.0
-  offers 10.0.8.1 as the router.
+    run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false` (3) In PowerShell
+    on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+summary: rlopez can sign in again. svc-legacy is removed from Domain Admins and stays enabled. The rule blocking
+  tcp/8443 is gone or disabled and the allow rule stays.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
 - active
-- dhcp
 - directory
-- dns
 - groups
+- harden
+- integration
+- powershell
+- security
 - troubleshoot
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - A disabled account is refused before its password is even checked.
-- Account expiry is separate from password expiry and blocks sign-in outright.
-- Clients trust the gateway the scope gives them.
+- A compromised service in Domain Admins means a compromised domain.
+- Block rules take precedence over allow rules in Windows Firewall.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` In PowerShell on DC01 run: `Clear-ADAccountExpiration
-    -Identity pnair` In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+  summary: 'In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` In PowerShell on DC01 run: `Remove-ADGroupMember
+    -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false` In PowerShell on DC01 run: `Remove-NetFirewallRule
+    -DisplayName ''TEMP block 8443''`'
   files_changed: []
   commands_run:
   - Enable-ADAccount -Identity rlopez
-  - Clear-ADAccountExpiration -Identity pnair
-  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
+  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
   reference_docs: windows-fundamentals
 solution_explanation: '1. A disabled user account: A disabled account is refused before its password is even checked.
   In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez`
 
-  2. An expired account: Account expiry is separate from password expiry and blocks sign-in outright. In PowerShell
-  on DC01 run: `Clear-ADAccountExpiration -Identity pnair`
+  2. A service account in Domain Admins: A compromised service in Domain Admins means a compromised domain. In PowerShell
+  on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
 
-  3. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
-  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+  3. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -122,34 +126,36 @@ guided_mode:
       check reads the live state.
     expected_output: rlopez can sign in again
   - step: 2
-    task: acct-expired
-    command: '# task:acct-expired'
+    task: admin-excess
+    command: '# task:admin-excess'
     next_on: task_check
-    title: pnair's account no longer expires in the past and can sign in
-    instruction: Read AccountExpirationDate. Press Check this task when you are done; the check reads the live state.
-    expected_output: pnair's account no longer expires in the past and can sign in
-  - step: 3
-    task: dhcp-router
-    command: '# task:dhcp-router'
-    next_on: task_check
-    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
-    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
+    title: svc-legacy is removed from Domain Admins and stays enabled
+    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
+    expected_output: svc-legacy is removed from Domain Admins and stays enabled
+  - step: 3
+    task: fw-block
+    command: '# task:fw-block'
+    next_on: task_check
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
 tasks:
 - id: task_1
-  title: A disabled user account, an expired account and a DHCP scope handing out the wrong gateway
-  description: rlopez can sign in again. pnair's account no longer expires in the past and can sign in. Scope 10.0.8.0
-    offers 10.0.8.1 as the router.
+  title: A disabled user account, a service account in Domain Admins and a temporary firewall block that was left
+    behind
+  description: rlopez can sign in again. svc-legacy is removed from Domain Admins and stays enabled. The rule blocking
+    tcp/8443 is gone or disabled and the allow rule stays.
   background: 3 problems have been reported. (1) Rosa Lopez (rlopez) is back from leave and is told her account
-    is disabled. (2) Priya Nair (pnair) had a contract extension but sign-in says the account has expired. (3) PCs
-    on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1. Fix all of them without breaking
-    or loosening anything that works today.
+    is disabled. (2) The service account svc-legacy is a member of Domain Admins without any need. (3) Users cannot
+    reach the application on tcp/8443 since a test last week. Fix all of them without breaking or loosening anything
+    that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a disabled user account; an expired account; a DHCP scope handing out the wrong
-      gateway.'
+    error_message: 'Not fixed yet: a disabled user account; a service account in Domain Admins; a temporary firewall
+      block that was left behind.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

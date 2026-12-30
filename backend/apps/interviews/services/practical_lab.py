@@ -175,6 +175,7 @@ def start_practical_lab(user, round_obj: InterviewRound) -> dict:
                 scenario=scenario,
                 status="PROVISIONING",
                 provider=infra_type,
+                metadata={"timed": True},  # an interview round runs against the clock
             )
     except Exception:
         logger.exception("Interview practical lab reserve failed round=%s", round_obj.id)

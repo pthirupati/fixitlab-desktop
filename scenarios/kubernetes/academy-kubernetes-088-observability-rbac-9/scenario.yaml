@@ -1,5 +1,5 @@
-title: 'Kubernetes: display pods carry an API token they never use, relay is restarted by its liveness probe and
-  tokens is missing its Secret'
+title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to list
+  pods and exporter crash loops on a bad command'
 slug: academy-kubernetes-088-observability-rbac-9
 technology: kubernetes
 category: Optimize
@@ -24,15 +24,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
   mount a token.
 
-  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-  do in this lab.
+  3. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
 
-  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs
-  2 ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
-  replicas.
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports is
+  running (2 ready replicas).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -43,34 +42,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   a small contract per image and timings are instant.'
 objectives:
 - Remove unused API credentials from pods
-- Repair a liveness probe
-- Create the Secret a workload depends on
+- Grant least-privilege RBAC
+- Fix a container command
 initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
   yet its pods mount a token.
 
-  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-  do in this lab.'
+  3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
-    kiosk -o yaml (2) kubectl describe pod -n stream (3) kubectl describe pod -n auth
+    kiosk -o yaml (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl describe
+    pod -n reports
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) The liveness probe checks
-    port 9999, where nothing listens. (3) Secret token-keys was never created.'
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) No Role or binding grants
+    the ServiceAccount anything. (3) The command override points at /app/serv, which is not in the image.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) The
-    application listens on 8080: point the liveness probe there. (3) kubectl create secret generic token-keys -n
-    auth --from-literal=signing-key=<value>'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) Create
+    a Role on pods and a RoleBinding to ops:watcher. (3) The image already has the right entrypoint: remove the
+    command override from the Deployment.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
-    relay runs 2 ready replicas and keeps a liveness probe. (3) Secret token-keys (key signing-key) exists and tokens
-    runs 2 ready replicas.'
+    ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) Deployment exporter in
+    namespace reports is running (2 ready replicas).'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -78,13 +77,14 @@ hints:
     kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
     false}}}}''
 
-    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-    "value": 8080}]''
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
-summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs 2
-  ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
-  replicas.'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports is
+  running (2 ready replicas).'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,8 +96,8 @@ tags:
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
 - automountServiceAccountToken
-- Liveness failures restart containers
-- secretKeyRef
+- Role and RoleBinding
+- command versus the image entrypoint
 environment:
   nodes:
   - role: primary
@@ -118,17 +118,18 @@ solution:
   summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
     false}}}}''
 
-    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-    "value": 8080}]''
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   files_changed: []
   commands_run:
   - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
     false}}}}'''
-  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-    "value": 8080}]'''
-  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   reference_docs: kubernetes-platform-zero-hero
 solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
   left at its default.
@@ -137,32 +138,32 @@ solution_explanation: '1. display pods run without a mounted ServiceAccount toke
   false}}}}''
 
 
-  2. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
-  listens.
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
 
-  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-  "value": 8080}]''
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
 
-  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
-  created.
+  3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
+  at /app/serv, which is not in the image.
 
-  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: display pods carry an API token they never use, relay is restarted by its liveness probe and
-    tokens is missing its Secret'
-  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; relay runs
-    2 ready replicas and keeps a liveness probe; Secret token-keys (key signing-key) exists and tokens runs 2 ready
-    replicas.'
+  title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to
+    list pods and exporter crash loops on a bad command'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports
+    is running (2 ready replicas).'
   background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
     yet its pods mount a token.
 
-    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-    do in this lab.'
+    3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
   validation:
     type: custom_script
     script: check.sh

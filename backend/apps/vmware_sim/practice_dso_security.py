@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .practice_dso_kit import Mod, ini, kv, lines, req, words
+from .practice_dso_kit import Mod, ini, kv, lines, req, words, falsy
 
 
 def _perm(t):
@@ -196,4 +196,39 @@ MODS = [
         "Rule 1000001 detects Log4Shell attempts against the web servers and nothing else", "The IDS raises an alert for every packet, hiding real JNDI exploitation.",
         "the header and options of the rule", "A rule needs a content match to mean anything.",
         "target $HOME_NET 80, match content ${jndi: with nocase and flow:to_server,established, rev 2", ("snort", "ids", "log4", "jndi", "alert", "hids", "ossec", "cve")),
+    Mod("envsecret", "database credentials readable by everyone", "app/service.yml",
+        "database:\n  host: db1\n  user: shop\n  password: Sh0pPass!\n  file_mode: '0644'\nlog_env: true\n",
+        "database:\n  host: db1\n  user: shop\n  password_file: /run/secrets/db_password\n  file_mode: '0600'\nlog_env: false\n",
+        lambda d: req((d["database"]["host"] == "db1" and d["database"]["user"] == "shop", "the database settings changed")),
+        lambda d: req(("password" not in d["database"] and "Sh0pPass" not in str(d), "the password is still written in the file"),
+                      (str(d["database"].get("password_file", "")).startswith("/run/secrets/"), "read the password from a file under /run/secrets/"),
+                      (str(d["database"]["file_mode"]) == "0600", "only the service account may read the file: mode '0600'"),
+                      (falsy(d["log_env"]), "the environment, secrets included, is still logged")),
+        "The service reads its database password from a secret file and never logs it", "Any local user can read the production database password.",
+        "where the password is, the file mode and what gets logged", "Secrets belong in a secret store, not in config or logs.",
+        "replace password with password_file /run/secrets/db_password, set file_mode '0600' and log_env false", ("secrets",)),
+    Mod("patching", "security updates that are never installed", "etc/apt/apt.conf.d/50unattended-upgrades",
+        'Unattended-Upgrade::Allowed-Origins {\n    "${distro_id}:${distro_codename}-updates";\n};\nUnattended-Upgrade::Package-Blacklist {\n    "openssl";\n    "openssh-server";\n};\nAPT::Periodic::Unattended-Upgrade "0";\n',
+        'Unattended-Upgrade::Allowed-Origins {\n    "${distro_id}:${distro_codename}-updates";\n    "${distro_id}:${distro_codename}-security";\n};\nUnattended-Upgrade::Package-Blacklist {\n};\nAPT::Periodic::Unattended-Upgrade "1";\n',
+        lambda t: req(("Allowed-Origins" in t and "-updates" in t, "the existing update origin was removed")),
+        lambda t: req((any("-security" in x for x in lines(t, "//")), "the security origin is not allowed"),
+                      (not any(x.startswith(('"openssl', '"openssh')) for x in lines(t, "//")), "openssl and openssh are excluded from updates"),
+                      (any(x.startswith('APT::Periodic::Unattended-Upgrade "1"') for x in lines(t, "//")), "unattended upgrades never run")),
+        "Security updates, OpenSSL and OpenSSH included, install automatically", "The scanner reports critical CVEs that were fixed upstream months ago.",
+        "allowed origins, the blacklist and the periodic switch", "A patch that is excluded is a vulnerability that stays.",
+        'add the -security origin, empty the Package-Blacklist and set APT::Periodic::Unattended-Upgrade "1"', ("vulnerability", "cve", "patch")),
 ]
+
+# academy series -> the modules that teach the topic in its name
+TOPICS = {
+    'ssh-hardening': ('sshd', 'fail2ban', 'faillock'),
+    'firewall': ('iptables', 'fail2ban'),
+    'tls': ('tls',),
+    'secrets': ('envsecret', 'redis'),
+    'audit': ('auditd', 'logs'),
+    'iam': ('iam', 'sudoers', 'password', 'faillock'),
+    'vulnerability': ('patching', 'docker', 'sysctl'),
+    'csp': ('csp',),
+    'selinux': ('selinux',),
+    'least-privilege': ('sudoers', 'suid', 'iam', 'docker'),
+}

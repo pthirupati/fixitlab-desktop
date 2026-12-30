@@ -1,5 +1,5 @@
-title: A config change that never restarts the service, a condition that compares the wrong type and hosts in the
-  wrong group
+title: Hosts in the wrong group, connection settings that use the wrong account and an AWX job template that runs
+  the wrong thing
 slug: academy-ansible-001-learn-inventory
 technology: ansible
 category: Fix
@@ -12,73 +12,74 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A config change that never restarts the service, a condition that compares the wrong type
-  and hosts in the wrong group.
+description: 'CONTEXT: Hosts in the wrong group, connection settings that use the wrong account and an AWX job template
+  that runs the wrong thing.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving the
-  old settings. (2) The task is skipped on every RHEL 9 host. (3) Web tasks ran on the database server.
+  TICKET: Three problems were reported on this project. (1) Web tasks ran on the database server. (2) Hosts are
+  UNREACHABLE: publickey denied for root. (3) The job is green but production never changes, and launching on staging
+  fails to authenticate.
 
 
-  OBJECTIVE: Repair a config change that never restarts the service, a condition that compares the wrong type and
-  hosts in the wrong group in the project files.
+  OBJECTIVE: Repair hosts in the wrong group, connection settings that use the wrong account and an AWX job template
+  that runs the wrong thing in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- A changed nginx config is validated and then restarts nginx
-- The tuning command runs only on RHEL 9 and is idempotent
 - web holds web1 and web2, db holds db1 and prod contains both groups
-initial_state: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
-  the old settings. (2) The task is skipped on every RHEL 9 host. (3) Web tasks ran on the database server.
+- Ansible connects as deploy with its current key and verifies host keys
+- The Deploy web template runs against production with both credentials, one job at a time
+initial_state: 'Three problems were reported on this project. (1) Web tasks ran on the database server. (2) Hosts
+  are UNREACHABLE: publickey denied for root. (3) The job is green but production never changes, and launching on
+  staging fails to authenticate.'
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: Config changes
-    are copied but nginx keeps serving the old settings. The task is skipped on every RHEL 9 host. Web tasks ran
-    on the database server.'
+  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: Web tasks ran
+    on the database server. Hosts are UNREACHABLE: publickey denied for root. The job is green but production never
+    changes, and launching on staging fails to authenticate.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/nginx.yml, check the notify name, handler state and template validation.
-    In playbooks/osupdate.yml, check the when expression and the command arguments. In inventory/hosts.ini, check
-    group membership and the children list.
+  content: Where to look. In inventory/hosts.ini, check group membership and the children list. In group_vars/all.yml,
+    check the connection variables. In awx/job_template.yml, check job type, inventory, credentials and launch options.
 - order: 3
   cost: 20
-  content: Background. Handlers run only when notified by the exact name. Facts are strings; list items in when
-    are ANDed. Group membership decides where a play runs.
+  content: Background. Group membership decides where a play runs. Disabling host key checking invites interception.
+    A job template binds project, inventory and credentials; check mode changes nothing.
 - order: 4
   cost: 35
-  content: 'Start with playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate:
-    nginx -t -c %s. Then playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. For inventory/hosts.ini, apply the same thinking to group membership and the
-    children list.'
+  content: 'Start with inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under
+    prod:children. Then group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
+    argument. For awx/job_template.yml, apply the same thinking to job type, inventory, credentials and launch options.'
 - order: 5
   cost: 50
-  content: 'Full solution. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
-    validate: nginx -t -c %s. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and
-    list db under prod:children. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a config change that never restarts the service, a condition that compares the wrong type and hosts
-  in the wrong group in the project files.
+  content: 'Full solution. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list
+    db under prod:children. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the
+    StrictHostKeyChecking=no argument. awx/job_template.yml: set job_type run, inventory production, credentials
+    web-ssh and prod-vault, ask_limit_on_launch true and allow_simultaneous false. Run `ansible-lint` until all
+    three pass, then press Check.'
+summary: Repair hosts in the wrong group, connection settings that use the wrong account and an AWX job template
+  that runs the wrong thing in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
 - Basic ansible literacy
 tags:
 - ansible
-- handler
-- when
 - inventory
+- sshvars
+- awx
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
-- Handlers run only when notified by the exact name.
-- Facts are strings; list items in when are ANDed.
 - Group membership decides where a play runs.
+- Disabling host key checking invites interception.
+- A job template binds project, inventory and credentials; check mode changes nothing.
 environment:
   nodes:
   - role: primary
@@ -89,25 +90,26 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate: nginx
-    -t -c %s. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and
-    list db under prod:children.'
+  summary: 'inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under prod:children.
+    group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
+    argument. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault,
+    ask_limit_on_launch true and allow_simultaneous false.'
   files_changed:
-  - playbooks/nginx.yml
-  - playbooks/osupdate.yml
   - inventory/hosts.ini
+  - group_vars/all.yml
+  - awx/job_template.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
-solution_explanation: '1. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
-  validate: nginx -t -c %s. Why: Handlers run only when notified by the exact name.
+solution_explanation: '1. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db
+  under prod:children. Why: Group membership decides where a play runs.
 
-  2. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-  | int == 9, plus args.creates. Why: Facts are strings; list items in when are ANDed.
+  2. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
+  argument. Why: Disabling host key checking invites interception.
 
-  3. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under prod:children.
-  Why: Group membership decides where a play runs.'
+  3. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+  true and allow_simultaneous false. Why: A job template binds project, inventory and credentials; check mode changes
+  nothing.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -120,34 +122,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: A changed nginx config is validated and then restarts nginx
-    instruction: 'Edit playbooks/nginx.yml: the notify name, handler state and template validation. Press Check
-      this task when you are done.'
-    expected_output: A changed nginx config is validated and then restarts nginx
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The tuning command runs only on RHEL 9 and is idempotent
-    instruction: 'Edit playbooks/osupdate.yml: the when expression and the command arguments. Press Check this task
-      when you are done.'
-    expected_output: The tuning command runs only on RHEL 9 and is idempotent
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
     title: web holds web1 and web2, db holds db1 and prod contains both groups
     instruction: 'Edit inventory/hosts.ini: group membership and the children list. Press Check this task when you
       are done.'
     expected_output: web holds web1 and web2, db holds db1 and prod contains both groups
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Ansible connects as deploy with its current key and verifies host keys
+    instruction: 'Edit group_vars/all.yml: the connection variables. Press Check this task when you are done.'
+    expected_output: Ansible connects as deploy with its current key and verifies host keys
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The Deploy web template runs against production with both credentials, one job at a time
+    instruction: 'Edit awx/job_template.yml: job type, inventory, credentials and launch options. Press Check this
+      task when you are done.'
+    expected_output: The Deploy web template runs against production with both credentials, one job at a time
 tasks:
 - id: task_1
-  title: A config change that never restarts the service, a condition that compares the wrong type and hosts in
-    the wrong group
-  description: Repair a config change that never restarts the service, a condition that compares the wrong type
-    and hosts in the wrong group in the project files.
-  background: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
-    the old settings. (2) The task is skipped on every RHEL 9 host. (3) Web tasks ran on the database server.
+  title: Hosts in the wrong group, connection settings that use the wrong account and an AWX job template that runs
+    the wrong thing
+  description: Repair hosts in the wrong group, connection settings that use the wrong account and an AWX job template
+    that runs the wrong thing in the project files.
+  background: 'Three problems were reported on this project. (1) Web tasks ran on the database server. (2) Hosts
+    are UNREACHABLE: publickey denied for root. (3) The job is green but production never changes, and launching
+    on staging fails to authenticate.'
   validation:
     type: custom_script
     script: check.sh

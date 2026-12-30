@@ -1,4 +1,4 @@
-title: 'Docker: netagent runs privileged, indexer has no memory limit and edge has a writable root filesystem'
+title: 'Docker: netagent runs privileged, renderer runs as root and notify leaks its SMTP password'
 slug: academy-docker-068-observability-rootless-7
 technology: docker
 category: Build
@@ -22,16 +22,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.
 
 
   OBJECTIVE: Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
-  added; `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with
-  a read-only root filesystem and a tmpfs at /tmp.
+  added; `renderer` runs as a non-root user and still answers on port 9350; `notify` reads its password from a read-only
+  mounted file, not from the environment.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,36 +41,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Replace privileged mode with a single capability
-- Cap the memory of a container without killing it
-- Run with an immutable root filesystem
+- Run a service as an unprivileged user
+- Deliver a secret as a mounted file
 initial_state: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network
   interfaces.
 
-  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.'
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.Privileged}}
-    {{.HostConfig.CapAdd}}' netagent (2) docker stats --no-stream; docker inspect -f '{{.HostConfig.Memory}}' indexer
-    (3) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' edge
+    {{.HostConfig.CapAdd}}' netagent (2) docker exec renderer id (3) docker inspect -f '{{.Config.Env}}' notify
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) `netagent` was given every capability instead of NET_ADMIN alone. (2)
-    `indexer` runs with unlimited memory. (3) `edge` runs with the default writable layer.'
+    Neither the image nor the run command sets a user, so the process is uid 0. (3) The secret was passed with -e.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) docker rm -f netagent; docker run -d --name netagent --cap-add NET_ADMIN
-    -p 9340:9340 acme/netagent:1.0 (2) docker update --memory 384m --memory-swap 384m indexer (3) docker rm -f edge;
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+    -p 9340:9340 acme/netagent:1.0 (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p
+    9350:9350 acme/renderer:1.0 (3) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `netagent` runs without --privileged, with only the NET_ADMIN
-    capability added. (2) `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
-    (3) `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
+    capability added. (2) `renderer` runs as a non-root user and still answers on port 9350. (3) `notify` reads
+    its password from a read-only mounted file, not from the environment.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -80,14 +77,17 @@ hints:
 
     docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    docker update --memory 384m --memory-swap 384m indexer
+    docker rm -f renderer
 
-    docker rm -f edge
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
 summary: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
-  added; `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with
-  a read-only root filesystem and a tmpfs at /tmp.'
+  added; `renderer` runs as a non-root user and still answers on port 9350; `notify` reads its password from a read-only
+  mounted file, not from the environment.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -99,8 +99,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - Linux capabilities in containers
-- Setting memory limits above the working set
-- --read-only together with --tmpfs
+- The --user option
+- Environment variables are visible to anyone with Docker access
 environment:
   nodes:
   - role: primary
@@ -121,18 +121,23 @@ solution:
 
     docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    docker update --memory 384m --memory-swap 384m indexer
+    docker rm -f renderer
 
-    docker rm -f edge
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
   files_changed: []
   commands_run:
   - docker rm -f netagent
   - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
-  - docker update --memory 384m --memory-swap 384m indexer
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker rm -f notify
+  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause:
   `netagent` was given every capability instead of NET_ADMIN alone.
@@ -142,34 +147,36 @@ solution_explanation: '1. `netagent` runs without --privileged, with only the NE
   docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
 
-  2. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running. Cause: `indexer` runs
-  with unlimited memory.
+  2. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
+  sets a user, so the process is uid 0.
 
-  docker update --memory 384m --memory-swap 384m indexer
+  docker rm -f renderer
+
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
-  layer.
+  3. `notify` reads its password from a read-only mounted file, not from the environment. Cause: The secret was
+  passed with -e.
 
-  docker rm -f edge
+  docker rm -f notify
 
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+  acme/notify:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: netagent runs privileged, indexer has no memory limit and edge has a writable root filesystem'
+  title: 'Docker: netagent runs privileged, renderer runs as root and notify leaks its SMTP password'
   description: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
-    added; `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs
-    with a read-only root filesystem and a tmpfs at /tmp.'
+    added; `renderer` runs as a non-root user and still answers on port 9350; `notify` reads its password from a
+    read-only mounted file, not from the environment.'
   background: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-    2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-    about 200 MiB.
+    2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.'
+    3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+    and the service accepts SMTP_PASSWORD_FILE.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,4 @@
-title: 'Prometheus: database-down alert watching no job, one critical silencing all warnings and recording rule
-  losing the instance'
+title: 'Prometheus: alert on a raw counter, error ratio that is always one and database-down alert watching no job'
 slug: academy-prometheus-062-build-promql-7
 technology: prometheus
 category: Build
@@ -21,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  1. LoginFailures has been firing for weeks although logins work.
 
-  2. While any critical alert fires, every warning in the company goes quiet.
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. The per-instance request panel shows a single nameless line for billing.
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  OBJECTIVE: Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Inhibition only
-  applies between alerts of the same instance; instance:http_requests:rate5m has one series per billing instance.
+  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown would fire if pg-1
+  stopped answering.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +39,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
+- Alert on rates
+- Compute an error ratio
 - Test that an alert can actually fire
-- Scope an inhibit rule
-- Aggregate without losing labels
-initial_state: '1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+initial_state: '1. LoginFailures has been firing for weeks although logins work.
 
-  2. While any critical alert fires, every warning in the company goes quiet.
+  2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. The per-instance request panel shows a single nameless line for billing.'
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the matcher in DatabaseDown
-    (2) inhibit_rules in alertmanager.yml (3) query instance:http_requests:rate5m
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
+    (2) run both halves of the CheckoutErrors expression (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the rule selects a job name that does not exist. (2) the inhibit rule
-    has no equal: list. (3) sum() without by (instance) removes the label.'
+  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) without
+    sum() each 5xx series is only divided by itself. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Compare the job matcher of the rule with the job name on the Targets
-    page. (2) An inhibit rule needs an equal: list. (3) Keep the instance label in the aggregation.'
+  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
+    second. (2) Aggregate numerator and denominator before dividing. (3) Compare the job matcher of the rule with
+    the job name on the Targets page.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) DatabaseDown would fire if pg-1 stopped answering. (2) Inhibition
-    only applies between alerts of the same instance. (3) instance:http_requests:rate5m has one series per billing
-    instance.'
+  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
+    total. (2) CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. (3) DatabaseDown would
+    fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.'
-summary: 'Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Inhibition only applies
-  between alerts of the same instance; instance:http_requests:rate5m has one series per billing instance.'
+    Match job="payments-db" in DatabaseDown, then reload.'
+summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown would fire if pg-1
+  stopped answering.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -86,9 +88,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
+- rate() on counters
+- vector matching and aggregation
 - label matchers
-- inhibit_rules equal
-- by ()
 environment:
   nodes:
   - role: primary
@@ -106,44 +108,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Match job="payments-db" in DatabaseDown, then reload.
+  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.'
+    Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
   - Match job="payments-db" in DatabaseDown, then reload.
-  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
-  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name
-  that does not exist.
+solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
+  the ever-growing counter with a fixed number.
 
-  Match job="payments-db" in DatabaseDown, then reload.
-
-
-  2. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
-
-  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
-  3. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
-  the label.
+  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
+  series is only divided by itself.
 
-  Use sum by (instance) (rate(...)) in the recording rule, then reload.'
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+
+
+  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+
+  Match job="payments-db" in DatabaseDown, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database-down alert watching no job, one critical silencing all warnings and recording rule
-    losing the instance'
-  description: 'Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Inhibition only
-    applies between alerts of the same instance; instance:http_requests:rate5m has one series per billing instance.'
-  background: '1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  title: 'Prometheus: alert on a raw counter, error ratio that is always one and database-down alert watching no
+    job'
+  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
+    total; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; DatabaseDown would fire
+    if pg-1 stopped answering.'
+  background: '1. LoginFailures has been firing for weeks although logins work.
 
-    2. While any critical alert fires, every warning in the company goes quiet.
+    2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-    3. The per-instance request panel shows a single nameless line for billing.'
+    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
   validation:
     type: custom_script
     script: check.sh

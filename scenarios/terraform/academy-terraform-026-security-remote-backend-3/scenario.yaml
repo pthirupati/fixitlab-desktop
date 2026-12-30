@@ -1,4 +1,4 @@
-title: 'Remote backend: SSH is open to the internet, HTTPS is not allowed in and a bucket can be made public'
+title: 'Remote backend: state sits on one laptop, a state bucket can be made public and SSH is open to the internet'
 slug: academy-terraform-026-security-remote-backend-3
 technology: terraform
 category: Harden
@@ -18,13 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only allows
-  port 80. Audit: the invoices bucket has no public access block.
+  SYMPTOM: Two engineers overwrote each other: the state file is local. Audit: the bucket holding shared state has
+  no public access block. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
 
 
-  OBJECTIVE: Restrict SSH in aws_security_group.bastion to the office range and apply. Add an ingress rule for TCP
-  443 from 0.0.0.0/0 to aws_security_group.edge and apply. Block all public access on aws_s3_bucket.invoices and
-  apply.
+  OBJECTIVE: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table terraform-locks)
+  without losing it. Block all public access on aws_s3_bucket.shared_state and apply. Restrict SSH in aws_security_group.bastion
+  to the office range and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +34,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table terraform-locks)
+  without losing it.
+- Block all public access on aws_s3_bucket.shared_state and apply.
 - Restrict SSH in aws_security_group.bastion to the office range and apply.
-- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-- Block all public access on aws_s3_bucket.invoices and apply.
-initial_state: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-  allows port 80. Audit: the invoices bucket has no public access block.'
+initial_state: 'Two engineers overwrote each other: the state file is local. Audit: the bucket holding shared state
+  has no public access block. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sg_ssh.tf, the ingress block. (2) sg_https.tf. (3) s3_public.tf.
+  content: Where to look. (1) be_migrate.tf. (2) be_public.tf. (3) sg_ssh.tf, the ingress block.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The ingress rule for 22 uses 0.0.0.0/0. (2) There is no 443 ingress block. (3) No
-    aws_s3_bucket_public_access_block exists.
+  content: What is wrong. (1) No backend is configured, so state is a local file. (2) State holds secrets and nothing
+    stops a public ACL or policy. (3) The ingress rule for 22 uses 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit cidr_blocks, then plan and apply. (2) Add a second ingress block.
-    (3) Add the public access block resource.
+  content: Which control changes it. (1) Add terraform { backend "s3" {...} } and run terraform init -migrate-state.
+    (2) Add aws_s3_bucket_public_access_block. (3) Edit cidr_blocks, then plan and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Port 22 only from 198.51.100.0/24. (2) Ingress 443 from anywhere, port 80 kept. (3)
-    All four block/ignore/restrict settings true.
+  content: Target state. (1) bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt
+    true, dynamodb_table terraform-locks. (2) All four settings true for fixitlab-tfstate-shared. (3) Port 22 only
+    from 198.51.100.0/24.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
+    1. state sits on one laptop: Add terraform { backend "s3" {...} } and run terraform init -migrate-state. bucket
+    fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt true, dynamodb_table terraform-locks.
 
-    2. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+    2. a state bucket can be made public: Add aws_s3_bucket_public_access_block. All four settings true for fixitlab-tfstate-shared.
 
-    3. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.'
-summary: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a bucket can be made public.'
+    3. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
+summary: 'Fix 3 problems: state sits on one laptop; a state bucket can be made public; SSH is open to the internet.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- No backend is configured, so state is a local file.
+- State holds secrets and nothing stops a public ACL or policy.
 - The ingress rule for 22 uses 0.0.0.0/0.
-- There is no 443 ingress block.
-- No aws_s3_bucket_public_access_block exists.
 environment:
   nodes:
   - role: primary
@@ -94,35 +96,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
-    HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept. A bucket can be
-    made public: Add the public access block resource. All four block/ignore/restrict settings true.'
+  summary: 'State sits on one laptop: Add terraform { backend "s3" {...} } and run terraform init -migrate-state.
+    bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt true, dynamodb_table terraform-locks.
+    A state bucket can be made public: Add aws_s3_bucket_public_access_block. All four settings true for fixitlab-tfstate-shared.
+    SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
   files_changed: []
   commands_run:
+  - "Add to be_migrate.tf:\nterraform {\n  backend \"s3\" {\n    bucket         = \"fixitlab-tfstate-prod\"\n  \
+    \  key            = \"app/terraform.tfstate\"\n    region         = \"us-east-1\"\n    encrypt        = true\n\
+    \    dynamodb_table = \"terraform-locks\"\n  }\n}"
+  - terraform init -migrate-state
+  - "Add to be_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"shared_state\" {\n  bucket         \
+    \         = aws_s3_bucket.shared_state.id\n  block_public_acls       = true\n  block_public_policy     = true\n\
+    \  ignore_public_acls      = true\n  restrict_public_buckets = true\n}"
+  - terraform apply -auto-approve
   - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
   - terraform apply -auto-approve
-  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
-    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
-    \  }\n`"
-  - terraform apply -auto-approve
-  - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
-    \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
-    \      = true\n  restrict_public_buckets = true\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22
-  only from 198.51.100.0/24.
+solution_explanation: '1. No backend is configured, so state is a local file. Add terraform { backend "s3" {...}
+  } and run terraform init -migrate-state. bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1,
+  encrypt true, dynamodb_table terraform-locks.
 
-  2. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+  2. State holds secrets and nothing stops a public ACL or policy. Add aws_s3_bucket_public_access_block. All four
+  settings true for fixitlab-tfstate-shared.
 
-  3. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
-  settings true.'
+  3. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: be_migrate
+    command: '# task:be_migrate'
+    next_on: task_check
+    title: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with D…
+    instruction: Add terraform { backend "s3" {...} } and run terraform init -migrate-state. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table
+      terraform-locks) without losing it.
+  - step: 2
+    task: be_public
+    command: '# task:be_public'
+    next_on: task_check
+    title: Block all public access on aws_s3_bucket.shared_state and apply.
+    instruction: Add aws_s3_bucket_public_access_block. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Block all public access on aws_s3_bucket.shared_state and apply.
+  - step: 3
     task: sg_ssh
     command: '# task:sg_ssh'
     next_on: task_check
@@ -130,27 +151,13 @@ guided_mode:
     instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
-  - step: 2
-    task: sg_https
-    command: '# task:sg_https'
-    next_on: task_check
-    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
-    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-  - step: 3
-    task: s3_public
-    command: '# task:s3_public'
-    next_on: task_check
-    title: Block all public access on aws_s3_bucket.invoices and apply.
-    instruction: Add the public access block resource. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Block all public access on aws_s3_bucket.invoices and apply.
 tasks:
 - id: task_1
-  title: 'Remote backend: SSH is open to the internet, HTTPS is not allowed in and a bucket can be made public'
-  description: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a bucket can be made public.'
-  background: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-    allows port 80. Audit: the invoices bucket has no public access block.'
+  title: 'Remote backend: state sits on one laptop, a state bucket can be made public and SSH is open to the internet'
+  description: 'Fix 3 problems: state sits on one laptop; a state bucket can be made public; SSH is open to the
+    internet.'
+  background: 'Two engineers overwrote each other: the state file is local. Audit: the bucket holding shared state
+    has no public access block. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
   validation:
     type: custom_script
     script: check.sh

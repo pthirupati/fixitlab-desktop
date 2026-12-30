@@ -1,4 +1,4 @@
-title: Firewall that blocks DNS, switch port left shut down and link bundle that never forms
+title: Firewall that blocks DNS, filter that drops time synchronisation and switch port left shut down
 slug: academy-networking-053-operate-firewall-6
 technology: networking
 category: Fix
@@ -11,9 +11,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
-  but every host name lookup times out. (2) The new desk PC-SH on switch ACC-B has no link at all. (3) The two uplinks
-  between AGG1 and AGG2 should be one LACP bundle but act as separate links. Fix all of them without breaking or
-  loosening anything that works today.
+  but every host name lookup times out. (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works.
+  (3) The new desk PC-SH on switch ACC-B has no link at all. Fix all of them without breaking or loosening anything
+  that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,12 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. The new desk PC-SH on switch ACC-B
-  has no link at all. The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. EDGE-TM never synchronises its clock
+  with 10.0.0.10 although ping works. The new desk PC-SH on switch ACC-B has no link at all.
 
 
-  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-SH has a working link
-  and reaches SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. PC-SH has a working link and reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,57 +38,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
+- EDGE-TM is synchronised while the filter keeps blocking web access from it.
 - PC-SH has a working link and reaches SRV1.
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. The new desk PC-SH on switch ACC-B
-  has no link at all. The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links.
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. EDGE-TM never synchronises its
+  clock with 10.0.0.10 although ping works. The new desk PC-SH on switch ACC-B has no link at all.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
-    access-lists` on R1. (2) On ACC-B look at `show interfaces status` or `show ip interface brief`. (3) `show etherchannel
-    summary` on AGG1 and AGG2 shows the port flags and protocol.'
+    access-lists` on R1. (2) `show ntp status` on EDGE-TM, then `show access-lists` on R1. (3) On ACC-B look at
+    `show interfaces status` or `show ip interface brief`.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) switch port left shut
-    down: `show ip interface brief`. (3) link bundle that never forms: `show etherchannel summary`.'
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) filter that drops time
+    synchronisation: `show access-lists`. (3) switch port left shut down: `show ip interface brief`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
-    deny. Still to find after that: switch port left shut down, link bundle that never forms.'
+    deny. Still to find after that: filter that drops time synchronisation, switch port left shut down.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
-    implicit deny. (2) Port Gi0/2 is administratively down. (3) Both sides use LACP `passive`, so neither one starts
-    negotiating; one side must be `active`.'
+    implicit deny. (2) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (3) Port Gi0/2 is administratively down.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
-    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On ACC-B: configure terminal; interface gi0/2; no shutdown; end. (3)
-    On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
-summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-SH has a working link and
-  reaches SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+    udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end. (3) On ACC-B: configure terminal; interface gi0/2; no shutdown;
+    end.'
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. PC-SH has a working link and reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bandwidth
-- bonding
 - capture
 - dns
 - firewall
 - interface
 - networking
+- ntp
+- observability
 - security
 - switching
 - troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - Everything an ACL does not permit is denied, including the name lookups that come before a web request.
+- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
 - '`administratively down` means somebody configured the port off; only `no shutdown` brings it back.'
-- LACP needs at least one active end; passive against passive never bundles.
 environment:
   nodes:
   - role: primary
@@ -104,49 +104,49 @@ environment:
   credentials: []
 solution:
   summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
-    10.0.0.10 eq 53; end. On ACC-B: configure terminal; interface gi0/2; no shutdown; end. On AGG1: configure terminal;
-    interface range gi0/1 - 2; channel-group 1 mode active; end.'
+    10.0.0.10 eq 53; end. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.'
   files_changed: []
   commands_run:
   - R1 | configure terminal
   - R1 | ip access-list extended CONTRACT-IN
   - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
   - R1 | end
+  - R1 | configure terminal
+  - R1 | ip access-list extended EDGE-IN
+  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | end
   - ACC-B | configure terminal
   - ACC-B | interface gi0/2
   - ACC-B | no shutdown
   - ACC-B | end
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
   lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
   udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
-  2. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
-  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.
+  2. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services; each protocol and
+  port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+  0.0.0.3 host 10.0.0.10 eq 123; end.
 
-  3. Link bundle that never forms: LACP needs at least one active end; passive against passive never bundles. On
-  AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
+  3. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
+  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall that blocks DNS, switch port left shut down and link bundle that never forms
-  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-SH has a working link
-    and reaches SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  title: Firewall that blocks DNS, filter that drops time synchronisation and switch port left shut down
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised
+    while the filter keeps blocking web access from it. PC-SH has a working link and reaches SRV1.
   background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
-    (2) The new desk PC-SH on switch ACC-B has no link at all. (3) The two uplinks between AGG1 and AGG2 should
-    be one LACP bundle but act as separate links. Fix all of them without breaking or loosening anything that works
-    today.
+    (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. (3) The new desk PC-SH on switch
+    ACC-B has no link at all. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall that blocks DNS; switch port left shut down; link bundle that never
-      forms.'
+    error_message: 'Not fixed yet: firewall that blocks DNS; filter that drops time synchronisation; switch port
+      left shut down.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -164,6 +164,14 @@ guided_mode:
       you are done; the check reads the live state.
     expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
   - step: 2
+    task: ntp-filter
+    command: '# task:ntp-filter'
+    next_on: task_check
+    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
+      done; the check reads the live state.'
+    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+  - step: 3
     task: port-shut
     command: '# task:port-shut'
     next_on: task_check
@@ -171,11 +179,3 @@ guided_mode:
     instruction: On ACC-B look at `show interfaces status` or `show ip interface brief`. Press Check this task when
       you are done; the check reads the live state.
     expected_output: PC-SH has a working link and reaches SRV1
-  - step: 3
-    task: etherchannel
-    command: '# task:etherchannel'
-    next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1

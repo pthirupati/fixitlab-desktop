@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const REG = 'registry.local:5000';
 
 test.beforeAll(async ({ request }) => {
-  const setup = await request.post('/api/desktop/setup/', { data: { setup_complete: true, lab_runtime: 'simulation' } });
+  const setup = await request.post('/api/desktop/setup/', { data: { setup_complete: true, lab_runtime: 'simulation', version_report: 'no' } });
   expect(setup.ok()).toBeTruthy();
 });
 
@@ -92,4 +92,81 @@ test('security lab: start it, have the check refuse the untouched lab', async ({
   expect((await (await checked).json()).passed).toBe(false);
   await expect(page.getByText('Validation failed. Keep trying!').first()).toBeVisible();
   await expect(page).toHaveURL(/\/lab\//);
+});
+
+// ── vi, with real keys ───────────────────────────────────────────────────
+// Type a line, then fix it with arrows, Escape and normal-mode commands; only those keys give the expected file.
+async function editInVim(page, editor) {
+  const content = editor.locator('.cm-content').first();
+  await expect(content).toBeFocused();
+  const status = editor.locator('.fx-te-status');
+  await page.keyboard.press('i');
+  await expect(status).toContainText('-- INSERT --');
+  await page.keyboard.type('alpha');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('gamma');
+  await page.keyboard.press('Escape');
+  await expect(status).not.toContainText('-- INSERT --');
+  // up a line, to its start, back into insert mode
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('0');
+  await page.keyboard.press('i');
+  await page.keyboard.type('X');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('Y');
+  await page.keyboard.press('Control+[');
+  // down and to the end, open a line, then undo and redo it
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Shift+A');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('m');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('o');
+  await page.keyboard.type('omega');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('u');
+  await page.keyboard.press('Control+r');
+  await page.keyboard.type(':wq');
+  await page.keyboard.press('Enter');
+  await expect(editor).toBeHidden();
+}
+const EDITED = ['XaYlpha', 'gammma', 'omega'];
+
+test('lesson terminal: vi takes arrows and Escape and saves the file', async ({ page }) => {
+  await open(page, '/tutorials/learn/linux-permissions');
+  const command = page.getByRole('textbox', { name: 'Command' });
+  await command.fill('vi /tmp/journey.txt');
+  await command.press('Enter');
+  const editor = page.getByTestId('term-editor');
+  await editInVim(page, editor);
+  await command.fill('cat /tmp/journey.txt');
+  await command.press('Enter');
+  await expect(page.getByRole('log', { name: 'Terminal output' })).toContainText(EDITED.join('\n'));
+});
+
+test('cluster terminal: vi saves the manifest file', async ({ page }) => {
+  await open(page, '/kubernetes');
+  const input = page.getByTestId('k8s-terminal-input');
+  await input.fill('vi journey.yaml');
+  await input.press('Enter');
+  await editInVim(page, page.getByTestId('term-editor'));
+  await input.fill('cat journey.yaml');
+  await input.press('Enter');
+  for (const line of EDITED) await expect(page.getByTestId('k8s-terminal-output')).toContainText(line);
+});
+
+test('lab terminal: vi over the terminal, with arrows, Escape and :wq', async ({ page }) => {
+  await open(page, '/scenarios/lx-acl-shared-dir');
+  await page.getByRole('button', { name: /Start Lab|Launch Again|Resume Lab/ }).first().click();
+  await expect(page).toHaveURL(/\/lab\//);
+  const screen = page.locator('.xterm-rows').first();
+  await expect(screen).toContainText(/[#$]/);
+  await page.locator('.xterm').first().click();
+  await page.keyboard.type('vi /tmp/journey.txt');
+  await page.keyboard.press('Enter');
+  await editInVim(page, page.getByTestId('term-editor'));
+  await page.locator('.xterm').first().click();
+  await page.keyboard.type('clear; cat /tmp/journey.txt');
+  await page.keyboard.press('Enter');
+  for (const line of EDITED) await expect(screen).toContainText(line);
 });

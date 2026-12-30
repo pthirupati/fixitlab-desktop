@@ -1,9 +1,9 @@
-title: 'Monitoring: the CRM disk has no restore point, a deleted data disk must be restored and a route black-holes
-  outbound traffic'
+title: 'Monitoring: a CPU alert threshold is impossible, an action group notifies nobody and the catalogue app uses
+  the wrong API address'
 slug: academy-azure-039-backup-monitoring-4
 technology: azure
 category: Backup & Recovery
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
-  by mistake; only its snapshot is left. Hosts in the app subnet lost all internet access after a change.
+  SYMPTOM: The API CPU alert has never fired: its threshold cannot be crossed. Database alerts fire but no one receives
+  an email. app-catalogue shows stale prices: it still calls the retired pricing host.
 
 
-  OBJECTIVE: Snapshot disk-crm-data as snap-crm-preupgrade. Create disk-wiki-restored from the snapshot snap-wiki-nightly.
-  Remove the route that drops internet traffic in rt-app.
+  OBJECTIVE: Set the threshold of alert-api-cpu to 85. Add the receiver dba@fixitlab.example to the action group
+  ag-database. Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,62 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Snapshot disk-crm-data as snap-crm-preupgrade.
-- Create disk-wiki-restored from the snapshot snap-wiki-nightly.
-- Remove the route that drops internet traffic in rt-app.
-initial_state: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
-  by mistake; only its snapshot is left. Hosts in the app subnet lost all internet access after a change.
+- Set the threshold of alert-api-cpu to 85.
+- Add the receiver dba@fixitlab.example to the action group ag-database.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'The API CPU alert has never fired: its threshold cannot be crossed. Database alerts fire but no
+  one receives an email. app-catalogue shows stale prices: it still calls the retired pricing host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Snapshots (nothing exists for disk-crm-data). (2) Snapshots > snap-wiki-nightly. (3)
-    Route tables > rt-app, Routes.
+  content: Where to look. (1) Monitor > Alerts > Alert rules > alert-api-cpu. (2) Monitor > Action groups > ag-database.
+    (3) App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of disk-crm-data exists. (2) The wiki disk no longer exists; snap-wiki-nightly
-    holds its data. (3) The route drop-internet sends 0.0.0.0/0 to next hop None.
+  content: What is wrong. (1) The threshold is 150 percent CPU. (2) ag-database has no receivers. (3) PRICING_URL
+    points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a snapshot (az snapshot create). (2) Create a disk from the snapshot
-    (az disk create --source). (3) Delete that route.
+  content: Which control changes it. (1) Edit the condition of the rule. (2) Add an email receiver. (3) Update the
+    app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot name exactly snap-crm-preupgrade, source disk-crm-data. (2) A disk named disk-wiki-restored
-    sourced from snap-wiki-nightly; keep the snapshot. (3) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route.
+  content: Target state. (1) Threshold 85, rule enabled. (2) An email receiver with address dba@fixitlab.example.
+    (3) PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
-    source disk-crm-data.
+    1. a CPU alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled.
 
-    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
-    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
+    2. an action group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example.
 
-    3. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 solution:
-  summary: 'The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
-    source disk-crm-data. A deleted data disk must be restored: Create a disk from the snapshot (az disk create
-    --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. A route black-holes
-    outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises route.'
+  summary: 'A CPU alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled. An
+    action group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example. The
+    catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+    LOG_LEVEL unchanged.'
   files_changed: []
   commands_run:
-  - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
-  - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
-  - delete_route(route_table='rt-app', name='drop-internet')
+  - update_alert_rule(name='alert-api-cpu', threshold=85)
+  - 'update_action_group(name=''ag-database'', add_receiver={''name'': ''dba'', ''type'': ''email'', ''address'':
+    ''dba@fixitlab.example''})'
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
-solution_explanation: '1. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot
-  name exactly snap-crm-preupgrade, source disk-crm-data.
+solution_explanation: '1. The threshold is 150 percent CPU. Edit the condition of the rule. Threshold 85, rule enabled.
 
-  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
-  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
+  2. ag-database has no receivers. Add an email receiver. An email receiver with address dba@fixitlab.example.
 
-  3. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
-- No snapshot of disk-crm-data exists.
-- The wiki disk no longer exists; snap-wiki-nightly holds its data.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-summary: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; a route black-holes
-  outbound traffic.'
+- The threshold is 150 percent CPU.
+- ag-database has no receivers.
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: a CPU alert threshold is impossible; an action group notifies nobody; the catalogue app
+  uses the wrong API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -101,36 +97,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_snapshot
-    command: '# task:disk_snapshot'
+    task: alert_threshold
+    command: '# task:alert_threshold'
     next_on: task_check
-    title: Snapshot disk-crm-data as snap-crm-preupgrade.
-    instruction: Create a snapshot (az snapshot create). Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
+    title: Set the threshold of alert-api-cpu to 85.
+    instruction: Edit the condition of the rule. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Set the threshold of alert-api-cpu to 85.
   - step: 2
-    task: disk_restore
-    command: '# task:disk_restore'
+    task: alert_receiver
+    command: '# task:alert_receiver'
     next_on: task_check
-    title: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
-    instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+    title: Add the receiver dba@fixitlab.example to the action group ag-database.
+    instruction: Add an email receiver. Press Check this task when you are done; the check reads the live state.
+    expected_output: Add the receiver dba@fixitlab.example to the action group ag-database.
   - step: 3
-    task: route_blackhole
-    command: '# task:route_blackhole'
+    task: app_setting
+    command: '# task:app_setting'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Monitoring: the CRM disk has no restore point, a deleted data disk must be restored and a route black-holes
-    outbound traffic'
-  description: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; a route
-    black-holes outbound traffic.'
-  background: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
-    by mistake; only its snapshot is left. Hosts in the app subnet lost all internet access after a change.
+  title: 'Monitoring: a CPU alert threshold is impossible, an action group notifies nobody and the catalogue app
+    uses the wrong API address'
+  description: 'Fix 3 problems: a CPU alert threshold is impossible; an action group notifies nobody; the catalogue
+    app uses the wrong API address.'
+  background: 'The API CPU alert has never fired: its threshold cannot be crossed. Database alerts fire but no one
+    receives an email. app-catalogue shows stale prices: it still calls the retired pricing host.'
   validation:
     type: custom_script
     script: check.sh

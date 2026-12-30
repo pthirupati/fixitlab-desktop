@@ -1,8 +1,8 @@
-title: 'Vnet: the portal refuses HTTPS, a deny rule shadows the API allow rule and the database subnet is unfiltered'
+title: 'Vnet: hub and spoke cannot talk, the storage service endpoint is missing and a web app serves plain HTTP'
 slug: academy-azure-024-troubleshoot-vnet-3
 technology: azure
 category: Troubleshooting
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Users get connection timeouts on the public portal. The partner cannot call the API although an allow
-  rule for it exists. Audit: the database subnet has no network security group.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. The ETL subnet must reach
+  storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Make the partner allow rule on nsg-api take
-  effect without deleting the deny rule. Associate nsg-data with subnet snet-main of vnet-data.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Enable the Microsoft.Storage service endpoint
+  on snet-main of vnet-etl. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,66 +33,60 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow inbound TCP 443 from the internet on nsg-portal.
-- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
-- Associate nsg-data with subnet snet-main of vnet-data.
-initial_state: 'Users get connection timeouts on the public portal. The partner cannot call the API although an
-  allow rule for it exists. Audit: the database subnet has no network security group.'
+- Complete the peering between vnet-hub and vnet-spoke.
+- Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+- Turn on HTTPS only for app-booking.
+initial_state: Workloads in the spoke cannot reach the hub although a peering was started. The ETL subnet must reach
+  storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted requests.
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Network security groups
-    > nsg-api: compare priorities. (3) Virtual networks > vnet-data > Subnets.'
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Virtual networks > vnet-etl
+    > Subnets. (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) deny-all-web (priority
-    150) is evaluated before allow-partner (priority 300). (3) nsg-data exists but is not associated with the database
-    subnet.
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The subnet has no
+    service endpoints. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Change the priority
-    of allow-partner. (3) Associate the NSG with the subnet.
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Update the subnet's
+    service endpoints. (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
-    allow-partner priority lower than 150 (for example 110); deny-all-web stays. (3) snet-main of vnet-data uses
-    nsg-data.
+  content: Target state. (1) Both peerings Connected. (2) Service endpoints include Microsoft.Storage. (3) HTTPS
+    only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports.
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
-    than 150 (for example 110); deny-all-web stays.
+    2. the storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include
+    Microsoft.Storage.
 
-    3. the database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports. A deny rule shadows the API allow rule: Change the priority
-    of allow-partner. allow-partner priority lower than 150 (for example 110); deny-all-web stays. The database
-    subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    The storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include Microsoft.Storage.
+    A web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
-  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
-  - associate_nsg(nsg_name='nsg-data', vnet='vnet-data', subnet='snet-main')
+  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
+  - update_subnet(vnet='vnet-etl', subnet='snet-main', service_endpoints=['Microsoft.Storage'])
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
-  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  2. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the priority of allow-partner.
-  allow-partner priority lower than 150 (for example 110); deny-all-web stays.
+  2. The subnet has no service endpoints. Update the subnet''s service endpoints. Service endpoints include Microsoft.Storage.
 
-  3. nsg-data exists but is not associated with the database subnet. Associate the NSG with the subnet. snet-main
-  of vnet-data uses nsg-data.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- nsg-portal has no rule for 443, so DenyAllInBound drops it.
-- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
-- nsg-data exists but is not associated with the database subnet.
-summary: 'Fix 3 problems: the portal refuses HTTPS; a deny rule shadows the API allow rule; the database subnet
-  is unfiltered.'
+- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
+- The subnet has no service endpoints.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: hub and spoke cannot talk; the storage service endpoint is missing; a web app serves plain
+  HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -100,36 +94,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_https
-    command: '# task:nsg_https'
+    task: peering
+    command: '# task:peering'
     next_on: task_check
-    title: Allow inbound TCP 443 from the internet on nsg-portal.
-    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+    title: Complete the peering between vnet-hub and vnet-spoke.
+    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+    expected_output: Complete the peering between vnet-hub and vnet-spoke.
   - step: 2
-    task: nsg_priority
-    command: '# task:nsg_priority'
+    task: service_endpoint
+    command: '# task:service_endpoint'
     next_on: task_check
-    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
+    title: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+    instruction: Update the subnet's service endpoints. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+    expected_output: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
   - step: 3
-    task: nsg_assoc
-    command: '# task:nsg_assoc'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Associate nsg-data with subnet snet-main of vnet-data.
-    instruction: Associate the NSG with the subnet. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Associate nsg-data with subnet snet-main of vnet-data.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Vnet: the portal refuses HTTPS, a deny rule shadows the API allow rule and the database subnet is unfiltered'
-  description: 'Fix 3 problems: the portal refuses HTTPS; a deny rule shadows the API allow rule; the database subnet
-    is unfiltered.'
-  background: 'Users get connection timeouts on the public portal. The partner cannot call the API although an allow
-    rule for it exists. Audit: the database subnet has no network security group.'
+  title: 'Vnet: hub and spoke cannot talk, the storage service endpoint is missing and a web app serves plain HTTP'
+  description: 'Fix 3 problems: hub and spoke cannot talk; the storage service endpoint is missing; a web app serves
+    plain HTTP.'
+  background: Workloads in the spoke cannot reach the hub although a peering was started. The ETL subnet must reach
+    storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted
+    requests.
   validation:
     type: custom_script
     script: check.sh

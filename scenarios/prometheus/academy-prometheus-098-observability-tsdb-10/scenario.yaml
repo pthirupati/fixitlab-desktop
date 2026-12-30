@@ -1,4 +1,5 @@
-title: 'Prometheus: cart targets missing env, load balancer metrics path and latency percentile without buckets'
+title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and unacknowledged pages
+  repeating weekly'
 slug: academy-prometheus-098-observability-tsdb-10
 technology: prometheus
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The cart service is missing from every dashboard filtered on env="prod".
+  1. Series count jumped: the search service exports one series per user id.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The recorded p95 latency of catalog returns nothing.
+  3. An ops alert paged once and was not sent again for a week while it kept firing.
 
 
-  OBJECTIVE: Resolve every reported problem: The cart series carry env=prod; lb-1 is scraped successfully; job:request_seconds:p95
-  returns a real percentile.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; kubelet is scraped and still has a sample limit; The ops route repeats unresolved alerts every 1
+  to 12 hours.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,42 +40,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Attach target labels
-- Fix a metrics_path
-- Query percentiles from histograms
-initial_state: '1. The cart service is missing from every dashboard filtered on env="prod".
+- Control label cardinality
+- Keep a sample limit that fits the target
+- Tune notification repetition
+initial_state: '1. Series count jumped: the search service exports one series per user id.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The recorded p95 latency of catalog returns nothing.'
+  3. An ops alert paged once and was not sent again for a week while it kept firing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of job cart (2) the
-    scrape URL of job haproxy (3) the job:request_seconds:p95 rule
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) sample_limit of job kubelet (3) the team="ops" route
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the target group has no env label. (2) metrics_path is misspelled. (3)
-    the aggregation drops le.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the limit is far
+    below what the exporter returns. (3) repeat_interval is a week.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add labels under the static_configs entry, as the other jobs do. (2)
-    The load balancer serves the default /metrics path. (3) histogram_quantile needs the le label.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Raise
+    the limit to fit the exporter (under 1000); do not remove it. (3) Look at repeat_interval on the ops route.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The cart series carry env=prod. (2) lb-1 is scraped successfully.
-    (3) job:request_seconds:p95 returns a real percentile.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) kubelet is scraped and still has a sample limit. (3) The ops route repeats unresolved
+    alerts every 1 to 12 hours.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
-summary: 'Resolve every reported problem: The cart series carry env=prod; lb-1 is scraped successfully; job:request_seconds:p95
-  returns a real percentile.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; kubelet is scraped and still has a sample limit; The ops route repeats unresolved alerts every 1 to 12 hours.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- static labels
-- metrics_path
-- histogram_quantile and le
+- dropping series at ingestion
+- sample_limit
+- repeat_interval
 environment:
   nodes:
   - role: primary
@@ -104,41 +107,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The cart series carry env=prod. Cause: the target group has no env label.
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  Add `labels: {env: prod}` to the static_configs of job cart, then reload.
-
-
-  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
-
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
-  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+
+  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: cart targets missing env, load balancer metrics path and latency percentile without buckets'
-  description: 'Resolve every reported problem: The cart series carry env=prod; lb-1 is scraped successfully; job:request_seconds:p95
-    returns a real percentile.'
-  background: '1. The cart service is missing from every dashboard filtered on env="prod".
+  title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and unacknowledged pages
+    repeating weekly'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; kubelet is scraped and still has a sample limit; The ops route repeats unresolved alerts every
+    1 to 12 hours.'
+  background: '1. Series count jumped: the search service exports one series per user id.
 
-    2. The haproxy target answers 404 to every scrape.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. The recorded p95 latency of catalog returns nothing.'
+    3. An ops alert paged once and was not sent again for a week while it kept firing.'
   validation:
     type: custom_script
     script: check.sh

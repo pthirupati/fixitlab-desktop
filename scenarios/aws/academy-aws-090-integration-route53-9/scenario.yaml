@@ -1,9 +1,9 @@
-title: 'Route53: a leftover test volume is being billed, the portal target group probes a dead path and a new checkout
-  server takes no traffic'
+title: 'Route53: a day-long TTL would stall the cutover, a dangling record can be taken over and the portal target
+  group probes a dead path'
 slug: academy-aws-090-integration-route53-9
 technology: aws
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,13 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: A 500 GiB volume tagged as a finished load test still appears on the bill. The load balancer marks every
-  portal server unhealthy although the app answers on /ready. checkout-02 was built for the sale but the load balancer
-  never sends it requests.
+  SYMPTOM: payments moves tonight, but clients would cache its record for 24 hours. Security scan: promo.fixitlab.internal
+  is a CNAME to a released S3 website anyone can claim. The load balancer marks every portal server unhealthy although
+  the app answers on /ready.
 
 
-  OBJECTIVE: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume. Point the health
-  check of portal-tg at /ready. Register checkout-02 in checkout-tg on port 8080.
+  OBJECTIVE: Lower the TTL of the A record payments to 60 seconds, keeping its address. Delete the dangling CNAME
+  record promo and keep the other records. Point the health check of portal-tg at /ready.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,44 +35,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+- Lower the TTL of the A record payments to 60 seconds, keeping its address.
+- Delete the dangling CNAME record promo and keep the other records.
 - Point the health check of portal-tg at /ready.
-- Register checkout-02 in checkout-tg on port 8080.
-initial_state: A 500 GiB volume tagged as a finished load test still appears on the bill. The load balancer marks
-  every portal server unhealthy although the app answers on /ready. checkout-02 was built for the sale but the load
-  balancer never sends it requests.
+initial_state: 'payments moves tonight, but clients would cache its record for 24 hours. Security scan: promo.fixitlab.internal
+  is a CNAME to a released S3 website anyone can claim. The load balancer marks every portal server unhealthy although
+  the app answers on /ready.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes, filter by state available; compare the tags. (2) EC2 > Target Groups
-    > portal-tg, Health checks. (3) EC2 > Target Groups > checkout-tg, Targets.
+  content: Where to look. (1) Route 53 > fixitlab.internal > payments. (2) Route 53 > fixitlab.internal > promo.
+    (3) EC2 > Target Groups > portal-tg, Health checks.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is
-    unattached too but holds the archive. (2) portal-tg probes /old-status, which the app no longer serves. (3)
-    checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.
+  content: What is wrong. (1) TTL is 86400. (2) Its target bucket was deleted, so the name is open to takeover.
+    (3) portal-tg probes /old-status, which the app no longer serves.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete volume on the load-test volume only. (2) Edit health check settings
-    of portal-tg. (3) Register targets on checkout-tg.
+  content: Which control changes it. (1) Edit the record TTL. (2) Delete the record. (3) Edit health check settings
+    of portal-tg.
 - order: 4
   cost: 40
-  content: Target state. (1) vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays. (2) Health check path
-    /ready. (3) checkout-02 registered on port 8080 next to checkout-01.
+  content: Target state. (1) payments A 10.0.9.12 with TTL 60. (2) No promo record; status stays. (3) Health check
+    path /ready.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.
+    1. a day-long TTL would stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60.
 
-    2. the portal target group probes a dead path: Edit health check settings of portal-tg. Health check path /ready.
+    2. a dangling record can be taken over: Delete the record. No promo record; status stays.
 
-    3. a new checkout server takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080
-    next to checkout-01.'
+    3. the portal target group probes a dead path: Edit health check settings of portal-tg. Health check path /ready.'
 cross_technology: true
-summary: 'Fix 3 problems: a leftover test volume is being billed; the portal target group probes a dead path; a
-  new checkout server takes no traffic.'
+summary: 'Fix 3 problems: a day-long TTL would stall the cutover; a dangling record can be taken over; the portal
+  target group probes a dead path.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -84,10 +81,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
+- TTL is 86400.
+- Its target bucket was deleted, so the name is open to takeover.
 - portal-tg probes /old-status, which the app no longer serves.
-- checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.
 environment:
   nodes:
   - role: primary
@@ -105,40 +101,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays. The portal target group probes a dead path: Edit health check settings
-    of portal-tg. Health check path /ready. A new checkout server takes no traffic: Register targets on checkout-tg.
-    checkout-02 registered on port 8080 next to checkout-01.'
+  summary: 'A day-long TTL would stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60. A dangling
+    record can be taken over: Delete the record. No promo record; status stays. The portal target group probes a
+    dead path: Edit health check settings of portal-tg. Health check path /ready.'
   files_changed: []
   commands_run:
-  - delete_volume(volume_id='vol-0a11orphan000018')
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='payments', type='A', value='10.0.9.12',
+    ttl=60)
+  - delete_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='promo', type='CNAME')
   - modify_target_group(id='tg-0a11portal', healthCheckPath='/ready')
-  - register_target(target_group_id='tg-0a11checkout', instance_id='i-0a11checkout00022', port=8080)
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached
-  too but holds the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
+solution_explanation: '1. TTL is 86400. Edit the record TTL. payments A 10.0.9.12 with TTL 60.
+
+  2. Its target bucket was deleted, so the name is open to takeover. Delete the record. No promo record; status
   stays.
 
-  2. portal-tg probes /old-status, which the app no longer serves. Edit health check settings of portal-tg. Health
-  check path /ready.
-
-  3. checkout-02 (i-0a11checkout00022) is not registered in checkout-tg. Register targets on checkout-tg. checkout-02
-  registered on port 8080 next to checkout-01.'
+  3. portal-tg probes /old-status, which the app no longer serves. Edit health check settings of portal-tg. Health
+  check path /ready.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
+    task: r53_ttl
+    command: '# task:r53_ttl'
     next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+    title: Lower the TTL of the A record payments to 60 seconds, keeping its address.
+    instruction: Edit the record TTL. Press Check this task when you are done; the check reads the live state.
+    expected_output: Lower the TTL of the A record payments to 60 seconds, keeping its address.
   - step: 2
+    task: r53_dangling
+    command: '# task:r53_dangling'
+    next_on: task_check
+    title: Delete the dangling CNAME record promo and keep the other records.
+    instruction: Delete the record. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the dangling CNAME record promo and keep the other records.
+  - step: 3
     task: tg_path
     command: '# task:tg_path'
     next_on: task_check
@@ -146,23 +146,15 @@ guided_mode:
     instruction: Edit health check settings of portal-tg. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Point the health check of portal-tg at /ready.
-  - step: 3
-    task: tg_register
-    command: '# task:tg_register'
-    next_on: task_check
-    title: Register checkout-02 in checkout-tg on port 8080.
-    instruction: Register targets on checkout-tg. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Register checkout-02 in checkout-tg on port 8080.
 tasks:
 - id: task_1
-  title: 'Route53: a leftover test volume is being billed, the portal target group probes a dead path and a new
-    checkout server takes no traffic'
-  description: 'Fix 3 problems: a leftover test volume is being billed; the portal target group probes a dead path;
-    a new checkout server takes no traffic.'
-  background: A 500 GiB volume tagged as a finished load test still appears on the bill. The load balancer marks
-    every portal server unhealthy although the app answers on /ready. checkout-02 was built for the sale but the
-    load balancer never sends it requests.
+  title: 'Route53: a day-long TTL would stall the cutover, a dangling record can be taken over and the portal target
+    group probes a dead path'
+  description: 'Fix 3 problems: a day-long TTL would stall the cutover; a dangling record can be taken over; the
+    portal target group probes a dead path.'
+  background: 'payments moves tonight, but clients would cache its record for 24 hours. Security scan: promo.fixitlab.internal
+    is a CNAME to a released S3 website anyone can claim. The load balancer marks every portal server unhealthy
+    although the app answers on /ready.'
   validation:
     type: custom_script
     script: check.sh

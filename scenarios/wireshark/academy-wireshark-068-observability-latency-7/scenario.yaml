@@ -1,4 +1,5 @@
-title: DNS queries nobody answers, a second DHCP server on the LAN and lookups for a name that does not exist
+title: A receiver that advertises a zero window, a host calling home on a timer and a second machine claiming the
+  gateway address
 slug: academy-wireshark-068-observability-latency-7
 technology: wireshark
 category: Fix
@@ -10,23 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
-  ages to open file shares by name. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3)
-  A licensing agent on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything
-  that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
+  pause for seconds with no packet loss. (2) Endpoint protection suspects malware on 10.0.0.39. (3) Traffic from
+  the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that works
+  today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Some PCs on 10.0.16.0/24 get addresses
-  and gateways nobody planned. A licensing agent on 10.0.0.27 cannot find its server.
+  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Endpoint protection suspects malware
+  on 10.0.0.39. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the offer
-  of the unauthorised DHCP server and record its address. Isolate the ''no such name'' answers and record the name
-  the client is asking for.
+  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+  the repeating connections and record the interval between them in seconds. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,56 +41,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the offer of the unauthorised DHCP server and record its address.
-- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the repeating connections and record the interval between them in seconds.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Some PCs on 10.0.16.0/24 get addresses
-  and gateways nobody planned. A licensing agent on 10.0.0.27 cannot find its server.
+initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Endpoint protection suspects
+  malware on 10.0.0.39. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
-    Two offers answer one discover. The documented server is 10.0.16.1. (3) DNS response codes are filterable; 3
-    means the name does not exist.'
+  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
+    Expert analysis flags it. (2) Plot the conversations of 10.0.0.39 over time in the I/O graph. (3) Wireshark
+    detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a second DHCP server
-    on the LAN: `dhcp.option.dhcp == 2`. (3) lookups for a name that does not exist: `dns.flags.rcode == 3`.'
+  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) a
+    host calling home on a timer: `ip.src == 10.0.0.39`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
-    after that: a second DHCP server on the LAN, lookups for a name that does not exist.'
+  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
+    to find after that: a host calling home on a timer, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) 10.0.16.200
-    offers leases and, answering first, wins. (3) The client is configured with a misspelled host name.'
+  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
+    (2) The host opens the same short connection to 203.0.113.19 at a fixed interval. (3) A host answers ARP for
+    10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-    server that never answers'' = 10.0.8.53. (2) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
-    and record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the display filter `dns.flags.rcode
-    == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.'
-summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the offer
-  of the unauthorised DHCP server and record its address. Isolate the 'no such name' answers and record the name
-  the client is asking for.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
+    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `ip.addr == 203.0.113.19`
+    and record ''Seconds between two connections'' = 5. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
+  repeating connections and record the interval between them in seconds. Isolate the conflicting ARP replies and
+  record the hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- automation
+- capture
 - dhcp
-- dns
-- filters
 - latency
 - observability
 - security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Every lookup waits for the dead resolver to time out before the next one is tried.
-- Clients take the first offer, so a rogue server takes over the network settings.
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- A zero window is flow control from the receiver, not a network fault.
+- Machine-regular timing separates a beacon from human traffic.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -101,73 +104,73 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address
-    of the rogue DHCP server' = 10.0.16.200. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-    and record 'Name that does not resolve' = licence.crop.example.
+  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
+    host advertising the zero window' = 10.0.3.10. Apply the display filter `ip.addr == 203.0.113.19` and record
+    'Seconds between two connections' = 5. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
-  - record finding dns-noreply = 10.0.8.53
-  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
-  - record finding dhcp-rogue = 10.0.16.200
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: ip.addr == 203.0.113.19'
+  - record finding beacon = 5
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
-  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-  server that never answers'' = 10.0.8.53.
+solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
+  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
+  of the host advertising the zero window'' = 10.0.3.10.
 
-  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
-  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
-  server'' = 10.0.16.200.
+  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
+  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
 
-  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
-  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-  and record ''Name that does not resolve'' = licence.crop.example.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-noreply
-    command: '# task:dns-noreply'
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
     next_on: task_check
-    title: Isolate the queries that get no answer and record which DNS server they are sen…
-    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
   - step: 2
-    task: dhcp-rogue
-    command: '# task:dhcp-rogue'
+    task: beacon
+    command: '# task:beacon'
     next_on: task_check
-    title: Isolate the offer of the unauthorised DHCP server and record its address
-    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+    title: Isolate the repeating connections and record the interval between them in secon…
+    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the repeating connections and record the interval between them in seconds
   - step: 3
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: DNS queries nobody answers, a second DHCP server on the LAN and lookups for a name that does not exist
-  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
-    offer of the unauthorised DHCP server and record its address. Isolate the 'no such name' answers and record
-    the name the client is asking for.
-  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
-    Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) A licensing agent on 10.0.0.27 cannot
-    find its server. Fix all of them without breaking or loosening anything that works today.
+  title: A receiver that advertises a zero window, a host calling home on a timer and a second machine claiming
+    the gateway address
+  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+    the repeating connections and record the interval between them in seconds. Isolate the conflicting ARP replies
+    and record the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
+    loss. (2) Endpoint protection suspects malware on 10.0.0.39. (3) Traffic from the 10.0.15.0/24 segment is being
+    intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DNS queries nobody answers; a second DHCP server on the LAN; lookups for a name
-      that does not exist.'
+    error_message: 'Not fixed yet: a receiver that advertises a zero window; a host calling home on a timer; a second
+      machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

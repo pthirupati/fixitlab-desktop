@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, useCallback, memo, forwardRef, useImperativeHandle } from 'react'
 import {
-  Download, Maximize2, Minimize2, Minus, Plus, Columns2, Terminal as TerminalIcon, X,
+  Download, Maximize2, Minimize2, Minus, Plus, Columns2, X,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { refreshSession } from '../api/client'
+import LazyTerminalEditor from './editor/LazyTerminalEditor'
+import { EDITOR_OSC, createEditorChannel } from './editor/terminalChannel'
 
 const WS_NO_RECONNECT = new Set([1000, 4001, 4003, 4004, 4005, 4008, 4500])
 
@@ -85,11 +87,6 @@ function inferProfiles(session, hostKey, label) {
   return ['linux']
 }
 
-function makeTab(id, profileKey) {
-  const p = TERMINAL_PROFILES[profileKey] || TERMINAL_PROFILES.linux
-  return { id, profileKey, label: p.label }
-}
-
 /**
  * Shared readiness/retry helper for terminal command sends.
  *
@@ -152,20 +149,23 @@ export function scheduleReadySend(cmd, {
 }
 
 /**
- * Single xterm + WebSocket pane for a lab host (primary, companion, or ssh_client).
+ * Single xterm + WebSocket pane: one shell session on a lab host (primary, companion, or ssh_client).
  */
-function LabTerminal({
+const TerminalPane = forwardRef(function TerminalPane({
   sessionId,
   session,
   hostKey = 'primary',
-  label = '',
-  isMobile = false,
+  tab = 1,
+  theme,
+  fontSize,
   blockedCommands = [],
-  className = '',
   welcomeHint = '',
   layoutKey,
   onReady,
+  onStatus,
+  visible = true,
 }, ref) {
+  const paneRef = useRef(null)
   const mountElRef = useRef(null)
   const [mountReady, setMountReady] = useState(false)
   const mountRef = useCallback((node) => {
@@ -194,22 +194,33 @@ function LabTerminal({
   const reconnectTimerRef = useRef(null)
   const inputBufferRef = useRef('')
   const initGenRef = useRef(0)
-  const isMobileRef = useRef(isMobile)
-  isMobileRef.current = isMobile
   const maxReconnectAttempts = 10
-  const [fontSize, setFontSize] = useState(isMobile ? 10 : 13)
   const fontSizeRef = useRef(fontSize)
   fontSizeRef.current = fontSize
-  const initialProfiles = inferProfiles(session, hostKey, label)
-  const [tabs, setTabs] = useState(() => initialProfiles.map((p, i) => makeTab(`${p}-${i}`, p)))
-  const [activeTabId, setActiveTabId] = useState(() => `${initialProfiles[0]}-0`)
-  const [split, setSplit] = useState(false)
-  const [fullscreen, setFullscreen] = useState(false)
-  const [statusText, setStatusText] = useState('Connecting')
-  const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0] || makeTab('linux-0', 'linux')
-  const activeProfile = TERMINAL_PROFILES[activeTab.profileKey] || TERMINAL_PROFILES.linux
-  const activeProfileRef = useRef(activeProfile)
-  activeProfileRef.current = activeProfile
+  const themeRef = useRef(theme)
+  themeRef.current = theme
+  const onStatusRef = useRef(onStatus)
+  onStatusRef.current = onStatus
+  const setStatusText = (text) => onStatusRef.current?.(text)
+  // vi/nano: the server opens the editor over this pane; see editor/terminalChannel.js.
+  const [editorFile, setEditorFile] = useState(null)
+  const channelRef = useRef(null)
+  if (!channelRef.current) {
+    channelRef.current = createEditorChannel({
+      onOpen: setEditorFile,
+      send: (frame) => {
+        const ws = wsRef.current
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false
+        ws.send(JSON.stringify(frame))
+        return true
+      },
+    })
+  }
+  const closeEditor = useCallback(() => {
+    channelRef.current.close()
+    setEditorFile(null)
+    requestAnimationFrame(() => xtermRef.current?.focus?.())
+  }, [])
 
   useImperativeHandle(ref, () => ({
     sendCommand(text) {
@@ -224,7 +235,22 @@ function LabTerminal({
     isConnected() {
       return wsRef.current?.readyState === WebSocket.OPEN
     },
-  }), [])
+    downloadLog() {
+      const buffer = xtermRef.current?.buffer?.active
+      if (!buffer) return
+      const lines = []
+      for (let i = 0; i < buffer.length; i += 1) {
+        lines.push(buffer.getLine(i)?.translateToString(true) || '')
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `fixitlab-terminal-${hostKey || 'primary'}-${tab}-${Date.now()}.log`
+      a.click()
+      URL.revokeObjectURL(url)
+    },
+  }), [hostKey, tab])
 
   useEffect(() => {
     const mountNode = mountElRef.current
@@ -252,7 +278,7 @@ function LabTerminal({
         fontSize: fontSizeRef.current,
         lineHeight: 1.2,
         fontFamily: '"JetBrains Mono", "Fira Code", monospace',
-        theme: activeProfileRef.current.theme,
+        theme: themeRef.current,
         scrollback: 5000,
         allowProposedApi: false,
       })
@@ -260,6 +286,7 @@ function LabTerminal({
       term.loadAddon(fitAddon)
       term.loadAddon(new WebLinksAddon())
       term.open(mountNode)
+      term.parser?.registerOscHandler?.(EDITOR_OSC, (data) => channelRef.current.receive(data))
       fitAddon.fit()
       xtermRef.current = term
       fitAddonRef.current = fitAddon
@@ -291,7 +318,8 @@ function LabTerminal({
       }
 
       const sendResize = () => {
-        if (!isCloud || !shellReadyRef.current) return
+        // The simulated shell needs the size too: top, watch and less lay their screens out to it.
+        if (!(isCloud || isSimulation) || !shellReadyRef.current) return
         if (wsRef.current?.readyState === WebSocket.OPEN && term.cols && term.rows) {
           wsRef.current.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }))
         }
@@ -317,6 +345,7 @@ function LabTerminal({
         const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
         const params = new URLSearchParams()
         if (hostKey && hostKey !== 'primary') params.set('host', hostKey)
+        if (tab > 1) params.set('tab', String(tab))
         const qs = params.toString()
         return `${protocol}://${window.location.host}/ws/terminal/${sessionId}/${qs ? `?${qs}` : ''}`
       }
@@ -566,6 +595,8 @@ function LabTerminal({
 
       cleanup = () => {
         disposed = true
+        channelRef.current.close()
+        setEditorFile(null)
         document.removeEventListener('visibilitychange', onVisibility)
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current)
         if (resizeDebounceRef.current) clearTimeout(resizeDebounceRef.current)
@@ -597,7 +628,7 @@ function LabTerminal({
     // on it would remount the terminal every few seconds. `onReady` is read
     // through onReadyRef for the reasons documented at its declaration.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, session?.status, session?.container_id, session?.instance_id, session?.provider, hostKey, mountReady])
+  }, [sessionId, session?.status, session?.container_id, session?.instance_id, session?.provider, hostKey, tab, mountReady])
 
   useEffect(() => {
     if (fitAddonRef.current) {
@@ -612,50 +643,90 @@ function LabTerminal({
     requestAnimationFrame(() => fitAddonRef.current?.fit())
   }, [fontSize])
 
+  // A pane hidden behind another tab has no size: fit it again, and take the keyboard, when it is shown.
   useEffect(() => {
-    const term = xtermRef.current
-    if (!term || !activeProfile) return
-    term.options.theme = activeProfile.theme
-    term.write(`\r\n\x1b[1;36m${activeProfile.label} profile selected — expected prompt: ${activeProfile.prompt}\x1b[0m\r\n`)
-    requestAnimationFrame(() => fitAddonRef.current?.fit())
-  }, [activeProfile])
+    if (!visible) return
+    requestAnimationFrame(() => {
+      fitAddonRef.current?.fit()
+      const editing = paneRef.current?.querySelector('.cm-content')
+      if (editing) editing.focus()
+      else xtermRef.current?.focus?.()
+    })
+  }, [visible])
+
+  return (
+    <div ref={paneRef} className="relative min-h-0 min-w-0 h-full">
+      <div ref={mountRef} className="min-h-0 min-w-0 h-full p-0.5 touch-manipulation" style={{ background: theme.background }} />
+      {editorFile && (
+        <LazyTerminalEditor
+          key={editorFile.id}
+          session={editorFile}
+          fontSize={fontSize}
+          write={(content, options) => channelRef.current.request({ action: 'write', content, ...options })}
+          finish={(choice) => channelRef.current.request({ action: 'finish', choice })}
+          onClose={closeEditor}
+        />
+      )}
+    </div>
+  )
+})
+
+const MAX_TABS = 4
+
+/**
+ * Terminal for a lab host, with tabs and a split view. Every tab is its own shell session.
+ */
+function LabTerminal({
+  sessionId,
+  session,
+  hostKey = 'primary',
+  label = '',
+  isMobile = false,
+  blockedCommands = [],
+  className = '',
+  welcomeHint = '',
+  layoutKey,
+  onReady,
+}, ref) {
+  const profile = TERMINAL_PROFILES[inferProfiles(session, hostKey, label)[0]] || TERMINAL_PROFILES.linux
+  const [fontSize, setFontSize] = useState(isMobile ? 10 : 13)
+  const [tabs, setTabs] = useState([1])
+  const [active, setActive] = useState(1)
+  const [split, setSplit] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [status, setStatus] = useState({})
+  const paneRefs = useRef(new Map())
+
+  useImperativeHandle(ref, () => ({
+    sendCommand: (text) => paneRefs.current.get(active)?.sendCommand(text) ?? false,
+    isConnected: () => paneRefs.current.get(active)?.isConnected() ?? false,
+  }), [active])
+
+  // Split shows the active tab beside its neighbour.
+  const beside = split && tabs.length > 1 ? tabs[(tabs.indexOf(active) + 1) % tabs.length] : null
 
   const addTab = () => {
-    setTabs((prev) => {
-      const nextProfile = inferProfiles(session, hostKey, label)[prev.length % Math.max(1, inferProfiles(session, hostKey, label).length)] || 'linux'
-      const id = `${nextProfile}-${Date.now()}`
-      setActiveTabId(id)
-      return [...prev, makeTab(id, nextProfile)]
-    })
+    if (tabs.length >= MAX_TABS) return
+    const next = Math.max(...tabs) + 1
+    setTabs([...tabs, next])
+    setActive(next)
   }
 
   const closeTab = (id) => {
-    setTabs((prev) => {
-      if (prev.length <= 1) return prev
-      const next = prev.filter((t) => t.id !== id)
-      if (activeTabId === id) setActiveTabId(next[0]?.id)
-      return next
-    })
+    if (tabs.length <= 1) return
+    const rest = tabs.filter((t) => t !== id)
+    paneRefs.current.delete(id)
+    setTabs(rest)
+    if (active === id) setActive(rest[0])
+    if (rest.length < 2) setSplit(false)
   }
 
-  const downloadLog = () => {
-    const term = xtermRef.current
-    if (!term) return
-    const lines = []
-    const buffer = term.buffer?.active
-    if (buffer) {
-      for (let i = 0; i < buffer.length; i += 1) {
-        lines.push(buffer.getLine(i)?.translateToString(true) || '')
-      }
-    }
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `fixitlab-terminal-${hostKey || 'primary'}-${Date.now()}.log`
-    a.click()
-    URL.revokeObjectURL(url)
+  const toggleSplit = () => {
+    if (!split && tabs.length < 2) addTab()
+    setSplit(!split)
   }
+
+  const button = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800'
 
   return (
     <div className={`flex flex-col min-h-0 min-w-0 ${fullscreen ? 'fixed inset-3 z-[9999] rounded-lg border border-accent-cyan/40 shadow-2xl' : ''} ${className}`}>
@@ -665,79 +736,70 @@ function LabTerminal({
         </div>
       )}
       <div className="shrink-0 flex items-center gap-1 px-2 py-1 bg-surface-900 border-b border-surface-800 overflow-x-auto">
-        {tabs.map((tab) => {
-          const p = TERMINAL_PROFILES[tab.profileKey] || TERMINAL_PROFILES.linux
-          const active = tab.id === activeTabId
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTabId(tab.id)}
-              className={`group shrink-0 inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium border ${
-                active ? 'bg-accent-cyan/15 text-accent-cyan border-accent-cyan/30' : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-white'
-              }`}
-              title={`${p.label} · ${p.prompt}`}
-            >
-              <span className="font-mono text-[10px] opacity-80">{p.icon}</span>
-              <span>{tab.label}</span>
-              {tabs.length > 1 && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  className="opacity-50 group-hover:opacity-100 hover:text-white"
-                  onClick={(e) => { e.stopPropagation(); closeTab(tab.id) }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') closeTab(tab.id) }}
-                >
-                  <X size={10} />
-                </span>
-              )}
+        {tabs.map((id) => (
+          <span
+            key={id}
+            className={`group shrink-0 inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium border ${
+              id === active ? 'bg-accent-cyan/15 text-accent-cyan border-accent-cyan/30' : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-white'
+            }`}
+          >
+            <button type="button" className="inline-flex items-center gap-1.5" aria-pressed={id === active} onClick={() => setActive(id)}>
+              <span className="font-mono text-[10px] opacity-80">{profile.icon}</span>
+              <span>{id === 1 ? profile.label : `${profile.label} ${id}`}</span>
             </button>
-          )
-        })}
-        <button type="button" className="shrink-0 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800" title="New terminal tab" aria-label="New terminal tab" onClick={addTab}>
-          <Plus size={14} />
-        </button>
+            {tabs.length > 1 && (
+              <button type="button" className="opacity-50 group-hover:opacity-100 hover:text-white" aria-label={`Close terminal tab ${id}`} onClick={() => closeTab(id)}>
+                <X size={10} />
+              </button>
+            )}
+          </span>
+        ))}
+        {tabs.length < MAX_TABS && (
+          <button type="button" className={`shrink-0 ${button}`} title="New terminal tab" aria-label="New terminal tab" onClick={addTab}>
+            <Plus size={14} />
+          </button>
+        )}
         <span className="flex-1" />
-        <span className="hidden md:inline text-[10px] text-surface-500 font-mono" aria-live="polite">{statusText}</span>
-        <button type="button" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded ${split ? 'text-accent-cyan bg-accent-cyan/10' : 'text-surface-400 hover:text-white hover:bg-surface-800'}`} title="Split terminal" aria-label="Split terminal" aria-pressed={split} onClick={() => setSplit((s) => !s)}>
+        <span className="hidden md:inline text-[10px] text-surface-500 font-mono" aria-live="polite">{status[active] || 'Connecting'}</span>
+        <button type="button" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded ${split ? 'text-accent-cyan bg-accent-cyan/10' : 'text-surface-400 hover:text-white hover:bg-surface-800'}`} title="Split terminal" aria-label="Split terminal" aria-pressed={split} onClick={toggleSplit}>
           <Columns2 size={14} />
         </button>
-        <button type="button" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800" title="Decrease font size" aria-label="Decrease font size" onClick={() => setFontSize((s) => Math.max(9, s - 1))}>
+        <button type="button" className={button} title="Decrease font size" aria-label="Decrease font size" onClick={() => setFontSize((s) => Math.max(9, s - 1))}>
           <Minus size={14} />
         </button>
-        <button type="button" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800" title="Increase font size" aria-label="Increase font size" onClick={() => setFontSize((s) => Math.min(20, s + 1))}>
+        <button type="button" className={button} title="Increase font size" aria-label="Increase font size" onClick={() => setFontSize((s) => Math.min(20, s + 1))}>
           <Plus size={14} />
         </button>
-        <button type="button" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800" title="Download session log" aria-label="Download session log" onClick={downloadLog}>
+        <button type="button" className={button} title="Download session log" aria-label="Download session log" onClick={() => paneRefs.current.get(active)?.downloadLog()}>
           <Download size={14} />
         </button>
-        <button type="button" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800" title={fullscreen ? 'Exit full screen' : 'Full screen'} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => setFullscreen((f) => !f)}>
+        <button type="button" className={button} title={fullscreen ? 'Exit full screen' : 'Full screen'} aria-label={fullscreen ? 'Exit full screen' : 'Full screen'} onClick={() => setFullscreen((f) => !f)}>
           {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
       </div>
-      <div className={`flex-1 min-h-0 grid ${split ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
-        <div ref={mountRef} className="min-h-0 p-0.5 touch-manipulation" style={{ background: activeProfile.theme.background }} />
-        {split && (
-          <div className="min-h-0 border-t md:border-t-0 md:border-l border-surface-800 bg-surface-950 p-3 font-mono text-xs text-surface-300 overflow-auto">
-            <div className="flex items-center gap-2 text-accent-cyan mb-2">
-              <TerminalIcon size={14} /> Split terminal reference
+      <div className={`flex-1 min-h-0 grid ${beside ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+        {tabs.map((id) => {
+          const shown = id === active || id === beside
+          return (
+            <div key={id} className={`min-h-0 min-w-0 ${shown ? '' : 'hidden'} ${id === beside ? 'border-t md:border-t-0 md:border-l border-surface-800' : ''}`} style={{ order: id === beside ? 1 : 0 }}>
+              <TerminalPane
+                ref={(pane) => { if (pane) paneRefs.current.set(id, pane) }}
+                sessionId={sessionId}
+                session={session}
+                hostKey={hostKey}
+                tab={id}
+                theme={profile.theme}
+                fontSize={fontSize}
+                blockedCommands={blockedCommands}
+                welcomeHint={id === 1 ? welcomeHint : ''}
+                layoutKey={`${layoutKey}:${fullscreen}:${split}`}
+                onReady={id === 1 ? onReady : undefined}
+                onStatus={(text) => setStatus((all) => (all[id] === text ? all : { ...all, [id]: text }))}
+                visible={shown}
+              />
             </div>
-            <div className="text-surface-500 mb-3">Active profile: {activeProfile.label}</div>
-            <pre className="whitespace-pre-wrap leading-5">{[
-              `${activeProfile.prompt} # examples`,
-              activeTab.profileKey === 'powershell' ? 'Get-Service | Where-Object Status -eq Stopped' : null,
-              activeTab.profileKey === 'cmd' ? 'ipconfig /all' : null,
-              activeTab.profileKey === 'esxi' ? 'esxcli network ip interface list' : null,
-              activeTab.profileKey === 'terraform' ? 'terraform plan' : null,
-              activeTab.profileKey === 'ansible' ? 'ansible-inventory --list' : null,
-              activeTab.profileKey === 'kubectl' ? 'kubectl get pods -A' : null,
-              activeTab.profileKey === 'linux' ? 'systemctl status nginx' : null,
-              'clear    # clear screen',
-              'Tab      # backend shell completion',
-              '↑ / ↓    # command history',
-            ].filter(Boolean).join('\n')}</pre>
-          </div>
-        )}
+          )
+        })}
       </div>
     </div>
   )

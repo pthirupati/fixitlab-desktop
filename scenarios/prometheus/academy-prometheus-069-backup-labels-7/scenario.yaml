@@ -1,5 +1,4 @@
-title: 'Prometheus: security webhook pointing nowhere, database exporters not scraped and slow SNMP exporter timing
-  out'
+title: 'Prometheus: gateway alert without severity, cart targets missing env and finance alerts skipping a receiver'
 slug: academy-prometheus-069-backup-labels-7
 technology: prometheus
 category: Fix
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Security alerts are routed but the webhook never arrives.
+  1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  2. The cart service is missing from every dashboard filtered on env="prod".
 
-  3. The snmp target fails with ''context deadline exceeded''.
+  3. Finance alerts are written to the audit log but never page finance.
 
 
-  OBJECTIVE: Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are scraped
-  by a job named mysql with env=prod; snmp-1 is scraped within its timeout.
+  OBJECTIVE: Resolve every reported problem: GatewaySaturated is labelled severity=critical; The cart series carry
+  env=prod; team=fin alerts reach both audit-log and finance-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +38,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Fix a webhook receiver
-- Add a scrape job
-- Size a scrape timeout
-initial_state: '1. Security alerts are routed but the webhook never arrives.
+- Label alerts for routing
+- Attach target labels
+- Deliver to several receivers
+initial_state: '1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  2. The cart service is missing from every dashboard filtered on env="prod".
 
-  3. The snmp target fails with ''context deadline exceeded''.'
+  3. Finance alerts are written to the audit log but never page finance.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the sec-webhook receiver (2)
-    the list of scrape jobs (3) scrape_timeout of job snmp
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of GatewaySaturated
+    (2) the labels of job cart (3) the two team="fin" routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the webhook URL has the wrong port. (2) nobody added a job for them. (3)
-    the exporter needs 8s and the job allows 5s.'
+  content: 'What is wrong underneath: (1) the rule has no severity label, so no route matches it. (2) the target
+    group has no env label. (3) the first matching route stops evaluation.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The pager bridge listens at http://pager-bridge:9094/alert. (2) Add
-    a scrape_configs entry with static_configs and labels. (3) It needs about 8 seconds; the timeout may not exceed
-    the scrape interval.'
+  content: 'How to approach each repair: (1) Routing decides by labels; give the rule a severity label. (2) Add
+    labels under the static_configs entry, as the other jobs do. (3) Sibling routes are only tried when the first
+    match says to go on.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) sec-webhook posts to the pager bridge. (2) Both MySQL exporters
-    are scraped by a job named mysql with env=prod. (3) snmp-1 is scraped within its timeout.'
+  content: 'What has to be true when you finish: (1) GatewaySaturated is labelled severity=critical. (2) The cart
+    series carry env=prod. (3) team=fin alerts reach both audit-log and finance-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
-summary: 'Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are scraped
-  by a job named mysql with env=prod; snmp-1 is scraped within its timeout.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
+summary: 'Resolve every reported problem: GatewaySaturated is labelled severity=critical; The cart series carry
+  env=prod; team=fin alerts reach both audit-log and finance-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- webhook_configs
-- static_configs and target labels
-- scrape_timeout
+- alert labels
+- static labels
+- continue
 environment:
   nodes:
   - role: primary
@@ -106,42 +105,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  summary: 'Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Set `scrape_timeout: 10s` on job snmp, then reload.'
+    Add `continue: true` to the audit-log route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
-  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+solution_explanation: '1. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label,
+  so no route matches it.
 
-  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
-
-
-  2. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
-
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
 
-  3. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
+  2. The cart series carry env=prod. Cause: the target group has no env label.
 
-  Set `scrape_timeout: 10s` on job snmp, then reload.'
+  Add `labels: {env: prod}` to the static_configs of job cart, then reload.
+
+
+  3. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
+
+  Add `continue: true` to the audit-log route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: security webhook pointing nowhere, database exporters not scraped and slow SNMP exporter timing
-    out'
-  description: 'Resolve every reported problem: sec-webhook posts to the pager bridge; Both MySQL exporters are
-    scraped by a job named mysql with env=prod; snmp-1 is scraped within its timeout.'
-  background: '1. Security alerts are routed but the webhook never arrives.
+  title: 'Prometheus: gateway alert without severity, cart targets missing env and finance alerts skipping a receiver'
+  description: 'Resolve every reported problem: GatewaySaturated is labelled severity=critical; The cart series
+    carry env=prod; team=fin alerts reach both audit-log and finance-pager.'
+  background: '1. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-    2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+    2. The cart service is missing from every dashboard filtered on env="prod".
 
-    3. The snmp target fails with ''context deadline exceeded''.'
+    3. Finance alerts are written to the audit log but never page finance.'
   validation:
     type: custom_script
     script: check.sh

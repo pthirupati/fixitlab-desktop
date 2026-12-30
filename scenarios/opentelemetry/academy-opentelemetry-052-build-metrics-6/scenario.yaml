@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: inventory metrics are switched off, a duration without a unit crashes the Collector and traces
-  cannot be told apart by environment'
+title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and inventory
+  exports to a closed port'
 slug: academy-opentelemetry-052-build-metrics-6
 technology: opentelemetry
 category: Build Lab
@@ -23,13 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. Every service except `inventory` has request metrics.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. The Prometheus target for the Collector is down.
 
-  3. Dashboards filter traces on deployment.environment=prod and find nothing.
+  3. Nothing from `inventory` appears in Tempo.
 
 
-  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; The Collector configuration
-  validates and the pod stays Running; Every span carries the resource attribute deployment.environment=prod.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; Telemetry from inventory reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,40 +40,39 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   synthetic stream.'
 objectives:
 - Enable the metrics signal
-- Validate a configuration before applying it
-- Enrich telemetry with resource attributes
+- Align the scrape port
+- Point an SDK at the Collector
 initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. The Prometheus target for the Collector is down.
 
-  3. Dashboards filter traces on deployment.environment=prod and find nothing.'
+  3. Nothing from `inventory` appears in Tempo.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
-    `otelcol validate --config collector.yaml` (3) `backend traces` resource attributes
+    exporters.prometheus and environment.txt (3) the inventory SDK log and its endpoint
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) batch.timeout is a bare number.
-    (3) No component sets the attribute.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The exporter listens on 9999
+    while Prometheus scrapes 8889. (3) The endpoint uses port 4319.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) Run otelcol validate --config
-    collector.yaml: durations need a unit. (3) Add a resource processor that upserts deployment.environment to the
-    traces pipeline.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) environment.txt names
+    the scraped address: otel-collector:8889. (3) The Service exposes 4317 (gRPC) and 4318 (HTTP).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) The Collector
-    configuration validates and the pod stays Running. (3) Every span carries the resource attribute deployment.environment=prod.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Prometheus
+    can scrape the Collector''s metrics. (3) Telemetry from inventory reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
     In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -81,9 +80,9 @@ hints:
 solution:
   summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
-    In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -101,14 +100,15 @@ solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause
   In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
+  8889.
 
-  In collector.yaml set processors.batch.timeout to 2s.
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
 
-  3. Every span carries the resource attribute deployment.environment=prod. Cause: No component sets the attribute.
+  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
 
-  In collector.yaml add resource/env (upsert deployment.environment=prod) to the traces pipeline.
+  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
 
   Then:
@@ -118,24 +118,24 @@ solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause
   kubectl apply -f services.yaml'
 what_you_will_learn:
 - Per-signal exporters
-- otelcol validate
-- The resource processor
-summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; The Collector configuration
-  validates and the pod stays Running; Every span carries the resource attribute deployment.environment=prod.'
+- Pull-based metric export
+- OTEL_EXPORTER_OTLP_ENDPOINT
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; Telemetry from inventory reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: inventory metrics are switched off, a duration without a unit crashes the Collector and
-    traces cannot be told apart by environment'
-  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; The Collector configuration
-    validates and the pod stays Running; Every span carries the resource attribute deployment.environment=prod.'
+  title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and inventory
+    exports to a closed port'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can
+    scrape the Collector''s metrics; Telemetry from inventory reaches the Collector.'
   background: '1. Every service except `inventory` has request metrics.
 
-    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+    2. The Prometheus target for the Collector is down.
 
-    3. Dashboards filter traces on deployment.environment=prod and find nothing.'
+    3. Nothing from `inventory` appears in Tempo.'
   validation:
     type: custom_script
     script: check.sh

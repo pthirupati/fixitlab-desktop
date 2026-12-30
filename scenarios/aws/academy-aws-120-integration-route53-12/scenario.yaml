@@ -1,9 +1,9 @@
-title: 'Route53: the payments host can be terminated by accident, a host is missing from the cost report and a leftover
-  test volume is being billed'
+title: 'Route53: a service has no DNS record, a dangling record can be taken over and the payments host can be terminated
+  by accident'
 slug: academy-aws-120-integration-route53-12
 technology: aws
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: A runbook typo nearly terminated the production payments host. Finance cannot attribute the cost of the
-  report generator. A 500 GiB volume tagged as a finished load test still appears on the bill.
+  SYMPTOM: Callers of orders-api.fixitlab.internal get NXDOMAIN. Security scan: promo.fixitlab.internal is a CNAME
+  to a released S3 website anyone can claim. A runbook typo nearly terminated the production payments host.
 
 
-  OBJECTIVE: Turn on termination protection for payments-01. Tag report-gen-01 with CostCenter=FIN-204 and keep
-  its other tags. Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+  OBJECTIVE: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25. Delete the dangling
+  CNAME record promo and keep the other records. Turn on termination protection for payments-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,44 +34,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+- Delete the dangling CNAME record promo and keep the other records.
 - Turn on termination protection for payments-01.
-- Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
-initial_state: A runbook typo nearly terminated the production payments host. Finance cannot attribute the cost
-  of the report generator. A 500 GiB volume tagged as a finished load test still appears on the bill.
+initial_state: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Security scan: promo.fixitlab.internal is
+  a CNAME to a released S3 website anyone can claim. A runbook typo nearly terminated the production payments host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Instances > payments-01, Actions > Instance settings. (2) EC2 > Instances >
-    report-gen-01, Tags. (3) EC2 > Volumes, filter by state available; compare the tags.
+  content: Where to look. (1) Route 53 > Hosted zones > fixitlab.internal, Records. (2) Route 53 > fixitlab.internal
+    > promo. (3) EC2 > Instances > payments-01, Actions > Instance settings.
 - order: 2
   cost: 10
-  content: What is wrong. (1) payments-01 has disableApiTermination set to false. (2) report-gen-01 has no CostCenter
-    tag. (3) vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but
-    holds the archive.
+  content: What is wrong. (1) There is no record named orders-api. (2) Its target bucket was deleted, so the name
+    is open to takeover. (3) payments-01 has disableApiTermination set to false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change termination protection on payments-01. (2) Manage tags on report-gen-01.
-    (3) Delete volume on the load-test volume only.
+  content: 'Which control changes it. (1) Create record: name orders-api, type A. (2) Delete the record. (3) Change
+    termination protection on payments-01.'
 - order: 4
   cost: 40
-  content: Target state. (1) Termination protection is enabled and the instance keeps running. (2) Key CostCenter
-    with the value FIN-204; Owner stays as it is. (3) vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays.
+  content: Target state. (1) orders-api A 10.0.4.25. (2) No promo record; status stays. (3) Termination protection
+    is enabled and the instance keeps running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
-    protection is enabled and the instance keeps running.
+    1. a service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25.
 
-    2. a host is missing from the cost report: Manage tags on report-gen-01. Key CostCenter with the value FIN-204;
-    Owner stays as it is.
+    2. a dangling record can be taken over: Delete the record. No promo record; status stays.
 
-    3. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.'
+    3. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
+    protection is enabled and the instance keeps running.'
 cross_technology: true
-summary: 'Fix 3 problems: the payments host can be terminated by accident; a host is missing from the cost report;
-  a leftover test volume is being billed.'
+summary: 'Fix 3 problems: a service has no DNS record; a dangling record can be taken over; the payments host can
+  be terminated by accident.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,10 +80,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- There is no record named orders-api.
+- Its target bucket was deleted, so the name is open to takeover.
 - payments-01 has disableApiTermination set to false.
-- report-gen-01 has no CostCenter tag.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
 environment:
   nodes:
   - role: primary
@@ -104,32 +100,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The payments host can be terminated by accident: Change termination protection on payments-01. Termination
-    protection is enabled and the instance keeps running. A host is missing from the cost report: Manage tags on
-    report-gen-01. Key CostCenter with the value FIN-204; Owner stays as it is. A leftover test volume is being
-    billed: Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays.'
+  summary: 'A service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25. A dangling
+    record can be taken over: Delete the record. No promo record; status stays. The payments host can be terminated
+    by accident: Change termination protection on payments-01. Termination protection is enabled and the instance
+    keeps running.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='orders-api', type='A',
+    value='10.0.4.25', ttl=300)
+  - delete_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='promo', type='CNAME')
   - set_termination_protection(instance_id='i-0a11payments000008', value=True)
-  - 'set_tags(instance_id=''i-0a11reportgen00009'', tags={''CostCenter'': ''FIN-204''})'
-  - delete_volume(volume_id='vol-0a11orphan000018')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. payments-01 has disableApiTermination set to false. Change termination protection on payments-01.
-  Termination protection is enabled and the instance keeps running.
+solution_explanation: '1. There is no record named orders-api. Create record: name orders-api, type A. orders-api
+  A 10.0.4.25.
 
-  2. report-gen-01 has no CostCenter tag. Manage tags on report-gen-01. Key CostCenter with the value FIN-204; Owner
-  stays as it is.
+  2. Its target bucket was deleted, so the name is open to takeover. Delete the record. No promo record; status
+  stays.
 
-  3. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.'
+  3. payments-01 has disableApiTermination set to false. Change termination protection on payments-01. Termination
+  protection is enabled and the instance keeps running.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_missing
+    command: '# task:r53_missing'
+    next_on: task_check
+    title: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+    instruction: 'Create record: name orders-api, type A. Press Check this task when you are done; the check reads
+      the live state.'
+    expected_output: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+  - step: 2
+    task: r53_dangling
+    command: '# task:r53_dangling'
+    next_on: task_check
+    title: Delete the dangling CNAME record promo and keep the other records.
+    instruction: Delete the record. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the dangling CNAME record promo and keep the other records.
+  - step: 3
     task: term_protection
     command: '# task:term_protection'
     next_on: task_check
@@ -137,30 +148,14 @@ guided_mode:
     instruction: Change termination protection on payments-01. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Turn on termination protection for payments-01.
-  - step: 2
-    task: tags
-    command: '# task:tags'
-    next_on: task_check
-    title: Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
-    instruction: Manage tags on report-gen-01. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Tag report-gen-01 with CostCenter=FIN-204 and keep its other tags.
-  - step: 3
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
-    next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
 tasks:
 - id: task_1
-  title: 'Route53: the payments host can be terminated by accident, a host is missing from the cost report and a
-    leftover test volume is being billed'
-  description: 'Fix 3 problems: the payments host can be terminated by accident; a host is missing from the cost
-    report; a leftover test volume is being billed.'
-  background: A runbook typo nearly terminated the production payments host. Finance cannot attribute the cost of
-    the report generator. A 500 GiB volume tagged as a finished load test still appears on the bill.
+  title: 'Route53: a service has no DNS record, a dangling record can be taken over and the payments host can be
+    terminated by accident'
+  description: 'Fix 3 problems: a service has no DNS record; a dangling record can be taken over; the payments host
+    can be terminated by accident.'
+  background: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Security scan: promo.fixitlab.internal is a
+    CNAME to a released S3 website anyone can claim. A runbook typo nearly terminated the production payments host.'
   validation:
     type: custom_script
     script: check.sh

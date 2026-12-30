@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the metrics pipeline never exposes metrics and
-  the Tempo exporter insists on TLS'
+title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the Tempo exporter insists
+  on TLS'
 slug: academy-opentelemetry-055-production-sampling-6
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every service logs ''connection refused'' when exporting telemetry.
+  1. Traces often stop before `payment`.
 
-  2. Prometheus has no application metrics.
+  2. Users report failed checkouts, but Tempo never shows an error span.
 
   3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
 
 
-  OBJECTIVE: Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics are
-  exposed to Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).
+  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
+  reach Tempo; Traces reach Tempo (which serves plaintext inside the cluster).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,38 +39,38 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Bind receivers so that clients can connect
-- Expose metrics for scraping
+- Use consistent sampling decisions
+- Check what a filter discards
 - Match exporter TLS settings to the backend
-initial_state: '1. Every service logs ''connection refused'' when exporting telemetry.
+initial_state: '1. Traces often stop before `payment`.
 
-  2. Prometheus has no application metrics.
+  2. Users report failed checkouts, but Tempo never shows an error span.
 
   3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) receivers.otlp.protocols (2)
-    service.pipelines.metrics in collector.yaml (3) the Collector log and the backend list in environment.txt
+  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
+    (2) the filter processors in the traces pipeline (3) the Collector log and the backend list in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The receivers are bound to localhost. (2) The metrics pipeline exports
-    only to `debug`. (3) The exporter attempts TLS against a plaintext backend.'
+  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
+    filter/noise drops every span with error status. (3) The exporter attempts TLS against a plaintext backend.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Listen on 0.0.0.0 so other pods can connect. (2) Use the prometheus
-    exporter in the metrics pipeline. (3) environment.txt says Tempo is plaintext: set tls.insecure to true.'
+  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) Look at what
+    filter/noise matches. (3) environment.txt says Tempo is plaintext: set tls.insecure to true.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Applications can reach the Collector''s OTLP receivers. (2)
-    Metrics are exposed to Prometheus. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
+  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) Spans of
+    failed requests reach Tempo. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+    In collector.yaml remove filter/noise from the traces pipeline.
 
     In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
@@ -78,9 +78,9 @@ hints:
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+    In collector.yaml remove filter/noise from the traces pipeline.
 
     In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
@@ -94,15 +94,15 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound
-  to localhost.
+solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
+  ignores the caller''s decision.
 
-  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
 
-  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+  In collector.yaml remove filter/noise from the traces pipeline.
 
 
   3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
@@ -117,23 +117,23 @@ solution_explanation: '1. Applications can reach the Collector''s OTLP receivers
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Receiver endpoints
-- The prometheus exporter
+- parentbased samplers
+- filter processor conditions
 - tls.insecure
-summary: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics are exposed
-  to Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).'
+summary: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
+  reach Tempo; Traces reach Tempo (which serves plaintext inside the cluster).'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the OTLP receivers listen on localhost only, the metrics pipeline never exposes metrics
-    and the Tempo exporter insists on TLS'
-  description: 'Resolve every reported problem: Applications can reach the Collector''s OTLP receivers; Metrics
-    are exposed to Prometheus; Traces reach Tempo (which serves plaintext inside the cluster).'
-  background: '1. Every service logs ''connection refused'' when exporting telemetry.
+  title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the Tempo exporter insists
+    on TLS'
+  description: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed
+    requests reach Tempo; Traces reach Tempo (which serves plaintext inside the cluster).'
+  background: '1. Traces often stop before `payment`.
 
-    2. Prometheus has no application metrics.
+    2. Users report failed checkouts, but Tempo never shows an error span.
 
     3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
   validation:

@@ -1,4 +1,5 @@
-title: A password sent without encryption, a second DHCP server on the LAN and connections refused by a server
+title: An endpoint returning server errors, one page that takes seconds to answer and a port scan against a database
+  server
 slug: academy-wireshark-015-production-http-2
 technology: wireshark
 category: Fix
@@ -10,23 +11,21 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Audit asks whether the timesheet
-  system on 10.0.12.10 protects logins. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
-  (3) A client of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening
-  anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Customers cannot pay; the shop
+  API is 10.0.9.10. (2) Users of 10.0.11.10 say ''the site is slow''. (3) The IDS raised an alert about hr-db (10.0.17.10).
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Some PCs on 10.0.16.0/24 get addresses
-  and gateways nobody planned. A client of app-04 (10.0.4.10) reports ''connection refused''.
+  SYMPTOM: Customers cannot pay; the shop API is 10.0.9.10. Users of 10.0.11.10 say ''the site is slow''. The IDS
+  raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the login request and record the user name that travelled in clear text. Isolate the offer
-  of the unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port
-  that refuses connections.
+  OBJECTIVE: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+  and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,59 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the offer of the unauthorised DHCP server and record its address.
-- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the slow response and record the request path that is slow.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Some PCs on 10.0.16.0/24 get
-  addresses and gateways nobody planned. A client of app-04 (10.0.4.10) reports 'connection refused'.
+initial_state: Customers cannot pay; the shop API is 10.0.9.10. Users of 10.0.11.10 say 'the site is slow'. The
+  IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Find the POST to 10.0.12.10 and follow its stream.
-    (2) Two offers answer one discover. The documented server is 10.0.16.1. (3) A refused connection is a SYN answered
-    by a reset. Filter on the reset flag.'
+  content: 'Several separate faults are present. Start here: (1) Filter on the HTTP status code range. (2) Wireshark
+    measures the time from each request to its response (http.time). (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a password sent without encryption: `http.request.method == "POST"`. (2) a
-    second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (3) connections refused by a server: `tcp.flags.reset
-    == 1`.'
+  content: 'What shows each one: (1) an endpoint returning server errors: `http.response.code >= 500`. (2) one page
+    that takes seconds to answer: `http.time > 1`. (3) a port scan against a database server: `tcp.flags.syn ==
+    1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The login form is submitted over plain HTTP. Still to find after that: a second DHCP
-    server on the LAN, connections refused by a server.'
+  content: 'Cause of fault 1: One endpoint answers 503 while the rest of the site works. Still to find after that:
+    one page that takes seconds to answer, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The login form is submitted over plain HTTP. (2) 10.0.16.200 offers leases and,
-    answering first, wins. (3) Nothing is listening on the port the client uses.'
+  content: 'All the causes: (1) One endpoint answers 503 while the rest of the site works. (2) Only one request
+    is slow; the network and the other pages are fine. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
-    record ''User name visible in the capture'' = r.sato. (2) Apply the display filter `dhcp.option.dhcp == 2 &&
-    ip.src == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200. (3) Apply the display
-    filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
-summary: Isolate the login request and record the user name that travelled in clear text. Isolate the offer of the
-  unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP port that
-  refuses connections.
+  content: 'Full fix: (1) Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
+    ''Request path that fails'' = /api/pay. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
+    and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+  and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- build
-- dhcp
-- export
-- follow
+- capture
+- filters
 - http
+- latency
+- observability
+- production
 - security
-- tcp
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Anyone on the path can read credentials sent over HTTP.
-- Clients take the first offer, so a rogue server takes over the network settings.
-- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- http.time separates a slow application from a slow network.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -104,73 +102,71 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
-    visible in the capture' = r.sato. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
-    and record 'Address of the rogue DHCP server' = 10.0.16.200. Apply the display filter `tcp.flags.reset == 1
-    && ip.src == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443.
+  summary: Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request path
+    that fails' = /api/pay. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
+    path with the slow response' = /reports/yearly. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`
+    and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
-  - record finding dhcp-rogue = 10.0.16.200
-  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
-  - record finding tcp-refused = 8443
+  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
+  - record finding http-5xx = /api/pay
+  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
+  - record finding http-slow = /reports/yearly
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A password sent without encryption: Anyone on the path can read credentials sent over
-  HTTP. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name
-  visible in the capture'' = r.sato.
+solution_explanation: '1. An endpoint returning server errors: A 5xx status is the server''s own failure; the request
+  before it in the stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr ==
+  10.0.9.10` and record ''Request path that fails'' = /api/pay.
 
-  2. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
-  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
-  server'' = 10.0.16.200.
+  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
+  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
 
-  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
-  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
-  the connection'' = 8443.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: http-5xx
+    command: '# task:http-5xx'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the server errors from 10.0.9.10 and record the failing request path
+    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
   - step: 2
-    task: dhcp-rogue
-    command: '# task:dhcp-rogue'
+    task: http-slow
+    command: '# task:http-slow'
     next_on: task_check
-    title: Isolate the offer of the unauthorised DHCP server and record its address
-    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
-  - step: 3
-    task: tcp-refused
-    command: '# task:tcp-refused'
-    next_on: task_check
-    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
-    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+    title: Isolate the slow response and record the request path that is slow
+    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
       when you are done; the check reads the live state.
-    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+    expected_output: Isolate the slow response and record the request path that is slow
+  - step: 3
+    task: port-scan
+    command: '# task:port-scan'
+    next_on: task_check
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A password sent without encryption, a second DHCP server on the LAN and connections refused by a server
-  description: Isolate the login request and record the user name that travelled in clear text. Isolate the offer
-    of the unauthorised DHCP server and record its address. Isolate the resets from 10.0.4.10 and record the TCP
-    port that refuses connections.
-  background: 3 problems have been reported. (1) Audit asks whether the timesheet system on 10.0.12.10 protects
-    logins. (2) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. (3) A client of app-04 (10.0.4.10)
-    reports 'connection refused'. Fix all of them without breaking or loosening anything that works today.
+  title: An endpoint returning server errors, one page that takes seconds to answer and a port scan against a database
+    server
+  description: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+    and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
+  background: 3 problems have been reported. (1) Customers cannot pay; the shop API is 10.0.9.10. (2) Users of 10.0.11.10
+    say 'the site is slow'. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix all of them without breaking
+    or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a password sent without encryption; a second DHCP server on the LAN; connections
-      refused by a server.'
+    error_message: 'Not fixed yet: an endpoint returning server errors; one page that takes seconds to answer; a
+      port scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

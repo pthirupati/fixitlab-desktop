@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import './styles/index.css'
 import { installGlobalErrorReporting } from './utils/reportClientError'
+import { installConsoleKeys } from './utils/consoleKeys'
+
+installConsoleKeys()
 
 // Self-heal stale-chunk failures. After a deploy, a browser holding an old
 // index.html requests chunk hashes that no longer exist (404) → Vite throws a

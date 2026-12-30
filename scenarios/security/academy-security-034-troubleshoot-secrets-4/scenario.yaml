@@ -1,4 +1,5 @@
-title: Unlimited password guessing, dangerous setuid and world-writable files and a cloud policy that grants everything
+title: An unauthenticated data store on the network, database credentials readable by everyone and a firewall that
+  accepts everything
 slug: academy-security-034-troubleshoot-secrets-4
 technology: security
 category: Fix
@@ -11,74 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Unlimited password guessing, dangerous setuid and world-writable files and a cloud policy
-  that grants everything.
+description: 'CONTEXT: An unauthenticated data store on the network, database credentials readable by everyone and
+  a firewall that accepts everything.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
   audit. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout. (2)
-  A normal user became root through find and could edit the backup cron job. (3) A leaked application key was used
-  to create new administrator users.
+  TICKET: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+  through Redis. (2) Any local user can read the production database password. (3) A port scan shows the database
+  reachable from anywhere.
 
 
-  OBJECTIVE: Repair unlimited password guessing, dangerous setuid and world-writable files and a cloud policy that
-  grants everything in the project files.
+  OBJECTIVE: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+  a firewall that accepts everything in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Accounts lock temporarily after a few failures and the events are audited
-- Only passwd stays setuid and no sensitive file is world accessible
-- The application role can only read and write objects in its own bucket
-initial_state: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
-  (2) A normal user became root through find and could edit the backup cron job. (3) A leaked application key was
-  used to create new administrator users.
+- Redis is local only, password protected and its dangerous commands are disabled
+- The service reads its database password from a secret file and never logs it
+- Inbound traffic is denied by default except the needed, source-limited services
+initial_state: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the
+  host through Redis. (2) Any local user can read the production database password. (3) A port scan shows the database
+  reachable from anywhere.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Online guessing runs
-    for hours with no lockout. A normal user became root through find and could edit the backup cron job. A leaked
-    application key was used to create new administrator users.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Someone on the network
+    wrote an SSH key to the host through Redis. Any local user can read the production database password. A port
+    scan shows the database reachable from anywhere.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/security/faillock.conf, check the lockout thresholds. In audit/permissions.txt,
-    check each mode in the permission manifest (the host applies this file). In iam/app-policy.json, check actions
-    and resources of the policy.
+  content: Where to look. In etc/redis/redis.conf, check network binding, authentication and command renaming. In
+    app/service.yml, check where the password is, the file mode and what gets logged. In etc/iptables/rules.v4,
+    check default policies and the order of allow rules.
 - order: 3
   cost: 20
-  content: Background. A temporary lock slows guessing without permanent denial. A setuid root program that runs
-    commands is a root shell. Least privilege limits what a stolen key can do.
+  content: Background. An open Redis gives remote file writes through CONFIG. Secrets belong in a secret store,
+    not in config or logs. Default deny makes forgotten services unreachable.
 - order: 4
   cost: 35
-  content: 'Start with etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-    Then audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd
-    4755. For iam/app-policy.json, apply the same thinking to actions and resources of the policy.'
+  content: 'Start with etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL
+    and CONFIG to "". Then app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode
+    ''0600'' and log_env false. For etc/iptables/rules.v4, apply the same thinking to default policies and the order
+    of allow rules.'
 - order: 5
   cost: 50
-  content: 'Full solution. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-    audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd 4755.
-    iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*. Run `audit` until
-    all three pass, then press Check.'
-summary: Repair unlimited password guessing, dangerous setuid and world-writable files and a cloud policy that grants
-  everything in the project files.
+  content: 'Full solution. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+    FLUSHALL and CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set
+    file_mode ''0600'' and log_env false. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established,
+    SSH from 10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Run `audit` until all three pass, then press Check.'
+summary: Repair an unauthenticated data store on the network, database credentials readable by everyone and a firewall
+  that accepts everything in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
 - security
-- faillock
-- suid
-- iam
+- redis
+- envsecret
+- iptables
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
-- A temporary lock slows guessing without permanent denial.
-- A setuid root program that runs commands is a root shell.
-- Least privilege limits what a stolen key can do.
+- An open Redis gives remote file writes through CONFIG.
+- Secrets belong in a secret store, not in config or logs.
+- Default deny makes forgotten services unreachable.
 environment:
   nodes:
   - role: primary
@@ -89,28 +91,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. audit/permissions.txt:
-    set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd 4755. iam/app-policy.json:
-    allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.'
+  summary: 'etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and
+    CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
+    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24.'
   files_changed:
-  - etc/security/faillock.conf
-  - audit/permissions.txt
-  - iam/app-policy.json
+  - etc/redis/redis.conf
+  - app/service.yml
+  - etc/iptables/rules.v4
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
-solution_explanation: '1. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-  Why: A temporary lock slows guessing without permanent denial.
+solution_explanation: '1. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+  FLUSHALL and CONFIG to "". Why: An open Redis gives remote file writes through CONFIG.
 
-  2. audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd 4755.
-  Why: A setuid root program that runs commands is a root shell.
+  2. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.
 
-  3. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*. Why: Least privilege
-  limits what a stolen key can do.'
-consoles:
-- secops
+  3. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from 10.0.0.0/24, 443,
+  and 3306 only from 10.0.5.0/24. Why: Default deny makes forgotten services unreachable.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -119,33 +122,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Accounts lock temporarily after a few failures and the events are audited
-    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
-    expected_output: Accounts lock temporarily after a few failures and the events are audited
+    title: Redis is local only, password protected and its dangerous commands are disabled
+    instruction: 'Edit etc/redis/redis.conf: network binding, authentication and command renaming. Press Check this
+      task when you are done.'
+    expected_output: Redis is local only, password protected and its dangerous commands are disabled
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Only passwd stays setuid and no sensitive file is world accessible
-    instruction: 'Edit audit/permissions.txt: each mode in the permission manifest (the host applies this file).
-      Press Check this task when you are done.'
-    expected_output: Only passwd stays setuid and no sensitive file is world accessible
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The application role can only read and write objects in its own bucket
-    instruction: 'Edit iam/app-policy.json: actions and resources of the policy. Press Check this task when you
-      are done.'
-    expected_output: The application role can only read and write objects in its own bucket
+    title: Inbound traffic is denied by default except the needed, source-limited services
+    instruction: 'Edit etc/iptables/rules.v4: default policies and the order of allow rules. Press Check this task
+      when you are done.'
+    expected_output: Inbound traffic is denied by default except the needed, source-limited services
 tasks:
 - id: task_1
-  title: Unlimited password guessing, dangerous setuid and world-writable files and a cloud policy that grants everything
-  description: Repair unlimited password guessing, dangerous setuid and world-writable files and a cloud policy
-    that grants everything in the project files.
-  background: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
-    (2) A normal user became root through find and could edit the backup cron job. (3) A leaked application key
-    was used to create new administrator users.
+  title: An unauthenticated data store on the network, database credentials readable by everyone and a firewall
+    that accepts everything
+  description: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+    a firewall that accepts everything in the project files.
+  background: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+    through Redis. (2) Any local user can read the production database password. (3) A port scan shows the database
+    reachable from anywhere.
   validation:
     type: custom_script
     script: check.sh

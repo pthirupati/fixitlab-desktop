@@ -4,6 +4,8 @@ import { createWindowsShell, WIN_BOOT_SEQUENCE, WIN_LOGIN_HINT } from './windows
 import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import { capLines } from '../../utils/capLines'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import LinuxEditor from './LinuxEditor'
 
 const LOGIN_HINT = 'Hint: root/root13 or labuser/labuser@123'
 const GRUB_TIMEOUT = 8 // seconds the GRUB menu counts down before auto-booting
@@ -406,16 +408,17 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
       // This guest's state lives in the engine: it decides what the command did and what it prints. Lines it does
       // not model are answered by the browser shell as before.
       setBusy(true)
-      Promise.resolve(onGuestAction({ action: 'guest_exec', vm_id: vm.id, command: raw, silent: true }))
+      const fallback = () => { const answer = shell.run(raw); handleResult(answer); return answer }
+      return Promise.resolve(onGuestAction({ action: 'guest_exec', vm_id: vm.id, command: raw, silent: true }))
         .then((res) => {
-          if (!res?.handled) { handleResult(shell.run(raw)); return }
+          if (!res?.handled) return fallback()
           shell.history.push(raw)
           if (res.reboot) handleResult({ lines: res.lines || [], reboot: true })
           else append(res.lines || [])
+          return undefined
         })
-        .catch(() => handleResult(shell.run(raw)))
+        .catch(fallback)
         .finally(() => setBusy(false))
-      return
     }
     const result = shell.run(raw)
     handleResult(result)
@@ -430,6 +433,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
     if (vm?.boot_failure && !vm?.guest_engine && (raw.includes('fsck') || raw.includes('exit') || raw.includes('reboot'))) {
       onGuestAction?.({ action: 'guest_fix_boot', vm_id: vm.id })
     }
+    return result
   }, [append, handleResult, linuxTabs, onGuestAction, shell, vm?.boot_failure, vm?.guest_engine, vm?.id])
 
   // ------------------------------------------------------------------ *
@@ -472,19 +476,6 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
   }, [append, isWin, loginPass, loginStep, loginUser, shell, vm])
 
   // ------------------------------------------------------------------ *
-  // Editor (vi / nano) — real save back into the VFS
-  // ------------------------------------------------------------------ *
-  const finishEditor = useCallback((save, content) => {
-    if (editor && save) {
-      shell.saveFile(editor.path || '/root/scratch.txt', content ?? editor.content)
-      append(editor.tool === 'nano'
-        ? `[ Wrote ${(content ?? '').split('\n').length} lines ]`
-        : `"${editor.path || 'scratch.txt'}" ${(content ?? '').split('\n').length}L written`)
-    }
-    setEditor(null)
-  }, [append, editor, shell])
-
-  // ------------------------------------------------------------------ *
   // y/N confirmation prompt for yum/dnf/apt
   // ------------------------------------------------------------------ *
   const resolveConfirm = useCallback((answerRaw) => {
@@ -504,6 +495,28 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
       append(c.onNoLines)
     }
   }, [append, confirm, streamChunks])
+
+  const runLines = async (lines) => {
+    for (const line of lines) {
+      append(`${shell.prompt()} ${line}`)
+      const result = await runCmd(line)
+      // Anything that takes over the screen or asks a question ends the pasted block.
+      if (result?.editor || result?.confirm || result?.stream || result?.exit || result?.reboot || result?.poweroff) break
+    }
+    setHistIdx(-1)
+  }
+
+  const terminalKeys = useTerminalKeys({
+    value: cmd,
+    setValue: setCmd,
+    history: shell?.history,
+    complete: shell?.complete,
+    onList: (found) => append([`${shell.prompt()} ${cmd}`, found.join('  ')]),
+    onCancel: (line) => append(`${shell.prompt()} ${line}^C`),
+    onClear: () => setLines([]),
+    onEOF: () => runLines(['exit']),
+    onLines: runLines,
+  })
 
   // ------------------------------------------------------------------ *
   // Keyboard for the terminal (login / grub / shell / confirm)
@@ -556,32 +569,24 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
       }
       return
     }
-    if (busy) { e.preventDefault(); return } // ignore typing while streaming
+    if (busy) { // typing is ignored while output streams; Ctrl+C stops it
+      e.preventDefault()
+      if (e.ctrlKey && e.key.toLowerCase() === 'c') { clearTimers(); setBusy(false); append('^C') }
+      return
+    }
     // y/N confirmation
     if (confirm) {
       if (e.key === 'Enter') { e.preventDefault(); resolveConfirm(confirmInput) }
       return
     }
     if (phase === 'rescue' || phase === 'shell') {
+      if (terminalKeys.onKeyDown(e)) return
       if (e.key === 'Enter') {
         e.preventDefault()
         append(`${shell.prompt()} ${cmd}`)
         runCmd(cmd)
         setHistIdx(-1)
         setCmd('')
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        const h = shell.history
-        if (!h.length) return
-        const next = histIdx < 0 ? h.length - 1 : Math.max(0, histIdx - 1)
-        setHistIdx(next)
-        setCmd(h[next])
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        if (histIdx < 0) return
-        const next = histIdx + 1
-        if (next >= shell.history.length) { setHistIdx(-1); setCmd('') }
-        else { setHistIdx(next); setCmd(shell.history[next]) }
       }
     }
   }
@@ -589,7 +594,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
   if (!vm) return null
 
   const footerHint = editor
-    ? (editor.tool === 'nano' ? 'nano — ^O save · ^X exit · ^C cancel' : 'vi — i/a/o insert · Esc command mode · :wq save · :q! quit')
+    ? (editor.tool === 'nano' ? 'nano — ^O write out · ^X exit' : 'vim — Esc normal mode · :wq save and quit · :q! quit without saving')
     : confirm ? 'Type y to proceed or n to abort, then Enter'
     : phase === 'shell' || phase === 'rescue' ? 'Type help · real filesystem · vi/nano edit & save · reboot replays boot · ↑/↓ history'
     : phase === 'login' ? LOGIN_HINT
@@ -689,27 +694,20 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
           {(phase === 'shell' || phase === 'rescue') && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
+              <input ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
             </div>
           )}
 
           {busy && (phase === 'shell' || phase === 'rescue') && <div className="text-[#8FA5B8] animate-pulse mt-1">…</div>}
 
           {/* hidden capture input keeps the keyboard with the console during boot/grub */}
-          {(phase === 'grub' || phase === 'post' || phase === 'booting') && (
+          {(phase === 'grub' || phase === 'post' || phase === 'booting' || (busy && (phase === 'shell' || phase === 'rescue'))) && (
             <input ref={inputRef} className="sr-only" onKeyDown={onKeyDown} autoFocus tabIndex={0} aria-hidden />
           )}
         </div>
 
-        {/* vi / nano editor overlay (real modes, real save) */}
-        {editor && (
-          <ViNanoEditor
-            tool={editor.tool}
-            path={editor.path}
-            initialContent={editor.content}
-            onFinish={finishEditor}
-          />
-        )}
+        {/* vi / nano editor overlay */}
+        {editor && <LinuxEditor editor={editor} shell={shell} onClose={() => setEditor(null)} />}
 
         <div className="shrink-0">
           {!isWin && (phase === 'shell' || phase === 'rescue') ? (
@@ -732,169 +730,4 @@ function lineClass(l) {
   if (l.startsWith('[')) return 'text-[#8FA5B8]'
   if (l.includes('login:') || l.includes('Password') || l.includes('#') || l.includes('$')) return 'text-[#E8EDF2]'
   return 'text-[#9fb3c6]'
-}
-
-/* ------------------------------------------------------------------ *
- * In-console vi / vim / nano editor with REAL modes.
- *
- * vi/vim:  starts in COMMAND mode.  i/a/I/A/o/O -> INSERT mode.  Esc -> COMMAND.
- *          In COMMAND mode `:` opens the ex line; :w :wq :wq! :x save, :q :q! quit.
- *          Esc NEVER closes the console while the editor is open — it only returns
- *          to command mode (or clears the ex line).
- * nano:    always editable; ^O write, ^X exit (save), ^C cancel.
- * ------------------------------------------------------------------ */
-export function ViNanoEditor({ tool, path, initialContent, onFinish }) {
-  const isNano = tool === 'nano'
-  const [text, setText] = useState(initialContent || '')
-  const [mode, setMode] = useState(isNano ? 'insert' : 'command') // command | insert
-  const [exline, setExline] = useState(null) // null = no ex prompt; string = current ":..." buffer
-  const [status, setStatus] = useState(isNano ? '' : '"' + (path || '[No Name]') + '"')
-  const taRef = useRef(null)
-
-  useEffect(() => { taRef.current?.focus() }, [])
-
-  const lineCount = (text.match(/\n/g) || []).length + 1
-
-  const runEx = (cmd) => {
-    const c = cmd.replace(/^:/, '').trim()
-    // accept :w :wq :wq! :x :x! :q :q!  (and write-to-file :w name -> still saves current buffer)
-    if (c === 'w' || /^w\s+\S+/.test(c)) { onFinish(true, taRef.current?.value ?? text); setStatus('written'); setExline(null); setMode('command'); return }
-    if (c === 'wq' || c === 'wq!' || c === 'x' || c === 'x!' || /^wq?\s+\S+/.test(c)) { onFinish(true, taRef.current?.value ?? text); return }
-    if (c === 'q') { onFinish(false); return }
-    if (c === 'q!') { onFinish(false); return }
-    // unknown ex command — show an error like vim does, stay in command mode
-    setStatus(`E492: Not an editor command: ${c}`)
-    setExline(null)
-    setMode('command')
-  }
-
-  const onKeyDown = (e) => {
-    // Never let editor keystrokes (Esc especially) reach the parent's document
-    // listener — Esc must only toggle vi command mode, not close the console.
-    e.stopPropagation()
-    // ---- nano ----
-    if (isNano) {
-      if (e.ctrlKey && (e.key === 'o' || e.key === 'O')) { e.preventDefault(); onFinish(true, taRef.current?.value ?? text); return }
-      if (e.ctrlKey && (e.key === 'x' || e.key === 'X')) { e.preventDefault(); onFinish(true, taRef.current?.value ?? text); return }
-      if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); onFinish(false); return }
-      return // otherwise let textarea edit freely
-    }
-
-    // ---- vi / vim ----
-    // The ex command line (after pressing ':') captures everything until Enter/Esc.
-    if (exline !== null) {
-      if (e.key === 'Enter') { e.preventDefault(); runEx(exline); return }
-      if (e.key === 'Escape') { e.preventDefault(); setExline(null); setMode('command'); setStatus(''); return }
-      if (e.key === 'Backspace') { e.preventDefault(); setExline(ex => ex.length <= 1 ? '' : ex.slice(0, -1)); return }
-      if (e.key.length === 1) { e.preventDefault(); setExline(ex => ex + e.key); return }
-      e.preventDefault()
-      return
-    }
-
-    if (mode === 'insert') {
-      // Esc -> back to COMMAND mode. ALWAYS swallow Esc so it can't close the console.
-      if (e.key === 'Escape') { e.preventDefault(); setMode('command'); setStatus(''); return }
-      return // textarea edits normally in insert mode
-    }
-
-    // ---- COMMAND mode ----
-    if (e.key === 'Escape') { e.preventDefault(); setStatus(''); return } // stay in command mode, never close
-    // entering insert mode
-    if (e.key === 'i') { e.preventDefault(); setMode('insert'); setStatus('-- INSERT --'); return }
-    if (e.key === 'a') { e.preventDefault(); moveCaret(taRef.current, +1); setMode('insert'); setStatus('-- INSERT --'); return }
-    if (e.key === 'I') { e.preventDefault(); caretToLineStart(taRef.current); setMode('insert'); setStatus('-- INSERT --'); return }
-    if (e.key === 'A') { e.preventDefault(); caretToLineEnd(taRef.current); setMode('insert'); setStatus('-- INSERT --'); return }
-    if (e.key === 'o') { e.preventDefault(); openLineBelow(taRef.current, setText); setMode('insert'); setStatus('-- INSERT --'); return }
-    if (e.key === 'O') { e.preventDefault(); openLineAbove(taRef.current, setText); setMode('insert'); setStatus('-- INSERT --'); return }
-    // ex command line
-    if (e.key === ':') { e.preventDefault(); setExline(':'); setStatus(''); return }
-    // a few common command-mode keys for realism
-    if (e.key === 'x') { e.preventDefault(); deleteCharAtCaret(taRef.current, setText); return }
-    if (e.key === 'd') { e.preventDefault(); setStatus('(use :wq to save, dd to delete a line — partial vi)'); return }
-    // motions / arrows pass through to move the caret, but block text insertion
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) return
-    // any other printable key in command mode is swallowed (vi ignores it / beeps)
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) { e.preventDefault() }
-  }
-
-  return (
-    <div className="absolute left-0 right-0 top-[42px] bottom-0 z-20 flex items-stretch bg-[#05090f]" onMouseDown={e => e.stopPropagation()}>
-      <div className="flex flex-col w-full h-full">
-        <div className="shrink-0 px-3 py-1.5 bg-[#1B2A3B] text-[#8FA5B8] text-[11px] font-mono flex items-center gap-2">
-          <span className="text-[#5DB85D]">{isNano ? 'GNU nano 6.2' : 'VIM - Vi IMproved 8.2'}</span>
-          <span>{path || '[No Name]'}</span>
-          {!isNano && <span className={mode === 'insert' ? 'text-[#5DB85D]' : 'text-[#F5A623]'}>· {mode === 'insert' ? 'INSERT' : 'NORMAL'}</span>}
-        </div>
-        <textarea
-          ref={taRef}
-          value={text}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-          spellCheck={false}
-          autoComplete="off"
-          autoFocus
-          // In vi COMMAND mode every printable key is preventDefault'd in onKeyDown,
-          // so the textarea never inserts stray characters; arrows still move the caret.
-          className="flex-1 w-full resize-none bg-[#05090f] text-[#E8EDF2] font-mono text-[12.5px] leading-relaxed p-3 border-none outline-none caret-[#5DB85D]"
-        />
-        {isNano ? (
-          <div className="shrink-0 px-3 py-1.5 bg-[#1B2A3B] text-[#8FA5B8] text-[11px] font-mono flex justify-between">
-            <span><span className="text-[#E8EDF2]">^O</span> Write Out   <span className="text-[#E8EDF2]">^X</span> Exit   <span className="text-[#E8EDF2]">^C</span> Cancel</span>
-            <span>{lineCount} lines</span>
-          </div>
-        ) : (
-          <div className="shrink-0 px-3 py-1.5 bg-[#1B2A3B] text-[11px] font-mono flex items-center min-h-[28px]">
-            {exline !== null ? (
-              <span className="text-[#E8EDF2]">{exline}<span className="animate-pulse">▏</span></span>
-            ) : (
-              <span className={status.startsWith('E') ? 'text-[#D9534F]' : status === '-- INSERT --' ? 'text-[#5DB85D]' : 'text-[#8FA5B8]'}>
-                {status || (mode === 'command' ? 'press i to insert · :wq to save · :q! to quit' : '')}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// --- tiny caret/text helpers for vi command-mode operations ---
-function moveCaret(ta, delta) {
-  if (!ta) return
-  const p = Math.min(ta.value.length, Math.max(0, ta.selectionStart + delta))
-  ta.setSelectionRange(p, p)
-}
-function caretToLineStart(ta) {
-  if (!ta) return
-  const before = ta.value.lastIndexOf('\n', ta.selectionStart - 1)
-  const p = before + 1
-  ta.setSelectionRange(p, p)
-}
-function caretToLineEnd(ta) {
-  if (!ta) return
-  let end = ta.value.indexOf('\n', ta.selectionStart)
-  if (end === -1) end = ta.value.length
-  ta.setSelectionRange(end, end)
-}
-function openLineBelow(ta, setText) {
-  if (!ta) return
-  let end = ta.value.indexOf('\n', ta.selectionStart)
-  if (end === -1) end = ta.value.length
-  const next = ta.value.slice(0, end) + '\n' + ta.value.slice(end)
-  setText(next)
-  requestAnimationFrame(() => { ta.setSelectionRange(end + 1, end + 1) })
-}
-function openLineAbove(ta, setText) {
-  if (!ta) return
-  const start = ta.value.lastIndexOf('\n', ta.selectionStart - 1) + 1
-  const next = ta.value.slice(0, start) + '\n' + ta.value.slice(start)
-  setText(next)
-  requestAnimationFrame(() => { ta.setSelectionRange(start, start) })
-}
-function deleteCharAtCaret(ta, setText) {
-  if (!ta) return
-  const p = ta.selectionStart
-  if (p >= ta.value.length || ta.value[p] === '\n') return
-  setText(ta.value.slice(0, p) + ta.value.slice(p + 1))
-  requestAnimationFrame(() => { ta.setSelectionRange(p, p) })
 }

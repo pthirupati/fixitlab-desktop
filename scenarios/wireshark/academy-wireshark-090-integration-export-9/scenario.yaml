@@ -1,5 +1,5 @@
-title: A password sent without encryption, a second machine claiming the gateway address and a host calling home
-  on a timer
+title: A download cut off by a reset, a large upload to an unknown internet host and a second machine claiming the
+  gateway address
 slug: academy-wireshark-090-integration-export-9
 technology: wireshark
 category: Fix
@@ -11,22 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Audit asks whether the timesheet
-  system on 10.0.12.10 protects logins. (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) Endpoint
-  protection suspects malware on 10.0.0.39. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) Egress volume jumped and nobody knows which server received it. (3) Traffic from the 10.0.15.0/24
+  segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Traffic from the 10.0.15.0/24
-  segment is being intercepted. Endpoint protection suspects malware on 10.0.0.39.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. Egress volume jumped and nobody knows which server
+  received it. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the login request and record the user name that travelled in clear text. Isolate the conflicting
-  ARP replies and record the hardware address of the impostor. Isolate the repeating connections and record the
-  interval between them in seconds.
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Find the external host receiving
+  the bulk upload, isolate that conversation and record its address. Isolate the conflicting ARP replies and record
+  the hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,60 +40,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the reset that kills the export and record which host sent it.
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
 - Isolate the conflicting ARP replies and record the hardware address of the impostor.
-- Isolate the repeating connections and record the interval between them in seconds.
 - Leave everything that already works exactly as it was.
-initial_state: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Traffic from the 10.0.15.0/24
-  segment is being intercepted. Endpoint protection suspects malware on 10.0.0.39.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. Egress volume jumped and nobody knows which
+  server received it. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Find the POST to 10.0.12.10 and follow its stream.
-    (2) Wireshark detects two MAC addresses claiming one IP. (3) Plot the conversations of 10.0.0.39 over time in
-    the I/O graph.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) Statistics > Conversations sorted by bytes shows the outlier. (3) Wireshark detects two MAC addresses claiming
+    one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a password sent without encryption: `http.request.method == "POST"`. (2) a
-    second machine claiming the gateway address: `arp.duplicate-address-detected`. (3) a host calling home on a
-    timer: `ip.src == 10.0.0.39`.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) a large upload to
+    an unknown internet host: `tcp.len > 1000`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The login form is submitted over plain HTTP. Still to find after that: a second machine
-    claiming the gateway address, a host calling home on a timer.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: a large upload to an unknown internet host, a second machine claiming the gateway
+    address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The login form is submitted over plain HTTP. (2) A host answers ARP for 10.0.15.1
-    with its own MAC. (3) The host opens the same short connection to 203.0.113.19 at a fixed interval.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) An internal host pushes a large volume of data to an external address. (3) A host answers ARP for 10.0.15.1
+    with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
-    record ''User name visible in the capture'' = r.sato. (2) Apply the display filter `arp.duplicate-address-detected
-    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (3) Apply
-    the display filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.'
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `ip.addr == 198.51.100.77` and record
+    ''External address receiving the data'' = 198.51.100.77. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 cross_technology: true
-summary: Isolate the login request and record the user name that travelled in clear text. Isolate the conflicting
-  ARP replies and record the hardware address of the impostor. Isolate the repeating connections and record the
-  interval between them in seconds.
+summary: Isolate the reset that kills the export and record which host sent it. Find the external host receiving
+  the bulk upload, isolate that conversation and record its address. Isolate the conflicting ARP replies and record
+  the hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
 - capture
 - dhcp
 - export
-- follow
-- http
-- latency
+- observability
 - security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Anyone on the path can read credentials sent over HTTP.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- Conversation statistics find volume anomalies that are invisible packet by packet.
 - ARP has no authentication, so the last reply wins and traffic is redirected.
-- Machine-regular timing separates a beacon from human traffic.
 environment:
   nodes:
   - role: primary
@@ -105,43 +104,53 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
-    visible in the capture' = r.sato. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
-    == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `ip.addr
-    == 203.0.113.19` and record 'Seconds between two connections' = 5.
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `ip.addr == 198.51.100.77` and record 'External address
+    receiving the data' = 198.51.100.77. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
   - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
   - record finding arp-spoof = 00:0c:29:de:ad:15
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A password sent without encryption: Anyone on the path can read credentials sent over
-  HTTP. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name
-  visible in the capture'' = r.sato.
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  2. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  2. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
+  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+  the data'' = 198.51.100.77.
+
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
   is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
-  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
-
-  3. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
-  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.'
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    expected_output: Isolate the reset that kills the export and record which host sent it
   - step: 2
+    task: exfil
+    command: '# task:exfil'
+    next_on: task_check
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
+  - step: 3
     task: arp-spoof
     command: '# task:arp-spoof'
     next_on: task_check
@@ -149,29 +158,21 @@ guided_mode:
     instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
-  - step: 3
-    task: beacon
-    command: '# task:beacon'
-    next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
 tasks:
 - id: task_1
-  title: A password sent without encryption, a second machine claiming the gateway address and a host calling home
-    on a timer
-  description: Isolate the login request and record the user name that travelled in clear text. Isolate the conflicting
-    ARP replies and record the hardware address of the impostor. Isolate the repeating connections and record the
-    interval between them in seconds.
-  background: 3 problems have been reported. (1) Audit asks whether the timesheet system on 10.0.12.10 protects
-    logins. (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) Endpoint protection suspects malware
-    on 10.0.0.39. Fix all of them without breaking or loosening anything that works today.
+  title: A download cut off by a reset, a large upload to an unknown internet host and a second machine claiming
+    the gateway address
+  description: Isolate the reset that kills the export and record which host sent it. Find the external host receiving
+    the bulk upload, isolate that conversation and record its address. Isolate the conflicting ARP replies and record
+    the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) Egress
+    volume jumped and nobody knows which server received it. (3) Traffic from the 10.0.15.0/24 segment is being
+    intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a password sent without encryption; a second machine claiming the gateway address;
-      a host calling home on a timer.'
+    error_message: 'Not fixed yet: a download cut off by a reset; a large upload to an unknown internet host; a
+      second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

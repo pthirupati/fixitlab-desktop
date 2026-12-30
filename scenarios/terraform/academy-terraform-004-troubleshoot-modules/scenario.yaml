@@ -1,4 +1,5 @@
-title: 'Modules: a resource has a meaningless name, a queue moves to another team and logs are kept forever'
+title: 'Modules: a module is called with the wrong input, a module does not expose its queue ARN and logs are kept
+  forever'
 slug: academy-terraform-004-troubleshoot-modules
 technology: terraform
 category: Fix
@@ -18,13 +19,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed. The
-  API log group never expires and the bill grows.
+  SYMPTOM: Report jobs are redelivered while they still run. The deploy job needs the audit queue ARN, which is
+  locked inside a module. The API log group never expires and the bill grows.
 
 
-  OBJECTIVE: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply. Stop
-  managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration. Set
-  a 90 day retention on aws_cloudwatch_log_group.api and apply.
+  OBJECTIVE: Pass a visibility of 120 seconds to module reports and apply. Expose the queue ARN from module audit
+  and publish it as root output audit_queue_arn. Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +34,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
-- 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.'
+- Pass a visibility of 120 seconds to module reports and apply.
+- Expose the queue ARN from module audit and publish it as root output audit_queue_arn.
 - Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-initial_state: The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed.
-  The API log group never expires and the bill grows.
+initial_state: Report jobs are redelivered while they still run. The deploy job needs the audit queue ARN, which
+  is locked inside a module. The API log group never expires and the bill grows.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sqs_rename.tf and terraform plan. (2) sqs_handover.tf and terraform state list. (3)
-    log_retention.tf.
+  content: Where to look. (1) mod_input.tf and modules/report_queue/. (2) mod_output.tf and modules/audit_queue/.
+    (3) log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The resource label is q1. (2) This workspace still manages the queue. (3) retention_in_days
-    is 0 (never expire).
+  content: What is wrong. (1) module reports passes visibility = 30. (2) The child module declares no output, so
+    the root cannot read it. (3) retention_in_days is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Rename the block and add moved { from, to }. (2) terraform state rm, then
-    delete the block. (3) Change retention_in_days and apply.
+  content: Which control changes it. (1) Change the module argument, not the module, then apply. (2) Add an output
+    in the module, an output in the root that reads module.audit.<name>, and apply. (3) Change retention_in_days
+    and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) State address aws_sqs_queue.orders, same queue. (2) Not in state, not in code, queue
-    still in the account. (3) retention_in_days 90.
+  content: Target state. (1) module.reports.aws_sqs_queue.this has a 120 second visibility timeout. (2) Root output
+    audit_queue_arn equals the module's queue ARN. (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-    same queue.
+    1. a module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout.
 
-    2. a queue moves to another team: terraform state rm, then delete the block. Not in state, not in code, queue
-    still in the account.
+    2. a module does not expose its queue ARN: Add an output in the module, an output in the root that reads module.audit.<name>,
+    and apply. Root output audit_queue_arn equals the module''s queue ARN.
 
     3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
-summary: 'Fix 3 problems: a resource has a meaningless name; a queue moves to another team; logs are kept forever.'
+summary: 'Fix 3 problems: a module is called with the wrong input; a module does not expose its queue ARN; logs
+  are kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,8 +80,8 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- The resource label is q1.
-- This workspace still manages the queue.
+- module reports passes visibility = 30.
+- The child module declares no output, so the root cannot read it.
 - retention_in_days is 0 (never expire).
 environment:
   nodes:
@@ -96,25 +98,25 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-    same queue. A queue moves to another team: terraform state rm, then delete the block. Not in state, not in code,
-    queue still in the account. Logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
+  summary: 'A module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout. A module does not expose its queue ARN: Add an output in the module, an
+    output in the root that reads module.audit.<name>, and apply. Root output audit_queue_arn equals the module''s
+    queue ARN. Logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
   files_changed: []
   commands_run:
-  - In sqs_rename.tf, replace `"aws_sqs_queue" "q1"` with `"aws_sqs_queue" "orders"`
-  - "Add to sqs_rename.tf:\nmoved {\n  from = aws_sqs_queue.q1\n  to   = aws_sqs_queue.orders\n}"
+  - In mod_input.tf, replace `visibility = 30` with `visibility = 120`
   - terraform apply -auto-approve
-  - terraform state rm aws_sqs_queue.partner
-  - "In sqs_handover.tf, replace `resource \"aws_sqs_queue\" \"partner\" {\n  name = \"partner-feed\"\n}\n` with\
-    \ `# partner-feed is now owned by the partner team.\n`"
+  - "Add to modules/audit_queue/main.tf:\noutput \"arn\" {\n  value = aws_sqs_queue.this.arn\n}"
+  - "Add to mod_output.tf:\noutput \"audit_queue_arn\" {\n  value = module.audit.arn\n}"
+  - terraform apply -auto-approve
   - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. The resource label is q1. Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-  same queue.
+solution_explanation: '1. module reports passes visibility = 30. Change the module argument, not the module, then
+  apply. module.reports.aws_sqs_queue.this has a 120 second visibility timeout.
 
-  2. This workspace still manages the queue. terraform state rm, then delete the block. Not in state, not in code,
-  queue still in the account.
+  2. The child module declares no output, so the root cannot read it. Add an output in the module, an output in
+  the root that reads module.audit.<name>, and apply. Root output audit_queue_arn equals the module''s queue ARN.
 
   3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
@@ -123,22 +125,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sqs_rename
-    command: '# task:sqs_rename'
+    task: mod_input
+    command: '# task:mod_input'
     next_on: task_check
-    title: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved blo…
-    instruction: Rename the block and add moved { from, to }. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
+    title: Pass a visibility of 120 seconds to module reports and apply.
+    instruction: Change the module argument, not the module, then apply. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pass a visibility of 120 seconds to module reports and apply.
   - step: 2
-    task: sqs_handover
-    command: '# task:sqs_handover'
+    task: mod_output
+    command: '# task:mod_output'
     next_on: task_check
-    title: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from …'
-    instruction: terraform state rm, then delete the block. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from
-      the configuration.'
+    title: Expose the queue ARN from module audit and publish it as root output audit_queu…
+    instruction: Add an output in the module, an output in the root that reads module.audit.<name>, and apply. Press
+      Check this task when you are done; the check reads the live state.
+    expected_output: Expose the queue ARN from module audit and publish it as root output audit_queue_arn.
   - step: 3
     task: log_retention
     command: '# task:log_retention'
@@ -149,11 +150,12 @@ guided_mode:
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
 tasks:
 - id: task_1
-  title: 'Modules: a resource has a meaningless name, a queue moves to another team and logs are kept forever'
-  description: 'Fix 3 problems: a resource has a meaningless name; a queue moves to another team; logs are kept
-    forever.'
-  background: The code calls the orders queue aws_sqs_queue.q1. The partner team now owns the queue partner-feed.
-    The API log group never expires and the bill grows.
+  title: 'Modules: a module is called with the wrong input, a module does not expose its queue ARN and logs are
+    kept forever'
+  description: 'Fix 3 problems: a module is called with the wrong input; a module does not expose its queue ARN;
+    logs are kept forever.'
+  background: Report jobs are redelivered while they still run. The deploy job needs the audit queue ARN, which
+    is locked inside a module. The API log group never expires and the bill grows.
   validation:
     type: custom_script
     script: check.sh

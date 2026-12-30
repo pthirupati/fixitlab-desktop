@@ -1,5 +1,5 @@
-title: A second machine claiming the gateway address, a client that does not trust a certificate and someone guessing
-  passwords against a web page
+title: A second DHCP server on the LAN, a second machine claiming the gateway address and a transfer that keeps
+  retransmitting
 slug: academy-wireshark-036-security-dhcp-4
 technology: wireshark
 category: Fix
@@ -11,23 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Traffic from the 10.0.15.0/24
-  segment is being intercepted. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) The
-  admin page on 10.0.10.10 logs many failed logins. Fix all of them without breaking or loosening anything that
-  works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get
+  addresses and gateways nobody planned. (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) Downloads
+  from backup-srv (10.0.1.10) stall for seconds. Fix all of them without breaking or loosening anything that works
+  today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Traffic from the 10.0.15.0/24 segment is being intercepted. A script calling the CRM on 10.0.14.10 aborts
-  during the handshake. The admin page on 10.0.10.10 logs many failed logins.
+  SYMPTOM: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Traffic from the 10.0.15.0/24 segment
+  is being intercepted. Downloads from backup-srv (10.0.1.10) stall for seconds.
 
 
-  OBJECTIVE: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the TLS
-  alert of that connection and record its alert number. Isolate the rejected requests and record the address that
-  is guessing.
+  OBJECTIVE: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting ARP
+  replies and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10 and
+  record how many there are.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,39 +41,40 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the offer of the unauthorised DHCP server and record its address.
 - Isolate the conflicting ARP replies and record the hardware address of the impostor.
-- Isolate the TLS alert of that connection and record its alert number.
-- Isolate the rejected requests and record the address that is guessing.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
 - Leave everything that already works exactly as it was.
-initial_state: Traffic from the 10.0.15.0/24 segment is being intercepted. A script calling the CRM on 10.0.14.10
-  aborts during the handshake. The admin page on 10.0.10.10 logs many failed logins.
+initial_state: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Traffic from the 10.0.15.0/24
+  segment is being intercepted. Downloads from backup-srv (10.0.1.10) stall for seconds.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark detects two MAC addresses claiming one
-    IP. (2) Look for the fatal alert right after the handshake starts. (3) Status 401 marks each rejected attempt.'
+  content: 'Several separate faults are present. Start here: (1) Two offers answer one discover. The documented
+    server is 10.0.16.1. (2) Wireshark detects two MAC addresses claiming one IP. (3) TCP analysis flags retransmissions.
+    Narrow the view to 10.0.1.10.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a second machine claiming the gateway address: `arp.duplicate-address-detected`.
-    (2) a client that does not trust a certificate: `tls.alert_message`. (3) someone guessing passwords against
-    a web page: `http.response.code == 401`.'
+  content: 'What shows each one: (1) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (2) a second machine
+    claiming the gateway address: `arp.duplicate-address-detected`. (3) a transfer that keeps retransmitting: `tcp.analysis.retransmission`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A host answers ARP for 10.0.15.1 with its own MAC. Still to find after that: a client
-    that does not trust a certificate, someone guessing passwords against a web page.'
+  content: 'Cause of fault 1: 10.0.16.200 offers leases and, answering first, wins. Still to find after that: a
+    second machine claiming the gateway address, a transfer that keeps retransmitting.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A host answers ARP for 10.0.15.1 with its own MAC. (2) The handshake ends with alert
-    48: the certificate chain leads to an unknown authority. (3) One client hammers the admin page with rejected
-    logins.'
+  content: 'All the causes: (1) 10.0.16.200 offers leases and, answering first, wins. (2) A host answers ARP for
+    10.0.15.1 with its own MAC. (3) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1`
-    and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (2) Apply the display filter `tls.alert_message
-    && ip.addr == 10.0.14.10` and record ''Alert description number'' = 48. (3) Apply the display filter `http.response.code
-    == 401 && ip.addr == 10.0.10.10` and record ''Address guessing passwords'' = 10.0.0.66.'
-summary: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the TLS alert
-  of that connection and record its alert number. Isolate the rejected requests and record the address that is guessing.
+  content: 'Full fix: (1) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address
+    of the rogue DHCP server'' = 10.0.16.200. (2) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (3) Apply the display filter `tcp.analysis.retransmission
+    && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.'
+summary: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10 and record
+  how many there are.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -81,17 +82,17 @@ prerequisites:
 tags:
 - capture
 - dhcp
-- filters
-- http
-- production
+- latency
+- retransmits
 - security
-- tls
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- Clients take the first offer, so a rogue server takes over the network settings.
 - ARP has no authentication, so the last reply wins and traffic is redirected.
-- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
-- A burst of 401 responses to one client is the signature of password guessing.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
 environment:
   nodes:
   - role: primary
@@ -103,36 +104,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
-    'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `tls.alert_message && ip.addr ==
-    10.0.14.10` and record 'Alert description number' = 48. Apply the display filter `http.response.code == 401
-    && ip.addr == 10.0.10.10` and record 'Address guessing passwords' = 10.0.0.66.
+  summary: Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address of the
+    rogue DHCP server' = 10.0.16.200. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `tcp.analysis.retransmission
+    && ip.addr == 10.0.1.10` and record 'Number of retransmitted segments from 10.0.1.10' = 3.
   files_changed: []
   commands_run:
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
   - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
   - record finding arp-spoof = 00:0c:29:de:ad:15
-  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
-  - record finding tls-trust = 48
-  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
-  - record finding http-brute = 10.0.0.66
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A second machine claiming the gateway address: ARP has no authentication, so the last
-  reply wins and traffic is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
-  == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
+solution_explanation: '1. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes
+  over the network settings. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record
+  ''Address of the rogue DHCP server'' = 10.0.16.200.
 
-  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
-  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
-  = 48.
+  2. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
 
-  3. Someone guessing passwords against a web page: A burst of 401 responses to one client is the signature of password
-  guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record ''Address guessing
-  passwords'' = 10.0.0.66.'
+  3. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps mean segments or their
+  ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission &&
+  ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 2
     task: arp-spoof
     command: '# task:arp-spoof'
     next_on: task_check
@@ -140,37 +149,29 @@ guided_mode:
     instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
-  - step: 2
-    task: tls-trust
-    command: '# task:tls-trust'
-    next_on: task_check
-    title: Isolate the TLS alert of that connection and record its alert number
-    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Isolate the TLS alert of that connection and record its alert number
   - step: 3
-    task: http-brute
-    command: '# task:http-brute'
+    task: tcp-rto
+    command: '# task:tcp-rto'
     next_on: task_check
-    title: Isolate the rejected requests and record the address that is guessing
-    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the rejected requests and record the address that is guessing
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
 tasks:
 - id: task_1
-  title: A second machine claiming the gateway address, a client that does not trust a certificate and someone guessing
-    passwords against a web page
-  description: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the
-    TLS alert of that connection and record its alert number. Isolate the rejected requests and record the address
-    that is guessing.
-  background: 3 problems have been reported. (1) Traffic from the 10.0.15.0/24 segment is being intercepted. (2)
-    A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) The admin page on 10.0.10.10 logs many
-    failed logins. Fix all of them without breaking or loosening anything that works today.
+  title: A second DHCP server on the LAN, a second machine claiming the gateway address and a transfer that keeps
+    retransmitting
+  description: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting
+    ARP replies and record the hardware address of the impostor. Isolate the retransmitted segments from 10.0.1.10
+    and record how many there are.
+  background: 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+    (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) Downloads from backup-srv (10.0.1.10) stall
+    for seconds. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a second machine claiming the gateway address; a client that does not trust a
-      certificate; someone guessing passwords against a web page.'
+    error_message: 'Not fixed yet: a second DHCP server on the LAN; a second machine claiming the gateway address;
+      a transfer that keeps retransmitting.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

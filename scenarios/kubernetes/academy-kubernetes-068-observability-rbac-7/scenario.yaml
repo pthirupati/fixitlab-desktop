@@ -1,5 +1,5 @@
-title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, exporter crash loops on a bad command
-  and the doorman rollout is paused'
+title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they never
+  use and the doorman rollout is paused'
 slug: academy-kubernetes-068-observability-rbac-7
 technology: kubernetes
 category: Optimize
@@ -23,14 +23,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
 
   3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
 
   OBJECTIVE: Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and
-  nothing more; Deployment exporter in namespace reports is running (2 ready replicas); doorman has rolled out release
-  1.1 on all replicas.
+  nothing more; display pods run without a mounted ServiceAccount token; doorman has rolled out release 1.1 on all
+  replicas.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,34 +42,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   a small contract per image and timings are instant.'
 objectives:
 - Grant least-privilege RBAC
-- Fix a container command
+- Remove unused API credentials from pods
 - Resume a paused rollout
 initial_state: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
   its own namespace.
 
-  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+  2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
 
   3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl auth can-i list pods
-    -n ops --as=system:serviceaccount:ops:watcher (2) kubectl describe pod -n reports (3) kubectl rollout status
-    deployment/doorman -n gate
+    -n ops --as=system:serviceaccount:ops:watcher (2) kubectl get deploy display -n kiosk -o yaml (3) kubectl rollout
+    status deployment/doorman -n gate
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) No Role or binding grants the ServiceAccount anything. (2) The command
-    override points at /app/serv, which is not in the image. (3) The Deployment rollout is paused.'
+  content: 'What is wrong underneath: (1) No Role or binding grants the ServiceAccount anything. (2) Token automounting
+    is left at its default. (3) The Deployment rollout is paused.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Create a Role on pods and a RoleBinding to ops:watcher. (2) The image
-    already has the right entrypoint: remove the command override from the Deployment. (3) kubectl rollout resume
-    deployment/doorman -n gate'
+  content: 'How to approach each repair: (1) Create a Role on pods and a RoleBinding to ops:watcher. (2) Set spec.template.spec.automountServiceAccountToken
+    to false. (3) kubectl rollout resume deployment/doorman -n gate'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) ServiceAccount ops/watcher can get, list and watch pods in
-    ops, and nothing more. (2) Deployment exporter in namespace reports is running (2 ready replicas). (3) doorman
-    has rolled out release 1.1 on all replicas.'
+    ops, and nothing more. (2) display pods run without a mounted ServiceAccount token. (3) doorman has rolled out
+    release 1.1 on all replicas.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -77,12 +78,12 @@ hints:
 
     kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
     kubectl rollout resume deployment/doorman -n gate'
 summary: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing
-  more; Deployment exporter in namespace reports is running (2 ready replicas); doorman has rolled out release 1.1
-  on all replicas.'
+  more; display pods run without a mounted ServiceAccount token; doorman has rolled out release 1.1 on all replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,7 +95,7 @@ tags:
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
 - Role and RoleBinding
-- command versus the image entrypoint
+- automountServiceAccountToken
 - rollout pause and resume
 environment:
   nodes:
@@ -117,14 +118,16 @@ solution:
 
     kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
     kubectl rollout resume deployment/doorman -n gate'
   files_changed: []
   commands_run:
   - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
   - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
   - kubectl rollout resume deployment/doorman -n gate
   reference_docs: kubernetes-platform-zero-hero
 solution_explanation: '1. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause:
@@ -135,10 +138,10 @@ solution_explanation: '1. ServiceAccount ops/watcher can get, list and watch pod
   kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
 
 
-  2. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
-  at /app/serv, which is not in the image.
+  2. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
 
-  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
 
   3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
@@ -147,15 +150,16 @@ solution_explanation: '1. ServiceAccount ops/watcher can get, list and watch pod
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, exporter crash loops on a bad command
-    and the doorman rollout is paused'
+  title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, display pods carry an API token they
+    never use and the doorman rollout is paused'
   description: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops,
-    and nothing more; Deployment exporter in namespace reports is running (2 ready replicas); doorman has rolled
-    out release 1.1 on all replicas.'
+    and nothing more; display pods run without a mounted ServiceAccount token; doorman has rolled out release 1.1
+    on all replicas.'
   background: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
     its own namespace.
 
-    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+    2. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+    mount a token.
 
     3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
   validation:

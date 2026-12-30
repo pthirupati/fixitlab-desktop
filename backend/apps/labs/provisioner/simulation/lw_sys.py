@@ -439,8 +439,9 @@ def cmd_systemctl(shell, args: list[str]):
                    "is-active", "is-enabled", "is-failed", "show", "cat", "mask", "unmask", "daemon-reload", "reset-failed",
                    "set-property", "kill", "list-units", "list-unit-files", "list-dependencies", "edit", "daemon-reexec"}
     if verb == "edit":
-        return fail(f"Failed to edit: systemctl edit needs an interactive editor, which this lab terminal does not provide; create "
-                    f"/etc/systemd/system/{unit or 'UNIT'}.service.d/override.conf with vi/tee and run systemctl daemon-reload", 1)
+        from .editor_mode import systemctl_edit
+        out = systemctl_edit(shell, ["systemctl", *args])
+        return CmdOut(out, state.last_exit_code)
     REAL_VERBS = known_verbs | {"list-sockets", "list-timers", "isolate", "show-environment", "is-system-running", "get-default", "set-default",
                                 "poweroff", "reboot", "halt", "suspend", "rescue", "emergency", "preset", "revert", "link", "cancel",
                                 "freeze", "thaw", "condrestart", "default", "get-default", "reload-or-try-restart", "try-reload-or-restart", "help", "status"}
@@ -599,8 +600,8 @@ def cmd_systemctl(shell, args: list[str]):
         s["fail"].pop(unit, None)
         return ok("")
     if verb == "is-active":
-        return CmdOut(svc.active if svc.active in ("active", "failed", "activating") else "inactive",
-                      0 if svc.active == "active" else 3)
+        state_word = svc.active if svc.active in ("active", "failed", "activating") else "inactive"
+        return CmdOut("" if {"--quiet", "-q"} & set(flags) else state_word, 0 if svc.active == "active" else 3)
     if verb == "is-failed":
         return CmdOut("failed" if svc.active == "failed" else svc.active if svc.active == "active" else "inactive",
                       0 if svc.active == "failed" else 1)
@@ -656,8 +657,9 @@ def cmd_systemctl(shell, args: list[str]):
     if verb == "status":
         return _status(state, unit, svc, flags)
     if verb == "edit":
-        return fail("Failed to edit: systemctl edit needs an interactive editor, which this lab terminal does not provide; "
-                    "create /etc/systemd/system/%s.service.d/override.conf with vi/tee and run systemctl daemon-reload" % unit, 1)
+        from .editor_mode import systemctl_edit
+        out = systemctl_edit(shell, ["systemctl", *args])
+        return CmdOut(out, state.last_exit_code)
     return None
 
 

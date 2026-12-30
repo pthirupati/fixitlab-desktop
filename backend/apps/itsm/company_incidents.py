@@ -14,7 +14,8 @@ from .models import ItsmTicket, ItsmWorkNote
 from .services import add_note, open_ticket, transition_ticket
 
 _TEAM_FOR_OWNER = {"Storage": C.TEAM_STORAGE, "Backup": C.TEAM_BACKUP, "Database": C.TEAM_DATABASE,
-                   "Application": C.TEAM_APP}
+                   "Application": C.TEAM_APP,
+                   "Network": C.TEAM_NETWORK, "Security": C.TEAM_SECURITY}
 
 
 def _item(user, ci_id: str) -> tuple[dict, list[dict]]:

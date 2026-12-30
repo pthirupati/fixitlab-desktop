@@ -1,4 +1,4 @@
-title: 'Nsg: an alert has no action group, the pipeline cannot read its secret and an application secret is missing'
+title: 'Nsg: SSH is open to the internet, the portal refuses HTTPS and an application secret is missing'
 slug: academy-azure-063-operate-nsg-7
 technology: azure
 category: Operations
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The queue worker alert fires silently: it is linked to no action group. The release pipeline fails with
-  Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  SYMPTOM: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on the
+  public portal. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Link the action group ag-worker to alert-worker-cpu. Allow sp-release-pipeline to get and list secrets
-  in kv-release, nothing more. Create the secret smtp-password in kv-mailer.
+  OBJECTIVE: Limit SSH on nsg-admin to the office range. Allow inbound TCP 443 from the internet on nsg-portal.
+  Create the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,63 +33,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Link the action group ag-worker to alert-worker-cpu.
-- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+- Limit SSH on nsg-admin to the office range.
+- Allow inbound TCP 443 from the internet on nsg-portal.
 - Create the secret smtp-password in kv-mailer.
-initial_state: 'The queue worker alert fires silently: it is linked to no action group. The release pipeline fails
-  with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.'
+initial_state: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on
+  the public portal. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Monitor > Alerts > Alert rules > alert-worker-cpu. (2) Key vaults > kv-release > Access
-    policies. (3) Key vaults > kv-mailer > Secrets.
+  content: Where to look. (1) Network security groups > nsg-admin, Inbound rules. (2) Network security groups >
+    nsg-portal, Inbound rules. (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) alert-worker-cpu has no action group. (2) kv-release uses vault access policies and
-    none exists for sp-release-pipeline. (3) kv-mailer has no secret smtp-password.
+  content: What is wrong. (1) The rule allow-ssh-any on nsg-admin allows 22 from any source. (2) nsg-portal has
+    no rule for 443, so DenyAllInBound drops it. (3) kv-mailer has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add the action group to the rule. (2) Set an access policy (az keyvault
-    set-policy). (3) Create the secret (az keyvault secret set).
+  content: Which control changes it. (1) Edit allow-ssh-any (az network nsg rule update). (2) Add an inbound rule
+    (az network nsg rule create). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) alert-worker-cpu uses ag-worker. (2) Secret permissions get and list only. (3) An enabled
-    secret named smtp-password.
+  content: Target state. (1) Source of allow-ssh-any is 198.51.100.0/24. (2) Allow TCP 443 from any source, priority
+    free below 4096; do not open other ports. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker.
+    1. SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is
+    198.51.100.0/24.
 
-    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
-    and list only.
+    2. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports.
 
     3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'An alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker. The
-    pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get and list
-    only. An application secret is missing: Create the secret (az keyvault secret set). An enabled secret named
-    smtp-password.'
+  summary: 'SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any
+    is 198.51.100.0/24. The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443
+    from any source, priority free below 4096; do not open other ports. An application secret is missing: Create
+    the secret (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - update_alert_rule(name='alert-worker-cpu', add_action_groups=['ag-worker'])
-  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - update_nsg_rule(nsg_name='nsg-admin', name='allow-ssh-any', source='198.51.100.0/24')
+  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
   - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. alert-worker-cpu has no action group. Add the action group to the rule. alert-worker-cpu
-  uses ag-worker.
+solution_explanation: '1. The rule allow-ssh-any on nsg-admin allows 22 from any source. Edit allow-ssh-any (az
+  network nsg rule update). Source of allow-ssh-any is 198.51.100.0/24.
 
-  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
-  set-policy). Secret permissions get and list only.
+  2. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network nsg rule create).
+  Allow TCP 443 from any source, priority free below 4096; do not open other ports.
 
   3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
   smtp-password.'
 what_you_will_learn:
-- alert-worker-cpu has no action group.
-- kv-release uses vault access policies and none exists for sp-release-pipeline.
+- The rule allow-ssh-any on nsg-admin allows 22 from any source.
+- nsg-portal has no rule for 443, so DenyAllInBound drops it.
 - kv-mailer has no secret smtp-password.
-summary: 'Fix 3 problems: an alert has no action group; the pipeline cannot read its secret; an application secret
-  is missing.'
+summary: 'Fix 3 problems: SSH is open to the internet; the portal refuses HTTPS; an application secret is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -97,21 +97,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: alert_action
-    command: '# task:alert_action'
+    task: nsg_ssh
+    command: '# task:nsg_ssh'
     next_on: task_check
-    title: Link the action group ag-worker to alert-worker-cpu.
-    instruction: Add the action group to the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Link the action group ag-worker to alert-worker-cpu.
-  - step: 2
-    task: kv_policy
-    command: '# task:kv_policy'
-    next_on: task_check
-    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+    title: Limit SSH on nsg-admin to the office range.
+    instruction: Edit allow-ssh-any (az network nsg rule update). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    expected_output: Limit SSH on nsg-admin to the office range.
+  - step: 2
+    task: nsg_https
+    command: '# task:nsg_https'
+    next_on: task_check
+    title: Allow inbound TCP 443 from the internet on nsg-portal.
+    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
   - step: 3
     task: kv_secret
     command: '# task:kv_secret'
@@ -122,11 +122,11 @@ guided_mode:
     expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Nsg: an alert has no action group, the pipeline cannot read its secret and an application secret is missing'
-  description: 'Fix 3 problems: an alert has no action group; the pipeline cannot read its secret; an application
-    secret is missing.'
-  background: 'The queue worker alert fires silently: it is linked to no action group. The release pipeline fails
-    with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.'
+  title: 'Nsg: SSH is open to the internet, the portal refuses HTTPS and an application secret is missing'
+  description: 'Fix 3 problems: SSH is open to the internet; the portal refuses HTTPS; an application secret is
+    missing.'
+  background: Defender reports SSH on the admin subnet reachable from anywhere. Users get connection timeouts on
+    the public portal. The mailer logs SecretNotFound for smtp-password in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

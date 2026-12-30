@@ -1,9 +1,9 @@
-title: 'Storage accounts: the storage service endpoint is missing, a web app serves plain HTTP and a CPU alert threshold
-  is impossible'
+title: 'Storage accounts: the backup account accepts any network, the analyst cannot read blobs and a web app serves
+  plain HTTP'
 slug: academy-azure-067-automation-storage-accounts-7
 technology: azure
 category: Automation
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The ETL subnet must reach storage over the Azure backbone before the firewall can be locked down. The
-  booking app accepts unencrypted requests. The API CPU alert has never fired: its threshold cannot be crossed.
+  SYMPTOM: The backup storage account is reachable from every network. The analyst gets 403 reading the reports
+  account although they can see it in the portal. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl. Turn on HTTPS only for app-booking.
-  Set the threshold of alert-api-cpu to 85.
+  OBJECTIVE: Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24. Grant the analyst
+  Storage Blob Data Reader on stfixitreports only. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,60 +34,64 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+- Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
+- Grant the analyst Storage Blob Data Reader on stfixitreports only.
 - Turn on HTTPS only for app-booking.
-- Set the threshold of alert-api-cpu to 85.
-initial_state: 'The ETL subnet must reach storage over the Azure backbone before the firewall can be locked down.
-  The booking app accepts unencrypted requests. The API CPU alert has never fired: its threshold cannot be crossed.'
+initial_state: The backup storage account is reachable from every network. The analyst gets 403 reading the reports
+  account although they can see it in the portal. The booking app accepts unencrypted requests.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-etl > Subnets. (2) App Services > app-booking > Configuration.
-    (3) Monitor > Alerts > Alert rules > alert-api-cpu.
+  content: Where to look. (1) Storage account stfixitbackup > Networking. (2) Storage account stfixitreports > Access
+    control (IAM). (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The subnet has no service endpoints. (2) HTTPS Only is off on app-booking. (3) The
-    threshold is 150 percent CPU.
+  content: What is wrong. (1) The default network action of stfixitbackup is Allow. (2) analyst@fixitlab.onmicrosoft.com
+    has Reader (management plane) but no data-plane role. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Update the subnet's service endpoints. (2) Update the web app (az webapp
-    update). (3) Edit the condition of the rule.
+  content: Which control changes it. (1) Change the firewall default action and add an IP rule. (2) Add a role assignment
+    scoped to the storage account. (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Service endpoints include Microsoft.Storage. (2) HTTPS only true; the app stays running.
-    (3) Threshold 85, rule enabled.
+  content: Target state. (1) Default action Deny with IP rule 198.51.100.0/24. (2) Role Storage Blob Data Reader,
+    scope the stfixitreports account (not the subscription). (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include
-    Microsoft.Storage.
+    1. the backup account accepts any network: Change the firewall default action and add an IP rule. Default action
+    Deny with IP rule 198.51.100.0/24.
 
-    2. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.
+    2. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
+    Reader, scope the stfixitreports account (not the subscription).
 
-    3. a CPU alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'The storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include
-    Microsoft.Storage. A web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the
-    app stays running. A CPU alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled.'
+  summary: 'The backup account accepts any network: Change the firewall default action and add an IP rule. Default
+    action Deny with IP rule 198.51.100.0/24. The analyst cannot read blobs: Add a role assignment scoped to the
+    storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription). A web
+    app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - update_subnet(vnet='vnet-etl', subnet='snet-main', service_endpoints=['Microsoft.Storage'])
+  - storage_network_rule(account='stfixitbackup', ip='198.51.100.0/24')
+  - update_storage(account='stfixitbackup', network_default_action='Deny')
+  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
   - update_web_app(name='app-booking', https_only=True)
-  - update_alert_rule(name='alert-api-cpu', threshold=85)
   reference_docs: azure-fundamentals
-solution_explanation: '1. The subnet has no service endpoints. Update the subnet''s service endpoints. Service endpoints
-  include Microsoft.Storage.
+solution_explanation: '1. The default network action of stfixitbackup is Allow. Change the firewall default action
+  and add an IP rule. Default action Deny with IP rule 198.51.100.0/24.
 
-  2. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.
+  2. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role. Add a role assignment
+  scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
 
-  3. The threshold is 150 percent CPU. Edit the condition of the rule. Threshold 85, rule enabled.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- The subnet has no service endpoints.
+- The default network action of stfixitbackup is Allow.
+- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
 - HTTPS Only is off on app-booking.
-- The threshold is 150 percent CPU.
-summary: 'Fix 3 problems: the storage service endpoint is missing; a web app serves plain HTTP; a CPU alert threshold
-  is impossible.'
+summary: 'Fix 3 problems: the backup account accepts any network; the analyst cannot read blobs; a web app serves
+  plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -95,14 +99,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: service_endpoint
-    command: '# task:service_endpoint'
+    task: sa_firewall
+    command: '# task:sa_firewall'
     next_on: task_check
-    title: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
-    instruction: Update the subnet's service endpoints. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+    title: Set stfixitbackup to deny by default and allow only the office range 198.51.100…
+    instruction: Change the firewall default action and add an IP rule. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
   - step: 2
+    task: role_blob
+    command: '# task:role_blob'
+    next_on: task_check
+    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+  - step: 3
     task: app_https
     command: '# task:app_https'
     next_on: task_check
@@ -110,22 +122,14 @@ guided_mode:
     instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
       the live state.
     expected_output: Turn on HTTPS only for app-booking.
-  - step: 3
-    task: alert_threshold
-    command: '# task:alert_threshold'
-    next_on: task_check
-    title: Set the threshold of alert-api-cpu to 85.
-    instruction: Edit the condition of the rule. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Set the threshold of alert-api-cpu to 85.
 tasks:
 - id: task_1
-  title: 'Storage accounts: the storage service endpoint is missing, a web app serves plain HTTP and a CPU alert
-    threshold is impossible'
-  description: 'Fix 3 problems: the storage service endpoint is missing; a web app serves plain HTTP; a CPU alert
-    threshold is impossible.'
-  background: 'The ETL subnet must reach storage over the Azure backbone before the firewall can be locked down.
-    The booking app accepts unencrypted requests. The API CPU alert has never fired: its threshold cannot be crossed.'
+  title: 'Storage accounts: the backup account accepts any network, the analyst cannot read blobs and a web app
+    serves plain HTTP'
+  description: 'Fix 3 problems: the backup account accepts any network; the analyst cannot read blobs; a web app
+    serves plain HTTP.'
+  background: The backup storage account is reachable from every network. The analyst gets 403 reading the reports
+    account although they can see it in the portal. The booking app accepts unencrypted requests.
   validation:
     type: custom_script
     script: check.sh

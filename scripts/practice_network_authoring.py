@@ -229,6 +229,13 @@ def run(tech: str) -> int:
     existing = dict(getattr(module, "MAP", {}))
     labs = [(slug, topics_of(tech, slug), cfg.get("faults") or (2 if d.get("difficulty") in ("easy", "beginner") else 3)) for slug, (_, d) in scen.items()]
     mapping = combo.assign(labs, module.POOL, existing)
+    kit = importlib.import_module("apps.vmware_sim.practice_kit")
+
+    def disjoint(keys):
+        res = [r for k in keys for r in module.POOL[k].res]
+        return len(res) == len(set(res))
+
+    mapping = dict(sorted(kit.retopic(mapping, module.POOL, getattr(module, "TOPICS", {}), fits=disjoint).items()))
     text = (f'"""Which faults make up each composed {tech} lab. Written by scripts/practice_network_authoring.py."""\n\n'
             f"MAP = {pprint.pformat(mapping, width=130)}\n")
     if not map_path.exists() or map_path.read_text(encoding="utf-8") != text:

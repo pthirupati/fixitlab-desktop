@@ -1,4 +1,5 @@
-title: Unlimited password guessing, a site open to script injection and a cloud policy that grants everything
+title: An unauthenticated data store on the network, database credentials readable by everyone and a cloud policy
+  that grants everything
 slug: academy-security-074-troubleshoot-secrets-8
 technology: security
 category: Fix
@@ -11,73 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Unlimited password guessing, a site open to script injection and a cloud policy that grants
-  everything.
+description: 'CONTEXT: An unauthenticated data store on the network, database credentials readable by everyone and
+  a cloud policy that grants everything.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
   audit. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout. (2)
-  Injected script ran on the site and /backup/ lists its files. (3) A leaked application key was used to create
-  new administrator users.
+  TICKET: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+  through Redis. (2) Any local user can read the production database password. (3) A leaked application key was
+  used to create new administrator users.
 
 
-  OBJECTIVE: Repair unlimited password guessing, a site open to script injection and a cloud policy that grants
-  everything in the project files.
+  OBJECTIVE: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+  a cloud policy that grants everything in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Accounts lock temporarily after a few failures and the events are audited
-- Responses carry a strict content policy and hide server details and listings
+- Redis is local only, password protected and its dangerous commands are disabled
+- The service reads its database password from a secret file and never logs it
 - The application role can only read and write objects in its own bucket
-initial_state: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
-  (2) Injected script ran on the site and /backup/ lists its files. (3) A leaked application key was used to create
-  new administrator users.
+initial_state: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the
+  host through Redis. (2) Any local user can read the production database password. (3) A leaked application key
+  was used to create new administrator users.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Online guessing runs
-    for hours with no lockout. Injected script ran on the site and /backup/ lists its files. A leaked application
-    key was used to create new administrator users.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Someone on the network
+    wrote an SSH key to the host through Redis. Any local user can read the production database password. A leaked
+    application key was used to create new administrator users.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/security/faillock.conf, check the lockout thresholds. In etc/nginx/conf.d/headers.conf,
-    check the security headers and listing options. In iam/app-policy.json, check actions and resources of the policy.
+  content: Where to look. In etc/redis/redis.conf, check network binding, authentication and command renaming. In
+    app/service.yml, check where the password is, the file mode and what gets logged. In iam/app-policy.json, check
+    actions and resources of the policy.
 - order: 3
   cost: 20
-  content: Background. A temporary lock slows guessing without permanent denial. A strict CSP stops injected script
-    from running. Least privilege limits what a stolen key can do.
+  content: Background. An open Redis gives remote file writes through CONFIG. Secrets belong in a secret store,
+    not in config or logs. Least privilege limits what a stolen key can do.
 - order: 4
   cost: 35
-  content: 'Start with etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-    Then etc/nginx/conf.d/headers.conf: set server_tokens off, autoindex off, a self-only CSP with object-src and
-    frame-ancestors ''none'', and nosniff. For iam/app-policy.json, apply the same thinking to actions and resources
-    of the policy.'
+  content: 'Start with etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL
+    and CONFIG to "". Then app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode
+    ''0600'' and log_env false. For iam/app-policy.json, apply the same thinking to actions and resources of the
+    policy.'
 - order: 5
   cost: 50
-  content: 'Full solution. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-    etc/nginx/conf.d/headers.conf: set server_tokens off, autoindex off, a self-only CSP with object-src and frame-ancestors
-    ''none'', and nosniff. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.
+  content: 'Full solution. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+    FLUSHALL and CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set
+    file_mode ''0600'' and log_env false. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.
     Run `audit` until all three pass, then press Check.'
-summary: Repair unlimited password guessing, a site open to script injection and a cloud policy that grants everything
-  in the project files.
+summary: Repair an unauthenticated data store on the network, database credentials readable by everyone and a cloud
+  policy that grants everything in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
 - security
-- faillock
-- csp
+- redis
+- envsecret
 - iam
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
-- A temporary lock slows guessing without permanent denial.
-- A strict CSP stops injected script from running.
+- An open Redis gives remote file writes through CONFIG.
+- Secrets belong in a secret store, not in config or logs.
 - Least privilege limits what a stolen key can do.
 environment:
   nodes:
@@ -89,28 +91,28 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. etc/nginx/conf.d/headers.conf:
-    set server_tokens off, autoindex off, a self-only CSP with object-src and frame-ancestors ''none'', and nosniff.
-    iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.'
+  summary: 'etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and
+    CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.'
   files_changed:
-  - etc/security/faillock.conf
-  - etc/nginx/conf.d/headers.conf
+  - etc/redis/redis.conf
+  - app/service.yml
   - iam/app-policy.json
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
-solution_explanation: '1. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
-  Why: A temporary lock slows guessing without permanent denial.
+solution_explanation: '1. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+  FLUSHALL and CONFIG to "". Why: An open Redis gives remote file writes through CONFIG.
 
-  2. etc/nginx/conf.d/headers.conf: set server_tokens off, autoindex off, a self-only CSP with object-src and frame-ancestors
-  ''none'', and nosniff. Why: A strict CSP stops injected script from running.
+  2. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.
 
   3. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*. Why: Least privilege
   limits what a stolen key can do.'
-consoles:
-- secops
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -119,17 +121,18 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Accounts lock temporarily after a few failures and the events are audited
-    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
-    expected_output: Accounts lock temporarily after a few failures and the events are audited
+    title: Redis is local only, password protected and its dangerous commands are disabled
+    instruction: 'Edit etc/redis/redis.conf: network binding, authentication and command renaming. Press Check this
+      task when you are done.'
+    expected_output: Redis is local only, password protected and its dangerous commands are disabled
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Responses carry a strict content policy and hide server details and listings
-    instruction: 'Edit etc/nginx/conf.d/headers.conf: the security headers and listing options. Press Check this
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
       task when you are done.'
-    expected_output: Responses carry a strict content policy and hide server details and listings
+    expected_output: The service reads its database password from a secret file and never logs it
   - step: 3
     task: t3
     command: '# task:t3'
@@ -140,12 +143,13 @@ guided_mode:
     expected_output: The application role can only read and write objects in its own bucket
 tasks:
 - id: task_1
-  title: Unlimited password guessing, a site open to script injection and a cloud policy that grants everything
-  description: Repair unlimited password guessing, a site open to script injection and a cloud policy that grants
-    everything in the project files.
-  background: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
-    (2) Injected script ran on the site and /backup/ lists its files. (3) A leaked application key was used to create
-    new administrator users.
+  title: An unauthenticated data store on the network, database credentials readable by everyone and a cloud policy
+    that grants everything
+  description: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+    a cloud policy that grants everything in the project files.
+  background: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+    through Redis. (2) Any local user can read the production database password. (3) A leaked application key was
+    used to create new administrator users.
   validation:
     type: custom_script
     script: check.sh

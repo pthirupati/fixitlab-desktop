@@ -1,8 +1,9 @@
-title: 'Modules: a bucket can be made public, a resource has a meaningless name and a queue moves to another team'
+title: 'Modules: a module is called with the wrong input, a module hard-codes its log retention and a bucket can
+  be made public'
 slug: academy-terraform-084-troubleshoot-modules-9
 technology: terraform
 category: Fix
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -18,13 +19,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Audit: the invoices bucket has no public access block. The code calls the orders queue aws_sqs_queue.q1.
-  The partner team now owns the queue partner-feed.
+  SYMPTOM: Report jobs are redelivered while they still run. Payment service logs vanish after a day. Audit: the
+  invoices bucket has no public access block.
 
 
-  OBJECTIVE: Block all public access on aws_s3_bucket.invoices and apply. Rename it to aws_sqs_queue.orders without
-  destroying the queue (use a moved block), and apply. Stop managing aws_sqs_queue.partner without deleting the
-  queue: remove it from state and from the configuration.
+  OBJECTIVE: Pass a visibility of 120 seconds to module reports and apply. Make retention an input of modules/service_logs,
+  pass 30 from module payments and apply. Block all public access on aws_s3_bucket.invoices and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +34,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Pass a visibility of 120 seconds to module reports and apply.
+- Make retention an input of modules/service_logs, pass 30 from module payments and apply.
 - Block all public access on aws_s3_bucket.invoices and apply.
-- Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
-- 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.'
-initial_state: 'Audit: the invoices bucket has no public access block. The code calls the orders queue aws_sqs_queue.q1.
-  The partner team now owns the queue partner-feed.'
+initial_state: 'Report jobs are redelivered while they still run. Payment service logs vanish after a day. Audit:
+  the invoices bucket has no public access block.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_public.tf. (2) sqs_rename.tf and terraform plan. (3) sqs_handover.tf and terraform
-    state list.
+  content: Where to look. (1) mod_input.tf and modules/report_queue/. (2) mod_variable.tf and modules/service_logs/.
+    (3) s3_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_public_access_block exists. (2) The resource label is q1. (3) This
-    workspace still manages the queue.
+  content: What is wrong. (1) module reports passes visibility = 30. (2) The module sets retention_in_days = 1 itself.
+    (3) No aws_s3_bucket_public_access_block exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add the public access block resource. (2) Rename the block and add moved
-    { from, to }. (3) terraform state rm, then delete the block.
+  content: Which control changes it. (1) Change the module argument, not the module, then apply. (2) Add a variable
+    to the module, use it, and pass it from the module block. (3) Add the public access block resource.
 - order: 4
   cost: 40
-  content: Target state. (1) All four block/ignore/restrict settings true. (2) State address aws_sqs_queue.orders,
-    same queue. (3) Not in state, not in code, queue still in the account.
+  content: Target state. (1) module.reports.aws_sqs_queue.this has a 120 second visibility timeout. (2) module.payments
+    keeps 30 days, through a module variable. (3) All four block/ignore/restrict settings true.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.
+    1. a module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout.
 
-    2. a resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-    same queue.
+    2. a module hard-codes its log retention: Add a variable to the module, use it, and pass it from the module
+    block. module.payments keeps 30 days, through a module variable.
 
-    3. a queue moves to another team: terraform state rm, then delete the block. Not in state, not in code, queue
-    still in the account.'
-summary: 'Fix 3 problems: a bucket can be made public; a resource has a meaningless name; a queue moves to another
-  team.'
+    3. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
+    true.'
+summary: 'Fix 3 problems: a module is called with the wrong input; a module hard-codes its log retention; a bucket
+  can be made public.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- module reports passes visibility = 30.
+- The module sets retention_in_days = 1 itself.
 - No aws_s3_bucket_public_access_block exists.
-- The resource label is q1.
-- This workspace still manages the queue.
 environment:
   nodes:
   - role: primary
@@ -98,37 +98,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true. A resource has a meaningless name: Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-    same queue. A queue moves to another team: terraform state rm, then delete the block. Not in state, not in code,
-    queue still in the account.'
+  summary: 'A module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout. A module hard-codes its log retention: Add a variable to the module, use
+    it, and pass it from the module block. module.payments keeps 30 days, through a module variable. A bucket can
+    be made public: Add the public access block resource. All four block/ignore/restrict settings true.'
   files_changed: []
   commands_run:
+  - In mod_input.tf, replace `visibility = 30` with `visibility = 120`
+  - terraform apply -auto-approve
+  - In modules/service_logs/main.tf, replace `retention_in_days = 1` with `retention_in_days = var.retention_days`
+  - "Add to modules/service_logs/variables.tf:\nvariable \"retention_days\" {\n  type = number\n}"
+  - "In mod_variable.tf, replace `name   = \"/prod/payments\"\n` with `name   = \"/prod/payments\"\n  retention_days\
+    \ = 30\n`"
+  - terraform apply -auto-approve
   - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
     \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
     \      = true\n  restrict_public_buckets = true\n}"
   - terraform apply -auto-approve
-  - In sqs_rename.tf, replace `"aws_sqs_queue" "q1"` with `"aws_sqs_queue" "orders"`
-  - "Add to sqs_rename.tf:\nmoved {\n  from = aws_sqs_queue.q1\n  to   = aws_sqs_queue.orders\n}"
-  - terraform apply -auto-approve
-  - terraform state rm aws_sqs_queue.partner
-  - "In sqs_handover.tf, replace `resource \"aws_sqs_queue\" \"partner\" {\n  name = \"partner-feed\"\n}\n` with\
-    \ `# partner-feed is now owned by the partner team.\n`"
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All
-  four block/ignore/restrict settings true.
+solution_explanation: '1. module reports passes visibility = 30. Change the module argument, not the module, then
+  apply. module.reports.aws_sqs_queue.this has a 120 second visibility timeout.
 
-  2. The resource label is q1. Rename the block and add moved { from, to }. State address aws_sqs_queue.orders,
-  same queue.
+  2. The module sets retention_in_days = 1 itself. Add a variable to the module, use it, and pass it from the module
+  block. module.payments keeps 30 days, through a module variable.
 
-  3. This workspace still manages the queue. terraform state rm, then delete the block. Not in state, not in code,
-  queue still in the account.'
+  3. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
+  settings true.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: mod_input
+    command: '# task:mod_input'
+    next_on: task_check
+    title: Pass a visibility of 120 seconds to module reports and apply.
+    instruction: Change the module argument, not the module, then apply. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pass a visibility of 120 seconds to module reports and apply.
+  - step: 2
+    task: mod_variable
+    command: '# task:mod_variable'
+    next_on: task_check
+    title: Make retention an input of modules/service_logs, pass 30 from module payments a…
+    instruction: Add a variable to the module, use it, and pass it from the module block. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Make retention an input of modules/service_logs, pass 30 from module payments and apply.
+  - step: 3
     task: s3_public
     command: '# task:s3_public'
     next_on: task_check
@@ -136,30 +153,14 @@ guided_mode:
     instruction: Add the public access block resource. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Block all public access on aws_s3_bucket.invoices and apply.
-  - step: 2
-    task: sqs_rename
-    command: '# task:sqs_rename'
-    next_on: task_check
-    title: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved blo…
-    instruction: Rename the block and add moved { from, to }. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Rename it to aws_sqs_queue.orders without destroying the queue (use a moved block), and apply.
-  - step: 3
-    task: sqs_handover
-    command: '# task:sqs_handover'
-    next_on: task_check
-    title: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from …'
-    instruction: terraform state rm, then delete the block. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from
-      the configuration.'
 tasks:
 - id: task_1
-  title: 'Modules: a bucket can be made public, a resource has a meaningless name and a queue moves to another team'
-  description: 'Fix 3 problems: a bucket can be made public; a resource has a meaningless name; a queue moves to
-    another team.'
-  background: 'Audit: the invoices bucket has no public access block. The code calls the orders queue aws_sqs_queue.q1.
-    The partner team now owns the queue partner-feed.'
+  title: 'Modules: a module is called with the wrong input, a module hard-codes its log retention and a bucket can
+    be made public'
+  description: 'Fix 3 problems: a module is called with the wrong input; a module hard-codes its log retention;
+    a bucket can be made public.'
+  background: 'Report jobs are redelivered while they still run. Payment service logs vanish after a day. Audit:
+    the invoices bucket has no public access block.'
   validation:
     type: custom_script
     script: check.sh

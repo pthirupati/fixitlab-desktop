@@ -1,8 +1,8 @@
-title: 'Import: a hand-made bucket is unmanaged, logs are kept forever and a server is undersized'
+title: 'Import: a hand-made bucket is unmanaged, a hand-made log group is unmanaged and logs are kept forever'
 slug: academy-terraform-078-observability-import-8
 technology: terraform
 category: Optimize
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,13 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill grows.
-  The batch server runs out of memory on a t3.micro.
+  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The log group /legacy/app was created by hand.
+  The API log group never expires and the bill grows.
 
 
   OBJECTIVE: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating
-  it. Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Change aws_instance.batch to t3.large in
-  place and apply.
+  it. Adopt /legacy/app as aws_cloudwatch_log_group.legacy with an import block, without recreating it. Set a 90
+  day retention on aws_cloudwatch_log_group.api and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,26 +35,26 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
 - Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating it.
+- Adopt /legacy/app as aws_cloudwatch_log_group.legacy with an import block, without recreating it.
 - Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-- Change aws_instance.batch to t3.large in place and apply.
-initial_state: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
-  grows. The batch server runs out of memory on a t3.micro.
+initial_state: The bucket fixitlab-legacy-media was created by hand. The log group /legacy/app was created by hand.
+  The API log group never expires and the bill grows.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) log_retention.tf. (3) vm_size.tf.
+  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) log_import.tf. (3) log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) retention_in_days
-    is 0 (never expire). (3) instance_type is "t3.micro".
+  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) The group
+    exists in the account only. (3) retention_in_days is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Change retention_in_days
-    and apply. (3) Change instance_type, read the plan, apply.
+  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Write the resource
+    and an import { to, id } block, then apply. (3) Change retention_in_days and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) retention_in_days
-    90. (3) t3.large on the same instance.
+  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) aws_cloudwatch_log_group.legacy
+    manages /legacy/app. (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -62,10 +62,11 @@ hints:
     1. a hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media in
     state for that bucket and no planned change.
 
-    2. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
+    2. a hand-made log group is unmanaged: Write the resource and an import { to, id } block, then apply. aws_cloudwatch_log_group.legacy
+    manages /legacy/app.
 
-    3. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
-summary: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; a server is undersized.'
+    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
+summary: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made log group is unmanaged; logs are kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,8 +78,8 @@ tags:
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
 - The bucket exists in the account but not in state or configuration.
+- The group exists in the account only.
 - retention_in_days is 0 (never expire).
-- instance_type is "t3.micro".
 environment:
   nodes:
   - role: primary
@@ -95,23 +96,26 @@ environment:
     password: lab123
 solution:
   summary: 'A hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media
-    in state for that bucket and no planned change. Logs are kept forever: Change retention_in_days and apply. retention_in_days
-    90. A server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
+    in state for that bucket and no planned change. A hand-made log group is unmanaged: Write the resource and an
+    import { to, id } block, then apply. aws_cloudwatch_log_group.legacy manages /legacy/app. Logs are kept forever:
+    Change retention_in_days and apply. retention_in_days 90.'
   files_changed: []
   commands_run:
   - "Add to s3_import.tf:\nresource \"aws_s3_bucket\" \"media\" {\n  bucket = \"fixitlab-legacy-media\"\n}"
   - terraform import aws_s3_bucket.media fixitlab-legacy-media
-  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
+  - "Add to log_import.tf:\nimport {\n  to = aws_cloudwatch_log_group.legacy\n  id = \"/legacy/app\"\n}\n\nresource\
+    \ \"aws_cloudwatch_log_group\" \"legacy\" {\n  name = \"/legacy/app\"\n}"
   - terraform apply -auto-approve
-  - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
+  - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
 solution_explanation: '1. The bucket exists in the account but not in state or configuration. Write the resource
   block, then terraform import. aws_s3_bucket.media in state for that bucket and no planned change.
 
-  2. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.
+  2. The group exists in the account only. Write the resource and an import { to, id } block, then apply. aws_cloudwatch_log_group.legacy
+  manages /legacy/app.
 
-  3. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.'
+  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
@@ -127,6 +131,15 @@ guided_mode:
     expected_output: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without
       recreating it.
   - step: 2
+    task: log_import
+    command: '# task:log_import'
+    next_on: task_check
+    title: Adopt /legacy/app as aws_cloudwatch_log_group.legacy with an import block, with…
+    instruction: Write the resource and an import { to, id } block, then apply. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Adopt /legacy/app as aws_cloudwatch_log_group.legacy with an import block, without recreating
+      it.
+  - step: 3
     task: log_retention
     command: '# task:log_retention'
     next_on: task_check
@@ -134,20 +147,13 @@ guided_mode:
     instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-  - step: 3
-    task: vm_size
-    command: '# task:vm_size'
-    next_on: task_check
-    title: Change aws_instance.batch to t3.large in place and apply.
-    instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Change aws_instance.batch to t3.large in place and apply.
 tasks:
 - id: task_1
-  title: 'Import: a hand-made bucket is unmanaged, logs are kept forever and a server is undersized'
-  description: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; a server is undersized.'
-  background: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
-    grows. The batch server runs out of memory on a t3.micro.
+  title: 'Import: a hand-made bucket is unmanaged, a hand-made log group is unmanaged and logs are kept forever'
+  description: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made log group is unmanaged; logs are kept
+    forever.'
+  background: The bucket fixitlab-legacy-media was created by hand. The log group /legacy/app was created by hand.
+    The API log group never expires and the bill grows.
   validation:
     type: custom_script
     script: check.sh

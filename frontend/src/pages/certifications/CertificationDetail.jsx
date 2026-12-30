@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
+import LoadFailed from '../../components/LoadFailed'
 import { Link, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
@@ -10,10 +11,11 @@ import { usePageTitle } from '../../hooks/usePageTitle'
 import { certApi } from '../../api/certifications'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
 
-function ProgressBar({ percent }) {
+function ProgressBar({ percent, label }) {
   const p = Math.min(100, Math.max(0, Number(percent) || 0))
   return (
-    <div className="h-2 rounded-full bg-surface-800 overflow-hidden w-full">
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}
+      className="h-2 rounded-full bg-surface-800 overflow-hidden w-full">
       <div className="h-full bg-accent-cyan rounded-full transition-all" style={{ width: `${p}%` }} />
     </div>
   )
@@ -36,16 +38,25 @@ export default function CertificationDetail() {
   const [result, setResult] = useState(null)
   const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const autoSubmitted = useRef(false)
 
   usePageTitle(detail ? `${detail.code} Certification Prep` : 'Certification Prep')
 
   const load = useCallback(() => {
     setLoading(true)
+    setFailed(false)
     certApi
       .detail(slug)
-      .then((data) => setDetail(data))
-      .catch(() => setDetail(null))
+      .then((data) => {
+        setDetail(data)
+        // The clock ran out while this page was closed; show what it was graded as.
+        if (data?.last_result) setResult((current) => current || data.last_result)
+      })
+      .catch((e) => {
+        setDetail(null)
+        setFailed(e?.response?.status !== 404)
+      })
       .finally(() => setLoading(false))
   }, [slug])
 
@@ -176,6 +187,14 @@ export default function CertificationDetail() {
     )
   }
 
+  if (!detail && failed) {
+    return (
+      <MarketingPageShell title="Certification">
+        <LoadFailed what="This certification track" onRetry={load} />
+      </MarketingPageShell>
+    )
+  }
+
   if (!detail) {
     return (
       <>
@@ -192,7 +211,16 @@ export default function CertificationDetail() {
 
   return (
     <>
-      <MarketingPageShell eyebrow={detail.vendor || 'Certification'} title={detail.name} subtitle={detail.description}>
+      <MarketingPageShell eyebrow={detail.vendor || 'Certification'} title={detail.name} subtitle={detail.description} breadcrumbs={(
+          <PageBreadcrumbs
+            className="mb-6"
+            items={[
+              { label: 'Home', to: '/' },
+              { label: 'Certifications', to: '/certifications' },
+              { label: detail.name },
+            ]}
+          />
+      )}>
         {/* Unmistakable exam-in-progress banner so the learner always knows the
             timed exam is running and how much time is left. */}
         {exam && !earned && (
@@ -218,15 +246,6 @@ export default function CertificationDetail() {
           </div>
         )}
 
-        <PageBreadcrumbs
-          className="mb-6"
-          items={[
-            { label: 'Home', to: '/' },
-            { label: 'Certifications', to: '/certifications' },
-            { label: detail.name },
-          ]}
-        />
-
         {/* Overall + exam control */}
         <FixitPanel className="mb-8" padding="p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
@@ -242,7 +261,8 @@ export default function CertificationDetail() {
             <div className="shrink-0">
               {earned ? (
                 <span className="inline-flex items-center gap-2 text-sm text-accent-green">
-                  <ShieldCheck size={16} /> Practice track completed · {earned.certificate_id}
+                  <ShieldCheck size={16} /> Practice track completed
+                  <Link to={`/certificate/track/${earned.certificate_id}`} className="underline">View certificate</Link>
                 </span>
               ) : exam ? (
                 <span className="inline-flex items-center gap-2 text-sm text-accent-amber font-medium">
@@ -255,7 +275,7 @@ export default function CertificationDetail() {
               )}
             </div>
           </div>
-          <ProgressBar percent={detail.overall_percent} />
+          <ProgressBar percent={detail.overall_percent} label={`${detail.code} readiness`} />
         </FixitPanel>
 
         {/* Active exam panel */}
@@ -268,8 +288,8 @@ export default function CertificationDetail() {
               </button>
             </div>
             <p className="text-sm text-surface-400 mb-4">
-              Open each lab below, complete it, then come back to this page: the exam timer keeps running and is resumed here. When you finish (or time runs out) the exam is
-              graded on the labs you completed during this window. Tab switches and paste events are noted on
+              Open each lab below and complete it; the clock stays on screen inside the lab. When you finish (or time runs out) the exam is
+              graded on the labs you completed during this window. Hints and solutions are off for these labs until then. Tab switches and paste events are noted on
               your result (report-only — they do not block submission).
             </p>
             <ul className="space-y-2">
@@ -328,7 +348,7 @@ export default function CertificationDetail() {
                   {o.completed_scenarios}/{o.total_scenarios} · {o.percent}%
                 </span>
               </div>
-              <ProgressBar percent={o.percent} />
+              <ProgressBar percent={o.percent} label={o.title} />
               <ul className="mt-3 grid sm:grid-cols-2 gap-x-6 gap-y-1.5">
                 {o.scenarios.map((s) => (
                   <li key={s.slug}>

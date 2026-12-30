@@ -1,9 +1,9 @@
-title: 'Remote backend: a private subnet hands out public IPs, a public route table has no default route and a consumer
-  needs an output'
+title: 'Remote backend: the state history bucket is not versioned, a state bucket can be made public and a private
+  subnet hands out public IPs'
 slug: academy-terraform-056-security-remote-backend-6
 technology: terraform
 category: Harden
-difficulty: medium
+difficulty: easy
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -19,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Instances in the app subnet received public addresses. The web VPC has a gateway but nothing is routed
-  to it. The deploy job reads the output uploads_arn, which does not exist.
+  SYMPTOM: A broken state file could not be rolled back. Audit: the bucket holding shared state has no public access
+  block. Instances in the app subnet received public addresses.
 
 
-  OBJECTIVE: Stop aws_subnet.app from mapping public IPs on launch and apply. Add a 0.0.0.0/0 route via aws_internet_gateway.web
-  to aws_route_table.public and apply. Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+  OBJECTIVE: Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and apply.
+  Block all public access on aws_s3_bucket.shared_state and apply. Stop aws_subnet.app from mapping public IPs on
+  launch and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,37 +35,39 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and apply.
+- Block all public access on aws_s3_bucket.shared_state and apply.
 - Stop aws_subnet.app from mapping public IPs on launch and apply.
-- Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
-- Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-initial_state: Instances in the app subnet received public addresses. The web VPC has a gateway but nothing is routed
-  to it. The deploy job reads the output uploads_arn, which does not exist.
+initial_state: 'A broken state file could not be rolled back. Audit: the bucket holding shared state has no public
+  access block. Instances in the app subnet received public addresses.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) subnet_public.tf. (2) route_default.tf. (3) output_add.tf.
+  content: Where to look. (1) be_versioning.tf. (2) be_public.tf. (3) subnet_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) map_public_ip_on_launch is true. (2) No aws_route exists. (3) No output is declared.
+  content: What is wrong. (1) The bucket has no aws_s3_bucket_versioning resource. (2) State holds secrets and nothing
+    stops a public ACL or policy. (3) map_public_ip_on_launch is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Set it to false. (2) Add aws_route. (3) Add an output block, apply.
+  content: Which control changes it. (1) Add the versioning resource with status Enabled. (2) Add aws_s3_bucket_public_access_block.
+    (3) Set it to false.
 - order: 4
   cost: 40
-  content: Target state. (1) map_public_ip_on_launch false on the same subnet. (2) Default route in the public route
-    table through the internet gateway. (3) Output uploads_arn equals the queue ARN.
+  content: Target state. (1) Versioning is Enabled on fixitlab-tfstate-history. (2) All four settings true for fixitlab-tfstate-shared.
+    (3) map_public_ip_on_launch false on the same subnet.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.
+    1. the state history bucket is not versioned: Add the versioning resource with status Enabled. Versioning is
+    Enabled on fixitlab-tfstate-history.
 
-    2. a public route table has no default route: Add aws_route. Default route in the public route table through
-    the internet gateway.
+    2. a state bucket can be made public: Add aws_s3_bucket_public_access_block. All four settings true for fixitlab-tfstate-shared.
 
-    3. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
-summary: 'Fix 3 problems: a private subnet hands out public IPs; a public route table has no default route; a consumer
-  needs an output.'
+    3. a private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.'
+summary: 'Fix 3 problems: the state history bucket is not versioned; a state bucket can be made public; a private
+  subnet hands out public IPs.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The bucket has no aws_s3_bucket_versioning resource.
+- State holds secrets and nothing stops a public ACL or policy.
 - map_public_ip_on_launch is true.
-- No aws_route exists.
-- No output is declared.
 environment:
   nodes:
   - role: primary
@@ -93,60 +96,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.
-    A public route table has no default route: Add aws_route. Default route in the public route table through the
-    internet gateway. A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue
-    ARN.'
+  summary: 'The state history bucket is not versioned: Add the versioning resource with status Enabled. Versioning
+    is Enabled on fixitlab-tfstate-history. A state bucket can be made public: Add aws_s3_bucket_public_access_block.
+    All four settings true for fixitlab-tfstate-shared. A private subnet hands out public IPs: Set it to false.
+    map_public_ip_on_launch false on the same subnet.'
   files_changed: []
   commands_run:
+  - "Add to be_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"state_history\" {\n  bucket = aws_s3_bucket.state_history.id\n\
+    \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
+  - terraform apply -auto-approve
+  - "Add to be_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"shared_state\" {\n  bucket         \
+    \         = aws_s3_bucket.shared_state.id\n  block_public_acls       = true\n  block_public_policy     = true\n\
+    \  ignore_public_acls      = true\n  restrict_public_buckets = true\n}"
+  - terraform apply -auto-approve
   - In subnet_public.tf, replace `= true` with `= false`
   - terraform apply -auto-approve
-  - "Add to route_default.tf:\nresource \"aws_route\" \"default\" {\n  route_table_id         = aws_route_table.public.id\n\
-    \  destination_cidr_block = \"0.0.0.0/0\"\n  gateway_id             = aws_internet_gateway.web.id\n}"
-  - terraform apply -auto-approve
-  - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. map_public_ip_on_launch is true. Set it to false. map_public_ip_on_launch false on the
-  same subnet.
+solution_explanation: '1. The bucket has no aws_s3_bucket_versioning resource. Add the versioning resource with
+  status Enabled. Versioning is Enabled on fixitlab-tfstate-history.
 
-  2. No aws_route exists. Add aws_route. Default route in the public route table through the internet gateway.
+  2. State holds secrets and nothing stops a public ACL or policy. Add aws_s3_bucket_public_access_block. All four
+  settings true for fixitlab-tfstate-shared.
 
-  3. No output is declared. Add an output block, apply. Output uploads_arn equals the queue ARN.'
+  3. map_public_ip_on_launch is true. Set it to false. map_public_ip_on_launch false on the same subnet.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: be_versioning
+    command: '# task:be_versioning'
+    next_on: task_check
+    title: Enable versioning on aws_s3_bucket.state_history (the bucket that stores state …
+    instruction: Add the versioning resource with status Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and
+      apply.
+  - step: 2
+    task: be_public
+    command: '# task:be_public'
+    next_on: task_check
+    title: Block all public access on aws_s3_bucket.shared_state and apply.
+    instruction: Add aws_s3_bucket_public_access_block. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Block all public access on aws_s3_bucket.shared_state and apply.
+  - step: 3
     task: subnet_public
     command: '# task:subnet_public'
     next_on: task_check
     title: Stop aws_subnet.app from mapping public IPs on launch and apply.
     instruction: Set it to false. Press Check this task when you are done; the check reads the live state.
     expected_output: Stop aws_subnet.app from mapping public IPs on launch and apply.
-  - step: 2
-    task: route_default
-    command: '# task:route_default'
-    next_on: task_check
-    title: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public an…
-    instruction: Add aws_route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
-  - step: 3
-    task: output_add
-    command: '# task:output_add'
-    next_on: task_check
-    title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-    instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
 tasks:
 - id: task_1
-  title: 'Remote backend: a private subnet hands out public IPs, a public route table has no default route and a
-    consumer needs an output'
-  description: 'Fix 3 problems: a private subnet hands out public IPs; a public route table has no default route;
-    a consumer needs an output.'
-  background: Instances in the app subnet received public addresses. The web VPC has a gateway but nothing is routed
-    to it. The deploy job reads the output uploads_arn, which does not exist.
+  title: 'Remote backend: the state history bucket is not versioned, a state bucket can be made public and a private
+    subnet hands out public IPs'
+  description: 'Fix 3 problems: the state history bucket is not versioned; a state bucket can be made public; a
+    private subnet hands out public IPs.'
+  background: 'A broken state file could not be rolled back. Audit: the bucket holding shared state has no public
+    access block. Instances in the app subnet received public addresses.'
   validation:
     type: custom_script
     script: check.sh

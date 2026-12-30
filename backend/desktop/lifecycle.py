@@ -98,19 +98,31 @@ def _docker_client():
 
 
 def stop_lab_containers() -> int:
-    """Stop the lab containers this installation started. Containers of any other FixItLab
-    on the same Docker (their session is not in this database) are left alone."""
+    """Put away this installation's labs as the app quits. Untimed practice labs are
+    paused, so they are there next time; timed ones have their containers removed.
+    Containers of any other FixItLab on the same Docker are left alone."""
+    from apps.labs import pause
     from apps.labs.models import LabSession
 
     # Go by how each lab was started, not by today's runtime setting: the learner may have
     # switched to simulation while a container lab was still running.
-    live = {str(s.id): s for s in LabSession.objects.filter(status__in=LIVE).exclude(provider="simulation")}
-    if not live:
+    live = {str(s.id): s for s in LabSession.objects.filter(status__in=LIVE)}
+    kept = set()
+    for sid, session in live.items():
+        if session.status == "RUNNING" and session.is_untimed:
+            try:
+                if not session.is_paused:
+                    pause.pause(session, by="quit")
+                kept.add(sid)
+            except pause.PauseError:
+                logger.warning("Could not pause lab %s", sid, exc_info=True)
+    doomed = {sid: s for sid, s in live.items() if sid not in kept and s.provider != "simulation"}
+    if not doomed:
         return 0
     try:
         client = _docker_client()
         mine = [c for c in client.containers.list(all=True, filters={"label": "fixitlab.session_id"})
-                if c.labels.get("fixitlab.session_id") in live]
+                if c.labels.get("fixitlab.session_id") in doomed]
     except Exception:  # Docker stopped or unreachable: nothing we can do, and quitting must not hang
         logger.warning("Could not reach Docker to stop lab containers", exc_info=True)
         return 0
@@ -131,7 +143,7 @@ def stop_lab_containers() -> int:
             client.networks.get(f"fxl-net-{sid[:12]}").remove()
         except Exception:
             pass  # no per-session network for this lab
-        live[sid].mark_terminated()
+        doomed[sid].mark_terminated()
     return len(removed)
 
 

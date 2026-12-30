@@ -1,5 +1,5 @@
-title: A password printed in the job log, an edit that appends a duplicate every run and a template that fails on
-  a missing value
+title: A password printed in the job log, vaulted files the run cannot decrypt and a cleanup job that runs every
+  minute
 slug: academy-ansible-046-security-vault-5
 technology: ansible
 category: Harden
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A password printed in the job log, an edit that appends a duplicate every run and a template
-  that fails on a missing value.
+description: 'CONTEXT: A password printed in the job log, vaulted files the run cannot decrypt and a cleanup job
+  that runs every minute.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -21,52 +21,52 @@ description: 'CONTEXT: A password printed in the job log, an edit that appends a
 
 
   TICKET: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax
-  error and then ''http_port is undefined''.
+  text. (2) Production runs stop with ''no vault secrets were found that could decrypt''. (3) crontab has hundreds
+  of copies of a job that runs every minute of the 3am hour.
 
 
-  OBJECTIVE: Repair a password printed in the job log, an edit that appends a duplicate every run and a template
-  that fails on a missing value in the project files.
+  OBJECTIVE: Repair a password printed in the job log, vaulted files the run cannot decrypt and a cleanup job that
+  runs every minute in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The database password comes from the vault and never appears in logs or the process list
-- PermitRootLogin is replaced in place, validated and activated
-- The virtual host template renders, with port 80 as the default
+- Files of both vault ids decrypt from password files, with no password in the repository
+- One named cron entry runs the cleanup once a night
 initial_state: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax
-  error and then 'http_port is undefined'.
+  text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) crontab has hundreds
+  of copies of a job that runs every minute of the 3am hour.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The job output
-    shows the database password in clear text. sshd_config has two PermitRootLogin lines and root can still log
-    in. Templating fails with a syntax error and then ''http_port is undefined''.'
+    shows the database password in clear text. Production runs stop with ''no vault secrets were found that could
+    decrypt''. crontab has hundreds of copies of a job that runs every minute of the 3am hour.'
 - order: 2
   cost: 10
   content: Where to look. In playbooks/dbuser.yml, check where the password is defined and how it reaches the command.
-    In playbooks/sshd.yml, check regexp, validation and the reload. In templates/vhost.conf.j2, check the delimiters
-    and the optional variable.
+    In config/vault.cfg, check the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+    In playbooks/cron.yml, check which module manages the entry and its time fields.
 - order: 3
   cost: 20
-  content: Background. no_log hides module arguments; Vault encrypts them at rest. sshd honours the first occurrence
-    of a setting. Every {% for %} needs {% endfor %}.
+  content: Background. no_log hides module arguments; Vault encrypts them at rest. A vault id label selects which
+    password decrypts a file. The cron module finds its entry again by name.
 - order: 4
   cost: 35
   content: 'Start with playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
-    no_log: true. Then playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify
-    a reload sshd handler. For templates/vhost.conf.j2, apply the same thinking to the delimiters and the optional
-    variable.'
+    no_log: true. Then config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. For playbooks/cron.yml, apply the same thinking to which module manages the entry
+    and its time fields.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and
-    set no_log: true. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify
-    a reload sshd handler. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80)
-    }}. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a password printed in the job log, an edit that appends a duplicate every run and a template that
-  fails on a missing value in the project files.
+    set no_log: true. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. playbooks/cron.yml: use the cron module with name, minute ''0'', hour ''3'' and
+    job /opt/clean.sh. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a password printed in the job log, vaulted files the run cannot decrypt and a cleanup job that runs
+  every minute in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -74,13 +74,13 @@ prerequisites:
 tags:
 - ansible
 - secretlog
-- lineinfile
-- jinja
+- vaultid
+- cron
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - no_log hides module arguments; Vault encrypts them at rest.
-- sshd honours the first occurrence of a setting.
-- Every {% for %} needs {% endfor %}.
+- A vault id label selects which password decrypts a file.
+- The cron module finds its entry again by name.
 environment:
   nodes:
   - role: primary
@@ -92,23 +92,23 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set no_log: true.
-    playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
-    templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}.'
+    config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+    = True. playbooks/cron.yml: use the cron module with name, minute ''0'', hour ''3'' and job /opt/clean.sh.'
   files_changed:
   - playbooks/dbuser.yml
-  - playbooks/sshd.yml
-  - templates/vhost.conf.j2
+  - config/vault.cfg
+  - playbooks/cron.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
   no_log: true. Why: no_log hides module arguments; Vault encrypts them at rest.
 
-  2. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
-  Why: sshd honours the first occurrence of a setting.
+  2. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.
 
-  3. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. Why: Every
-  {% for %} needs {% endfor %}.'
+  3. playbooks/cron.yml: use the cron module with name, minute ''0'', hour ''3'' and job /opt/clean.sh. Why: The
+  cron module finds its entry again by name.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -129,27 +129,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: PermitRootLogin is replaced in place, validated and activated
-    instruction: 'Edit playbooks/sshd.yml: regexp, validation and the reload. Press Check this task when you are
-      done.'
-    expected_output: PermitRootLogin is replaced in place, validated and activated
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The virtual host template renders, with port 80 as the default
-    instruction: 'Edit templates/vhost.conf.j2: the delimiters and the optional variable. Press Check this task
-      when you are done.'
-    expected_output: The virtual host template renders, with port 80 as the default
+    title: One named cron entry runs the cleanup once a night
+    instruction: 'Edit playbooks/cron.yml: which module manages the entry and its time fields. Press Check this
+      task when you are done.'
+    expected_output: One named cron entry runs the cleanup once a night
 tasks:
 - id: task_1
-  title: A password printed in the job log, an edit that appends a duplicate every run and a template that fails
-    on a missing value
-  description: Repair a password printed in the job log, an edit that appends a duplicate every run and a template
-    that fails on a missing value in the project files.
+  title: A password printed in the job log, vaulted files the run cannot decrypt and a cleanup job that runs every
+    minute
+  description: Repair a password printed in the job log, vaulted files the run cannot decrypt and a cleanup job
+    that runs every minute in the project files.
   background: Three problems were reported on this project. (1) The job output shows the database password in clear
-    text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax
-    error and then 'http_port is undefined'.
+    text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) crontab has hundreds
+    of copies of a job that runs every minute of the 3am hour.
   validation:
     type: custom_script
     script: check.sh

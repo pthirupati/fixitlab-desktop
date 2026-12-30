@@ -1,8 +1,8 @@
-title: 'Managed disks: the ledger data disk is full, an auditor holds Owner and the pipeline cannot read its secret'
+title: 'Managed disks: the archive disk is not mounted, a leftover disk is billed and the status page is stopped'
 slug: academy-azure-042-build-managed-disks-5
 technology: azure
 category: Build Lab
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. Access review: the external auditor has
-  Owner on the production resource group. The release pipeline fails with Forbidden when it reads from kv-release.
+  SYMPTOM: vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished migration
+  is still billed every month. status.fixitlab returns 403: the web app is stopped.
 
 
-  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Leave the auditor with Reader only on rg-fixitlab-prod.
-  Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+  OBJECTIVE: Attach disk-archive to vm-archive. Delete disk-migration-temp and keep disk-legal-hold. Get app-status
+  running again.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,65 +33,62 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Grow disk-ledger-data to at least 256 GiB.
-- Leave the auditor with Reader only on rg-fixitlab-prod.
-- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-initial_state: 'Writes to vm-ledger fail because its data disk is out of space. Access review: the external auditor
-  has Owner on the production resource group. The release pipeline fails with Forbidden when it reads from kv-release.'
+- Attach disk-archive to vm-archive.
+- Delete disk-migration-temp and keep disk-legal-hold.
+- Get app-status running again.
+initial_state: 'vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished
+  migration is still billed every month. status.fixitlab returns 403: the web app is stopped.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Resource group > Access control
-    (IAM). (3) Key vaults > kv-release > Access policies.
+  content: Where to look. (1) Disks > disk-archive, Managed by. (2) Disks, filter Unattached; compare the tags.
+    (3) App Services > app-status, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) auditor@fixitlab.onmicrosoft.com has the Owner
-    role. (3) kv-release uses vault access policies and none exists for sp-release-pipeline.
+  content: What is wrong. (1) disk-archive is Unattached. (2) disk-migration-temp (tag purpose=migration) is unattached;
+    disk-legal-hold is unattached but must be retained. (3) app-status is in the Stopped state.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Remove the Owner assignment
-    and add Reader. (3) Set an access policy (az keyvault set-policy).
+  content: Which control changes it. (1) Attach the existing disk to the VM. (2) Delete only the migration disk
+    (az disk delete). (3) Start or restart the app (az webapp restart).
 - order: 4
   cost: 40
-  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) auditor@fixitlab.onmicrosoft.com
-    has Reader on the resource group and no Owner or Contributor. (3) Secret permissions get and list only.
+  content: Target state. (1) disk-archive is attached to vm-archive; do not create a new disk. (2) disk-migration-temp
+    gone, disk-legal-hold present. (3) State Running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger.
+    1. the archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk.
 
-    2. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
-    Reader on the resource group and no Owner or Contributor.
+    2. a leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
+    present.
 
-    3. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
-    and list only.'
+    3. the status page is stopped: Start or restart the app (az webapp restart). State Running.'
 solution:
-  summary: 'The ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger. An auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
-    has Reader on the resource group and no Owner or Contributor. The pipeline cannot read its secret: Set an access
-    policy (az keyvault set-policy). Secret permissions get and list only.'
+  summary: 'The archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk. A leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp
+    gone, disk-legal-hold present. The status page is stopped: Start or restart the app (az webapp restart). State
+    Running.'
   files_changed: []
   commands_run:
-  - resize_disk(disk_name='disk-ledger-data', size_gb=256)
-  - remove_role_assignment(id='ra-auditor')
-  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
-  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - attach_disk(vm_name='vm-archive', disk_name='disk-archive')
+  - delete_disk(disk_name='disk-migration-temp')
+  - restart_app(name='app-status')
   reference_docs: azure-fundamentals
-solution_explanation: '1. disk-ledger-data is only 64 GiB. Resize the disk (az disk update --size-gb). 256 GiB or
-  more, still attached to vm-ledger.
+solution_explanation: '1. disk-archive is Unattached. Attach the existing disk to the VM. disk-archive is attached
+  to vm-archive; do not create a new disk.
 
-  2. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
-  has Reader on the resource group and no Owner or Contributor.
+  2. disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
+  Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold present.
 
-  3. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
-  set-policy). Secret permissions get and list only.'
+  3. app-status is in the Stopped state. Start or restart the app (az webapp restart). State Running.'
 what_you_will_learn:
-- disk-ledger-data is only 64 GiB.
-- auditor@fixitlab.onmicrosoft.com has the Owner role.
-- kv-release uses vault access policies and none exists for sp-release-pipeline.
-summary: 'Fix 3 problems: the ledger data disk is full; an auditor holds Owner; the pipeline cannot read its secret.'
+- disk-archive is Unattached.
+- disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
+- app-status is in the Stopped state.
+summary: 'Fix 3 problems: the archive disk is not mounted; a leftover disk is billed; the status page is stopped.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,36 +96,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_grow
-    command: '# task:disk_grow'
+    task: disk_attach
+    command: '# task:disk_attach'
     next_on: task_check
-    title: Grow disk-ledger-data to at least 256 GiB.
-    instruction: Resize the disk (az disk update --size-gb). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grow disk-ledger-data to at least 256 GiB.
+    title: Attach disk-archive to vm-archive.
+    instruction: Attach the existing disk to the VM. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Attach disk-archive to vm-archive.
   - step: 2
-    task: role_excess
-    command: '# task:role_excess'
+    task: disk_orphan
+    command: '# task:disk_orphan'
     next_on: task_check
-    title: Leave the auditor with Reader only on rg-fixitlab-prod.
-    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
+    title: Delete disk-migration-temp and keep disk-legal-hold.
+    instruction: Delete only the migration disk (az disk delete). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
+    expected_output: Delete disk-migration-temp and keep disk-legal-hold.
   - step: 3
-    task: kv_policy
-    command: '# task:kv_policy'
+    task: app_stopped
+    command: '# task:app_stopped'
     next_on: task_check
-    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+    title: Get app-status running again.
+    instruction: Start or restart the app (az webapp restart). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    expected_output: Get app-status running again.
 tasks:
 - id: task_1
-  title: 'Managed disks: the ledger data disk is full, an auditor holds Owner and the pipeline cannot read its secret'
-  description: 'Fix 3 problems: the ledger data disk is full; an auditor holds Owner; the pipeline cannot read its
-    secret.'
-  background: 'Writes to vm-ledger fail because its data disk is out of space. Access review: the external auditor
-    has Owner on the production resource group. The release pipeline fails with Forbidden when it reads from kv-release.'
+  title: 'Managed disks: the archive disk is not mounted, a leftover disk is billed and the status page is stopped'
+  description: 'Fix 3 problems: the archive disk is not mounted; a leftover disk is billed; the status page is stopped.'
+  background: 'vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished
+    migration is still billed every month. status.fixitlab returns 403: the web app is stopped.'
   validation:
     type: custom_script
     script: check.sh

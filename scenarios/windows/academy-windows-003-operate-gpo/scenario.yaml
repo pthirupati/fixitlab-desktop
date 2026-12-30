@@ -1,5 +1,5 @@
-title: A domain password policy that allows short passwords, a disabled inbound firewall rule and a DHCP scope handing
-  out the wrong gateway
+title: A domain password policy that allows short passwords, account lockout switched off and a disabled inbound
+  firewall rule
 slug: academy-windows-003-operate-gpo
 technology: windows
 category: Fix
@@ -12,9 +12,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
-  14 characters; the domain allows 7. (2) Monitoring can no longer reach the agent on tcp/9182. (3) PCs on 10.0.8.0
-  get an address but cannot leave their subnet; the router is 10.0.8.1. Fix all of them without breaking or loosening
-  anything that works today.
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Monitoring can no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -22,12 +22,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Monitoring can no longer reach the
-  agent on tcp/9182. PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Monitoring can no longer reach the agent on tcp/9182.
 
 
-  OBJECTIVE: The default domain password policy requires at least 14 characters. The inbound allow rule for the
-  monitoring agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. The inbound allow rule for the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,78 +39,78 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - The default domain password policy requires at least 14 characters.
+- Accounts lock after 3 to 10 bad attempts.
 - The inbound allow rule for the monitoring agent is enabled.
-- Scope 10.0.8.0 offers 10.0.8.1 as the router.
 - Leave everything that already works exactly as it was.
-initial_state: The security baseline requires 14 characters; the domain allows 7. Monitoring can no longer reach
-  the agent on tcp/9182. PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1.
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Monitoring can no longer reach the agent on tcp/9182.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Find
-    the rule for the agent and check Enabled. (3) Read the option values of the scope.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
+    LockoutThreshold in the domain password policy. (3) Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
-    (2) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`. (3)
-    a DHCP scope handing out the wrong gateway: `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`.'
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) a disabled inbound firewall rule:
+    `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: a disabled inbound firewall rule,
-    a DHCP scope handing out the wrong gateway.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, a
+    disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) MinPasswordLength is 7. (2) ''Monitoring Agent (TCP-In)'' is disabled. (3) Option
-    3 (router) is set to 10.0.8.254.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) ''Monitoring
+    Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent
-    (TCP-In)''` (3) In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
-summary: The default domain password policy requires at least 14 characters. The inbound allow rule for the monitoring
-  agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent
+    (TCP-In)''`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  The inbound allow rule for the monitoring agent is enabled.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- dhcp
-- dns
 - gpo
 - harden
 - integration
 - observability
 - security
 - services
-- troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - Length is the cheapest strength a password policy can buy.
+- A threshold stops online password guessing without locking people out for one typo.
 - Inbound traffic with no matching allow rule is dropped.
-- Clients trust the gateway the scope gives them.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
   summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-    14` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
-    on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
   - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
-  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
   reference_docs: windows-fundamentals
 solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
   a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
   -MinPasswordLength 14`
 
-  2. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
-  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
-  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+  3. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -125,6 +125,14 @@ guided_mode:
       the live state.
     expected_output: The default domain password policy requires at least 14 characters
   - step: 2
+    task: pw-lockout
+    command: '# task:pw-lockout'
+    next_on: task_check
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Accounts lock after 3 to 10 bad attempts
+  - step: 3
     task: fw-allow
     command: '# task:fw-allow'
     next_on: task_check
@@ -132,28 +140,20 @@ guided_mode:
     instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
       reads the live state.
     expected_output: The inbound allow rule for the monitoring agent is enabled
-  - step: 3
-    task: dhcp-router
-    command: '# task:dhcp-router'
-    next_on: task_check
-    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
-    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
 tasks:
 - id: task_1
-  title: A domain password policy that allows short passwords, a disabled inbound firewall rule and a DHCP scope
-    handing out the wrong gateway
-  description: The default domain password policy requires at least 14 characters. The inbound allow rule for the
-    monitoring agent is enabled. Scope 10.0.8.0 offers 10.0.8.1 as the router.
-  background: 3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
-    7. (2) Monitoring can no longer reach the agent on tcp/9182. (3) PCs on 10.0.8.0 get an address but cannot leave
-    their subnet; the router is 10.0.8.1. Fix all of them without breaking or loosening anything that works today.
+  title: A domain password policy that allows short passwords, account lockout switched off and a disabled inbound
+    firewall rule
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. The inbound allow rule for the monitoring agent is enabled.
+  background: '3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Monitoring can no longer reach
+    the agent on tcp/9182. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a domain password policy that allows short passwords; a disabled inbound firewall
-      rule; a DHCP scope handing out the wrong gateway.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; a disabled inbound firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

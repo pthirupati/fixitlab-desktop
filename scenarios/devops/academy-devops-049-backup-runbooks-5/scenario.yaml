@@ -1,4 +1,4 @@
-title: A build agent killed for memory, shared Terraform state without locking and a backup job that is never verified
+title: A backup job that is never verified, a runbook nobody can follow at night and a build agent killed for memory
 slug: academy-devops-049-backup-runbooks-5
 technology: devops
 category: Fix
@@ -11,69 +11,71 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A build agent killed for memory, shared Terraform state without locking and a backup job
-  that is never verified.
+description: 'CONTEXT: A backup job that is never verified, a runbook nobody can follow at night and a build agent
+  killed for memory.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Two applies ran
-  together and corrupted the state file. (3) The only dump was a week old and unreadable.
+  TICKET: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2) Following
+  the runbook at 3am would delete the database. (3) The Maven job dies with OOMKilled.
 
 
-  OBJECTIVE: Repair a build agent killed for memory, shared Terraform state without locking and a backup job that
-  is never verified in the project files.
+  OBJECTIVE: Repair a backup job that is never verified, a runbook nobody can follow at night and a build agent
+  killed for memory in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The build pod has memory requested and limited above the Java heap
-- Terraform state is locked and encrypted without moving it
 - The database is dumped daily to the backup volume and the dump is checked
-initial_state: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Two applies
-  ran together and corrupted the state file. (3) The only dump was a week old and unreadable.
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+- The build pod has memory requested and limited above the Java heap
+initial_state: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2)
+  Following the runbook at 3am would delete the database. (3) The Maven job dies with OOMKilled.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The Maven job dies
-    with OOMKilled. Two applies ran together and corrupted the state file. The only dump was a week old and unreadable.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The only dump was
+    a week old and unreadable. Following the runbook at 3am would delete the database. The Maven job dies with OOMKilled.'
 - order: 2
   cost: 10
-  content: Where to look. In ci/agent-pod.yml, check heap size versus container memory. In infra/backend.json, check
-    the backend settings. In ops/backup.cron, check the schedule, destination and follow-up command.
+  content: Where to look. In ops/backup.cron, check the schedule, destination and follow-up command. In runbooks/disk-full.yml,
+    check owner, the order of the steps and escalation. In ci/agent-pod.yml, check heap size versus container memory.
 - order: 3
   cost: 20
-  content: Background. The JVM heap is only part of the process memory. A backend lock makes concurrent applies
-    wait. An untested backup is a hope, not a backup.
+  content: Background. An untested backup is a hope, not a backup. A runbook diagnoses before it changes and proves
+    the result. The JVM heap is only part of the process memory.
 - order: 4
   cost: 35
-  content: 'Start with ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Then infra/backend.json:
-    keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. For ops/backup.cron, apply the same
-    thinking to the schedule, destination and follow-up command.'
+  content: 'Start with ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list.
+    Then runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+    then verify with df; escalate after 15 minutes. For ci/agent-pod.yml, apply the same thinking to heap size versus
+    container memory.'
 - order: 5
   cost: 50
-  content: 'Full solution. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. infra/backend.json:
-    keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. ops/backup.cron: run daily, dump with
-    -Fc to /backup/shop.dump and chain && pg_restore --list. Run `pipeline` until all three pass, then press Check.'
-summary: Repair a build agent killed for memory, shared Terraform state without locking and a backup job that is
-  never verified in the project files.
+  content: 'Full solution. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore
+    --list. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl
+    --vacuum-size=500M, then verify with df; escalate after 15 minutes. ci/agent-pod.yml: request and limit 4Gi
+    of memory and lower MAVEN_OPTS to -Xmx3g. Run `pipeline` until all three pass, then press Check.'
+summary: Repair a backup job that is never verified, a runbook nobody can follow at night and a build agent killed
+  for memory in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- oom
-- tfstate
 - backup
+- runbook
+- oom
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- The JVM heap is only part of the process memory.
-- A backend lock makes concurrent applies wait.
 - An untested backup is a hope, not a backup.
+- A runbook diagnoses before it changes and proves the result.
+- The JVM heap is only part of the process memory.
 environment:
   nodes:
   - role: primary
@@ -84,28 +86,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. infra/backend.json:
-    keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. ops/backup.cron: run daily, dump with
-    -Fc to /backup/shop.dump and chain && pg_restore --list.'
+  summary: 'ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. runbooks/disk-full.yml:
+    set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify
+    with df; escalate after 15 minutes. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to
+    -Xmx3g.'
   files_changed:
-  - ci/agent-pod.yml
-  - infra/backend.json
   - ops/backup.cron
+  - runbooks/disk-full.yml
+  - ci/agent-pod.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why:
-  The JVM heap is only part of the process memory.
+solution_explanation: '1. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore
+  --list. Why: An untested backup is a hope, not a backup.
 
-  2. infra/backend.json: keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. Why: A backend
-  lock makes concurrent applies wait.
+  2. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.
 
-  3. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. Why: An untested
-  backup is a hope, not a backup.'
-consoles:
-- secops
+  3. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why: The JVM heap is only
+  part of the process memory.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -114,32 +117,33 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The build pod has memory requested and limited above the Java heap
-    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
-    expected_output: The build pod has memory requested and limited above the Java heap
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Terraform state is locked and encrypted without moving it
-    instruction: 'Edit infra/backend.json: the backend settings. Press Check this task when you are done.'
-    expected_output: Terraform state is locked and encrypted without moving it
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
     title: The database is dumped daily to the backup volume and the dump is checked
     instruction: 'Edit ops/backup.cron: the schedule, destination and follow-up command. Press Check this task when
       you are done.'
     expected_output: The database is dumped daily to the backup volume and the dump is checked
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
+      when you are done.'
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The build pod has memory requested and limited above the Java heap
+    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
+    expected_output: The build pod has memory requested and limited above the Java heap
 tasks:
 - id: task_1
-  title: A build agent killed for memory, shared Terraform state without locking and a backup job that is never
-    verified
-  description: Repair a build agent killed for memory, shared Terraform state without locking and a backup job that
-    is never verified in the project files.
-  background: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Two applies
-    ran together and corrupted the state file. (3) The only dump was a week old and unreadable.
+  title: A backup job that is never verified, a runbook nobody can follow at night and a build agent killed for
+    memory
+  description: Repair a backup job that is never verified, a runbook nobody can follow at night and a build agent
+    killed for memory in the project files.
+  background: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2)
+    Following the runbook at 3am would delete the database. (3) The Maven job dies with OOMKilled.
   validation:
     type: custom_script
     script: check.sh

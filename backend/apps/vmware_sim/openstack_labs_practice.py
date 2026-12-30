@@ -34,6 +34,9 @@ def settle(sid: str) -> None:
 def run_step(sid: str, slug: str, step) -> dict:
     from . import openstack_engine
     action, payload = step[0], dict(step[1])
+    if action == "__new_fip__":   # associate the address the previous step allocated
+        payload["address"] = openstack_engine._load(sid)["state"]["floating_ips"][-1]["address"]
+        action = "associate_floating_ip"
     if action == "delete_security_group_rule" and "sg" in payload:
         state = openstack_engine._load(sid)["state"]
         name, port = payload.pop("sg"), payload.pop("port")

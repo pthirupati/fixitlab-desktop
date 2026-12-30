@@ -1,4 +1,4 @@
-title: 'Prometheus: critical route shadowed, load balancer metrics path and vault scraped in plain HTTP'
+title: 'Prometheus: request metrics thrown away, per-user series flooding storage and vault scraped in plain HTTP'
 slug: academy-prometheus-008-observability-tsdb
 technology: prometheus
 category: Optimize
@@ -20,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Critical platform alerts only reach chat.
+  1. nginx is up but it has no request metrics at all.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. Series count jumped: the search service exports one series per user id.
 
   3. The vault target returns HTTP 400 on every scrape.
 
 
-  OBJECTIVE: Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in
-  team-slack; lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS.
+  OBJECTIVE: Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+  The per-user series of search are dropped at scrape time, the other metrics stay; vault-1 is scraped over verified
+  HTTPS.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,42 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Order a routing tree
-- Fix a metrics_path
+- Drop only the unwanted series
+- Control label cardinality
 - Scrape a TLS-only exporter
-initial_state: '1. Critical platform alerts only reach chat.
+initial_state: '1. nginx is up but it has no request metrics at all.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. Series count jumped: the search service exports one series per user id.
 
   3. The vault target returns HTTP 400 on every scrape.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the order of the platform routes
-    (2) the scrape URL of job haproxy (3) the scheme of job vault
+  content: Treat the 3 reports separately and inspect before changing anything. (1) metric_relabel_configs of job
+    nginx (2) count by (__name__) ({job="search"}) (3) the scheme of job vault
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) a broad route stands before the specific one. (2) metrics_path is misspelled.
-    (3) vault only serves TLS, and the job speaks plain HTTP.'
+  content: 'What is wrong underneath: (1) the drop regex also matches http_requests_total. (2) http_requests_by_user_total
+    has a user_id label. (3) vault only serves TLS, and the job speaks plain HTTP.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The first matching route wins: put the more specific one first. (2)
-    The load balancer serves the default /metrics path. (3) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem.'
+  content: 'How to approach each repair: (1) Only the go_ runtime metrics were meant to be dropped. (2) Drop http_requests_by_user_total
+    with metric_relabel_configs. (3) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Critical platform alerts page platform-pager while warnings
-    stay in team-slack. (2) lb-1 is scraped successfully. (3) vault-1 is scraped over verified HTTPS.'
+  content: 'What has to be true when you finish: (1) nginx request counters are stored while its go_ series stay
+    dropped. (2) The per-user series of search are dropped at scrape time, the other metrics stay. (3) vault-1 is
+    scraped over verified HTTPS.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
     Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
-summary: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in team-slack;
-  lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS.'
+summary: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped; The
+  per-user series of search are dropped at scrape time, the other metrics stay; vault-1 is scraped over verified
+  HTTPS.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,8 +87,8 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- first match wins
-- metrics_path
+- metric_relabel_configs
+- dropping series at ingestion
 - scheme and tls_config
 environment:
   nodes:
@@ -104,27 +107,27 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload
-    Alertmanager.
+  summary: 'Make the drop regex of job nginx `go_.*`, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
     Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   files_changed: []
   commands_run:
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
   - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause:
-  a broad route stands before the specific one.
+solution_explanation: '1. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex
+  also matches http_requests_total.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  Make the drop regex of job nginx `go_.*`, then reload.
 
 
-  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+  2. The per-user series of search are dropped at scrape time, the other metrics stay. Cause: http_requests_by_user_total
+  has a user_id label.
 
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
   3. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
@@ -133,12 +136,13 @@ solution_explanation: '1. Critical platform alerts page platform-pager while war
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: critical route shadowed, load balancer metrics path and vault scraped in plain HTTP'
-  description: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay
-    in team-slack; lb-1 is scraped successfully; vault-1 is scraped over verified HTTPS.'
-  background: '1. Critical platform alerts only reach chat.
+  title: 'Prometheus: request metrics thrown away, per-user series flooding storage and vault scraped in plain HTTP'
+  description: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+    The per-user series of search are dropped at scrape time, the other metrics stay; vault-1 is scraped over verified
+    HTTPS.'
+  background: '1. nginx is up but it has no request metrics at all.
 
-    2. The haproxy target answers 404 to every scrape.
+    2. Series count jumped: the search service exports one series per user id.
 
     3. The vault target returns HTTP 400 on every scrape.'
   validation:

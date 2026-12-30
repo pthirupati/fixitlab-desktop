@@ -1,4 +1,5 @@
-title: 'Monitoring: an alert has nobody to notify, the database accepts any address and the render VM is undersized'
+title: 'Monitoring: an alert policy is disabled, audit logs are not exported and the on-call engineer cannot manage
+  VMs'
 slug: academy-gcp-109-backup-monitoring-11
 technology: gcp
 category: Backup & Recovery
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The latency alert fired but no one was told: it has no notification channel. Audit: Cloud SQL sql-prod
-  has 0.0.0.0/0 as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.
+  SYMPTOM: vm CPU saturation went unnoticed: the policy is switched off. Auditors need error logs archived in Cloud
+  Storage, and no sink exists. oncall@fixitlab.io gets 403 when restarting an instance.
 
 
-  OBJECTIVE: Create the email channel sre@fixitlab.io and attach it to latency-high. Authorize only the office range
-  on sql-prod. Change vm-render to e2-standard-4 and leave it running.
+  OBJECTIVE: Enable the alert policy cpu-saturation. Create the log sink errors-archive to the bucket fixitlab-logs-archive
+  for severity>=ERROR. Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,66 +34,59 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Create the email channel sre@fixitlab.io and attach it to latency-high.
-- Authorize only the office range on sql-prod.
-- Change vm-render to e2-standard-4 and leave it running.
-initial_state: 'The latency alert fired but no one was told: it has no notification channel. Audit: Cloud SQL sql-prod
-  has 0.0.0.0/0 as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.'
+- Enable the alert policy cpu-saturation.
+- Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
+- Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+initial_state: 'vm CPU saturation went unnoticed: the policy is switched off. Auditors need error logs archived
+  in Cloud Storage, and no sink exists. oncall@fixitlab.io gets 403 when restarting an instance.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Monitoring > Alerting > latency-high. (2) SQL > sql-prod > Connections > Networking.
-    (3) VM instances > vm-render, Machine type.
+  content: Where to look. (1) Monitoring > Alerting > Policies. (2) Logging > Log router. (3) IAM & Admin > IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) latency-high has no notification channel. (2) 0.0.0.0/0 is authorized. (3) vm-render
-    is an e2-micro.
+  content: What is wrong. (1) cpu-saturation is disabled. (2) No sink exports errors. (3) oncall@fixitlab.io has
+    no Compute role.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a notification channel, then edit the policy. (2) Edit authorized
-    networks. (3) Stop the instance, edit the machine type, start it again.
+  content: Which control changes it. (1) Enable the policy. (2) Create sink. (3) Grant access.
 - order: 4
   cost: 40
-  content: Target state. (1) Channel named sre-mail for sre@fixitlab.io, listed on latency-high. (2) Only 198.51.100.0/24
-    is authorized. (3) Machine type e2-standard-4 and status RUNNING.
+  content: Target state. (1) Enabled. (2) Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
+    filter severity>=ERROR. (3) roles/compute.instanceAdmin.v1 only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an alert has nobody to notify: Create a notification channel, then edit the policy. Channel named sre-mail
-    for sre@fixitlab.io, listed on latency-high.
+    1. an alert policy is disabled: Enable the policy. Enabled.
 
-    2. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.
+    2. audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
+    filter severity>=ERROR.
 
-    3. the render VM is undersized: Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
-    and status RUNNING.'
+    3. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
 solution:
-  summary: 'An alert has nobody to notify: Create a notification channel, then edit the policy. Channel named sre-mail
-    for sre@fixitlab.io, listed on latency-high. The database accepts any address: Edit authorized networks. Only
-    198.51.100.0/24 is authorized. The render VM is undersized: Stop the instance, edit the machine type, start
-    it again. Machine type e2-standard-4 and status RUNNING.'
+  summary: 'An alert policy is disabled: Enable the policy. Enabled. Audit logs are not exported: Create sink. Name
+    errors-archive, destination storage.googleapis.com/fixitlab-logs-archive, filter severity>=ERROR. The on-call
+    engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
   files_changed: []
   commands_run:
-  - create_notification_channel(name='sre-mail', email='sre@fixitlab.io')
-  - update_alert_policy(name='latency-high', channels=['sre-mail'])
-  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
-  - instance_action(instance_name='vm-render', op='stop')
-  - Wait until the instance has stopped
-  - set_machine_type(instance_name='vm-render', machine_type='e2-standard-4')
-  - instance_action(instance_name='vm-render', op='start')
+  - update_alert_policy(name='cpu-saturation', enabled=True)
+  - log_sink_update(create=True, name='errors-archive', destination='storage.googleapis.com/fixitlab-logs-archive',
+    filter='severity>=ERROR')
+  - add_iam_binding(member='user:oncall@fixitlab.io', role='roles/compute.instanceAdmin.v1')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. latency-high has no notification channel. Create a notification channel, then edit the
-  policy. Channel named sre-mail for sre@fixitlab.io, listed on latency-high.
+solution_explanation: '1. cpu-saturation is disabled. Enable the policy. Enabled.
 
-  2. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.
+  2. No sink exports errors. Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
+  filter severity>=ERROR.
 
-  3. vm-render is an e2-micro. Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
-  and status RUNNING.'
+  3. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.'
 what_you_will_learn:
-- latency-high has no notification channel.
-- 0.0.0.0/0 is authorized.
-- vm-render is an e2-micro.
-summary: 'Fix 3 problems: an alert has nobody to notify; the database accepts any address; the render VM is undersized.'
+- cpu-saturation is disabled.
+- No sink exports errors.
+- oncall@fixitlab.io has no Compute role.
+summary: 'Fix 3 problems: an alert policy is disabled; audit logs are not exported; the on-call engineer cannot
+  manage VMs.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -100,35 +94,34 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: alert_channel
-    command: '# task:alert_channel'
+    task: alert_off
+    command: '# task:alert_off'
     next_on: task_check
-    title: Create the email channel sre@fixitlab.io and attach it to latency-high.
-    instruction: Create a notification channel, then edit the policy. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Create the email channel sre@fixitlab.io and attach it to latency-high.
+    title: Enable the alert policy cpu-saturation.
+    instruction: Enable the policy. Press Check this task when you are done; the check reads the live state.
+    expected_output: Enable the alert policy cpu-saturation.
   - step: 2
-    task: sql_networks
-    command: '# task:sql_networks'
+    task: log_sink
+    command: '# task:log_sink'
     next_on: task_check
-    title: Authorize only the office range on sql-prod.
-    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
-    expected_output: Authorize only the office range on sql-prod.
+    title: Create the log sink errors-archive to the bucket fixitlab-logs-archive for seve…
+    instruction: Create sink. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
   - step: 3
-    task: vm_size
-    command: '# task:vm_size'
+    task: iam_grant
+    command: '# task:iam_grant'
     next_on: task_check
-    title: Change vm-render to e2-standard-4 and leave it running.
-    instruction: Stop the instance, edit the machine type, start it again. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Change vm-render to e2-standard-4 and leave it running.
+    title: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+    instruction: Grant access. Press Check this task when you are done; the check reads the live state.
+    expected_output: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 tasks:
 - id: task_1
-  title: 'Monitoring: an alert has nobody to notify, the database accepts any address and the render VM is undersized'
-  description: 'Fix 3 problems: an alert has nobody to notify; the database accepts any address; the render VM is
-    undersized.'
-  background: 'The latency alert fired but no one was told: it has no notification channel. Audit: Cloud SQL sql-prod
-    has 0.0.0.0/0 as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.'
+  title: 'Monitoring: an alert policy is disabled, audit logs are not exported and the on-call engineer cannot manage
+    VMs'
+  description: 'Fix 3 problems: an alert policy is disabled; audit logs are not exported; the on-call engineer cannot
+    manage VMs.'
+  background: 'vm CPU saturation went unnoticed: the policy is switched off. Auditors need error logs archived in
+    Cloud Storage, and no sink exists. oncall@fixitlab.io gets 403 when restarting an instance.'
   validation:
     type: custom_script
     script: check.sh

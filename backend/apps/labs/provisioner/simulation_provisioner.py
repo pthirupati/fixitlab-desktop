@@ -5,6 +5,9 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from types import SimpleNamespace
+
+from apps.labs.editor_core import EditorSession
 
 from .simulation.rhel_os import SimUser
 from .simulation.rhel_shell import RHELShell
@@ -740,8 +743,17 @@ def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
 
     hostname = gpu_engine.get_state(session_id, slug)["node"]["hostname"] or "gpu-node"
 
+    opened = SimpleNamespace(editor=None)
+
     def handler(line: str) -> str:
         res = gpu_engine.apply_action(session_id, "cli", {"line": line})
+        if res.get("editor"):
+            def write(content, _force, path, shown=res["editor"]):
+                saved = gpu_engine.apply_action(session_id, "editor_save", {"path": path or shown["path"], "content": content})
+                return "" if saved.get("ok") else saved.get("error", "E212: Can't open file for writing")
+
+            shown = {k: v for k, v in res["editor"].items() if k not in ("id", "path", "content")}
+            opened.editor = EditorSession(res["editor"]["path"], res["editor"]["content"], writer=write, **shown)
         return res.get("output") if res.get("ok") else res.get("error", "")
 
     def prompt() -> str:
@@ -749,7 +761,9 @@ def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
         cwd = entry["state"].get("cwd", "/root") if entry else "/root"
         return f"root@{hostname}:{'~' if cwd == '/root' else cwd}# "
 
-    return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node")
+    return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node",
+                                  get_editor_state=lambda: opened.editor,
+                                  clear_editor=lambda: setattr(opened, "editor", None))
 
 
 class SimulationProvisioner:
@@ -936,7 +950,7 @@ class SimulationProvisioner:
         entry.setdefault("state", {})["ssh_client_shell"] = shell
         return shell
 
-    def create_exec_stream(self, resource_id, session_key: str = "", host_key: str = "primary"):
+    def create_exec_stream(self, resource_id, session_key: str = "", host_key: str = "primary", tab: int = 1):
         from apps.labs.models import LabSession
 
         entry = get_sim_session(session_key)
@@ -952,6 +966,7 @@ class SimulationProvisioner:
         engine = entry["state"]["engine"]
         hk = host_key or "primary"
         stream_key = f"{session_key}:{hk}:{uuid.uuid4().hex[:8]}"
+        first_stream = getattr(engine, "_stream_holder", None)
 
         if hk == "ssh_client":
             cached = entry.get("state", {}).get("ssh_client_shell")
@@ -960,6 +975,9 @@ class SimulationProvisioner:
                 shell.create_stream_handler(),
                 prompt=shell.prompt,
                 dynamic_prompt=lambda: shell.prompt,
+                get_editor_state=lambda: shell.state.editor,
+                clear_editor=lambda: setattr(shell.state, "editor", None),
+                shell=shell,
                 banner=(
                     "FixitLab SSH Jump Box\r\n"
                     " Empty shell — use ssh / telnet / ping to reach lab servers by IP.\r\n"
@@ -968,29 +986,31 @@ class SimulationProvisioner:
             )
             entry.setdefault("streams", {})[stream_key] = holder
             holder._stream_key = stream_key
+            if tab > 1:
+                holder.open_tab()
             return holder.exec_id, holder
 
         if hk not in ("primary", "") and hk != "primary":
             hostname = hk
-            host_meta = entry["state"].get("hosts", {}).get(hk, {})
-            companion_state = engine.state.clone_for_host(hostname)
-            shell = RHELShell(
-                state=companion_state,
-                scenario_slug=entry["state"].get("scenario_slug", ""),
-                hostname=hostname,
-            )
-            shell._host_ips = entry["state"].get("host_ips", {})
-            shell._host_names = entry["state"].get("hosts", {})
-            shell._engine = engine
-            _apply_companion_host_state(shell, hk, host_meta, entry["state"].get("scenario_slug", ""))
-            register_modules(engine, shell)
+            # One shell per companion host, so a second tab (or a reconnect) sees the same machine.
+            shells = entry["state"].setdefault("companion_shells", {})
+            shell = shells.get(hk)
+            if shell is None:
+                host_meta = entry["state"].get("hosts", {}).get(hk, {})
+                companion_state = engine.state.clone_for_host(hostname)
+                shell = shells[hk] = RHELShell(
+                    state=companion_state,
+                    scenario_slug=entry["state"].get("scenario_slug", ""),
+                    hostname=hostname,
+                )
+                shell._host_ips = entry["state"].get("host_ips", {})
+                shell._host_names = entry["state"].get("hosts", {})
+                shell._engine = engine
+                _apply_companion_host_state(shell, hk, host_meta, entry["state"].get("scenario_slug", ""))
+                register_modules(engine, shell)
 
             def get_ed():
                 return shell.state.editor
-
-            def save_ed(path, content):
-                shell.state.write_file(path, content)
-                shell.state.editor = None
 
             def clear_ed():
                 shell.state.editor = None
@@ -1000,7 +1020,6 @@ class SimulationProvisioner:
                 prompt=shell.prompt,
                 dynamic_prompt=lambda: shell.prompt,
                 get_editor_state=get_ed,
-                save_editor=save_ed,
                 clear_editor=clear_ed,
                 shell=shell,
             )
@@ -1014,6 +1033,10 @@ class SimulationProvisioner:
 
         entry.setdefault("streams", {})[stream_key] = holder
         holder._stream_key = stream_key
+        if tab > 1:
+            holder.open_tab()
+            if first_stream is not None:
+                engine._stream_holder = first_stream  # engine notices (boot countdown, teams) stay with the first tab
         return holder.exec_id, holder
 
     def execute_command(self, resource_id, command):

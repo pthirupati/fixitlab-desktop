@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: inventory exports to a closed port, checkout breaks the trace context and the Tempo exporter
-  insists on TLS'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and checkout
+  exports to localhost'
 slug: academy-opentelemetry-116-security-context-propagation-12
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Nothing from `inventory` appears in Tempo.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
   2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
 
 
-  OBJECTIVE: Resolve every reported problem: Telemetry from inventory reaches the Collector; Each request is one
-  complete trace across the services; Traces reach Tempo (which serves plaintext inside the cluster).
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Telemetry from checkout reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Point an SDK at the Collector
+- Correlate logs with traces
 - Keep context propagation consistent
-- Match exporter TLS settings to the backend
-initial_state: '1. Nothing from `inventory` appears in Tempo.
+- Use the Collector Service address
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
   2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+  3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory SDK log and its
-    endpoint (2) OTEL_PROPAGATORS in services.yaml (3) the Collector log and the backend list in environment.txt
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) the checkout endpoint in services.yaml'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The endpoint uses port 4319. (2) checkout propagates B3 while the others
-    use W3C tracecontext. (3) The exporter attempts TLS against a plaintext backend.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) The endpoint is localhost, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The Service exposes 4317 (gRPC) and 4318 (HTTP). (2) All services must
-    use the same propagation format, tracecontext. (3) environment.txt says Tempo is plaintext: set tls.insecure
-    to true.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) The Collector runs in its
+    own pod: use the Service name otel-collector.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Telemetry from inventory reaches the Collector. (2) Each request
-    is one complete trace across the services. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) Telemetry from checkout reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
     In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
     In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -95,9 +95,9 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
   2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
@@ -106,10 +106,9 @@ solution_explanation: '1. Telemetry from inventory reaches the Collector. Cause:
   In services.yaml remove OTEL_PROPAGATORS from checkout.
 
 
-  3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
-  plaintext backend.
+  3. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
 
-  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
 
   Then:
@@ -118,25 +117,25 @@ solution_explanation: '1. Telemetry from inventory reaches the Collector. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTEL_EXPORTER_OTLP_ENDPOINT
+- Log correlation
 - OTEL_PROPAGATORS
-- tls.insecure
-summary: 'Resolve every reported problem: Telemetry from inventory reaches the Collector; Each request is one complete
-  trace across the services; Traces reach Tempo (which serves plaintext inside the cluster).'
+- In-cluster endpoints
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Telemetry from checkout reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: inventory exports to a closed port, checkout breaks the trace context and the Tempo exporter
-    insists on TLS'
-  description: 'Resolve every reported problem: Telemetry from inventory reaches the Collector; Each request is
-    one complete trace across the services; Traces reach Tempo (which serves plaintext inside the cluster).'
-  background: '1. Nothing from `inventory` appears in Tempo.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and checkout
+    exports to localhost'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; Telemetry from checkout reaches the Collector.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
     2. One request shows up in Tempo as several unconnected traces.
 
-    3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+    3. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.'
   validation:
     type: custom_script
     script: check.sh

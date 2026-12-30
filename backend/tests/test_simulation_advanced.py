@@ -2,7 +2,6 @@
 
 from django.test import SimpleTestCase
 
-from apps.labs.provisioner.simulation.editor_mode import EditorSession
 from apps.labs.provisioner.simulation.firewall_state import FirewallState
 from apps.labs.provisioner.simulation.k8s_cluster import K8sCluster
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
@@ -82,11 +81,6 @@ class EditorTests(SimpleTestCase):
         out = shell.run("nano /tmp/test.conf")
         self.assertEqual(out, "__EDITOR__")
         self.assertIsNotNone(shell.state.editor)
-
-    def test_editor_session_save(self):
-        ed = EditorSession("/tmp/f", "line1")
-        ed.process("fixed")
-        self.assertIn("fixed", ed.content())
 
 
 class K8sClusterTests(SimpleTestCase):

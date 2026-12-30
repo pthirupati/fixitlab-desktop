@@ -1,5 +1,5 @@
-title: One page that takes seconds to answer, a password sent without encryption and lookups for a name that does
-  not exist
+title: A receiver that advertises a zero window, DNS queries nobody answers and a second machine claiming the gateway
+  address
 slug: academy-wireshark-048-observability-latency-5
 technology: wireshark
 category: Fix
@@ -11,22 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Users of 10.0.11.10 say ''the
-  site is slow''. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) A licensing agent
-  on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
+  pause for seconds with no packet loss. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Traffic
+  from the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Users of 10.0.11.10 say ''the site is slow''. Audit asks whether the timesheet system on 10.0.12.10 protects
-  logins. A licensing agent on 10.0.0.27 cannot find its server.
+  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Workstation 10.0.0.28 takes ages
+  to open file shares by name. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the slow response and record the request path that is slow. Isolate the login request and record
-  the user name that travelled in clear text. Isolate the ''no such name'' answers and record the name the client
-  is asking for.
+  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+  the queries that get no answer and record which DNS server they are sent to. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,60 +41,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the slow response and record the request path that is slow.
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Users of 10.0.11.10 say 'the site is slow'. Audit asks whether the timesheet system on 10.0.12.10
-  protects logins. A licensing agent on 10.0.0.27 cannot find its server.
+initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Workstation 10.0.0.28 takes
+  ages to open file shares by name. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark measures the time from each request to
-    its response (http.time). (2) Find the POST to 10.0.12.10 and follow its stream. (3) DNS response codes are
-    filterable; 3 means the name does not exist.'
+  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
+    Expert analysis flags it. (2) Wireshark marks queries without a response. (3) Wireshark detects two MAC addresses
+    claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) one page that takes seconds to answer: `http.time > 1`. (2) a password sent
-    without encryption: `http.request.method == "POST"`. (3) lookups for a name that does not exist: `dns.flags.rcode
-    == 3`.'
+  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) DNS
+    queries nobody answers: `dns.response_missing`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: Only one request is slow; the network and the other pages are fine. Still to find
-    after that: a password sent without encryption, lookups for a name that does not exist.'
+  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
+    to find after that: DNS queries nobody answers, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Only one request is slow; the network and the other pages are fine. (2) The login
-    form is submitted over plain HTTP. (3) The client is configured with a misspelled host name.'
+  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
+    (2) The workstation still uses a resolver that has been decommissioned. (3) A host answers ARP for 10.0.15.1
+    with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request
-    path with the slow response'' = /reports/yearly. (2) Apply the display filter `http.request.method == "POST"
-    && ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display filter
-    `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' =
-    licence.crop.example.'
-summary: Isolate the slow response and record the request path that is slow. Isolate the login request and record
-  the user name that travelled in clear text. Isolate the 'no such name' answers and record the name the client
-  is asking for.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
+    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `dns.response_missing
+    && ip.dst == 10.0.8.53` and record ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter
+    `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor''
+    = 00:0c:29:de:ad:15.'
+summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
+  queries that get no answer and record which DNS server they are sent to. Isolate the conflicting ARP replies and
+  record the hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
+- dhcp
 - dns
-- export
-- filters
-- follow
-- http
 - latency
 - observability
 - security
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- http.time separates a slow application from a slow network.
-- Anyone on the path can read credentials sent over HTTP.
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- A zero window is flow control from the receiver, not a network fault.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -105,74 +105,74 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request path with the slow
-    response' = /reports/yearly. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10`
-    and record 'User name visible in the capture' = r.sato. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
-    == "licence.crop.example"` and record 'Name that does not resolve' = licence.crop.example.
+  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
+    host advertising the zero window' = 10.0.3.10. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53`
+    and record 'DNS server that never answers' = 10.0.8.53. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. One page that takes seconds to answer: http.time separates a slow application from a slow
-  network. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the
-  slow response'' = /reports/yearly.
+solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
+  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
+  of the host advertising the zero window'' = 10.0.3.10.
 
-  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
-  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
-  = r.sato.
+  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.
 
-  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
-  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-  and record ''Name that does not resolve'' = licence.crop.example.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: http-slow
-    command: '# task:http-slow'
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
     next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
   - step: 2
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 3
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: One page that takes seconds to answer, a password sent without encryption and lookups for a name that does
-    not exist
-  description: Isolate the slow response and record the request path that is slow. Isolate the login request and
-    record the user name that travelled in clear text. Isolate the 'no such name' answers and record the name the
-    client is asking for.
-  background: 3 problems have been reported. (1) Users of 10.0.11.10 say 'the site is slow'. (2) Audit asks whether
-    the timesheet system on 10.0.12.10 protects logins. (3) A licensing agent on 10.0.0.27 cannot find its server.
-    Fix all of them without breaking or loosening anything that works today.
+  title: A receiver that advertises a zero window, DNS queries nobody answers and a second machine claiming the
+    gateway address
+  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
+    the queries that get no answer and record which DNS server they are sent to. Isolate the conflicting ARP replies
+    and record the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
+    loss. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Traffic from the 10.0.15.0/24 segment
+    is being intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: one page that takes seconds to answer; a password sent without encryption; lookups
-      for a name that does not exist.'
+    error_message: 'Not fixed yet: a receiver that advertises a zero window; DNS queries nobody answers; a second
+      machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

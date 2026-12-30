@@ -1,8 +1,9 @@
-title: 'Data sources: a bucket has no versioning, a bucket can be made public and messages are processed twice'
+title: 'Data sources: a server pins an old image ID, a bucket name carries a placeholder account ID and a bucket
+  has no versioning'
 slug: academy-terraform-075-production-data-sources-8
 technology: terraform
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  Jobs that take 4 minutes are redelivered after 30 seconds.
+  SYMPTOM: The web server still boots last month''s golden image. The access log bucket is named after account 000000000000.
+  An overwritten report could not be recovered.
 
 
-  OBJECTIVE: Enable versioning on aws_s3_bucket.reports and apply. Block all public access on aws_s3_bucket.invoices
-  and apply. Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
+  OBJECTIVE: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+  and apply. Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account id>.
+  Enable versioning on aws_s3_bucket.reports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,39 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden and apply.
+- Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account id>.
 - Enable versioning on aws_s3_bucket.reports and apply.
-- Block all public access on aws_s3_bucket.invoices and apply.
-- Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
-initial_state: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-  Jobs that take 4 minutes are redelivered after 30 seconds.'
+initial_state: The web server still boots last month's golden image. The access log bucket is named after account
+  000000000000. An overwritten report could not be recovered.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_versioning.tf. (2) s3_public.tf. (3) sqs_visibility.tf.
+  content: Where to look. (1) ds_ami.tf. (2) ds_identity.tf. (3) s3_versioning.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_versioning resource exists for it. (2) No aws_s3_bucket_public_access_block
-    exists. (3) visibility_timeout_seconds is 30.
+  content: What is wrong. (1) The ami argument is a literal old ID. (2) The account ID is typed in by hand and wrong.
+    (3) No aws_s3_bucket_versioning resource exists for it.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_s3_bucket_versioning with a versioning_configuration block. (2)
-    Add the public access block resource. (3) Change the argument, plan, apply.
+  content: Which control changes it. (1) Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. (2) Add data "aws_caller_identity" and interpolate its account_id. (3) Add aws_s3_bucket_versioning
+    with a versioning_configuration block.
 - order: 4
   cost: 40
-  content: Target state. (1) Versioning status "Enabled" for the reports bucket. (2) All four block/ignore/restrict
-    settings true. (3) visibility_timeout_seconds 300.
+  content: Target state. (1) The server runs the newest golden image, found by the data source. (2) The bucket name
+    ends in this account's ID. (3) Versioning status "Enabled" for the reports bucket.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket.
+    1. a server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference its
+    id. The server runs the newest golden image, found by the data source.
 
-    2. a bucket can be made public: Add the public access block resource. All four block/ignore/restrict settings
-    true.
+    2. a bucket name carries a placeholder account ID: Add data "aws_caller_identity" and interpolate its account_id.
+    The bucket name ends in this account''s ID.
 
-    3. messages are processed twice: Change the argument, plan, apply. visibility_timeout_seconds 300.'
-summary: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; messages are processed twice.'
+    3. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
+summary: 'Fix 3 problems: a server pins an old image ID; a bucket name carries a placeholder account ID; a bucket
+  has no versioning.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The ami argument is a literal old ID.
+- The account ID is typed in by hand and wrong.
 - No aws_s3_bucket_versioning resource exists for it.
-- No aws_s3_bucket_public_access_block exists.
-- visibility_timeout_seconds is 30.
 environment:
   nodes:
   - role: primary
@@ -94,39 +99,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket. A bucket can be made public: Add the public access block resource.
-    All four block/ignore/restrict settings true. Messages are processed twice: Change the argument, plan, apply.
-    visibility_timeout_seconds 300.'
+  summary: 'A server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. The server runs the newest golden image, found by the data source. A bucket name carries a placeholder
+    account ID: Add data "aws_caller_identity" and interpolate its account_id. The bucket name ends in this account''s
+    ID. A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
   files_changed: []
   commands_run:
+  - In ds_ami.tf, replace `"ami-0a1b2c3d4e5f60010"` with `data.aws_ami.golden.id`
+  - "Add to ds_ami.tf:\ndata \"aws_ami\" \"golden\" {\n  most_recent = true\n  owners      = [\"self\"]\n\n  filter\
+    \ {\n    name   = \"name\"\n    values = [\"app-golden-*\"]\n  }\n}"
+  - terraform apply -auto-approve
+  - In ds_identity.tf, replace `000000000000` with `${data.aws_caller_identity.current.account_id}`
+  - 'Add to ds_identity.tf:
+
+    data "aws_caller_identity" "current" {}'
+  - terraform apply -auto-approve
   - "Add to s3_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"reports\" {\n  bucket = aws_s3_bucket.reports.id\n\
     \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
   - terraform apply -auto-approve
-  - "Add to s3_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"invoices\" {\n  bucket             \
-    \     = aws_s3_bucket.invoices.id\n  block_public_acls       = true\n  block_public_policy     = true\n  ignore_public_acls\
-    \      = true\n  restrict_public_buckets = true\n}"
-  - terraform apply -auto-approve
-  - 'In sqs_visibility.tf, replace `= 30
-
-    ` with `= 300
-
-    `'
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with
-  a versioning_configuration block. Versioning status "Enabled" for the reports bucket.
+solution_explanation: '1. The ami argument is a literal old ID. Add data "aws_ami" with most_recent, owners and
+  a name filter; reference its id. The server runs the newest golden image, found by the data source.
 
-  2. No aws_s3_bucket_public_access_block exists. Add the public access block resource. All four block/ignore/restrict
-  settings true.
+  2. The account ID is typed in by hand and wrong. Add data "aws_caller_identity" and interpolate its account_id.
+  The bucket name ends in this account''s ID.
 
-  3. visibility_timeout_seconds is 30. Change the argument, plan, apply. visibility_timeout_seconds 300.'
+  3. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with a versioning_configuration
+  block. Versioning status "Enabled" for the reports bucket.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ds_ami
+    command: '# task:ds_ami'
+    next_on: task_check
+    title: Look the newest self-owned app-golden-* image up with a data source, use it for…
+    instruction: Add data "aws_ami" with most_recent, owners and a name filter; reference its id. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+      and apply.
+  - step: 2
+    task: ds_identity
+    command: '# task:ds_identity'
+    next_on: task_check
+    title: Read the account ID with data aws_caller_identity and name the bucket fixitlab-…
+    instruction: Add data "aws_caller_identity" and interpolate its account_id. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account
+      id>.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
@@ -134,29 +158,14 @@ guided_mode:
     instruction: Add aws_s3_bucket_versioning with a versioning_configuration block. Press Check this task when
       you are done; the check reads the live state.
     expected_output: Enable versioning on aws_s3_bucket.reports and apply.
-  - step: 2
-    task: s3_public
-    command: '# task:s3_public'
-    next_on: task_check
-    title: Block all public access on aws_s3_bucket.invoices and apply.
-    instruction: Add the public access block resource. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Block all public access on aws_s3_bucket.invoices and apply.
-  - step: 3
-    task: sqs_visibility
-    command: '# task:sqs_visibility'
-    next_on: task_check
-    title: Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
-    instruction: Change the argument, plan, apply. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
 tasks:
 - id: task_1
-  title: 'Data sources: a bucket has no versioning, a bucket can be made public and messages are processed twice'
-  description: 'Fix 3 problems: a bucket has no versioning; a bucket can be made public; messages are processed
-    twice.'
-  background: 'An overwritten report could not be recovered. Audit: the invoices bucket has no public access block.
-    Jobs that take 4 minutes are redelivered after 30 seconds.'
+  title: 'Data sources: a server pins an old image ID, a bucket name carries a placeholder account ID and a bucket
+    has no versioning'
+  description: 'Fix 3 problems: a server pins an old image ID; a bucket name carries a placeholder account ID; a
+    bucket has no versioning.'
+  background: The web server still boots last month's golden image. The access log bucket is named after account
+    000000000000. An overwritten report could not be recovered.
   validation:
     type: custom_script
     script: check.sh

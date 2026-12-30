@@ -1,5 +1,5 @@
-title: 'Service mesh: invoices routes to a service that does not exist, stock is slow because of an injected delay
-  and the staff portal route is not bound to its gateway'
+title: 'Service mesh: quotes fails every other call, statements times out and shadow traffic doubles the load on
+  live ranking'
 slug: academy-service-mesh-055-production-retries-6
 technology: service-mesh
 category: Production
@@ -21,15 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Calls to `invoices` (namespace `accounts`) return 503 NR.
+  1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to invoices succeed; Requests to stock answer in under one
-  second; http://staff.example.com/ answers through the ingress gateway.
+  OBJECTIVE: Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
+  to statements succeed (it needs about 2 seconds); ranking v1 serves users and a copy of the traffic is mirrored
+  to v2.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,97 +40,110 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Fix a route destination
-- Find the source of added latency
-- Bind a route to a gateway
-initial_state: '1. Calls to `invoices` (namespace `accounts`) return 503 NR.
+- Configure retries for transient errors
+- Set a timeout that fits the backend
+- Mirror traffic to the right version
+initial_state: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
+  should retry.
 
-  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) istioctl analyze -n accounts
-    (2) kubectl get virtualservice stock -n depot -o yaml (3) istioctl analyze -n staff
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice quotes
+    -n broker -o yaml (2) kubectl get virtualservice -n banking -o yaml (3) kubectl get virtualservice ranking -n
+    discovery -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route destination is `invoice`, which is not a service. (2) A fault.delay
-    of 7s was left in place. (3) The VirtualService references a gateway name that does not exist.'
+  content: 'What is wrong underneath: (1) Retries are set to 0 attempts. (2) The route timeout is 0.5s. (3) The
+    mirror destination is the live subset v1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The route destination must be the Kubernetes service name. (2) Remove
-    the delay fault from the VirtualService. (3) The gateways field of the VirtualService must name the Gateway.'
+  content: 'How to approach each repair: (1) Add retries with attempts 3 and retryOn 5xx. (2) Raise the route timeout
+    above the backend''s latency, for example 5s. (3) Point mirror.subset at v2.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to invoices succeed. (2) Requests to stock answer
-    in under one second. (3) http://staff.example.com/ answers through the ingress gateway.'
+  content: 'What has to be true when you finish: (1) Clients of quotes see no errors thanks to a bounded retry policy.
+    (2) Requests to statements succeed (it needs about 2 seconds). (3) ranking v1 serves users and a copy of the
+    traffic is mirrored to v2.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n   \
-    \ - destination:\n        host: invoices\nkubectl apply -f accounts.yaml\nEdit depot.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n\
-    \  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml\n\
-    Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n\
-    \  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
-    \      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n\
-    \  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f\
-    \ staff.yaml"
+  content: "Full solution:\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
+    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
 solution:
-  summary: "Edit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n\
-    \        host: invoices\nkubectl apply -f accounts.yaml\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  -\
-    \ route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml\nEdit staff.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n\
-    \  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n      protocol:\
-    \ HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n\
-    \  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml"
+  summary: "Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
+    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
   files_changed:
-  - accounts.yaml
-  - depot.yaml
-  - staff.yaml
+  - broker.yaml
+  - banking.yaml
+  - discovery.yaml
   commands_run:
-  - kubectl apply -f accounts.yaml
-  - kubectl apply -f depot.yaml
-  - kubectl apply -f staff.yaml
+  - kubectl apply -f broker.yaml
+  - kubectl apply -f banking.yaml
+  - kubectl apply -f discovery.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to invoices succeed. Cause: The route destination is `invoice`, which is not\
-  \ a service.\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    -\
-  \ destination:\n        host: invoices\nkubectl apply -f accounts.yaml\n\n2. Requests to stock answer in under\
-  \ one second. Cause: A fault.delay of 7s was left in place.\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n\
-  \    - destination:\n        host: stock\nkubectl apply -f depot.yaml\n\n3. http://staff.example.com/ answers\
-  \ through the ingress gateway. Cause: The VirtualService references a gateway name that does not exist.\nEdit\
-  \ staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: staff-gw\n\
-  \  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
-  \      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n  - staff.example.com\n\
-  \  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\nkubectl apply -f staff.yaml"
+solution_explanation: "1. Clients of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set\
+  \ to 0 attempts.\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
+  \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
+  \ -f broker.yaml\n\n2. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n3. ranking v1 serves users and a\
+  \ copy of the traffic is mirrored to v2. Cause: The mirror destination is the live subset v1.\nEdit discovery.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n  namespace:\
+  \ discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host: ranking\n  \
+  \      subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n      value: 100\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n  namespace: discovery\n\
+  spec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n\
+  \      version: v2\nkubectl apply -f discovery.yaml"
 what_you_will_learn:
-- istioctl analyze
-- Delay injection
-- The gateways field
-summary: 'Resolve every reported problem: Requests to invoices succeed; Requests to stock answer in under one second;
-  http://staff.example.com/ answers through the ingress gateway.'
+- retries and retryOn
+- Route timeouts
+- Traffic mirroring
+summary: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
+  to statements succeed (it needs about 2 seconds); ranking v1 serves users and a copy of the traffic is mirrored
+  to v2.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: invoices routes to a service that does not exist, stock is slow because of an injected delay
-    and the staff portal route is not bound to its gateway'
-  description: 'Resolve every reported problem: Requests to invoices succeed; Requests to stock answer in under
-    one second; http://staff.example.com/ answers through the ingress gateway.'
-  background: '1. Calls to `invoices` (namespace `accounts`) return 503 NR.
+  title: 'Service mesh: quotes fails every other call, statements times out and shadow traffic doubles the load
+    on live ranking'
+  description: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy;
+    Requests to statements succeed (it needs about 2 seconds); ranking v1 serves users and a copy of the traffic
+    is mirrored to v2.'
+  background: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
+    should retry.
 
-    2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+    2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-    3. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.'
+    3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.'
   validation:
     type: custom_script
     script: check.sh

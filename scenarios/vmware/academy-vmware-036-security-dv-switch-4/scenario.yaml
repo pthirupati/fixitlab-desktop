@@ -1,4 +1,4 @@
-title: A missing backup port group, a critical VM excluded from HA restarts and DRS only recommending moves
+title: A missing backup port group, a VM attached to the wrong port group and SSH left enabled on a host
 slug: academy-vmware-036-security-dv-switch-4
 technology: vmware
 category: Fix
@@ -11,22 +11,22 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The new backup VMs need a port
-  group named Backup-VLAN-130 (VLAN 130); it does not exist. (2) queue-broker-01 did not come back after the last
-  host test: HA skips it. (3) Load is never rebalanced: DRS raises recommendations that nobody applies. Fix all
-  of them without breaking or loosening anything that works today.
+  group named Backup-VLAN-130 (VLAN 130); it does not exist. (2) billing-app-02 has its address in VLAN 120 but
+  cannot reach anything. (3) The hardening scan finds SSH running on esxi-02 and set to start with the host. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. queue-broker-01
-  did not come back after the last host test: HA skips it. Load is never rebalanced: DRS raises recommendations
-  that nobody applies.
+  SYMPTOM: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. billing-app-02
+  has its address in VLAN 120 but cannot reach anything. The hardening scan finds SSH running on esxi-02 and set
+  to start with the host.
 
 
-  OBJECTIVE: A port group Backup-VLAN-130 with VLAN 130 exists. queue-broker-01 has HA restart priority high. DRS
-  is enabled and fully automated.
+  OBJECTIVE: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network.
+  SSH on esxi-02 is stopped and does not start with the host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,75 +38,77 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
 - A port group Backup-VLAN-130 with VLAN 130 exists.
-- queue-broker-01 has HA restart priority high.
-- DRS is enabled and fully automated.
+- billing-app-02 is on the Prod-VLAN-120 network.
+- SSH on esxi-02 is stopped and does not start with the host.
 - Leave everything that already works exactly as it was.
-initial_state: 'The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. queue-broker-01
-  did not come back after the last host test: HA skips it. Load is never rebalanced: DRS raises recommendations
-  that nobody applies.'
+initial_state: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. billing-app-02
+  has its address in VLAN 120 but cannot reach anything. The hardening scan finds SSH running on esxi-02 and set
+  to start with the host.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the networks of the datacenter. (2) Check
-    the VM override in the cluster''s HA settings. (3) Open the cluster''s vSphere DRS settings.'
+  content: 'Several separate faults are present. Start here: (1) List the networks of the datacenter. (2) Compare
+    the VM''s port group with its IP addressing. (3) Check the services of the host.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a missing backup port group: `the Networking view`. (2) a critical VM excluded
-    from HA restarts: `the cluster''s VM overrides`. (3) DRS only recommending moves: `Cluster > Configure > vSphere
-    DRS`.'
+  content: 'What shows each one: (1) a missing backup port group: `the Networking view`. (2) a VM attached to the
+    wrong port group: `Edit Settings on billing-app-02`. (3) SSH left enabled on a host: `Host > Configure > Services
+    on esxi-02`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The port group was never created. Still to find after that: a critical VM excluded
-    from HA restarts, DRS only recommending moves.'
+  content: 'Cause of fault 1: The port group was never created. Still to find after that: a VM attached to the wrong
+    port group, SSH left enabled on a host.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The port group was never created. (2) Its restart priority is Disabled. (3) The
-    automation level is Manual.'
+  content: 'All the causes: (1) The port group was never created. (2) The adapter is on ''VM Network'' (VLAN 0)
+    instead of Prod-VLAN-120. (3) TSM-SSH runs with policy ''on''.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Create the port group Backup-VLAN-130 with VLAN ID 130. (2) Set the HA restart priority
-    of queue-broker-01 to High. (3) Set the DRS automation level to Fully Automated.'
+  content: 'Full fix: (1) Create the port group Backup-VLAN-130 with VLAN ID 130. (2) Edit billing-app-02 and move
+    network adapter 1 to Prod-VLAN-120. (3) Stop the SSH service on esxi-02 and set it to start and stop manually.'
 vmware_link: true
-summary: A port group Backup-VLAN-130 with VLAN 130 exists. queue-broker-01 has HA restart priority high. DRS is
-  enabled and fully automated.
+summary: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network. SSH
+  on esxi-02 is stopped and does not start with the host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic vmware literacy
 tags:
 - build
-- drs
 - dv
-- ha
+- harden
+- integration
 - network
-- production
+- rbac
+- security
 - switch
+- vmotion
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
 - VMs can only be attached to port groups that exist.
-- An override can silently remove one VM from cluster protection.
-- Manual DRS only advises; automation is what balances the cluster.
+- The port group decides the VLAN a virtual machine is on.
+- An always-on remote shell widens the hypervisor's attack surface.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Create the port group Backup-VLAN-130 with VLAN ID 130. Set the HA restart priority of queue-broker-01
-    to High. Set the DRS automation level to Fully Automated.
+  summary: Create the port group Backup-VLAN-130 with VLAN ID 130. Edit billing-app-02 and move network adapter
+    1 to Prod-VLAN-120. Stop the SSH service on esxi-02 and set it to start and stop manually.
   files_changed: []
   commands_run:
   - create_portgroup name=Backup-VLAN-130, vlan=130
-  - set_vm_ha_override vm_name=queue-broker-01, restart_priority=high
-  - set_drs_config enabled=True, automation=fullyAutomated
+  - edit_nic vm_name=billing-app-02, nic_id=nic-billing-app-02, network_id=net-02
+  - host_service host_name=esxi-02.fixitlab.local, service=TSM-SSH, service_action=stop, service_policy=off
   reference_docs: vmware-fundamentals
 hosted_as: vmware
 solution_explanation: '1. A missing backup port group: VMs can only be attached to port groups that exist. Create
   the port group Backup-VLAN-130 with VLAN ID 130.
 
-  2. A critical VM excluded from HA restarts: An override can silently remove one VM from cluster protection. Set
-  the HA restart priority of queue-broker-01 to High.
+  2. A VM attached to the wrong port group: The port group decides the VLAN a virtual machine is on. Edit billing-app-02
+  and move network adapter 1 to Prod-VLAN-120.
 
-  3. DRS only recommending moves: Manual DRS only advises; automation is what balances the cluster. Set the DRS
-  automation level to Fully Automated.'
+  3. SSH left enabled on a host: An always-on remote shell widens the hypervisor''s attack surface. Stop the SSH
+  service on esxi-02 and set it to start and stop manually.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
@@ -121,35 +123,35 @@ guided_mode:
       live state.
     expected_output: A port group Backup-VLAN-130 with VLAN 130 exists
   - step: 2
-    task: ha-priority
-    command: '# task:ha-priority'
+    task: nic-net
+    command: '# task:nic-net'
     next_on: task_check
-    title: queue-broker-01 has HA restart priority high
-    instruction: Check the VM override in the cluster's HA settings. Press Check this task when you are done; the
+    title: billing-app-02 is on the Prod-VLAN-120 network
+    instruction: Compare the VM's port group with its IP addressing. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: queue-broker-01 has HA restart priority high
+    expected_output: billing-app-02 is on the Prod-VLAN-120 network
   - step: 3
-    task: drs-manual
-    command: '# task:drs-manual'
+    task: ssh-on
+    command: '# task:ssh-on'
     next_on: task_check
-    title: DRS is enabled and fully automated
-    instruction: Open the cluster's vSphere DRS settings. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: DRS is enabled and fully automated
+    title: SSH on esxi-02 is stopped and does not start with the host
+    instruction: Check the services of the host. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: SSH on esxi-02 is stopped and does not start with the host
 tasks:
 - id: task_1
-  title: A missing backup port group, a critical VM excluded from HA restarts and DRS only recommending moves
-  description: A port group Backup-VLAN-130 with VLAN 130 exists. queue-broker-01 has HA restart priority high.
-    DRS is enabled and fully automated.
-  background: '3 problems have been reported. (1) The new backup VMs need a port group named Backup-VLAN-130 (VLAN
-    130); it does not exist. (2) queue-broker-01 did not come back after the last host test: HA skips it. (3) Load
-    is never rebalanced: DRS raises recommendations that nobody applies. Fix all of them without breaking or loosening
-    anything that works today.'
+  title: A missing backup port group, a VM attached to the wrong port group and SSH left enabled on a host
+  description: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network.
+    SSH on esxi-02 is stopped and does not start with the host.
+  background: 3 problems have been reported. (1) The new backup VMs need a port group named Backup-VLAN-130 (VLAN
+    130); it does not exist. (2) billing-app-02 has its address in VLAN 120 but cannot reach anything. (3) The hardening
+    scan finds SSH running on esxi-02 and set to start with the host. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a missing backup port group; a critical VM excluded from HA restarts; DRS only
-      recommending moves.'
+    error_message: 'Not fixed yet: a missing backup port group; a VM attached to the wrong port group; SSH left
+      enabled on a host.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

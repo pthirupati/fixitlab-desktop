@@ -415,6 +415,45 @@ def _(s):
     pool["autoscaling"] = {"enabled": False, "min": 1, "max": 3}
 
 
+def gke(s):
+    return row(s, "gke_clusters", "gke-prod")
+
+
+def _pool0(s):
+    return gke(s)["node_pools"][0]
+
+
+@fault("gke_machine", "gke",
+       "the GKE nodes are too small", "Pods with large memory requests never schedule on the gke-prod default-pool machines.",
+       "Change the machine type of gke-prod default-pool to e2-standard-4.", "Kubernetes Engine > gke-prod > Nodes.",
+       "default-pool runs a small machine type.", "Edit the node pool's machine type.", "default-pool on e2-standard-4.",
+       [("gke_update_pool", {"name": "gke-prod", "pool": "default-pool", "machine_type": "e2-standard-4"})],
+       lambda s: check(_pool0(s).get("machine_type") == "e2-standard-4", "default-pool is not on e2-standard-4"))
+def _(s):
+    _pool0(s)["machine_type"] = "e2-small"
+
+
+@fault("gke_nodes", "gke",
+       "the GKE pool was scaled down to one node", "gke-prod has a single node, so one node upgrade takes every service down.",
+       "Run 3 nodes in gke-prod default-pool.", "Kubernetes Engine > gke-prod > Nodes.", "The node count is 1.",
+       "Resize the node pool (gcloud container clusters resize).", "default-pool has 3 nodes.",
+       [("gke_update_pool", {"name": "gke-prod", "pool": "default-pool", "node_count": 3})],
+       lambda s: check(_pool0(s).get("node_count") == 3, "default-pool does not have 3 nodes"))
+def _(s):
+    _pool0(s)["node_count"] = 1
+
+
+@fault("gke_authorized", "gke",
+       "the GKE control plane is open to the internet", "Audit: the gke-prod API server accepts connections from 0.0.0.0/0.",
+       "Restrict the master authorized networks of gke-prod to 203.0.113.0/24.", "Kubernetes Engine > gke-prod > Networking.",
+       "Authorized networks contain 0.0.0.0/0.", "Edit control plane authorized networks.", "Only 203.0.113.0/24 is authorized.",
+       [("gke_master_networks", {"name": "gke-prod", "enabled": True, "cidrs": ["203.0.113.0/24"]})],
+       lambda s: check(gke(s).get("master_authorized_networks") == {"enabled": True, "cidrs": ["203.0.113.0/24"]},
+                       "the control plane is not limited to 203.0.113.0/24"))
+def _(s):
+    gke(s)["master_authorized_networks"] = {"enabled": True, "cidrs": ["0.0.0.0/0"]}
+
+
 @fault("sql_networks", "iam vpc",
        "the database accepts any address", "Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.",
        "Authorize only the office range on sql-prod.", "SQL > sql-prod > Connections > Networking.", "0.0.0.0/0 is authorized.",
@@ -439,3 +478,16 @@ def _(s):
 
 
 BY_KEY = catalogue(FAULTS)
+
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "firewall-rules": ("fw_web", "fw_ssh", "fw_priority", "fw_tag"),
+    "snapshots": ("disk_snapshot", "disk_restore"),
+    "load-balancing": ("health_check", "forwarding"),
+    "monitoring": ("alert_off", "alert_channel", "log_sink"),
+    "persistent-disks": ("disk_attach", "disk_resize", "disk_snapshot", "disk_restore"),
+    "cloud-storage": ("bucket_public", "bucket_acl", "bucket_grant", "bucket_new"),
+    "compute-engine": ("vm_start", "vm_size", "vm_spot", "vm_sa"),
+    "vpc": ("subnet_new", "google_access", "cloud_nat", "bad_route"),
+    "gke": ("gke_scale", "gke_machine", "gke_nodes", "gke_authorized"),
+}

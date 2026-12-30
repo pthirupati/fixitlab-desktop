@@ -1,5 +1,5 @@
-title: 'Docker: the exporter release is not in the registry, notes loses data on redeploy and edge has a writable
-  root filesystem'
+title: 'Docker: checkout is broken by release 2.1, the exporter release is not in the registry and indexer has no
+  memory limit'
 slug: academy-docker-039-backup-registry-4
 technology: docker
 category: Build
@@ -21,18 +21,19 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  1. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
+
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
   Credentials are in registry-credentials.txt.
 
-  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
-
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
 
 
-  OBJECTIVE: Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  `notes` stores /var/lib/notes on the named volume notes-data; `edge` runs with a read-only root filesystem and
-  a tmpfs at /tmp.
+  OBJECTIVE: Resolve every reported problem: `checkout` is rolled back to acme/checkout:2.0 and answers on port
+  9440; The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `indexer` (working
+  set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,39 +43,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
+- Roll a service back to a known good image tag
 - Publish a versioned image to a private registry
-- Keep state in a named volume
-- Run with an immutable root filesystem
-initial_state: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
-  registry.local:5000. Credentials are in registry-credentials.txt.
+- Cap the memory of a container without killing it
+initial_state: '1. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version
+  and keep it restarting unless stopped.
 
-  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.'
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker images acme/exporter;
-    cat registry-credentials.txt (2) docker inspect -f '{{.Mounts}}' notes (3) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
-    edge
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps -a; docker logs checkout;
+    docker images acme/checkout (2) docker images acme/exporter; cat registry-credentials.txt (3) docker stats --no-stream;
+    docker inspect -f '{{.HostConfig.Memory}}' indexer
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The image was never tagged for and pushed to the private registry. (2)
-    The data directory is inside the container''s writable layer. (3) `edge` runs with the default writable layer.'
+  content: 'What is wrong underneath: (1) Image 2.1 requires a setting that was never provisioned. (2) The image
+    was never tagged for and pushed to the private registry. (3) `indexer` runs with unlimited memory.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-    and docker push it. (2) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
-    acme/notes:1.0 (3) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  content: 'How to approach each repair: (1) docker rm -f checkout, then run acme/checkout:2.0 with the same port
+    and restart policy. (2) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+    and docker push it. (3) docker update --memory 384m --memory-swap 384m indexer'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
-    (2) `notes` stores /var/lib/notes on the named volume notes-data. (3) `edge` runs with a read-only root filesystem
-    and a tmpfs at /tmp.'
+  content: 'What has to be true when you finish: (1) `checkout` is rolled back to acme/checkout:2.0 and answers
+    on port 9440. (2) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
+    (3) `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
 - order: 5
   cost: 60
   content: 'Full solution:
+
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
     docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
@@ -82,16 +88,10 @@ hints:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
-    docker rm -f notes
-
-    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-
-    docker rm -f edge
-
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
-summary: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  `notes` stores /var/lib/notes on the named volume notes-data; `edge` runs with a read-only root filesystem and
-  a tmpfs at /tmp.'
+    docker update --memory 384m --memory-swap 384m indexer'
+summary: 'Resolve every reported problem: `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440;
+  The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `indexer` (working
+  set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -102,9 +102,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
+- Why immutable version tags matter
 - Registry references, login, tag and push
-- Writable layer versus volumes
-- --read-only together with --tmpfs
+- Setting memory limits above the working set
 environment:
   nodes:
   - role: primary
@@ -121,31 +121,36 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  summary: 'docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
     docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
-    docker rm -f notes
-
-    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-
-    docker rm -f edge
-
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+    docker update --memory 384m --memory-swap 384m indexer'
   files_changed: []
   commands_run:
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
   - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
   - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
   - docker push registry.local:5000/acme/exporter:1.4.0
-  - docker rm -f notes
-  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  - docker update --memory 384m --memory-swap 384m indexer
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
-  Cause: The image was never tagged for and pushed to the private registry.
+solution_explanation: '1. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image
+  2.1 requires a setting that was never provisioned.
+
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
+
+  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
+  was never tagged for and pushed to the private registry.
 
   docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
@@ -154,37 +159,28 @@ solution_explanation: '1. The local image acme/exporter:1.0 is published as regi
   docker push registry.local:5000/acme/exporter:1.4.0
 
 
-  2. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is inside the container''s
-  writable layer.
+  3. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running. Cause: `indexer` runs
+  with unlimited memory.
 
-  docker rm -f notes
-
-  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-
-
-  3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
-  layer.
-
-  docker rm -f edge
-
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  docker update --memory 384m --memory-swap 384m indexer'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the exporter release is not in the registry, notes loses data on redeploy and edge has a writable
-    root filesystem'
-  description: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-    `notes` stores /var/lib/notes on the named volume notes-data; `edge` runs with a read-only root filesystem and
-    a tmpfs at /tmp.'
-  background: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
-    registry.local:5000. Credentials are in registry-credentials.txt.
+  title: 'Docker: checkout is broken by release 2.1, the exporter release is not in the registry and indexer has
+    no memory limit'
+  description: 'Resolve every reported problem: `checkout` is rolled back to acme/checkout:2.0 and answers on port
+    9440; The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `indexer` (working
+    set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
+  background: '1. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version
+    and keep it restarting unless stopped.
 
-    2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+    Credentials are in registry-credentials.txt.
 
-    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.'
+    3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+    about 200 MiB.'
   validation:
     type: custom_script
     script: check.sh

@@ -11,7 +11,7 @@ from .views import (
     TagsListView,
     BookmarkView,
     StartLabView,
-    StopLabView,
+    StopLabView, PauseLabView, ResumeLabView,
     RestartLabView,
     ValidateLabView,
     ValidateGuidedStepView,
@@ -75,6 +75,8 @@ urlpatterns = [
     # Labs
     path("labs/<int:scenario_id>/start/", StartLabView.as_view()),
     path("labs/<uuid:session_id>/stop/", StopLabView.as_view()),
+    path("labs/<uuid:session_id>/pause/", PauseLabView.as_view()),
+    path("labs/<uuid:session_id>/resume/", ResumeLabView.as_view()),
     path("labs/<uuid:session_id>/restart/", RestartLabView.as_view(), name="lab-restart"),
     path("labs/<uuid:session_id>/validate/", ValidateLabView.as_view()),
     path("labs/<uuid:session_id>/guided-step/", ValidateGuidedStepView.as_view()),

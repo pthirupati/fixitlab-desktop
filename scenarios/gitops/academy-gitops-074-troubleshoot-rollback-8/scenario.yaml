@@ -1,5 +1,5 @@
-title: Deleted manifests that stay running, a custom resource reported healthy while broken and a Helm release with
-  no remediation
+title: Production tracking a moving branch, a Helm release with no remediation and application deletion that leaves
+  workloads behind
 slug: academy-gitops-074-troubleshoot-rollback-8
 technology: gitops
 category: Troubleshooting
@@ -12,137 +12,90 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Deleted manifests that stay running, a custom resource reported healthy while broken and
-  a Helm release with no remediation.
+description: 'CONTEXT: Production tracking a moving branch, a Helm release with no remediation and application deletion
+  that leaves workloads behind.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs every
-  night. (2) A failed database shows a green heart in Argo CD. (3) A new chart version appeared on its own and left
-  the release broken.
+  TICKET: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+  (2) A new chart version appeared on its own and left the release broken. (3) Half of the child applications never
+  appear and removed ones keep running.
 
 
-  OBJECTIVE: Repair deleted manifests that stay running, a custom resource reported healthy while broken and a Helm
-  release with no remediation in the project files.
+  OBJECTIVE: Repair production tracking a moving branch, a Helm release with no remediation and application deletion
+  that leaves workloads behind in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Objects removed from Git are pruned, after the replacements are healthy
-- The Database health check reflects its phase
+- Production is pinned to release v3.2.1 and renders the production overlay
 - The chart is pinned and a failed upgrade is retried and rolled back
-initial_state: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
-  every night. (2) A failed database shows a green heart in Argo CD. (3) A new chart version appeared on its own
-  and left the release broken.
+- The app-of-apps finds nested children, creates them in argocd and cascades deletion
+initial_state: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+  (2) A new chart version appeared on its own and left the release broken. (3) Half of the child applications never
+  appear and removed ones keep running.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A CronJob deleted
-    from the repository still runs every night. A failed database shows a green heart in Argo CD. A new chart version
-    appeared on its own and left the release broken.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Unreleased staging
+    settings appeared in production. A new chart version appeared on its own and left the release broken. Half of
+    the child applications never appear and removed ones keep running.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/jobs.yml, check prune and the sync options of the jobs application. In argocd/argocd-cm.yml,
-    check the Lua health script for db.local/Database. In flux/helmrelease.yml, check chart version and remediation
-    settings.
+  content: Where to look. In apps/prod.yml, check targetRevision and path of the prod application. In flux/helmrelease.yml,
+    check chart version and remediation settings. In apps/root.yml, check directory, destination and finalizers
+    of the root application.
 - order: 3
   cost: 20
-  content: Background. Argo CD keeps orphans unless pruning is enabled. A health script decides what Healthy means
-    for a custom resource. A wildcard version upgrades without a commit.
+  content: Background. HEAD follows every merge. A wildcard version upgrades without a commit. An app of apps is
+    an Application whose manifests are Applications.
 - order: 4
   cost: 35
-  content: 'Start with apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Then argocd/argocd-cm.yml:
-    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. For flux/helmrelease.yml,
-    apply the same thinking to chart version and remediation settings.'
+  content: 'Start with apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Then flux/helmrelease.yml:
+    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. For apps/root.yml, apply the
+    same thinking to directory, destination and finalizers of the root application.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. argocd/argocd-cm.yml:
-    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. flux/helmrelease.yml:
-    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Run `reconcile` until all three
-    pass, then press Check.'
+  content: 'Full solution. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/helmrelease.yml:
+    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. apps/root.yml: set directory.recurse:
+    true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io. Run `reconcile` until all
+    three pass, then press Check.'
 solution:
-  summary: 'apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. argocd/argocd-cm.yml:
-    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. flux/helmrelease.yml:
-    pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback.'
+  summary: 'apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/helmrelease.yml: pin version
+    1.4.2, give install and upgrade 3 retries and use strategy rollback. apps/root.yml: set directory.recurse: true,
+    destination namespace argocd and add resources-finalizer.argocd.argoproj.io.'
   files_changed:
-  - apps/jobs.yml
-  - argocd/argocd-cm.yml
+  - apps/prod.yml
   - flux/helmrelease.yml
+  - apps/root.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Why:
-  Argo CD keeps orphans unless pruning is enabled.
+solution_explanation: '1. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows
+  every merge.
 
-  2. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
-  Why: A health script decides what Healthy means for a custom resource.
+  2. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
+  A wildcard version upgrades without a commit.
 
-  3. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
-  A wildcard version upgrades without a commit.'
+  3. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
+  Why: An app of apps is an Application whose manifests are Applications.'
 what_you_will_learn:
-- Argo CD keeps orphans unless pruning is enabled.
-- A health script decides what Healthy means for a custom resource.
+- HEAD follows every merge.
 - A wildcard version upgrades without a commit.
-summary: Repair deleted manifests that stay running, a custom resource reported healthy while broken and a Helm
-  release with no remediation in the project files.
-consoles:
-- secops
+- An app of apps is an Application whose manifests are Applications.
+summary: Repair production tracking a moving branch, a Helm release with no remediation and application deletion
+  that leaves workloads behind in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- prune
-- health
+- revision
 - helmrel
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Objects removed from Git are pruned, after the replacements are healthy
-    instruction: 'Edit apps/jobs.yml: prune and the sync options of the jobs application. Press Check this task
-      when you are done.'
-    expected_output: Objects removed from Git are pruned, after the replacements are healthy
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The Database health check reflects its phase
-    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
-      when you are done.'
-    expected_output: The Database health check reflects its phase
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The chart is pinned and a failed upgrade is retried and rolled back
-    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
-      you are done.'
-    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
-tasks:
-- id: task_1
-  title: Deleted manifests that stay running, a custom resource reported healthy while broken and a Helm release
-    with no remediation
-  description: Repair deleted manifests that stay running, a custom resource reported healthy while broken and a
-    Helm release with no remediation in the project files.
-  background: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
-    every night. (2) A failed database shows a green heart in Argo CD. (3) A new chart version appeared on its own
-    and left the release broken.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- finalizer
 environment:
   nodes:
   - role: primary
@@ -152,3 +105,50 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Production is pinned to release v3.2.1 and renders the production overlay
+    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
+      you are done.'
+    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The chart is pinned and a failed upgrade is retried and rolled back
+    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
+      you are done.'
+    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+    instruction: 'Edit apps/root.yml: directory, destination and finalizers of the root application. Press Check
+      this task when you are done.'
+    expected_output: The app-of-apps finds nested children, creates them in argocd and cascades deletion
+tasks:
+- id: task_1
+  title: Production tracking a moving branch, a Helm release with no remediation and application deletion that leaves
+    workloads behind
+  description: Repair production tracking a moving branch, a Helm release with no remediation and application deletion
+    that leaves workloads behind in the project files.
+  background: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
+    (2) A new chart version appeared on its own and left the release broken. (3) Half of the child applications
+    never appear and removed ones keep running.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

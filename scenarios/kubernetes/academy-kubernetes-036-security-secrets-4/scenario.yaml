@@ -1,5 +1,5 @@
-title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, tokens is missing its Secret and the journal
-  volume claim stays Pending'
+title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and relay is restarted
+  by its liveness probe'
 slug: academy-kubernetes-036-security-secrets-4
 technology: kubernetes
 category: Harden
@@ -21,17 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
   2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
   do in this lab.
 
-  3. The claim `journal` in namespace `books` has been Pending since it was created.
+  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
 
-  OBJECTIVE: Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and
-  nothing more; Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; PersistentVolumeClaim
-  journal (5Gi) in namespace books is Bound.
+  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; relay runs 2 ready replicas and keeps a
+  liveness probe.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,47 +41,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Grant least-privilege RBAC
+- Move a credential into a Secret
 - Create the Secret a workload depends on
-- Bind a volume claim
-initial_state: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
-  its own namespace.
+- Repair a liveness probe
+initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
   2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
   do in this lab.
 
-  3. The claim `journal` in namespace `books` has been Pending since it was created.'
+  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl auth can-i list pods
-    -n ops --as=system:serviceaccount:ops:watcher (2) kubectl describe pod -n auth (3) kubectl describe pvc journal
-    -n books; kubectl get storageclass
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
+    pay -o yaml (2) kubectl describe pod -n auth (3) kubectl describe pod -n stream
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) No Role or binding grants the ServiceAccount anything. (2) Secret token-keys
-    was never created. (3) It asks for StorageClass gold, which does not exist.'
+  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) Secret
+    token-keys was never created. (3) The liveness probe checks port 9999, where nothing listens.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Create a Role on pods and a RoleBinding to ops:watcher. (2) kubectl
-    create secret generic token-keys -n auth --from-literal=signing-key=<value> (3) The class of a claim cannot
-    be edited: delete it and create it again with an existing StorageClass such as fast-ssd.'
+  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
+    (2) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value> (3) The application
+    listens on 8080: point the liveness probe there.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) ServiceAccount ops/watcher can get, list and watch pods in
-    ops, and nothing more. (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3)
-    PersistentVolumeClaim journal (5Gi) in namespace books is Bound.'
+  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
+    (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3) relay runs 2 ready replicas
+    and keeps a liveness probe.'
 - order: 5
   cost: 60
-  content: "Full solution:\nkubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods\nkubectl\
-    \ create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher\nkubectl create secret\
-    \ generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key\nkubectl delete pvc journal -n\
-    \ books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n\
-    \  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n\
-    \    requests:\n      storage: 5Gi\nEOF"
-summary: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing
-  more; Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; PersistentVolumeClaim journal
-  (5Gi) in namespace books is Bound.'
+  content: 'Full solution:
+
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; relay runs 2 ready replicas and keeps a
+  liveness probe.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -92,9 +95,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- Role and RoleBinding
+- Secrets versus literal env values
 - secretKeyRef
-- StorageClasses
+- Liveness failures restart containers
 environment:
   nodes:
   - role: primary
@@ -112,46 +115,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods\nkubectl create rolebinding\
-    \ watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher\nkubectl create secret generic token-keys\
-    \ -n auth --from-literal=signing-key=lab-only-signing-key\nkubectl delete pvc journal -n books\nkubectl apply\
-    \ -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\n\
-    spec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage:\
-    \ 5Gi\nEOF"
+  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
   files_changed: []
   commands_run:
-  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
   - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
-  - kubectl delete pvc journal -n books
-  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
-    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
-    \      storage: 5Gi\nEOF"
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: "1. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause:\
-  \ No Role or binding grants the ServiceAccount anything.\nkubectl create role pod-reader -n ops --verb=get,list,watch\
-  \ --resource=pods\nkubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher\n\
-  \n2. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was\
-  \ never created.\nkubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key\n\
-  \n3. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass gold, which\
-  \ does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
-  metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
-  \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF"
+solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
+  `value:` instead of a Secret reference.
+
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+
+  2. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+
+  3. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
+  listens.
+
+  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+  "value": 8080}]'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the watcher ServiceAccount is forbidden to list pods, tokens is missing its Secret and the
-    journal volume claim stays Pending'
-  description: 'Resolve every reported problem: ServiceAccount ops/watcher can get, list and watch pods in ops,
-    and nothing more; Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas; PersistentVolumeClaim
-    journal (5Gi) in namespace books is Bound.'
-  background: '1. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in
-    its own namespace.
+  title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and relay is restarted
+    by its liveness probe'
+  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+    token-keys (key signing-key) exists and tokens runs 2 ready replicas; relay runs 2 ready replicas and keeps
+    a liveness probe.'
+  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
     2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
     do in this lab.
 
-    3. The claim `journal` in namespace `books` has been Pending since it was created.'
+    3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
   validation:
     type: custom_script
     script: check.sh

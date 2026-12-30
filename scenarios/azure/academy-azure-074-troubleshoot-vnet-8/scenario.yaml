@@ -1,4 +1,4 @@
-title: 'Vnet: the portal refuses HTTPS, the pipeline cannot read its secret and an application secret is missing'
+title: 'Vnet: hub and spoke cannot talk, egress bypasses the firewall appliance and a web app serves plain HTTP'
 slug: academy-azure-074-troubleshoot-vnet-8
 technology: azure
 category: Troubleshooting
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when it
-  reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress from
+  the workload subnet to pass the firewall at 10.50.0.4. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Allow sp-release-pipeline to get and list secrets
-  in kv-release, nothing more. Create the secret smtp-password in kv-mailer.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Send 0.0.0.0/0 in rt-workload through the appliance
+  10.50.0.4. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,64 +33,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow inbound TCP 443 from the internet on nsg-portal.
-- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-- Create the secret smtp-password in kv-mailer.
-initial_state: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when
-  it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+- Complete the peering between vnet-hub and vnet-spoke.
+- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+- Turn on HTTPS only for app-booking.
+initial_state: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress
+  from the workload subnet to pass the firewall at 10.50.0.4. The booking app accepts unencrypted requests.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Key vaults > kv-release >
-    Access policies. (3) Key vaults > kv-mailer > Secrets.
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-workload,
+    Routes. (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) kv-release uses vault
-    access policies and none exists for sp-release-pipeline. (3) kv-mailer has no secret smtp-password.
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) rt-workload has
+    no default route, so traffic goes straight to the internet. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Set an access policy
-    (az keyvault set-policy). (3) Create the secret (az keyvault secret set).
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Add a route with
+    next hop type VirtualAppliance. (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
-    Secret permissions get and list only. (3) An enabled secret named smtp-password.
+  content: Target state. (1) Both peerings Connected. (2) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+    (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports.
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
-    and list only.
+    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4.
 
-    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports. The pipeline cannot read its secret: Set an access policy
-    (az keyvault set-policy). Secret permissions get and list only. An application secret is missing: Create the
-    secret (az keyvault secret set). An enabled secret named smtp-password.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4. A web app serves plain HTTP: Update the web app (az webapp update). HTTPS
+    only true; the app stays running.'
   files_changed: []
   commands_run:
-  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
-  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
-  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
+  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
+  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
+    next_hop_ip='10.50.0.4')
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
-  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
-  set-policy). Secret permissions get and list only.
+  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
+  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
 
-  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
-  smtp-password.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- nsg-portal has no rule for 443, so DenyAllInBound drops it.
-- kv-release uses vault access policies and none exists for sp-release-pipeline.
-- kv-mailer has no secret smtp-password.
-summary: 'Fix 3 problems: the portal refuses HTTPS; the pipeline cannot read its secret; an application secret is
-  missing.'
+- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
+- rt-workload has no default route, so traffic goes straight to the internet.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: hub and spoke cannot talk; egress bypasses the firewall appliance; a web app serves plain
+  HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -98,36 +97,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_https
-    command: '# task:nsg_https'
+    task: peering
+    command: '# task:peering'
     next_on: task_check
-    title: Allow inbound TCP 443 from the internet on nsg-portal.
-    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+    title: Complete the peering between vnet-hub and vnet-spoke.
+    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+    expected_output: Complete the peering between vnet-hub and vnet-spoke.
   - step: 2
-    task: kv_policy
-    command: '# task:kv_policy'
+    task: route_nva
+    command: '# task:route_nva'
     next_on: task_check
-    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
   - step: 3
-    task: kv_secret
-    command: '# task:kv_secret'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Create the secret smtp-password in kv-mailer.
-    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Create the secret smtp-password in kv-mailer.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Vnet: the portal refuses HTTPS, the pipeline cannot read its secret and an application secret is missing'
-  description: 'Fix 3 problems: the portal refuses HTTPS; the pipeline cannot read its secret; an application secret
-    is missing.'
-  background: Users get connection timeouts on the public portal. The release pipeline fails with Forbidden when
-    it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  title: 'Vnet: hub and spoke cannot talk, egress bypasses the firewall appliance and a web app serves plain HTTP'
+  description: 'Fix 3 problems: hub and spoke cannot talk; egress bypasses the firewall appliance; a web app serves
+    plain HTTP.'
+  background: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress
+    from the workload subnet to pass the firewall at 10.50.0.4. The booking app accepts unencrypted requests.
   validation:
     type: custom_script
     script: check.sh

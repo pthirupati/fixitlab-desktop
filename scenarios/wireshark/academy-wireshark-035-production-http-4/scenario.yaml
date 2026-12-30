@@ -1,5 +1,5 @@
-title: A password sent without encryption, connection attempts that are never answered and a receiver sending duplicate
-  acknowledgements
+title: Someone guessing passwords against a web page, one page that takes seconds to answer and a port scan against
+  a database server
 slug: academy-wireshark-035-production-http-4
 technology: wireshark
 category: Fix
@@ -11,23 +11,21 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Audit asks whether the timesheet
-  system on 10.0.12.10 protects logins. (2) The reporting job cannot connect to its database and times out. (3)
-  Video served by media-srv (10.0.2.10) freezes now and then. Fix all of them without breaking or loosening anything
-  that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The admin page on 10.0.10.10
+  logs many failed logins. (2) Users of 10.0.11.10 say ''the site is slow''. (3) The IDS raised an alert about hr-db
+  (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Audit asks whether the timesheet system on 10.0.12.10 protects logins. The reporting job cannot connect
-  to its database and times out. Video served by media-srv (10.0.2.10) freezes now and then.
+  SYMPTOM: The admin page on 10.0.10.10 logs many failed logins. Users of 10.0.11.10 say ''the site is slow''. The
+  IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the login request and record the user name that travelled in clear text. Isolate the unanswered
-  connection attempts and record the address of the server that never replies. Isolate the duplicate ACKs of that
-  transfer and record which host sends them.
+  OBJECTIVE: Isolate the rejected requests and record the address that is guessing. Isolate the slow response and
+  record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,62 +39,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the unanswered connection attempts and record the address of the server that never replies.
-- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the rejected requests and record the address that is guessing.
+- Isolate the slow response and record the request path that is slow.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Audit asks whether the timesheet system on 10.0.12.10 protects logins. The reporting job cannot connect
-  to its database and times out. Video served by media-srv (10.0.2.10) freezes now and then.
+initial_state: The admin page on 10.0.10.10 logs many failed logins. Users of 10.0.11.10 say 'the site is slow'.
+  The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Find the POST to 10.0.12.10 and follow its stream.
-    (2) Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. (3) Look for duplicate
-    ACKs in the conversation with 10.0.2.10 and read the source column.'
+  content: 'Several separate faults are present. Start here: (1) Status 401 marks each rejected attempt. (2) Wireshark
+    measures the time from each request to its response (http.time). (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a password sent without encryption: `http.request.method == "POST"`. (2) connection
-    attempts that are never answered: `tcp.flags.syn == 1 && tcp.flags.ack == 0`. (3) a receiver sending duplicate
-    acknowledgements: `tcp.analysis.duplicate_ack`.'
+  content: 'What shows each one: (1) someone guessing passwords against a web page: `http.response.code == 401`.
+    (2) one page that takes seconds to answer: `http.time > 1`. (3) a port scan against a database server: `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The login form is submitted over plain HTTP. Still to find after that: connection
-    attempts that are never answered, a receiver sending duplicate acknowledgements.'
+  content: 'Cause of fault 1: One client hammers the admin page with rejected logins. Still to find after that:
+    one page that takes seconds to answer, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The login form is submitted over plain HTTP. (2) The SYNs are silently dropped:
-    a filter or a dead host, not a closed port. (3) A segment from the server was lost, so the receiver keeps asking
-    for it.'
+  content: 'All the causes: (1) One client hammers the admin page with rejected logins. (2) Only one request is
+    slow; the network and the other pages are fine. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
-    record ''User name visible in the capture'' = r.sato. (2) Apply the display filter `tcp.flags.syn == 1 && ip.dst
-    == 10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10. (3) Apply the display filter
-    `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate
-    ACKs'' = 10.0.0.22.'
-summary: Isolate the login request and record the user name that travelled in clear text. Isolate the unanswered
-  connection attempts and record the address of the server that never replies. Isolate the duplicate ACKs of that
-  transfer and record which host sends them.
+  content: 'Full fix: (1) Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record
+    ''Address guessing passwords'' = 10.0.0.66. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
+    and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the rejected requests and record the address that is guessing. Isolate the slow response and record
+  the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- backup
-- export
+- capture
 - filters
-- follow
 - http
-- retransmits
+- latency
+- observability
 - security
-- tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Anyone on the path can read credentials sent over HTTP.
-- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
-- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- A burst of 401 responses to one client is the signature of password guessing.
+- http.time separates a slow application from a slow network.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -108,75 +100,71 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
-    visible in the capture' = r.sato. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record
-    'Address of the server that never answers' = 10.0.5.10. Apply the display filter `tcp.analysis.duplicate_ack
-    && ip.addr == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22.
+  summary: Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record 'Address guessing
+    passwords' = 10.0.0.66. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
+    path with the slow response' = /reports/yearly. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`
+    and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
-  - record finding tcp-nosyn = 10.0.5.10
-  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
-  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
+  - record finding http-brute = 10.0.0.66
+  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
+  - record finding http-slow = /reports/yearly
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A password sent without encryption: Anyone on the path can read credentials sent over
-  HTTP. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name
-  visible in the capture'' = r.sato.
+solution_explanation: '1. Someone guessing passwords against a web page: A burst of 401 responses to one client
+  is the signature of password guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10`
+  and record ''Address guessing passwords'' = 10.0.0.66.
 
-  2. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
-  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-  of the server that never answers'' = 10.0.5.10.
+  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
+  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
 
-  3. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
-  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
-  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: http-brute
+    command: '# task:http-brute'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the rejected requests and record the address that is guessing
+    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Isolate the rejected requests and record the address that is guessing
   - step: 2
-    task: tcp-nosyn
-    command: '# task:tcp-nosyn'
+    task: http-slow
+    command: '# task:http-slow'
     next_on: task_check
-    title: Isolate the unanswered connection attempts and record the address of the server…
-    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
-      replies
+    title: Isolate the slow response and record the request path that is slow
+    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the slow response and record the request path that is slow
   - step: 3
-    task: tcp-dupack
-    command: '# task:tcp-dupack'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the duplicate ACKs of that transfer and record which host sends them
-    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A password sent without encryption, connection attempts that are never answered and a receiver sending
-    duplicate acknowledgements
-  description: Isolate the login request and record the user name that travelled in clear text. Isolate the unanswered
-    connection attempts and record the address of the server that never replies. Isolate the duplicate ACKs of that
-    transfer and record which host sends them.
-  background: 3 problems have been reported. (1) Audit asks whether the timesheet system on 10.0.12.10 protects
-    logins. (2) The reporting job cannot connect to its database and times out. (3) Video served by media-srv (10.0.2.10)
-    freezes now and then. Fix all of them without breaking or loosening anything that works today.
+  title: Someone guessing passwords against a web page, one page that takes seconds to answer and a port scan against
+    a database server
+  description: Isolate the rejected requests and record the address that is guessing. Isolate the slow response
+    and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
+  background: 3 problems have been reported. (1) The admin page on 10.0.10.10 logs many failed logins. (2) Users
+    of 10.0.11.10 say 'the site is slow'. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix all of them
+    without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a password sent without encryption; connection attempts that are never answered;
-      a receiver sending duplicate acknowledgements.'
+    error_message: 'Not fixed yet: someone guessing passwords against a web page; one page that takes seconds to
+      answer; a port scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

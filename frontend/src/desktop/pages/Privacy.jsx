@@ -8,20 +8,33 @@ export default function Privacy() {
       <Card title="Stored on this computer">
         <p>
           Your progress, notes, bookmarks, preferences, lab command history, interview transcripts and logs are kept in
-          the app&apos;s data folder on this computer. We do not receive them. The app has no accounts, no analytics and
+          the app&apos;s data folder on this computer. We do not receive them. The app has no accounts, no usage analytics and
           no advertising.
         </p>
       </Card>
       <Card title="When the app uses the network">
         <ul>
-          <li>Update checks: it downloads the update list from the FixItLab download site.</li>
-          <li>Connection status: it opens a connection to public DNS servers (1.1.1.1 or 8.8.8.8) without sending data.</li>
+          <li>Update checks: it downloads the update list from the FixItLab download site when it starts, every 30 minutes
+            while open, when the network comes back, and when you press Check for updates.</li>
+          <li>Connection status: it opens a connection to a public DNS server (1.1.1.1 or 8.8.8.8) without sending data,
+            and requests the first byte of the update list from the download site. This happens when it starts, about
+            every 10 minutes while its window is visible, and when the network comes back.</li>
           <li>Updates and content packs you choose to install are downloaded from GitHub.</li>
           <li>If you choose to download interview voices, they come from Hugging Face.</li>
           <li>If you set up local AI, Ollama and its model are downloaded. The model then runs on this computer.</li>
           <li>If you use Docker labs, Docker may download container images.</li>
+          <li>Only if you turn on version sharing: it sends the app version and operating system (details below).</li>
         </ul>
         <p>Those services see your IP address, as any website you visit does.</p>
+      </Card>
+      <Card title="Version sharing (off unless you say yes)">
+        <p>
+          If you agree, the app sends two things to the FixItLab website: its version number and your operating system
+          (macOS, Windows or Linux). The first report after an update also has the version you reported before. No
+          machine, user or install id, no name and nothing about what you do. It sends once a month for each version you
+          run, and tries at most once a day. The website keeps only the totals. Change it
+          any time in <Link to="/desktop">Settings</Link>.
+        </p>
       </Card>
       <Card title="Microphone and camera">
         <p>

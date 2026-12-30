@@ -1,9 +1,8 @@
-title: 'Flavors: the CRM volume has no snapshot, the public address still points at the old server and a subnet
-  is not routed'
+title: 'Flavors: a latency flavor does not pin CPUs, the search server is too small and the CRM volume has no snapshot'
 slug: academy-openstack-089-backup-flavors-9
 technology: openstack
 category: Backup & Recovery
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +18,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An upgrade starts at 18:00 and vol-crm has no restore point. DNS resolves to 172.24.4.160, which is still
-  on portal-old. Servers on reports-net cannot leave their subnet: router1 has no interface on it.
+  SYMPTOM: The packet processor jitters: flavor c1.pinned shares host CPUs. search-01 swaps constantly on an m1.small.
+  An upgrade starts at 18:00 and vol-crm has no restore point.
 
 
-  OBJECTIVE: Create the snapshot snap-crm-preupgrade of vol-crm. Move floating IP 172.24.4.160 from portal-old to
-  portal-new. Add reports-net-subnet as an interface of router1.
+  OBJECTIVE: Set hw:cpu_policy=dedicated on flavor c1.pinned. Resize search-01 to flavor m1.large. Create the snapshot
+  snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,61 +33,80 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Set hw:cpu_policy=dedicated on flavor c1.pinned.
+- Resize search-01 to flavor m1.large.
 - Create the snapshot snap-crm-preupgrade of vol-crm.
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-- Add reports-net-subnet as an interface of router1.
-initial_state: 'An upgrade starts at 18:00 and vol-crm has no restore point. DNS resolves to 172.24.4.160, which
-  is still on portal-old. Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
+initial_state: 'The packet processor jitters: flavor c1.pinned shares host CPUs. search-01 swaps constantly on an
+  m1.small. An upgrade starts at 18:00 and vol-crm has no restore point.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Volume snapshots. (2) Network > Floating IPs. (3) Network > Routers > router1, interfaces.
+  content: Where to look. (1) Admin > Flavors > c1.pinned, metadata (openstack flavor show c1.pinned). (2) Compute
+    > Instances > search-01, flavor. (3) Volume snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of vol-crm exists. (2) 172.24.4.160 is associated with portal-old. (3)
-    router1 has no port on reports-net-subnet.
+  content: What is wrong. (1) The flavor has no hw:cpu_policy extra spec. (2) search-01 runs on m1.small (2 GB).
+    (3) No snapshot of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack volume snapshot create (2) Disassociate it, then associate it
-    with the new server. (3) openstack router add subnet
+  content: Which control changes it. (1) Use `openstack flavor set --property hw:cpu_policy=dedicated c1.pinned`.
+    (2) Use `openstack server resize --flavor`. (3) Use `openstack volume snapshot create`.
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot snap-crm-preupgrade of vol-crm. (2) 172.24.4.160 on portal-new. (3) router1
-    has an interface on reports-net-subnet.
+  content: Target state. (1) c1.pinned has property hw:cpu_policy='dedicated'. (2) search-01 has flavor m1.large;
+    do not rebuild it. (3) Snapshot snap-crm-preupgrade of vol-crm.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. the CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
-
-    2. the public address still points at the old server: Disassociate it, then associate it with the new server.
-    172.24.4.160 on portal-new.
-
-    3. a subnet is not routed: openstack router add subnet router1 has an interface on reports-net-subnet.'
+  content: "Full walkthrough:\n1. a latency flavor does not pin CPUs:\n   `openstack flavor set --property hw:cpu_policy=dedicated\
+    \ c1.pinned`\n   Done when: c1.pinned has property hw:cpu_policy='dedicated'.\n2. the search server is too small:\n\
+    \   `openstack server resize --flavor m1.large search-01`\n   Done when: search-01 has flavor m1.large; do not\
+    \ rebuild it.\n3. the CRM volume has no snapshot:\n   `openstack volume snapshot create --volume vol-crm snap-crm-preupgrade`\n\
+    \   Done when: Snapshot snap-crm-preupgrade of vol-crm."
 solution:
-  summary: 'The CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
-    The public address still points at the old server: Disassociate it, then associate it with the new server. 172.24.4.160
-    on portal-new. A subnet is not routed: openstack router add subnet router1 has an interface on reports-net-subnet.'
+  summary: 'A latency flavor does not pin CPUs: openstack flavor set --property hw:cpu_policy=dedicated c1.pinned.
+    The search server is too small: openstack server resize --flavor m1.large search-01. The CRM volume has no snapshot:
+    openstack volume snapshot create --volume vol-crm snap-crm-preupgrade.'
   files_changed: []
   commands_run:
+  - set_flavor(name='c1.pinned', property='hw:cpu_policy=dedicated')
+  - resize_instance(instance_id='search-01', flavor='m1.large')
   - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
-  - add_router_interface(router='router1', subnet='reports-net-subnet')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No snapshot of vol-crm exists. openstack volume snapshot create Snapshot snap-crm-preupgrade
-  of vol-crm.
+solution_explanation: '1. The flavor has no hw:cpu_policy extra spec.
 
-  2. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the new server. 172.24.4.160
-  on portal-new.
+  ```
 
-  3. router1 has no port on reports-net-subnet. openstack router add subnet router1 has an interface on reports-net-subnet.'
+  openstack flavor set --property hw:cpu_policy=dedicated c1.pinned
+
+  ```
+
+  Done when: c1.pinned has property hw:cpu_policy=''dedicated''.
+
+  2. search-01 runs on m1.small (2 GB).
+
+  ```
+
+  openstack server resize --flavor m1.large search-01
+
+  ```
+
+  Done when: search-01 has flavor m1.large; do not rebuild it.
+
+  3. No snapshot of vol-crm exists.
+
+  ```
+
+  openstack volume snapshot create --volume vol-crm snap-crm-preupgrade
+
+  ```
+
+  Done when: Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
+- The flavor has no hw:cpu_policy extra spec.
+- search-01 runs on m1.small (2 GB).
 - No snapshot of vol-crm exists.
-- 172.24.4.160 is associated with portal-old.
-- router1 has no port on reports-net-subnet.
-summary: 'Fix 3 problems: the CRM volume has no snapshot; the public address still points at the old server; a subnet
-  is not routed.'
+summary: 'Fix 3 problems: a latency flavor does not pin CPUs; the search server is too small; the CRM volume has
+  no snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -96,36 +114,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: flavor_pinning
+    command: '# task:flavor_pinning'
+    next_on: task_check
+    title: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+    instruction: Use `openstack flavor set --property hw:cpu_policy=dedicated c1.pinned`. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+  - step: 2
+    task: server_resize
+    command: '# task:server_resize'
+    next_on: task_check
+    title: Resize search-01 to flavor m1.large.
+    instruction: Use `openstack server resize --flavor`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Resize search-01 to flavor m1.large.
+  - step: 3
     task: vol_snapshot
     command: '# task:vol_snapshot'
     next_on: task_check
     title: Create the snapshot snap-crm-preupgrade of vol-crm.
-    instruction: openstack volume snapshot create Press Check this task when you are done; the check reads the live
-      state.
+    instruction: Use `openstack volume snapshot create`. Press Check this task when you are done; the check reads
+      the live state.
     expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
-  - step: 2
-    task: fip_move
-    command: '# task:fip_move'
-    next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
-  - step: 3
-    task: router_iface
-    command: '# task:router_iface'
-    next_on: task_check
-    title: Add reports-net-subnet as an interface of router1.
-    instruction: openstack router add subnet Press Check this task when you are done; the check reads the live state.
-    expected_output: Add reports-net-subnet as an interface of router1.
 tasks:
 - id: task_1
-  title: 'Flavors: the CRM volume has no snapshot, the public address still points at the old server and a subnet
-    is not routed'
-  description: 'Fix 3 problems: the CRM volume has no snapshot; the public address still points at the old server;
-    a subnet is not routed.'
-  background: 'An upgrade starts at 18:00 and vol-crm has no restore point. DNS resolves to 172.24.4.160, which
-    is still on portal-old. Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
+  title: 'Flavors: a latency flavor does not pin CPUs, the search server is too small and the CRM volume has no
+    snapshot'
+  description: 'Fix 3 problems: a latency flavor does not pin CPUs; the search server is too small; the CRM volume
+    has no snapshot.'
+  background: 'The packet processor jitters: flavor c1.pinned shares host CPUs. search-01 swaps constantly on an
+    m1.small. An upgrade starts at 18:00 and vol-crm has no restore point.'
   validation:
     type: custom_script
     script: check.sh

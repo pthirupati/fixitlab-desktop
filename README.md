@@ -80,7 +80,10 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 3. The default manifest URL baked into the app is `https://fixitlab-desktop.vercel.app/manifest.json`
    (`UPDATE_MANIFEST_URL` in `settings_desktop.py`). If your Vercel domain differs, change it and rebuild,
    or set `FIXITLAB_UPDATE_URL`.
-4. The releases page shows GitHub's download count for each installer (requests for the file, not people). The app sends no telemetry.
+4. The releases page shows GitHub's download count for each installer (requests for the file, not people). It also shows opt-in version reports (below).
+   For those, add free Redis storage to the Vercel project once: project > Storage > Upstash for Redis > Free, connect it
+   to Production (this sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`), then redeploy. Until then `/api/version-report`
+   stores nothing and the releases page shows no version totals.
 5. Website data comes from the shipped catalog. At each release rebuild it and both page sets:
    `backend/.venv/bin/python tools/build_catalog_db.py`, `python3 tools/build_site_data.py`,
    `node site-src/build.mjs`, `python3 tools/build_site_pages.py`, `node --test site-src/api.test.mjs`.
@@ -112,8 +115,18 @@ missing from the list. To withdraw a release, remove it from the list and from t
 ## Data and privacy
 
 User data lives in `~/Library/Application Support/FixItLab` (macOS) or `%APPDATA%\FixItLab` (Windows); deleting
-it resets the app. The only network traffic is the manifest check, optional pack/app downloads, and, if the user
-opts in, Ollama and model downloads.
+it resets the app. The network traffic is the connection and update checks, downloads you ask for (app and content
+updates, voices, Ollama and its model, Docker images) and, only if you say yes, a version report.
+
+**Version report (off unless you say yes).** The app sends `{"version": "1.5.0", "os": "macos"}`, once per version per
+calendar month (UTC), trying at most once a day. The first report after an update also carries `"from": "1.4.0"`, the
+version it reported before, which gives upgrade counts (only between versions that both had sharing on). Nothing else is
+sent. The website keeps only totals. A month's number for a
+version therefore means: installs that opted in and ran that version at some point that month. It is not all users.
+An install that updates during a month counts under both versions, a reinstall can count twice, and since there is no
+identifier the public endpoint cannot tell a forged report from a real one (it caps reports at 5,000 a day). The
+releases page and `GET /api/version-report` show the last 12 months: reports per version, the latest release's share and
+upgrades. The download figures beside them are GitHub's request counts, not people, installs or active users.
 
 ## Known limits
 

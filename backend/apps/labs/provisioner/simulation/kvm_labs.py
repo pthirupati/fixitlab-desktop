@@ -18,7 +18,7 @@ NET_DEFAULT = ("<network>\n  <name>default</name>\n  <forward mode='nat'/>\n  <b
                "    </dhcp>\n  </ip>\n</network>\n")
 LIMITS = ["Guests are modelled: they boot or fail to boot from the definition, images and host state; there is no shell inside a guest "
           "(use virsh console for the boot log).",
-          "There is no interactive editor behind virsh edit: dump the XML to a file, change it with the shell tools, and virsh define it.",
+          "virsh edit opens the domain XML in the lab's editor; dumpxml, a shell tool and virsh define work too.",
           "Images are metadata records (format, size, backing file, health), not real disk contents."]
 
 

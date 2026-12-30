@@ -1,4 +1,4 @@
-title: A host left in maintenance mode, a stopped NTP daemon and a host with a dead time source
+title: DRS only recommending moves, an unnecessary full memory reservation and a stopped NTP daemon
 slug: academy-vmware-045-production-ha-drs-5
 technology: vmware
 category: Fix
@@ -10,22 +10,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The cluster runs short of capacity:
-  esxi-02 was never taken out of maintenance. (2) esxi-02 shows a growing clock offset although its NTP server is
-  correct. (3) esxi-01''s clock drifts: its configured NTP server never answers. Fix all of them without breaking
-  or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Load is never rebalanced: DRS
+  raises recommendations that nobody applies. (2) cache-node-01 reserves all of its 16 GB and starves HA admission
+  control. (3) esxi-02 shows a growing clock offset although its NTP server is correct. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: The cluster runs short of capacity: esxi-02 was never taken out of maintenance. esxi-02 shows a growing
-  clock offset although its NTP server is correct. esxi-01''s clock drifts: its configured NTP server never answers.
+  SYMPTOM: Load is never rebalanced: DRS raises recommendations that nobody applies. cache-node-01 reserves all
+  of its 16 GB and starves HA admission control. esxi-02 shows a growing clock offset although its NTP server is
+  correct.
 
 
-  OBJECTIVE: esxi-02 is out of maintenance mode. The NTP daemon on esxi-02 runs and starts with the host. esxi-01
-  synchronises its time from a reachable NTP server.
+  OBJECTIVE: DRS is enabled and fully automated. cache-node-01 has no memory reservation. The NTP daemon on esxi-02
+  runs and starts with the host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -36,38 +37,38 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   exist, a task completes at once and nothing was measured on real hardware. Guest operating systems are not modelled
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
-- esxi-02 is out of maintenance mode.
+- DRS is enabled and fully automated.
+- cache-node-01 has no memory reservation.
 - The NTP daemon on esxi-02 runs and starts with the host.
-- esxi-01 synchronises its time from a reachable NTP server.
 - Leave everything that already works exactly as it was.
-initial_state: 'The cluster runs short of capacity: esxi-02 was never taken out of maintenance. esxi-02 shows a
-  growing clock offset although its NTP server is correct. esxi-01''s clock drifts: its configured NTP server never
-  answers.'
+initial_state: 'Load is never rebalanced: DRS raises recommendations that nobody applies. cache-node-01 reserves
+  all of its 16 GB and starves HA admission control. esxi-02 shows a growing clock offset although its NTP server
+  is correct.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Look at the state of the hosts in the cluster.
-    (2) Check the NTP service of esxi-02. (3) Read the time configuration of esxi-01.'
+  content: 'Several separate faults are present. Start here: (1) Open the cluster''s vSphere DRS settings. (2) Check
+    the resource settings of cache-node-01. (3) Check the NTP service of esxi-02.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a host left in maintenance mode: `the cluster''s Hosts tab`. (2) a stopped
-    NTP daemon: `Host > Configure > Services on esxi-02`. (3) a host with a dead time source: `Host > Configure
-    > Time Configuration on esxi-01`.'
+  content: 'What shows each one: (1) DRS only recommending moves: `Cluster > Configure > vSphere DRS`. (2) an unnecessary
+    full memory reservation: `the resource settings of cache-node-01`. (3) a stopped NTP daemon: `Host > Configure
+    > Services on esxi-02`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: esxi-02 is still in maintenance mode. Still to find after that: a stopped NTP daemon,
-    a host with a dead time source.'
+  content: 'Cause of fault 1: The automation level is Manual. Still to find after that: an unnecessary full memory
+    reservation, a stopped NTP daemon.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) esxi-02 is still in maintenance mode. (2) ntpd is stopped and its start policy is
-    off. (3) Its only NTP server is 10.99.99.1, which does not exist.'
+  content: 'All the causes: (1) The automation level is Manual. (2) 16384 MB are reserved for it. (3) ntpd is stopped
+    and its start policy is off.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Exit maintenance mode on esxi-02. (2) Start the NTP daemon on esxi-02 and set it to start
-    with the host. (3) Set the NTP server of esxi-01 to ntp.fixitlab.local.'
+  content: 'Full fix: (1) Set the DRS automation level to Fully Automated. (2) Set the memory reservation of cache-node-01
+    to 0. (3) Start the NTP daemon on esxi-02 and set it to start with the host.'
 vmware_link: true
-summary: esxi-02 is out of maintenance mode. The NTP daemon on esxi-02 runs and starts with the host. esxi-01 synchronises
-  its time from a reachable NTP server.
+summary: DRS is enabled and fully automated. cache-node-01 has no memory reservation. The NTP daemon on esxi-02
+  runs and starts with the host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -76,52 +77,59 @@ tags:
 - drs
 - esxi
 - ha
-- integration
-- ntp
 - observability
 - operate
-- patching
-- vmotion
+- pools
+- production
+- resource
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
-- A host in maintenance mode takes no virtual machines, so HA and DRS cannot use it.
+- Manual DRS only advises; automation is what balances the cluster.
+- Reserved memory is held back from every other VM and from failover capacity.
 - A correct server list does nothing while the daemon is stopped.
-- Kerberos, logs and certificates all depend on correct time.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Exit maintenance mode on esxi-02. Start the NTP daemon on esxi-02 and set it to start with the host.
-    Set the NTP server of esxi-01 to ntp.fixitlab.local.
+  summary: Set the DRS automation level to Fully Automated. Set the memory reservation of cache-node-01 to 0. Start
+    the NTP daemon on esxi-02 and set it to start with the host.
   files_changed: []
   commands_run:
-  - exit_maintenance host_name=esxi-02.fixitlab.local
+  - set_drs_config enabled=True, automation=fullyAutomated
+  - set_vm_reservation vm_name=cache-node-01, memory_reservation_mb=0
   - host_service host_name=esxi-02.fixitlab.local, service=ntpd, service_action=start, service_policy=on
-  - host_ntp_configure host_name=esxi-01.fixitlab.local, servers=['ntp.fixitlab.local']
   reference_docs: vmware-fundamentals
 hosted_as: vmware
-solution_explanation: '1. A host left in maintenance mode: A host in maintenance mode takes no virtual machines,
-  so HA and DRS cannot use it. Exit maintenance mode on esxi-02.
+solution_explanation: '1. DRS only recommending moves: Manual DRS only advises; automation is what balances the
+  cluster. Set the DRS automation level to Fully Automated.
 
-  2. A stopped NTP daemon: A correct server list does nothing while the daemon is stopped. Start the NTP daemon
-  on esxi-02 and set it to start with the host.
+  2. An unnecessary full memory reservation: Reserved memory is held back from every other VM and from failover
+  capacity. Set the memory reservation of cache-node-01 to 0.
 
-  3. A host with a dead time source: Kerberos, logs and certificates all depend on correct time. Set the NTP server
-  of esxi-01 to ntp.fixitlab.local.'
+  3. A stopped NTP daemon: A correct server list does nothing while the daemon is stopped. Start the NTP daemon
+  on esxi-02 and set it to start with the host.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: maintenance
-    command: '# task:maintenance'
+    task: drs-manual
+    command: '# task:drs-manual'
     next_on: task_check
-    title: esxi-02 is out of maintenance mode
-    instruction: Look at the state of the hosts in the cluster. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: esxi-02 is out of maintenance mode
+    title: DRS is enabled and fully automated
+    instruction: Open the cluster's vSphere DRS settings. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: DRS is enabled and fully automated
   - step: 2
+    task: mem-reservation
+    command: '# task:mem-reservation'
+    next_on: task_check
+    title: cache-node-01 has no memory reservation
+    instruction: Check the resource settings of cache-node-01. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: cache-node-01 has no memory reservation
+  - step: 3
     task: ntpd-stopped
     command: '# task:ntpd-stopped'
     next_on: task_check
@@ -129,28 +137,20 @@ guided_mode:
     instruction: Check the NTP service of esxi-02. Press Check this task when you are done; the check reads the
       live state.
     expected_output: The NTP daemon on esxi-02 runs and starts with the host
-  - step: 3
-    task: ntp-server
-    command: '# task:ntp-server'
-    next_on: task_check
-    title: esxi-01 synchronises its time from a reachable NTP server
-    instruction: Read the time configuration of esxi-01. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: esxi-01 synchronises its time from a reachable NTP server
 tasks:
 - id: task_1
-  title: A host left in maintenance mode, a stopped NTP daemon and a host with a dead time source
-  description: esxi-02 is out of maintenance mode. The NTP daemon on esxi-02 runs and starts with the host. esxi-01
-    synchronises its time from a reachable NTP server.
-  background: '3 problems have been reported. (1) The cluster runs short of capacity: esxi-02 was never taken out
-    of maintenance. (2) esxi-02 shows a growing clock offset although its NTP server is correct. (3) esxi-01''s
-    clock drifts: its configured NTP server never answers. Fix all of them without breaking or loosening anything
-    that works today.'
+  title: DRS only recommending moves, an unnecessary full memory reservation and a stopped NTP daemon
+  description: DRS is enabled and fully automated. cache-node-01 has no memory reservation. The NTP daemon on esxi-02
+    runs and starts with the host.
+  background: '3 problems have been reported. (1) Load is never rebalanced: DRS raises recommendations that nobody
+    applies. (2) cache-node-01 reserves all of its 16 GB and starves HA admission control. (3) esxi-02 shows a growing
+    clock offset although its NTP server is correct. Fix all of them without breaking or loosening anything that
+    works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a host left in maintenance mode; a stopped NTP daemon; a host with a dead time
-      source.'
+    error_message: 'Not fixed yet: DRS only recommending moves; an unnecessary full memory reservation; a stopped
+      NTP daemon.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

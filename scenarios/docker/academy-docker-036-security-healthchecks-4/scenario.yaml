@@ -1,4 +1,5 @@
-title: 'Docker: gateway has no health check, the worker image defaults to root and reporting is frozen'
+title: 'Docker: gateway has no health check, the status image has no built-in health check and mailer will not come
+  back after a reboot'
 slug: academy-docker-036-security-healthchecks-4
 technology: docker
 category: Build
@@ -23,14 +24,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
   health status.
 
-  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  3. `reporting` (port 9470) shows as up, yet every request hangs.
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
 
-  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/worker:1.1
-  declares a non-root default user; `reporting` answers on port 9470 again.
+  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `mailer` restarts by itself after a crash or host reboot.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,33 +42,36 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Define a health check that exercises the service
-- Set a safe default user in the image
-- Tell a paused container from a running one
+- Bake a health check into an image
+- Give a long-running service a restart policy
 initial_state: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
   reports no health status.
 
-  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  3. `reporting` (port 9470) shows as up, yet every request hangs.'
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.Health}}'
-    gateway (2) docker inspect -f '{{.Config.User}}' acme/worker:1.0 (3) docker ps (read the STATUS column)
+    gateway (2) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0 (3) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) The Dockerfile has no USER
-    instruction. (3) The container was left paused after a maintenance window.'
+  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) The Dockerfile has no HEALTHCHECK
+    instruction. (3) `mailer` was started without any restart policy.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
-    || exit 1" --health-interval 5s (2) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
-    (3) docker unpause reporting'
+    || exit 1" --health-interval 5s (2) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1`
+    to the Dockerfile and build acme/status:1.1. (3) Restart policy is a runtime setting you can change in place:
+    docker update --restart unless-stopped mailer.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `gateway` has a passing HTTP health check and serves port 9420.
-    (2) acme/worker:1.1 declares a non-root default user. (3) `reporting` answers on port 9470 again.'
+    (2) acme/status:1.1 carries its own HTTP HEALTHCHECK. (3) `mailer` restarts by itself after a crash or host
+    reboot.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -79,21 +83,17 @@ hints:
 
     Edit Dockerfile so that it reads:
 
-    FROM python:3.12-slim
+    FROM nginx:1.25
 
-    WORKDIR /srv
+    EXPOSE 80
 
-    COPY worker.py ./
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    USER 10001
+    docker build -t acme/status:1.1 .
 
-    CMD ["python", "worker.py"]
-
-    docker build -t acme/worker:1.1 .
-
-    docker unpause reporting'
-summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/worker:1.1
-  declares a non-root default user; `reporting` answers on port 9470 again.'
+    docker update --restart unless-stopped mailer'
+summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `mailer` restarts by itself after a crash or host reboot.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -105,8 +105,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - --health-cmd options
-- The USER instruction
-- pause and unpause
+- The HEALTHCHECK instruction
+- How Docker restart policies behave
 environment:
   nodes:
   - role: primary
@@ -130,27 +130,23 @@ solution:
 
     Edit Dockerfile so that it reads:
 
-    FROM python:3.12-slim
+    FROM nginx:1.25
 
-    WORKDIR /srv
+    EXPOSE 80
 
-    COPY worker.py ./
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    USER 10001
+    docker build -t acme/status:1.1 .
 
-    CMD ["python", "worker.py"]
-
-    docker build -t acme/worker:1.1 .
-
-    docker unpause reporting'
+    docker update --restart unless-stopped mailer'
   files_changed:
   - Dockerfile
   commands_run:
   - docker rm -f gateway
   - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
     5s nginx:1.25
-  - docker build -t acme/worker:1.1 .
-  - docker unpause reporting
+  - docker build -t acme/status:1.1 .
+  - docker update --restart unless-stopped mailer
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK
   is defined for `gateway`.
@@ -161,41 +157,38 @@ solution_explanation: '1. `gateway` has a passing HTTP health check and serves p
   nginx:1.25
 
 
-  2. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
+  2. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
 
   Edit Dockerfile so that it reads:
 
-  FROM python:3.12-slim
+  FROM nginx:1.25
 
-  WORKDIR /srv
+  EXPOSE 80
 
-  COPY worker.py ./
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-  USER 10001
-
-  CMD ["python", "worker.py"]
-
-  docker build -t acme/worker:1.1 .
+  docker build -t acme/status:1.1 .
 
 
-  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
+  3. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
 
-  docker unpause reporting'
+  docker update --restart unless-stopped mailer'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: gateway has no health check, the worker image defaults to root and reporting is frozen'
+  title: 'Docker: gateway has no health check, the status image has no built-in health check and mailer will not
+    come back after a reboot'
   description: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420;
-    acme/worker:1.1 declares a non-root default user; `reporting` answers on port 9470 again.'
+    acme/status:1.1 carries its own HTTP HEALTHCHECK; `mailer` restarts by itself after a crash or host reboot.'
   background: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
     reports no health status.
 
-    2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-    --user.
+    2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+    Dockerfile.
 
-    3. `reporting` (port 9470) shows as up, yet every request hangs.'
+    3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment logs are switched off, almost every trace is sampled away and customer e-mail addresses
-  are stored in logs'
+title: 'OpenTelemetry: payment reports no service name, payment logs are switched off and the Tempo exporter insists
+  on TLS'
 slug: academy-opentelemetry-058-observability-instrumentation-6
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. Only about one request in ten has a trace.
+  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  3. Log records in Loki contain customer e-mail addresses.
+  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
 
 
-  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; At least 95% of requests are traced
-  in Tempo; user.email is removed from every log record before export.
+  OBJECTIVE: Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+  reach Loki; Traces reach Tempo (which serves plaintext inside the cluster).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
+- Name every service
 - Enable the logs signal
-- Find where traces are being dropped
-- Apply redaction to every signal that carries the data
-initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+- Match exporter TLS settings to the backend
+initial_state: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. Only about one request in ten has a trace.
+  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  3. Log records in Loki contain customer e-mail addresses.'
+  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
-    the traces pipeline (3) `backend logs`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) services.yaml, the payment environment
+    (2) the payment environment (3) the Collector log and the backend list in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) probabilistic_sampler keeps 10%.
-    (3) Nothing removes the attribute from logs.'
+  content: 'What is wrong underneath: (1) OTEL_SERVICE_NAME is missing. (2) OTEL_LOGS_EXPORTER is set to none. (3)
+    The exporter attempts TLS against a plaintext backend.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) A leftover probabilistic_sampler
-    limits traces to 10%. (3) Add an attributes processor deleting user.email to the logs pipeline.'
+  content: 'How to approach each repair: (1) Set OTEL_SERVICE_NAME for payment. (2) Check the OTEL_LOGS_EXPORTER
+    setting of payment. (3) environment.txt says Tempo is plaintext: set tls.insecure to true.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) At least 95% of requests
-    are traced in Tempo. (3) user.email is removed from every log record before export.'
+  content: 'What has to be true when you finish: (1) payment telemetry arrives as service.name=payment. (2) payment
+    log records reach Loki. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
 - order: 5
   cost: 60
   content: 'Full solution:
 
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
+
     In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
-
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  summary: 'In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
     kubectl apply -f collector.yaml
 
@@ -94,19 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+solution_explanation: '1. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
+
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+
+  2. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
   In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
 
-  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+  3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
+  plaintext backend.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
-
-
-  3. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
-
-  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
 
 
   Then:
@@ -115,25 +116,25 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
+- OTEL_SERVICE_NAME
 - Per-signal exporters
-- Head sampling in the Collector
-- Processors are per pipeline
-summary: 'Resolve every reported problem: payment log records reach Loki; At least 95% of requests are traced in
-  Tempo; user.email is removed from every log record before export.'
+- tls.insecure
+summary: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+  reach Loki; Traces reach Tempo (which serves plaintext inside the cluster).'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment logs are switched off, almost every trace is sampled away and customer e-mail addresses
-    are stored in logs'
-  description: 'Resolve every reported problem: payment log records reach Loki; At least 95% of requests are traced
-    in Tempo; user.email is removed from every log record before export.'
-  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  title: 'OpenTelemetry: payment reports no service name, payment logs are switched off and the Tempo exporter insists
+    on TLS'
+  description: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+    reach Loki; Traces reach Tempo (which serves plaintext inside the cluster).'
+  background: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-    2. Only about one request in ten has a trace.
+    2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    3. Log records in Loki contain customer e-mail addresses.'
+    3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
   validation:
     type: custom_script
     script: check.sh

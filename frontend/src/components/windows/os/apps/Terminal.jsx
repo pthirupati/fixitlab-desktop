@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOS, normPath } from '../store'
 import { capLines } from '../../../../utils/capLines'
+import { useTerminalKeys } from '../../../terminal/useTerminalKeys'
 
 // Build realistic output for PowerShell / CMD commands against the live store.
 function runCommand(raw, shell, os, cwdRef) {
@@ -325,7 +326,6 @@ export default function Terminal({ win }) {
   const [lines, setLines] = useState(banner.map((t) => ({ t })))
   const [input, setInput] = useState('')
   const [hist, setHist] = useState([])
-  const [hp, setHp] = useState(-1)
   const bodyRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -344,7 +344,6 @@ export default function Terminal({ win }) {
     setLines(capLines(echoed))
     setInput('')
     if (cmd.trim()) setHist([cmd, ...hist])
-    setHp(-1)
     if (!cmd.trim()) return
     const res = await os.labCommand(cmd, shell)
     if (!res) { setLines((l) => capLines([...l, { t: 'The console is busy or the lab session is unavailable. Try again.', err: true }])); return }
@@ -371,13 +370,29 @@ export default function Terminal({ win }) {
     const clean = result.filter((r) => r !== '__ERR__')
     setLines(capLines([...echoed, ...clean.map((t) => ({ t, err: isErr }))]))
     if (cmd.trim()) setHist([cmd, ...hist])
-    setHp(-1); setInput(''); force((n) => n + 1)
+    setInput(''); force((n) => n + 1)
   }
 
+  const names = ['Get-ChildItem', 'Get-Content', 'Get-Service', 'Get-Process', 'Get-EventLog', 'Set-Location', 'Start-Service', 'Stop-Service', 'Restart-Service', 'New-Item', 'Remove-Item', 'Copy-Item', 'Move-Item', 'Test-NetConnection', 'ipconfig', 'ping', 'nslookup', 'netstat', 'dir', 'type', 'cd', 'cls', 'exit', 'help']
+  const terminalKeys = useTerminalKeys({
+    value: input,
+    setValue: setInput,
+    history: [...hist].reverse(),
+    // PowerShell completion ignores case and offers files of the current directory after the command.
+    complete: (before) => {
+      const partial = before.split(/\s+/).pop()
+      const pool = before.trim() === partial ? names : (os.listDir?.(cwdRef.current) || [])
+      return { partial, candidates: pool.filter((n) => n.toLowerCase().startsWith(partial.toLowerCase())) }
+    },
+    onList: (found) => setLines((l) => capLines([...l, { t: found.join('  ') }])),
+    onCancel: (typed) => setLines((l) => capLines([...l, { t: `${prompt()}${typed}^C`, pr: true }])),
+    onClear: () => setLines([]),
+  })
+
   const onKey = (e) => {
+    if (terminalKeys.onKeyDown(e)) return
     if (e.key === 'Enter') submit()
-    else if (e.key === 'ArrowUp') { e.preventDefault(); const n = Math.min(hp + 1, hist.length - 1); if (n >= 0) { setHp(n); setInput(hist[n]) } }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); const n = hp - 1; if (n < 0) { setHp(-1); setInput('') } else { setHp(n); setInput(hist[n]) } }
+    else if (e.key === 'Escape') { e.preventDefault(); setInput('') }
   }
 
   return (
@@ -385,7 +400,7 @@ export default function Terminal({ win }) {
       {lines.map((l, i) => <div key={i} className={l.err ? 'err' : l.pr ? 'pr' : ''}>{l.t || '\u00A0'}</div>)}
       <div style={{ display: 'flex' }}>
         <span className="pr">{prompt()}</span>
-        <input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
+        <input ref={inputRef} data-console-input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
       </div>
     </div>
   )

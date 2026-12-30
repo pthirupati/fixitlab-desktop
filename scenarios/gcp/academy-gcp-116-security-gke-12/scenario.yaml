@@ -1,9 +1,9 @@
-title: 'Gke: the on-call engineer cannot manage VMs, object ACLs are still in use and the analyst cannot read the
-  exports'
+title: 'Gke: the GKE pool was scaled down to one node, the GKE control plane is open to the internet and a contractor
+  is project Owner'
 slug: academy-gcp-116-security-gke-12
 technology: gcp
 category: Security
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: oncall@fixitlab.io gets 403 when restarting an instance. Policy requires uniform bucket-level access
-  on fixitlab-uploads. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  SYMPTOM: gke-prod has a single node, so one node upgrade takes every service down. Audit: the gke-prod API server
+  accepts connections from 0.0.0.0/0. Access review: the contractor has the Owner role.
 
 
-  OBJECTIVE: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role. Enable uniform bucket-level
-  access on fixitlab-uploads. Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+  OBJECTIVE: Run 3 nodes in gke-prod default-pool. Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+  Leave contractor@fixitlab.io with roles/viewer only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,60 +34,65 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
-- Enable uniform bucket-level access on fixitlab-uploads.
-- Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
-initial_state: oncall@fixitlab.io gets 403 when restarting an instance. Policy requires uniform bucket-level access
-  on fixitlab-uploads. analyst@fixitlab.io gets 403 on fixitlab-exports.
+- Run 3 nodes in gke-prod default-pool.
+- Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+- Leave contractor@fixitlab.io with roles/viewer only.
+initial_state: 'gke-prod has a single node, so one node upgrade takes every service down. Audit: the gke-prod API
+  server accepts connections from 0.0.0.0/0. Access review: the contractor has the Owner role.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) IAM & Admin > IAM. (2) Cloud Storage > fixitlab-uploads > Permissions, Access control.
-    (3) Cloud Storage > fixitlab-exports > Permissions.
+  content: Where to look. (1) Kubernetes Engine > gke-prod > Nodes. (2) Kubernetes Engine > gke-prod > Networking.
+    (3) IAM & Admin > IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) oncall@fixitlab.io has no Compute role. (2) fixitlab-uploads uses fine-grained access
-    control. (3) The bucket policy has no binding for the analyst.
+  content: What is wrong. (1) The node count is 1. (2) Authorized networks contain 0.0.0.0/0. (3) contractor@fixitlab.io
+    holds roles/owner.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Grant access. (2) Switch to uniform access. (3) Grant access on the bucket,
-    not on the project.
+  content: Which control changes it. (1) Resize the node pool (gcloud container clusters resize). (2) Edit control
+    plane authorized networks. (3) Remove the Owner binding and grant Viewer.
 - order: 4
   cost: 40
-  content: Target state. (1) roles/compute.instanceAdmin.v1 only. (2) Uniform bucket-level access enabled. (3) Bucket
-    binding roles/storage.objectViewer for user:analyst@fixitlab.io.
+  content: Target state. (1) default-pool has 3 nodes. (2) Only 203.0.113.0/24 is authorized. (3) roles/viewer and
+    neither roles/owner nor roles/editor.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.
+    1. the GKE pool was scaled down to one node: Resize the node pool (gcloud container clusters resize). default-pool
+    has 3 nodes.
 
-    2. object ACLs are still in use: Switch to uniform access. Uniform bucket-level access enabled.
+    2. the GKE control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24
+    is authorized.
 
-    3. the analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer
-    for user:analyst@fixitlab.io.'
+    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
+    nor roles/editor.'
 solution:
-  summary: 'The on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only. Object ACLs
-    are still in use: Switch to uniform access. Uniform bucket-level access enabled. The analyst cannot read the
-    exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io.'
+  summary: 'The GKE pool was scaled down to one node: Resize the node pool (gcloud container clusters resize). default-pool
+    has 3 nodes. The GKE control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24
+    is authorized. A contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither
+    roles/owner nor roles/editor.'
   files_changed: []
   commands_run:
-  - add_iam_binding(member='user:oncall@fixitlab.io', role='roles/compute.instanceAdmin.v1')
-  - set_bucket_uniform_access(bucket='fixitlab-uploads', enabled=True)
-  - add_bucket_iam(bucket='fixitlab-exports', member='user:analyst@fixitlab.io', role='roles/storage.objectViewer')
+  - gke_update_pool(name='gke-prod', pool='default-pool', node_count=3)
+  - gke_master_networks(name='gke-prod', enabled=True, cidrs=['203.0.113.0/24'])
+  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
+  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.
+solution_explanation: '1. The node count is 1. Resize the node pool (gcloud container clusters resize). default-pool
+  has 3 nodes.
 
-  2. fixitlab-uploads uses fine-grained access control. Switch to uniform access. Uniform bucket-level access enabled.
+  2. Authorized networks contain 0.0.0.0/0. Edit control plane authorized networks. Only 203.0.113.0/24 is authorized.
 
-  3. The bucket policy has no binding for the analyst. Grant access on the bucket, not on the project. Bucket binding
-  roles/storage.objectViewer for user:analyst@fixitlab.io.'
+  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
+  roles/owner nor roles/editor.'
 what_you_will_learn:
-- oncall@fixitlab.io has no Compute role.
-- fixitlab-uploads uses fine-grained access control.
-- The bucket policy has no binding for the analyst.
-summary: 'Fix 3 problems: the on-call engineer cannot manage VMs; object ACLs are still in use; the analyst cannot
-  read the exports.'
+- The node count is 1.
+- Authorized networks contain 0.0.0.0/0.
+- contractor@fixitlab.io holds roles/owner.
+summary: 'Fix 3 problems: the GKE pool was scaled down to one node; the GKE control plane is open to the internet;
+  a contractor is project Owner.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -95,35 +100,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: iam_grant
-    command: '# task:iam_grant'
+    task: gke_nodes
+    command: '# task:gke_nodes'
     next_on: task_check
-    title: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
-    instruction: Grant access. Press Check this task when you are done; the check reads the live state.
-    expected_output: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+    title: Run 3 nodes in gke-prod default-pool.
+    instruction: Resize the node pool (gcloud container clusters resize). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Run 3 nodes in gke-prod default-pool.
   - step: 2
-    task: bucket_acl
-    command: '# task:bucket_acl'
+    task: gke_authorized
+    command: '# task:gke_authorized'
     next_on: task_check
-    title: Enable uniform bucket-level access on fixitlab-uploads.
-    instruction: Switch to uniform access. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable uniform bucket-level access on fixitlab-uploads.
+    title: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+    instruction: Edit control plane authorized networks. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
   - step: 3
-    task: bucket_grant
-    command: '# task:bucket_grant'
+    task: iam_excess
+    command: '# task:iam_excess'
     next_on: task_check
-    title: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports …
-    instruction: Grant access on the bucket, not on the project. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+    title: Leave contractor@fixitlab.io with roles/viewer only.
+    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
 tasks:
 - id: task_1
-  title: 'Gke: the on-call engineer cannot manage VMs, object ACLs are still in use and the analyst cannot read
-    the exports'
-  description: 'Fix 3 problems: the on-call engineer cannot manage VMs; object ACLs are still in use; the analyst
-    cannot read the exports.'
-  background: oncall@fixitlab.io gets 403 when restarting an instance. Policy requires uniform bucket-level access
-    on fixitlab-uploads. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  title: 'Gke: the GKE pool was scaled down to one node, the GKE control plane is open to the internet and a contractor
+    is project Owner'
+  description: 'Fix 3 problems: the GKE pool was scaled down to one node; the GKE control plane is open to the internet;
+    a contractor is project Owner.'
+  background: 'gke-prod has a single node, so one node upgrade takes every service down. Audit: the gke-prod API
+    server accepts connections from 0.0.0.0/0. Access review: the contractor has the Owner role.'
   validation:
     type: custom_script
     script: check.sh

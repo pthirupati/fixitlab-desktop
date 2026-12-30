@@ -1,5 +1,5 @@
-title: 'Kubernetes: products cannot pull its image, the query Service has no endpoints and charger carries its API
-  key in clear text'
+title: 'Kubernetes: the portal Ingress points nowhere, the query Service has no endpoints and the doorman rollout
+  is paused'
 slug: academy-kubernetes-094-troubleshoot-ingress-10
 technology: kubernetes
 category: Fix
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
   2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
 
 
-  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
-  an image tag that exists; http://query.search:8080/ answers from inside the cluster; charger reads API_KEY from
-  a Secret and runs 2 ready replicas.
+  OBJECTIVE: Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+  http://query.search:8080/ answers from inside the cluster; doorman has rolled out release 1.1 on all replicas.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,50 +39,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Diagnose an image pull failure
+- Repair an Ingress backend
 - Match a Service selector to pod labels
-- Move a credential into a Secret
-initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
-  is 1.1.
+- Resume a paused rollout
+initial_state: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
   2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.'
+  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
-    (Events section) (2) kubectl get endpoints query -n search; kubectl get pods -n search --show-labels (3) kubectl
-    get deploy charger -n pay -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe ingress web
+    -n portal; kubectl get service -n portal (2) kubectl get endpoints query -n search; kubectl get pods -n search
+    --show-labels (3) kubectl rollout status deployment/doorman -n gate
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The Service
-    selects app=querry, a label no pod carries. (3) API_KEY is set with `value:` instead of a Secret reference.'
+  content: 'What is wrong underneath: (1) The backend names Service web-svc on port 80; the Service is web on 8080.
+    (2) The Service selects app=querry, a label no pod carries. (3) The Deployment rollout is paused.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
-    -n catalog (2) Make the Service selector match the pod label app=query. (3) Create a Secret, then replace the
-    literal env value with valueFrom.secretKeyRef.'
+  content: 'How to approach each repair: (1) Point the backend at service web, port 8080. (2) Make the Service selector
+    match the pod label app=query. (3) kubectl rollout resume deployment/doorman -n gate'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
-    from an image tag that exists. (2) http://query.search:8080/ answers from inside the cluster. (3) charger reads
-    API_KEY from a Secret and runs 2 ready replicas.'
+  content: 'What has to be true when you finish: (1) Ingress web routes portal.example.com to Service web on port
+    8080. (2) http://query.search:8080/ answers from inside the cluster. (3) doorman has rolled out release 1.1
+    on all replicas.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
     kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
-
-    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
-    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
-summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
-  image tag that exists; http://query.search:8080/ answers from inside the cluster; charger reads API_KEY from a
-  Secret and runs 2 ready replicas.'
+    kubectl rollout resume deployment/doorman -n gate'
+summary: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080; http://query.search:8080/
+  answers from inside the cluster; doorman has rolled out release 1.1 on all replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,9 +88,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- ImagePullBackOff and set image
+- Ingress rules and Service ports
 - How Services find pods
-- Secrets versus literal env values
+- rollout pause and resume
 environment:
   nodes:
   - role: primary
@@ -114,26 +108,24 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  summary: 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
     kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
-
-    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
-    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+    kubectl rollout resume deployment/doorman -n gate'
   files_changed: []
   commands_run:
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
   - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
-  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
-  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
-    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - kubectl rollout resume deployment/doorman -n gate
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
-  exists. Cause: The Deployment names tag 1.9, which was never pushed.
+solution_explanation: '1. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend
+  names Service web-svc on port 80; the Service is web on 8080.
 
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
 
 
   2. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
@@ -142,27 +134,21 @@ solution_explanation: '1. Deployment products in namespace catalog runs 2 ready 
   kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
 
-  3. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with `value:` instead
-  of a Secret reference.
+  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
 
-  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
-
-  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
-  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  kubectl rollout resume deployment/doorman -n gate'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: products cannot pull its image, the query Service has no endpoints and charger carries its
-    API key in clear text'
-  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
-    an image tag that exists; http://query.search:8080/ answers from inside the cluster; charger reads API_KEY from
-    a Secret and runs 2 ready replicas.'
-  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
-    is 1.1.
+  title: 'Kubernetes: the portal Ingress points nowhere, the query Service has no endpoints and the doorman rollout
+    is paused'
+  description: 'Resolve every reported problem: Ingress web routes portal.example.com to Service web on port 8080;
+    http://query.search:8080/ answers from inside the cluster; doorman has rolled out release 1.1 on all replicas.'
+  background: '1. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
     2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-    3. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.'
+    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
   validation:
     type: custom_script
     script: check.sh

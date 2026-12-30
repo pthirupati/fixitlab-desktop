@@ -1,8 +1,9 @@
-title: 'Vpc: the database accepts any address, audit logs are not exported and the shop refuses HTTPS'
+title: 'Vpc: private VMs have no outbound internet, a stray route black-holes payments traffic and the database
+  accepts any address'
 slug: academy-gcp-053-operate-vpc-6
 technology: gcp
 category: Operations
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network. Auditors need error logs archived in
-  Cloud Storage, and no sink exists. Customers time out on port 443 of vm-shop.
+  SYMPTOM: Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+  fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.
 
 
-  OBJECTIVE: Authorize only the office range on sql-prod. Create the log sink errors-archive to the bucket fixitlab-logs-archive
-  for severity>=ERROR. Allow TCP 443 from the internet to instances tagged vm-shop.
+  OBJECTIVE: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod. Delete the custom route
+  route-payments-old and keep route-onprem. Authorize only the office range on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,63 +34,63 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
+- Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+- Delete the custom route route-payments-old and keep route-onprem.
 - Authorize only the office range on sql-prod.
-- Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
-- Allow TCP 443 from the internet to instances tagged vm-shop.
-initial_state: 'Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network. Auditors need error logs archived
-  in Cloud Storage, and no sink exists. Customers time out on port 443 of vm-shop.'
+initial_state: 'Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+  fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) SQL > sql-prod > Connections > Networking. (2) Logging > Log router. (3) VPC network
-    > Firewall.
+  content: Where to look. (1) Network services > Cloud NAT. (2) VPC network > Routes. (3) SQL > sql-prod > Connections
+    > Networking.
 - order: 2
   cost: 10
-  content: What is wrong. (1) 0.0.0.0/0 is authorized. (2) No sink exports errors. (3) No ingress rule allows 443
-    to vm-shop.
+  content: What is wrong. (1) No router or NAT gateway exists. (2) route-payments-old sends 203.0.113.0/24 to a
+    decommissioned appliance. (3) 0.0.0.0/0 is authorized.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit authorized networks. (2) Create sink. (3) Create a firewall rule.
+  content: Which control changes it. (1) Create the router, then the NAT gateway on it. (2) Delete the route. (3)
+    Edit authorized networks.
 - order: 4
   cost: 40
-  content: Target state. (1) Only 198.51.100.0/24 is authorized. (2) Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR. (3) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
+  content: Target state. (1) Router router-egress (us-central1, vpc-prod) with NAT nat-egress. (2) route-payments-old
+    is gone; route-onprem stays. (3) Only 198.51.100.0/24 is authorized.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.
+    1. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress.
 
-    2. audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR.
+    2. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.
 
-    3. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
-    network vpc-prod.'
+    3. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 solution:
-  summary: 'The database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized. Audit
-    logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR. The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0,
-    target tag vm-shop, network vpc-prod.'
+  summary: 'Private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress. A stray route black-holes payments traffic: Delete the route. route-payments-old
+    is gone; route-onprem stays. The database accepts any address: Edit authorized networks. Only 198.51.100.0/24
+    is authorized.'
   files_changed: []
   commands_run:
+  - create_router(name='router-egress', network='vpc-prod', region='us-central1')
+  - create_nat(router='router-egress', name='nat-egress')
+  - delete_route(name='route-payments-old')
   - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
-  - log_sink_update(create=True, name='errors-archive', destination='storage.googleapis.com/fixitlab-logs-archive',
-    filter='severity>=ERROR')
-  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
-    target_tags=['vm-shop'])
   reference_docs: gcp-fundamentals
-solution_explanation: '1. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.
+solution_explanation: '1. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router
+  router-egress (us-central1, vpc-prod) with NAT nat-egress.
 
-  2. No sink exports errors. Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-  filter severity>=ERROR.
+  2. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
+  is gone; route-onprem stays.
 
-  3. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target
-  tag vm-shop, network vpc-prod.'
+  3. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 what_you_will_learn:
+- No router or NAT gateway exists.
+- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
 - 0.0.0.0/0 is authorized.
-- No sink exports errors.
-- No ingress rule allows 443 to vm-shop.
-summary: 'Fix 3 problems: the database accepts any address; audit logs are not exported; the shop refuses HTTPS.'
+summary: 'Fix 3 problems: private VMs have no outbound internet; a stray route black-holes payments traffic; the
+  database accepts any address.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -97,33 +98,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: cloud_nat
+    command: '# task:cloud_nat'
+    next_on: task_check
+    title: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+    instruction: Create the router, then the NAT gateway on it. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+  - step: 2
+    task: bad_route
+    command: '# task:bad_route'
+    next_on: task_check
+    title: Delete the custom route route-payments-old and keep route-onprem.
+    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the custom route route-payments-old and keep route-onprem.
+  - step: 3
     task: sql_networks
     command: '# task:sql_networks'
     next_on: task_check
     title: Authorize only the office range on sql-prod.
     instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
     expected_output: Authorize only the office range on sql-prod.
-  - step: 2
-    task: log_sink
-    command: '# task:log_sink'
-    next_on: task_check
-    title: Create the log sink errors-archive to the bucket fixitlab-logs-archive for seve…
-    instruction: Create sink. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
-  - step: 3
-    task: fw_web
-    command: '# task:fw_web'
-    next_on: task_check
-    title: Allow TCP 443 from the internet to instances tagged vm-shop.
-    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
 tasks:
 - id: task_1
-  title: 'Vpc: the database accepts any address, audit logs are not exported and the shop refuses HTTPS'
-  description: 'Fix 3 problems: the database accepts any address; audit logs are not exported; the shop refuses
-    HTTPS.'
-  background: 'Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network. Auditors need error logs archived
-    in Cloud Storage, and no sink exists. Customers time out on port 443 of vm-shop.'
+  title: 'Vpc: private VMs have no outbound internet, a stray route black-holes payments traffic and the database
+    accepts any address'
+  description: 'Fix 3 problems: private VMs have no outbound internet; a stray route black-holes payments traffic;
+    the database accepts any address.'
+  background: 'Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+    fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
   validation:
     type: custom_script
     script: check.sh

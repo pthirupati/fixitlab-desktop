@@ -1,5 +1,5 @@
-title: 'Prometheus: recording rule losing the instance, alert summary without a host and disk threshold in the wrong
-  unit'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and gateway alert without
+  severity'
 slug: academy-prometheus-007-automation-service-discovery
 technology: prometheus
 category: Optimize
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The per-instance request panel shows a single nameless line for billing.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. disk-1 has 3 percent free and no disk alert fired.
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
 
-  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-  The BrokerBusy summary names the broken instance; DiskAlmostFull fires below 10 percent free and stays quiet on
-  a half empty disk.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled severity=critical.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,44 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Aggregate without losing labels
-- Write useful alert annotations
-- Choose thresholds in the right unit
-initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+- Add a scrape job
+- Debug dropped targets
+- Label alerts for routing
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. disk-1 has 3 percent free and no disk alert fired.'
+  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
-    (2) the annotations of BrokerBusy (3) the threshold of DiskAlmostFull
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the labels of GatewaySaturated'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the template refers
-    to a label that does not exist. (3) the threshold is a hundred times too small.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the rule has no severity label, so no route matches it.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Template with a label
-    the series really has. (3) The expression is a ratio between 0 and 1.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Routing decides by labels; give
+    the rule a severity label.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
-    (2) The BrokerBusy summary names the broken instance. (3) DiskAlmostFull fires below 10 percent free and stays
-    quiet on a half empty disk.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) GatewaySaturated is labelled severity=critical.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.'
-summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; The
-  BrokerBusy summary names the broken instance; DiskAlmostFull fires below 10 percent free and stays quiet on a
-  half empty disk.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; GatewaySaturated is labelled severity=critical.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- by ()
-- templating $labels
-- ratios versus percentages
+- static_configs and target labels
+- relabel_configs keep
+- alert labels
 environment:
   nodes:
   - role: primary
@@ -108,45 +107,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.'
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   files_changed: []
   commands_run:
-  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-  - Compare the DiskAlmostFull ratio with 0.10, then reload.
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
-  by (instance) removes the label.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Use sum by (instance) (rate(...)) in the recording rule, then reload.
-
-
-  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
-
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
-  hundred times too small.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Compare the DiskAlmostFull ratio with 0.10, then reload.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
+
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: recording rule losing the instance, alert summary without a host and disk threshold in the
-    wrong unit'
-  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-    The BrokerBusy summary names the broken instance; DiskAlmostFull fires below 10 percent free and stays quiet
-    on a half empty disk.'
-  background: '1. The per-instance request panel shows a single nameless line for billing.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and gateway alert without
+    severity'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled severity=critical.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. disk-1 has 3 percent free and no disk alert fired.'
+    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
   validation:
     type: custom_script
     script: check.sh

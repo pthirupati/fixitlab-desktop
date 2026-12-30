@@ -22,6 +22,7 @@ urlpatterns = [
     path("updates/open-installer/", views.OpenInstallerView.as_view(), name="desktop-open-installer"),
     path("diagnostics/", views.DiagnosticsView.as_view(), name="desktop-diagnostics"),
     path("backup/", views.BackupView.as_view(), name="desktop-backup"),
+    path("backups/", views.BackupsView.as_view(), name="desktop-backups"),
     path("catalog/", views.CatalogRefreshView.as_view(), name="desktop-catalog"),
     path("erase/", views.EraseView.as_view(), name="desktop-erase"),
     path("shutdown/", views.ShutdownView.as_view(), name="desktop-shutdown"),

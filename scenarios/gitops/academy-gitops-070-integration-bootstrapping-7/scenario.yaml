@@ -1,5 +1,5 @@
-title: Application deletion that leaves workloads behind, syncs that give up on the first error and an overlay that
-  does not include its base
+title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and failed
+  syncs that nobody hears about
 slug: academy-gitops-070-integration-bootstrapping-7
 technology: gitops
 category: Cross-Technology
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Application deletion that leaves workloads behind, syncs that give up on the first error
-  and an overlay that does not include its base.
+description: 'CONTEXT: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and failed syncs that nobody hears about.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
@@ -21,82 +21,81 @@ description: 'CONTEXT: Application deletion that leaves workloads behind, syncs 
 
 
   TICKET: Three problems were reported on this project. (1) Half of the child applications never appear and removed
-  ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The production overlay
-  fails to build and would run one replica of latest.
+  ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A sync failed overnight
+  and no message arrived.
 
 
-  OBJECTIVE: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-  an overlay that does not include its base in the project files.
+  OBJECTIVE: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and failed syncs that nobody hears about in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The app-of-apps finds nested children, creates them in argocd and cascades deletion
-- The database application creates its namespace and retries with a capped backoff
-- The production overlay builds on the base with the release tag and three replicas
+- The apps layer waits for infrastructure, prunes and reconciles often
+- A failed or errored sync sends the sync-failed message to the ops channel
 initial_state: Three problems were reported on this project. (1) Half of the child applications never appear and
-  removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The production
-  overlay fails to build and would run one replica of latest.
+  removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A sync failed
+  overnight and no message arrived.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Half of the child
-    applications never appear and removed ones keep running. Bootstrap of a new cluster needs someone to press Sync
-    repeatedly. The production overlay fails to build and would run one replica of latest.'
+    applications never appear and removed ones keep running. Flux reports a dependency cycle and the apps layer
+    never applies. A sync failed overnight and no message arrived.'
 - order: 2
   cost: 10
   content: Where to look. In apps/root.yml, check directory, destination and finalizers of the root application.
-    In apps/db.yml, check sync options and retry policy. In overlays/production/kustomization.yaml, check resources,
-    images and replicas in the overlay.
+    In flux/apps-kustomization.yml, check dependsOn, interval, prune and wait. In argocd/notifications.yml, check
+    the trigger condition, template name and subscriptions.
 - order: 3
   cost: 20
-  content: Background. An app of apps is an Application whose manifests are Applications. Ordering problems during
-    bootstrap clear on retry. Overlays patch a shared base.
+  content: Background. An app of apps is an Application whose manifests are Applications. A Kustomization cannot
+    depend on itself. A notification needs a trigger, a template and a subscriber.
 - order: 4
   cost: 35
   content: 'Start with apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    Then apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
-    3m. For overlays/production/kustomization.yaml, apply the same thinking to resources, images and replicas in
-    the overlay.'
+    Then flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. For
+    argocd/notifications.yml, apply the same thinking to the trigger condition, template name and subscriptions.'
 - order: 5
   cost: 50
   content: 'Full solution. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    overlays/production/kustomization.yaml: point resources at ../../base, set newTag v3.2.1 and count 3. Run `reconcile`
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. argocd/notifications.yml:
+    fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops to on-sync-failed. Run `reconcile`
     until all three pass, then press Check.'
 solution:
   summary: 'apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    overlays/production/kustomization.yaml: point resources at ../../base, set newTag v3.2.1 and count 3.'
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. argocd/notifications.yml:
+    fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops to on-sync-failed.'
   files_changed:
   - apps/root.yml
-  - apps/db.yml
-  - overlays/production/kustomization.yaml
+  - flux/apps-kustomization.yml
+  - argocd/notifications.yml
   commands_run:
   - reconcile
   reference_docs: gitops
 solution_explanation: '1. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
   Why: An app of apps is an Application whose manifests are Applications.
 
-  2. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-  Why: Ordering problems during bootstrap clear on retry.
+  2. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.
 
-  3. overlays/production/kustomization.yaml: point resources at ../../base, set newTag v3.2.1 and count 3. Why:
-  Overlays patch a shared base.'
+  3. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
+  to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.'
 what_you_will_learn:
 - An app of apps is an Application whose manifests are Applications.
-- Ordering problems during bootstrap clear on retry.
-- Overlays patch a shared base.
-summary: Repair application deletion that leaves workloads behind, syncs that give up on the first error and an
-  overlay that does not include its base in the project files.
+- A Kustomization cannot depend on itself.
+- A notification needs a trigger, a template and a subscriber.
+summary: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and failed syncs that nobody hears about in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - finalizer
-- retry
-- kustomize
+- fluxkust
+- notify
 environment:
   nodes:
   - role: primary
@@ -124,26 +123,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The database application creates its namespace and retries with a capped backoff
-    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
-    expected_output: The database application creates its namespace and retries with a capped backoff
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The production overlay builds on the base with the release tag and three replicas
-    instruction: 'Edit overlays/production/kustomization.yaml: resources, images and replicas in the overlay. Press
-      Check this task when you are done.'
-    expected_output: The production overlay builds on the base with the release tag and three replicas
+    title: A failed or errored sync sends the sync-failed message to the ops channel
+    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
+      this task when you are done.'
+    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
 tasks:
 - id: task_1
-  title: Application deletion that leaves workloads behind, syncs that give up on the first error and an overlay
-    that does not include its base
-  description: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-    an overlay that does not include its base in the project files.
+  title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and failed
+    syncs that nobody hears about
+  description: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+    and failed syncs that nobody hears about in the project files.
   background: Three problems were reported on this project. (1) Half of the child applications never appear and
-    removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The production
-    overlay fails to build and would run one replica of latest.
+    removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A sync
+    failed overnight and no message arrived.
   validation:
     type: custom_script
     script: check.sh

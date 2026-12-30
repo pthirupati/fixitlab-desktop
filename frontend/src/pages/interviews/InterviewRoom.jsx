@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { setLeaveGuard } from '../../desktop/shell/leaveGuard'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
 import { adminApi } from '../../api/admin'
@@ -823,7 +824,7 @@ function InterviewRoom() {
   }
 
   useEffect(() => {
-    if (observerMode || !started) return
+    if (IS_DESKTOP || observerMode || !started) return // no live host on the desktop
     const poll = () => {
       interviewsApi.getPendingJoinRequests(roundId)
         .then(d => setJoinRequests(d.requests || []))
@@ -897,6 +898,24 @@ function InterviewRoom() {
     return () => document.removeEventListener('paste', onPaste, true)
   }, [roundId, started, observerMode])
 
+  // While a round is live, links and Back ask first too: the round clock keeps going.
+  const exitRef = useRef(null)
+  useEffect(() => {
+    if (!started || observerMode) return undefined
+    const unset = setLeaveGuard((go) => exitRef.current?.('/interviews', go))
+    const onClick = (e) => {
+      const link = e.target.closest?.('a[href^="/"]')
+      if (!link || link.target === '_blank' || e.defaultPrevented || e.button !== 0) return
+      e.preventDefault()
+      exitRef.current?.(link.getAttribute('href'))
+    }
+    document.addEventListener('click', onClick, true)
+    return () => {
+      unset()
+      document.removeEventListener('click', onClick, true)
+    }
+  }, [started, observerMode])
+
   const cancelInterview = async () => {
     if (!await confirm({ message: 'Cancel this interview round?', danger: true, confirmLabel: 'Cancel round' })) return
     stopMediaStream(streamRef.current)
@@ -905,7 +924,7 @@ function InterviewRoom() {
     try {
       if (round?.campaign_id) {
         await interviewsApi.cancelCampaign(round.campaign_id)
-        toast.success('Interview cancelled — confirmation email sent')
+        toast.success(IS_DESKTOP ? 'Interview cancelled' : 'Interview cancelled — confirmation email sent')
       }
     } catch {
       toast.error('Could not cancel interview')
@@ -916,7 +935,7 @@ function InterviewRoom() {
   // Visible "Back" exit. While a round is live, confirm first (the round keeps
   // running on the server — the candidate can resume from the campaign page).
   // Always releases the camera/mic so the device light turns off on exit.
-  const exitToList = async (dest = '/interviews') => {
+  const exitToList = async (dest = '/interviews', go = () => navigate(dest)) => {
     if (started && !observerMode) {
       const ok = await confirm({
         title: 'Leave interview?',
@@ -931,8 +950,9 @@ function InterviewRoom() {
     stopMediaStream(streamRef.current)
     streamRef.current = null
     setMediaStream(null)
-    navigate(dest)
+    go()
   }
+  exitRef.current = exitToList
 
   const rescheduleRound = async () => {
     if (!rescheduleAt) {
@@ -941,7 +961,7 @@ function InterviewRoom() {
     }
     try {
       await interviewsApi.scheduleRound(roundId, new Date(rescheduleAt).toISOString())
-      toast.success('Round rescheduled — check your email')
+      toast.success(IS_DESKTOP ? 'Round rescheduled' : 'Round rescheduled — check your email')
       setShowReschedule(false)
       const updated = await interviewsApi.getRound(roundId)
       setRound(updated)

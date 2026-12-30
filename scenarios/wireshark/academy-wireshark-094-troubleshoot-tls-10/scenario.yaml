@@ -1,5 +1,5 @@
-title: A handshake rejected for an old TLS version, DNS queries nobody answers and one page that takes seconds to
-  answer
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and DNS queries nobody
+  answers
 slug: academy-wireshark-094-troubleshoot-tls-10
 technology: wireshark
 category: Fix
@@ -12,21 +12,22 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
-  on 10.0.13.10 fails at connect time. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Users
-  of 10.0.11.10 say ''the site is slow''. Fix all of them without breaking or loosening anything that works today.
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Workstation 10.0.0.28 takes ages to open file shares by name. Fix all of them without breaking or loosening anything
+  that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. Workstation 10.0.0.28 takes ages to
-  open file shares by name. Users of 10.0.11.10 say ''the site is slow''.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Workstation 10.0.0.28 takes ages to open file shares by name.
 
 
-  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the queries that get no
-  answer and record which DNS server they are sent to. Isolate the slow response and record the request path that
-  is slow.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the queries that get no answer and record which DNS server they are sent
+  to.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,55 +42,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the TLS alert from 10.0.13.10 and record its alert number.
+- Isolate the TLS alert of that connection and record its alert number.
 - Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the slow response and record the request path that is slow.
 - Leave everything that already works exactly as it was.
-initial_state: An old integration to billing on 10.0.13.10 fails at connect time. Workstation 10.0.0.28 takes ages
-  to open file shares by name. Users of 10.0.11.10 say 'the site is slow'.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Workstation 10.0.0.28 takes ages to open file shares by name.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
-    number says why. (2) Wireshark marks queries without a response. (3) Wireshark measures the time from each request
-    to its response (http.time).'
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) Wireshark marks queries
+    without a response.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) DNS queries
-    nobody answers: `dns.response_missing`. (3) one page that takes seconds to answer: `http.time > 1`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) DNS queries nobody answers: `dns.response_missing`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    Still to find after that: DNS queries nobody answers, one page that takes seconds to answer.'
+    Still to find after that: a client that does not trust a certificate, DNS queries nobody answers.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    (2) The workstation still uses a resolver that has been decommissioned. (3) Only one request is slow; the network
-    and the other pages are fine.'
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) The workstation
+    still uses a resolver that has been decommissioned.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
-    description number'' = 70. (2) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record
-    ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
-    and record ''Request path with the slow response'' = /reports/yearly.'
-summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the queries that get no answer
-  and record which DNS server they are sent to. Isolate the slow response and record the request path that is slow.
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53`
+    and record ''DNS server that never answers'' = 10.0.8.53.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the queries that get no answer and record which DNS server they are sent
+  to.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
 - dns
-- http
 - latency
 - observability
+- production
+- security
 - tls
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
 - Every lookup waits for the dead resolver to time out before the next one is tried.
-- http.time separates a slow application from a slow network.
 environment:
   nodes:
   - role: primary
@@ -102,28 +105,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
-    = 70. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
-    path with the slow response' = /reports/yearly.
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53.
   files_changed: []
   commands_run:
   - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
   - record finding tls-version = 70
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
   - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
   - record finding dns-noreply = 10.0.8.53
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
   the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
   == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
-  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
-  = 10.0.8.53.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.'
+  3. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -138,6 +142,14 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
   - step: 2
+    task: tls-trust
+    command: '# task:tls-trust'
+    next_on: task_check
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
+  - step: 3
     task: dns-noreply
     command: '# task:dns-noreply'
     next_on: task_check
@@ -145,29 +157,21 @@ guided_mode:
     instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
-  - step: 3
-    task: http-slow
-    command: '# task:http-slow'
-    next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
 tasks:
 - id: task_1
-  title: A handshake rejected for an old TLS version, DNS queries nobody answers and one page that takes seconds
-    to answer
-  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the queries that get no
-    answer and record which DNS server they are sent to. Isolate the slow response and record the request path that
-    is slow.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and DNS queries
+    nobody answers
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the queries that get no answer and record which DNS server they
+    are sent to.
   background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
-    (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Users of 10.0.11.10 say 'the site is slow'.
-    Fix all of them without breaking or loosening anything that works today.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Workstation 10.0.0.28 takes ages
+    to open file shares by name. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; DNS queries nobody answers; one
-      page that takes seconds to answer.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      DNS queries nobody answers.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

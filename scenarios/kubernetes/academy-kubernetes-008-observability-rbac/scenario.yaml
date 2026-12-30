@@ -1,4 +1,5 @@
-title: 'Kubernetes: painter is OOMKilled, exporter crash loops on a bad command and products cannot pull its image'
+title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to list
+  pods and painter is OOMKilled'
 slug: academy-kubernetes-008-observability-rbac
 technology: kubernetes
 category: Optimize
@@ -20,17 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
+
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
   512Mi.
 
-  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
-  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
-
-
-  OBJECTIVE: Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
-  Deployment exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog
-  runs 2 ready replicas from an image tag that exists.
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; painter runs 2 ready replicas with a memory
+  limit of 200Mi to 512Mi.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,47 +42,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
+- Remove unused API credentials from pods
+- Grant least-privilege RBAC
 - Size memory requests and limits
-- Fix a container command
-- Diagnose an image pull failure
-initial_state: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
-  more than 512Mi.
+initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+  yet its pods mount a token.
 
-  2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n render
-    (Last State) (2) kubectl describe pod -n reports (3) kubectl describe pod -n catalog (Events section)
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
+    kiosk -o yaml (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl describe
+    pod -n render (Last State)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The memory limit of 96Mi is below the working set. (2) The command override
-    points at /app/serv, which is not in the image. (3) The Deployment names tag 1.9, which was never pushed.'
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) No Role or binding grants
+    the ServiceAccount anything. (3) The memory limit of 96Mi is below the working set.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl set resources deployment painter -n render --requests=memory=256Mi
-    --limits=memory=384Mi (2) The image already has the right entrypoint: remove the command override from the Deployment.
-    (3) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
-    -n catalog'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) Create
+    a Role on pods and a RoleBinding to ops:watcher. (3) kubectl set resources deployment painter -n render --requests=memory=256Mi
+    --limits=memory=384Mi'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) painter runs 2 ready replicas with a memory limit of 200Mi
-    to 512Mi. (2) Deployment exporter in namespace reports is running (2 ready replicas). (3) Deployment products
-    in namespace catalog runs 2 ready replicas from an image tag that exists.'
+  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
+    ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) painter runs 2 ready replicas
+    with a memory limit of 200Mi to 512Mi.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
-summary: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment
-  exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog runs 2 ready
-  replicas from an image tag that exists.'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; painter runs 2 ready replicas with a memory
+  limit of 200Mi to 512Mi.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,9 +97,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
+- automountServiceAccountToken
+- Role and RoleBinding
 - OOMKilled
-- command versus the image entrypoint
-- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -111,46 +117,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
 
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
   files_changed: []
   commands_run:
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
   - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
-  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory
-  limit of 96Mi is below the working set.
+solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
+  left at its default.
 
-  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
-
-
-  2. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
-  at /app/serv, which is not in the image.
-
-  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]''
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
 
 
-  3. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
-  names tag 1.9, which was never pushed.
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
 
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+
+  3. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
+  the working set.
+
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: painter is OOMKilled, exporter crash loops on a bad command and products cannot pull its image'
-  description: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
-    Deployment exporter in namespace reports is running (2 ready replicas); Deployment products in namespace catalog
-    runs 2 ready replicas from an image tag that exists.'
-  background: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
-    more than 512Mi.
+  title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to
+    list pods and painter is OOMKilled'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more; painter runs 2 ready replicas with a memory
+    limit of 200Mi to 512Mi.'
+  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+    yet its pods mount a token.
 
-    2. `exporter` in namespace `reports` never starts; its pods restart over and over.
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
+    3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+    512Mi.'
   validation:
     type: custom_script
     script: check.sh

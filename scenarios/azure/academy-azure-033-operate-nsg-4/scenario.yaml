@@ -1,4 +1,4 @@
-title: 'Nsg: an alert has no action group, a CPU alert threshold is impossible and the archive disk is not mounted'
+title: 'Nsg: the portal refuses HTTPS, a deny rule shadows the API allow rule and the status page is stopped'
 slug: academy-azure-033-operate-nsg-4
 technology: azure
 category: Operations
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The queue worker alert fires silently: it is linked to no action group. The API CPU alert has never fired:
-  its threshold cannot be crossed. vm-archive was rebuilt and its archive disk was never attached again.
+  SYMPTOM: Users get connection timeouts on the public portal. The partner cannot call the API although an allow
+  rule for it exists. status.fixitlab returns 403: the web app is stopped.
 
 
-  OBJECTIVE: Link the action group ag-worker to alert-worker-cpu. Set the threshold of alert-api-cpu to 85. Attach
-  disk-archive to vm-archive.
+  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Make the partner allow rule on nsg-api take
+  effect without deleting the deny rule. Get app-status running again.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,62 +33,62 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Link the action group ag-worker to alert-worker-cpu.
-- Set the threshold of alert-api-cpu to 85.
-- Attach disk-archive to vm-archive.
-initial_state: 'The queue worker alert fires silently: it is linked to no action group. The API CPU alert has never
-  fired: its threshold cannot be crossed. vm-archive was rebuilt and its archive disk was never attached again.'
+- Allow inbound TCP 443 from the internet on nsg-portal.
+- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+- Get app-status running again.
+initial_state: 'Users get connection timeouts on the public portal. The partner cannot call the API although an
+  allow rule for it exists. status.fixitlab returns 403: the web app is stopped.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Monitor > Alerts > Alert rules > alert-worker-cpu. (2) Monitor > Alerts > Alert rules
-    > alert-api-cpu. (3) Disks > disk-archive, Managed by.
+  content: 'Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Network security groups
+    > nsg-api: compare priorities. (3) App Services > app-status, Status.'
 - order: 2
   cost: 10
-  content: What is wrong. (1) alert-worker-cpu has no action group. (2) The threshold is 150 percent CPU. (3) disk-archive
-    is Unattached.
+  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) deny-all-web (priority
+    150) is evaluated before allow-partner (priority 300). (3) app-status is in the Stopped state.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add the action group to the rule. (2) Edit the condition of the rule. (3)
-    Attach the existing disk to the VM.
+  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Change the priority
+    of allow-partner. (3) Start or restart the app (az webapp restart).
 - order: 4
   cost: 40
-  content: Target state. (1) alert-worker-cpu uses ag-worker. (2) Threshold 85, rule enabled. (3) disk-archive is
-    attached to vm-archive; do not create a new disk.
+  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
+    allow-partner priority lower than 150 (for example 110); deny-all-web stays. (3) State Running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker.
+    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports.
 
-    2. a CPU alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled.
+    2. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
+    than 150 (for example 110); deny-all-web stays.
 
-    3. the archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
-    do not create a new disk.'
+    3. the status page is stopped: Start or restart the app (az webapp restart). State Running.'
 solution:
-  summary: 'An alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker. A CPU
-    alert threshold is impossible: Edit the condition of the rule. Threshold 85, rule enabled. The archive disk
-    is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive; do not create a
-    new disk.'
+  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports. A deny rule shadows the API allow rule: Change the priority
+    of allow-partner. allow-partner priority lower than 150 (for example 110); deny-all-web stays. The status page
+    is stopped: Start or restart the app (az webapp restart). State Running.'
   files_changed: []
   commands_run:
-  - update_alert_rule(name='alert-worker-cpu', add_action_groups=['ag-worker'])
-  - update_alert_rule(name='alert-api-cpu', threshold=85)
-  - attach_disk(vm_name='vm-archive', disk_name='disk-archive')
+  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
+  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
+  - restart_app(name='app-status')
   reference_docs: azure-fundamentals
-solution_explanation: '1. alert-worker-cpu has no action group. Add the action group to the rule. alert-worker-cpu
-  uses ag-worker.
+solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
+  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
 
-  2. The threshold is 150 percent CPU. Edit the condition of the rule. Threshold 85, rule enabled.
+  2. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the priority of allow-partner.
+  allow-partner priority lower than 150 (for example 110); deny-all-web stays.
 
-  3. disk-archive is Unattached. Attach the existing disk to the VM. disk-archive is attached to vm-archive; do
-  not create a new disk.'
+  3. app-status is in the Stopped state. Start or restart the app (az webapp restart). State Running.'
 what_you_will_learn:
-- alert-worker-cpu has no action group.
-- The threshold is 150 percent CPU.
-- disk-archive is Unattached.
-summary: 'Fix 3 problems: an alert has no action group; a CPU alert threshold is impossible; the archive disk is
-  not mounted.'
+- nsg-portal has no rule for 443, so DenyAllInBound drops it.
+- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
+- app-status is in the Stopped state.
+summary: 'Fix 3 problems: the portal refuses HTTPS; a deny rule shadows the API allow rule; the status page is stopped.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -96,36 +96,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: alert_action
-    command: '# task:alert_action'
+    task: nsg_https
+    command: '# task:nsg_https'
     next_on: task_check
-    title: Link the action group ag-worker to alert-worker-cpu.
-    instruction: Add the action group to the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Link the action group ag-worker to alert-worker-cpu.
+    title: Allow inbound TCP 443 from the internet on nsg-portal.
+    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
   - step: 2
-    task: alert_threshold
-    command: '# task:alert_threshold'
+    task: nsg_priority
+    command: '# task:nsg_priority'
     next_on: task_check
-    title: Set the threshold of alert-api-cpu to 85.
-    instruction: Edit the condition of the rule. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Set the threshold of alert-api-cpu to 85.
+    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
+    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
   - step: 3
-    task: disk_attach
-    command: '# task:disk_attach'
+    task: app_stopped
+    command: '# task:app_stopped'
     next_on: task_check
-    title: Attach disk-archive to vm-archive.
-    instruction: Attach the existing disk to the VM. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Attach disk-archive to vm-archive.
+    title: Get app-status running again.
+    instruction: Start or restart the app (az webapp restart). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Get app-status running again.
 tasks:
 - id: task_1
-  title: 'Nsg: an alert has no action group, a CPU alert threshold is impossible and the archive disk is not mounted'
-  description: 'Fix 3 problems: an alert has no action group; a CPU alert threshold is impossible; the archive disk
-    is not mounted.'
-  background: 'The queue worker alert fires silently: it is linked to no action group. The API CPU alert has never
-    fired: its threshold cannot be crossed. vm-archive was rebuilt and its archive disk was never attached again.'
+  title: 'Nsg: the portal refuses HTTPS, a deny rule shadows the API allow rule and the status page is stopped'
+  description: 'Fix 3 problems: the portal refuses HTTPS; a deny rule shadows the API allow rule; the status page
+    is stopped.'
+  background: 'Users get connection timeouts on the public portal. The partner cannot call the API although an allow
+    rule for it exists. status.fixitlab returns 403: the web app is stopped.'
   validation:
     type: custom_script
     script: check.sh

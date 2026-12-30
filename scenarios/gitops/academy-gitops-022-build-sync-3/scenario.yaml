@@ -1,4 +1,5 @@
-title: Manual cluster edits that stick, releases blocked at all hours and a Helm release with no remediation
+title: Syncs that give up on the first error, a migration that runs after the application and a canary that sends
+  everyone the new version at once
 slug: academy-gitops-022-build-sync-3
 technology: gitops
 category: Build Lab
@@ -11,134 +12,89 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Manual cluster edits that stick, releases blocked at all hours and a Helm release with no
-  remediation.
+description: 'CONTEXT: Syncs that give up on the first error, a migration that runs after the application and a
+  canary that sends everyone the new version at once.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) No application has synced since the freeze was configured. (3) A new chart version appeared on its
-  own and left the release broken.
+  TICKET: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press Sync
+  repeatedly. (2) The new pods start against the old database schema. (3) A bad release reached every user in one
+  step.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, releases blocked at all hours and a Helm release with no remediation
-  in the project files.
+  OBJECTIVE: Repair syncs that give up on the first error, a migration that runs after the application and a canary
+  that sends everyone the new version at once in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The shop application reverts manual changes made in the cluster
-- The freeze covers the weekend only and still permits a manual emergency sync
-- The chart is pinned and a failed upgrade is retried and rolled back
-initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) No application has synced since the freeze was configured. (3) A new chart version appeared on
-  its own and left the release broken.
+- The database application creates its namespace and retries with a capped backoff
+- The schema migration runs before the rollout and can run again next release
+- The new version gets 10 percent, is measured, then 50 percent
+initial_state: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
+  Sync repeatedly. (2) The new pods start against the old database schema. (3) A bad release reached every user
+  in one step.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. No application has synced since the freeze was configured. A new
-    chart version appeared on its own and left the release broken.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Bootstrap of a new
+    cluster needs someone to press Sync repeatedly. The new pods start against the old database schema. A bad release
+    reached every user in one step.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In projects/windows.yml, check
-    the deny window schedule, duration and manualSync. In flux/helmrelease.yml, check chart version and remediation
-    settings.
+  content: Where to look. In apps/db.yml, check sync options and retry policy. In hooks/migrate.yml, check the hook
+    annotations of the migration job. In rollouts/web.yml, check the canary steps.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. A sync window uses cron
-    syntax plus a duration. A wildcard version upgrades without a commit.
+  content: Background. Ordering problems during bootstrap clear on retry. Hooks and waves control ordering within
+    a sync. Progressive delivery limits the blast radius and measures before widening it.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then projects/windows.yml: use
-    schedule ''0 18 * * 5'', duration 62h and manualSync: true. For flux/helmrelease.yml, apply the same thinking
-    to chart version and remediation settings.'
+  content: 'Start with apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+    2 maxDuration 3m. Then hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    For rollouts/web.yml, apply the same thinking to the canary steps.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. projects/windows.yml: use
-    schedule ''0 18 * * 5'', duration 62h and manualSync: true. flux/helmrelease.yml: pin version 1.4.2, give install
-    and upgrade 3 retries and use strategy rollback. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+    2 maxDuration 3m. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. Run `reconcile`
+    until all three pass, then press Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. projects/windows.yml: use schedule ''0
-    18 * * 5'', duration 62h and manualSync: true. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade
-    3 retries and use strategy rollback.'
+  summary: 'apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
+    3m. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. rollouts/web.yml:
+    steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m.'
   files_changed:
-  - apps/shop-sync.yml
-  - projects/windows.yml
-  - flux/helmrelease.yml
+  - apps/db.yml
+  - hooks/migrate.yml
+  - rollouts/web.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
-  reacts to Git changes, not to cluster changes.
+solution_explanation: '1. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor
+  2 maxDuration 3m. Why: Ordering problems during bootstrap clear on retry.
 
-  2. projects/windows.yml: use schedule ''0 18 * * 5'', duration 62h and manualSync: true. Why: A sync window uses
-  cron syntax plus a duration.
+  2. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
+  and waves control ordering within a sync.
 
-  3. flux/helmrelease.yml: pin version 1.4.2, give install and upgrade 3 retries and use strategy rollback. Why:
-  A wildcard version upgrades without a commit.'
+  3. rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. Why:
+  Progressive delivery limits the blast radius and measures before widening it.'
 what_you_will_learn:
-- Automated sync alone reacts to Git changes, not to cluster changes.
-- A sync window uses cron syntax plus a duration.
-- A wildcard version upgrades without a commit.
-summary: Repair manual cluster edits that stick, releases blocked at all hours and a Helm release with no remediation
-  in the project files.
-consoles:
-- secops
+- Ordering problems during bootstrap clear on retry.
+- Hooks and waves control ordering within a sync.
+- Progressive delivery limits the blast radius and measures before widening it.
+summary: Repair syncs that give up on the first error, a migration that runs after the application and a canary
+  that sends everyone the new version at once in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- selfheal
-- window
-- helmrel
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The shop application reverts manual changes made in the cluster
-    instruction: 'Edit apps/shop-sync.yml: the automated sync settings. Press Check this task when you are done.'
-    expected_output: The shop application reverts manual changes made in the cluster
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The freeze covers the weekend only and still permits a manual emergency sync
-    instruction: 'Edit projects/windows.yml: the deny window schedule, duration and manualSync. Press Check this
-      task when you are done.'
-    expected_output: The freeze covers the weekend only and still permits a manual emergency sync
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The chart is pinned and a failed upgrade is retried and rolled back
-    instruction: 'Edit flux/helmrelease.yml: chart version and remediation settings. Press Check this task when
-      you are done.'
-    expected_output: The chart is pinned and a failed upgrade is retried and rolled back
-tasks:
-- id: task_1
-  title: Manual cluster edits that stick, releases blocked at all hours and a Helm release with no remediation
-  description: Repair manual cluster edits that stick, releases blocked at all hours and a Helm release with no
-    remediation in the project files.
-  background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) No application has synced since the freeze was configured. (3) A new chart version appeared
-    on its own and left the release broken.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- retry
+- wave
+- canary
 environment:
   nodes:
   - role: primary
@@ -148,3 +104,48 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The database application creates its namespace and retries with a capped backoff
+    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
+    expected_output: The database application creates its namespace and retries with a capped backoff
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The schema migration runs before the rollout and can run again next release
+    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
+      you are done.'
+    expected_output: The schema migration runs before the rollout and can run again next release
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The new version gets 10 percent, is measured, then 50 percent
+    instruction: 'Edit rollouts/web.yml: the canary steps. Press Check this task when you are done.'
+    expected_output: The new version gets 10 percent, is measured, then 50 percent
+tasks:
+- id: task_1
+  title: Syncs that give up on the first error, a migration that runs after the application and a canary that sends
+    everyone the new version at once
+  description: Repair syncs that give up on the first error, a migration that runs after the application and a canary
+    that sends everyone the new version at once in the project files.
+  background: Three problems were reported on this project. (1) Bootstrap of a new cluster needs someone to press
+    Sync repeatedly. (2) The new pods start against the old database schema. (3) A bad release reached every user
+    in one step.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

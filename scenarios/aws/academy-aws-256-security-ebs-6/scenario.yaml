@@ -1,5 +1,5 @@
-title: 'Ebs: the search index volume is full, a database password has not rotated and the mail store has never been
-  backed up'
+title: 'Ebs: the mail store has never been backed up, a leftover test volume is being billed and a database password
+  has not rotated'
 slug: academy-aws-256-security-ebs-6
 technology: aws
 category: Harden
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Indexing fails with ''No space left on device'' on /data of indexer-01. The audit found the billing database
-  secret was never rotated. The restore drill failed: there is no snapshot of the mail store volume.
+  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged as a
+  finished load test still appears on the bill. The audit found the billing database secret was never rotated.
 
 
-  OBJECTIVE: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem. Rotate
-  the secret billing/db-password. Create a snapshot of the mail store volume vol-0a11mailstore0017.
+  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Delete the leftover load-test volume
+  vol-0a11orphan000018 and keep the archive volume. Rotate the secret billing/db-password.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +34,42 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
-- Rotate the secret billing/db-password.
 - Create a snapshot of the mail store volume vol-0a11mailstore0017.
-initial_state: 'Indexing fails with ''No space left on device'' on /data of indexer-01. The audit found the billing
-  database secret was never rotated. The restore drill failed: there is no snapshot of the mail store volume.'
+- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+- Rotate the secret billing/db-password.
+initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
+  as a finished load test still appears on the bill. The audit found the billing database secret was never rotated.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes, then Run Command on indexer-01 (lsblk, df -h). (2) Secrets Manager
-    > Secrets > billing/db-password. (3) EC2 > Volumes and EC2 > Snapshots.
+  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) EC2 > Volumes, filter by state available; compare
+    the tags. (3) Secrets Manager > Secrets > billing/db-password.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The 30 GiB data volume of indexer-01 is almost full. (2) Rotation is disabled and
-    the secret is still version 1. (3) No snapshot exists for vol-0a11mailstore0017.
+  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) vol-0a11orphan000018 (tag Purpose=loadtest)
+    is unattached; vol-0a11archive00019 is unattached too but holds the archive. (3) Rotation is disabled and the
+    secret is still version 1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Modify volume, then run growpart and xfs_growfs with Run Command. (2) Use
-    Rotate secret. (3) Actions > Create snapshot on the volume.
+  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Delete volume on the load-test
+    volume only. (3) Use Rotate secret.
 - order: 4
   cost: 40
-  content: Target state. (1) Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.
-    (2) Rotation enabled and a new secret version. (3) A completed snapshot of vol-0a11mailstore0017 exists and
-    the volume is kept.
+  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) vol-0a11orphan000018
+    is deleted; vol-0a11archive00019 stays. (3) Rotation enabled and a new secret version.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the search index volume is full: Modify volume, then run growpart and xfs_growfs with Run Command. Volume
-    at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.
+    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
+    vol-0a11mailstore0017 exists and the volume is kept.
 
-    2. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.
+    2. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
+    is deleted; vol-0a11archive00019 stays.
 
-    3. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.'
-summary: 'Fix 3 problems: the search index volume is full; a database password has not rotated; the mail store has
-  never been backed up.'
+    3. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.'
+summary: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed; a database
+  password has not rotated.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +80,10 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- The 30 GiB data volume of indexer-01 is almost full.
-- Rotation is disabled and the secret is still version 1.
 - No snapshot exists for vol-0a11mailstore0017.
+- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
+  archive.
+- Rotation is disabled and the secret is still version 1.
 environment:
   nodes:
   - role: primary
@@ -100,49 +101,31 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The search index volume is full: Modify volume, then run growpart and xfs_growfs with Run Command. Volume
-    at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data. A database password has not
-    rotated: Use Rotate secret. Rotation enabled and a new secret version. The mail store has never been backed
-    up: Actions > Create snapshot on the volume. A completed snapshot of vol-0a11mailstore0017 exists and the volume
-    is kept.'
+  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
+    of vol-0a11mailstore0017 exists and the volume is kept. A leftover test volume is being billed: Delete volume
+    on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays. A database password
+    has not rotated: Use Rotate secret. Rotation enabled and a new secret version.'
   files_changed: []
   commands_run:
-  - modify_volume(volume_id='vol-0a11idxdata00016', size=60)
-  - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo growpart /dev/nvme1n1 1')
-  - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo xfs_growfs -d /data')
-  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
   - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
+  - delete_volume(volume_id='vol-0a11orphan000018')
+  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
   reference_docs: aws-fundamentals
-solution_explanation: '1. The 30 GiB data volume of indexer-01 is almost full. Modify volume, then run growpart
-  and xfs_growfs with Run Command. Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs
-  -d /data.
+solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
+  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
 
-  2. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled and a new secret
-  version.
+  2. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
+  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
+  stays.
 
-  3. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume. A completed snapshot
-  of vol-0a11mailstore0017 exists and the volume is kept.'
+  3. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled and a new secret
+  version.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ebs_grow
-    command: '# task:ebs_grow'
-    next_on: task_check
-    title: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition…
-    instruction: Modify volume, then run growpart and xfs_growfs with Run Command. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
-  - step: 2
-    task: secret_rotate
-    command: '# task:secret_rotate'
-    next_on: task_check
-    title: Rotate the secret billing/db-password.
-    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
-    expected_output: Rotate the secret billing/db-password.
-  - step: 3
     task: ebs_snapshot
     command: '# task:ebs_snapshot'
     next_on: task_check
@@ -150,14 +133,29 @@ guided_mode:
     instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+  - step: 2
+    task: ebs_orphan
+    command: '# task:ebs_orphan'
+    next_on: task_check
+    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
+    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+  - step: 3
+    task: secret_rotate
+    command: '# task:secret_rotate'
+    next_on: task_check
+    title: Rotate the secret billing/db-password.
+    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
+    expected_output: Rotate the secret billing/db-password.
 tasks:
 - id: task_1
-  title: 'Ebs: the search index volume is full, a database password has not rotated and the mail store has never
-    been backed up'
-  description: 'Fix 3 problems: the search index volume is full; a database password has not rotated; the mail store
-    has never been backed up.'
-  background: 'Indexing fails with ''No space left on device'' on /data of indexer-01. The audit found the billing
-    database secret was never rotated. The restore drill failed: there is no snapshot of the mail store volume.'
+  title: 'Ebs: the mail store has never been backed up, a leftover test volume is being billed and a database password
+    has not rotated'
+  description: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed;
+    a database password has not rotated.'
+  background: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
+    as a finished load test still appears on the bill. The audit found the billing database secret was never rotated.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,4 @@
-title: A domain password policy that allows short passwords, a locked-out user and a missing DNS alias
+title: A domain password policy that allows short passwords, account lockout switched off and a disabled print spooler
 slug: academy-windows-013-operate-gpo-2
 technology: windows
 category: Fix
@@ -11,9 +11,8 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
-  14 characters; the domain allows 7. (2) Dana Chen (dchen) typed an old password too many times and cannot sign
-  in. (3) The application is configured to use the name `files`, which does not resolve. Fix all of them without
-  breaking or loosening anything that works today.
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Nobody can print through FS01. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +20,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Dana Chen (dchen) typed an old password
-  too many times and cannot sign in. The application is configured to use the name `files`, which does not resolve.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Nobody can print through FS01.
 
 
-  OBJECTIVE: The default domain password policy requires at least 14 characters. dchen is unlocked and can sign
-  in. files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. FixitPrintQueue on FS01 runs and starts automatically.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,81 +37,85 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - The default domain password policy requires at least 14 characters.
-- dchen is unlocked and can sign in.
-- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- Accounts lock after 3 to 10 bad attempts.
+- FixitPrintQueue on FS01 runs and starts automatically.
 - Leave everything that already works exactly as it was.
-initial_state: The security baseline requires 14 characters; the domain allows 7. Dana Chen (dchen) typed an old
-  password too many times and cannot sign in. The application is configured to use the name `files`, which does
-  not resolve.
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Nobody can print through FS01.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Look
-    at the LockedOut property of the account. (3) Look for a record called files in the zone.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
+    LockoutThreshold in the domain password policy. (3) Query the service on FS01 with Get-Service and its startup
+    type.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
-    (2) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (3) a missing DNS alias: `Resolve-DnsName
-    files.corp.fixitlab.local`.'
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) a disabled print spooler: `Invoke-Command
+    -ComputerName FS01 -ScriptBlock { Get-Service FixitPrintQueue }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: a locked-out user, a missing DNS
-    alias.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, a
+    disabled print spooler.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) MinPasswordLength is 7. (2) The account hit the lockout threshold and is still locked.
-    (3) No CNAME called files exists.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) FixitPrintQueue
+    is stopped and its startup type is Disabled.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (3) In PowerShell on
-    DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
-summary: The default domain password policy requires at least 14 characters. dchen is unlocked and can sign in.
-  files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
+    -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
+    -Name FixitPrintQueue }`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  FixitPrintQueue on FS01 runs and starts automatically.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
-- build
-- directory
-- dns
 - file
 - gpo
 - harden
 - security
-- shares
+- services
 - troubleshoot
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - Length is the cheapest strength a password policy can buy.
-- Lockout protects against guessing; unlocking clears it without changing the password.
-- An alias lets the server behind a name change without reconfiguring clients.
+- A threshold stops online password guessing without locking people out for one typo.
+- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
   summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-    14` In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName
-    -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue
+    -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue
+    }`'
   files_changed: []
   commands_run:
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
-  - Unlock-ADAccount -Identity dchen
-  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }
   reference_docs: windows-fundamentals
 solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
   a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
   -MinPasswordLength 14`
 
-  2. A locked-out user: Lockout protects against guessing; unlocking clears it without changing the password. In
-  PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. A missing DNS alias: An alias lets the server behind a name change without reconfiguring clients. In PowerShell
-  on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+  3. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
+  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
+  -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
+  -Name FixitPrintQueue }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -127,35 +130,35 @@ guided_mode:
       the live state.
     expected_output: The default domain password policy requires at least 14 characters
   - step: 2
-    task: acct-locked
-    command: '# task:acct-locked'
+    task: pw-lockout
+    command: '# task:pw-lockout'
     next_on: task_check
-    title: dchen is unlocked and can sign in
-    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: dchen is unlocked and can sign in
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Accounts lock after 3 to 10 bad attempts
   - step: 3
-    task: dns-cname
-    command: '# task:dns-cname'
+    task: svc-spool
+    command: '# task:svc-spool'
     next_on: task_check
-    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
-    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    title: FixitPrintQueue on FS01 runs and starts automatically
+    instruction: Query the service on FS01 with Get-Service and its startup type. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: FixitPrintQueue on FS01 runs and starts automatically
 tasks:
 - id: task_1
-  title: A domain password policy that allows short passwords, a locked-out user and a missing DNS alias
-  description: The default domain password policy requires at least 14 characters. dchen is unlocked and can sign
-    in. files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
-  background: 3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
-    7. (2) Dana Chen (dchen) typed an old password too many times and cannot sign in. (3) The application is configured
-    to use the name `files`, which does not resolve. Fix all of them without breaking or loosening anything that
-    works today.
+  title: A domain password policy that allows short passwords, account lockout switched off and a disabled print
+    spooler
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. FixitPrintQueue on FS01 runs and starts automatically.
+  background: '3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Nobody can print through FS01.
+    Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a domain password policy that allows short passwords; a locked-out user; a missing
-      DNS alias.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; a disabled print spooler.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

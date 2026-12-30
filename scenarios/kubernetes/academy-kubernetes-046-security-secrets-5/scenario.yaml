@@ -1,5 +1,5 @@
-title: 'Kubernetes: tokens is missing its Secret, the watcher ServiceAccount is forbidden to list pods and the query
-  Service has no endpoints'
+title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and parser may run as
+  root'
 slug: academy-kubernetes-046-security-secrets-5
 technology: kubernetes
 category: Harden
@@ -21,17 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
   do in this lab.
 
-  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.
 
-  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-
-  OBJECTIVE: Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
-  replicas; ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/
-  answers from inside the cluster.
+  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; parser enforces a non-root user and runs
+  2 ready replicas.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,49 +42,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
+- Move a credential into a Secret
 - Create the Secret a workload depends on
-- Grant least-privilege RBAC
-- Match a Service selector to pod labels
-initial_state: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
-  value will do in this lab.
+- Enforce a non-root security context
+initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
-  3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+  3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+  user.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n auth
-    (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl get endpoints query
-    -n search; kubectl get pods -n search --show-labels
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
+    pay -o yaml (2) kubectl describe pod -n auth (3) kubectl get deploy parser -n intake -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Secret token-keys was never created. (2) No Role or binding grants the
-    ServiceAccount anything. (3) The Service selects app=querry, a label no pod carries.'
+  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) Secret
+    token-keys was never created. (3) No securityContext is set.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>
-    (2) Create a Role on pods and a RoleBinding to ops:watcher. (3) Make the Service selector match the pod label
-    app=query.'
+  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
+    (2) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value> (3) Add securityContext
+    with runAsNonRoot: true and runAsUser: 10001 to the pod template.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Secret token-keys (key signing-key) exists and tokens runs
-    2 ready replicas. (2) ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3)
-    http://query.search:8080/ answers from inside the cluster.'
+  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
+    (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3) parser enforces a non-root
+    user and runs 2 ready replicas.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
     kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-
-    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
-summary: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas;
-  ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/ answers
-  from inside the cluster.'
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
+summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; parser enforces a non-root user and runs
+  2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,9 +97,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
+- Secrets versus literal env values
 - secretKeyRef
-- Role and RoleBinding
-- How Services find pods
+- runAsNonRoot
 environment:
   nodes:
   - role: primary
@@ -114,52 +117,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
-    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+    kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
   files_changed: []
   commands_run:
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
   - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
-  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - 'kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+    {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret
-  token-keys was never created.
+solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
+  `value:` instead of a Secret reference.
+
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
+
+
+  2. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
 
   kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
 
-  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
-  grants the ServiceAccount anything.
+  3. parser enforces a non-root user and runs 2 ready replicas. Cause: No securityContext is set.
 
-  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-
-
-  3. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
-  pod carries.
-
-  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  kubectl patch deployment parser -n intake --type=merge -p ''{"spec": {"template": {"spec": {"securityContext":
+  {"runAsNonRoot": true, "runAsUser": 10001}}}}}'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: tokens is missing its Secret, the watcher ServiceAccount is forbidden to list pods and the
-    query Service has no endpoints'
-  description: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
-    replicas; ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more; http://query.search:8080/
-    answers from inside the cluster.'
-  background: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
-    value will do in this lab.
+  title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and parser may run
+    as root'
+  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+    token-keys (key signing-key) exists and tokens runs 2 ready replicas; parser enforces a non-root user and runs
+    2 ready replicas.'
+  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+    2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.
 
-    3. Calls to the Service `query` in namespace `search` fail although its pods are Running.'
+    3. `parser` in namespace `intake` handles untrusted files; policy requires it to be forced to run as a non-root
+    user.'
   validation:
     type: custom_script
     script: check.sh

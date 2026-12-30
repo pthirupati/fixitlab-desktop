@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the Collector never becomes ready, payment samples on its own and the memory limiter refuses
-  everything'
+title: 'OpenTelemetry: checkout breaks the trace context, checkout logs cannot be joined to traces and inventory
+  exports to a closed port'
 slug: academy-opentelemetry-006-security-context-propagation
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  1. One request shows up in Tempo as several unconnected traces.
 
-  2. Traces often stop before `payment`.
+  2. From a failed checkout trace there is no way to find the matching log lines.
 
-  3. The Collector is up but logs that data is refused due to high memory usage.
+  3. Nothing from `inventory` appears in Tempo.
 
 
-  OBJECTIVE: Resolve every reported problem: The Collector passes its readiness probe on port 13133; payment records
-  spans whenever its caller does; The Collector accepts data again while keeping a memory limiter.
+  OBJECTIVE: Resolve every reported problem: Each request is one complete trace across the services; checkout log
+  records carry the trace id; Telemetry from inventory reaches the Collector.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,54 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable a Collector extension
-- Use consistent sampling decisions
-- Size the memory limiter
-initial_state: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+- Keep context propagation consistent
+- Correlate logs with traces
+- Point an SDK at the Collector
+initial_state: '1. One request shows up in Tempo as several unconnected traces.
 
-  2. Traces often stop before `payment`.
+  2. From a failed checkout trace there is no way to find the matching log lines.
 
-  3. The Collector is up but logs that data is refused due to high memory usage.'
+  3. Nothing from `inventory` appears in Tempo.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl describe` of the Collector
-    pod; the extensions section (2) OTEL_TRACES_SAMPLER in services.yaml (3) processors.memory_limiter and the container
-    limit in environment.txt
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) OTEL_PROPAGATORS in services.yaml
+    (2) `backend logs` for checkout: the trace_id column (3) the inventory SDK log and its endpoint'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) health_check is defined but not enabled in service.extensions. (2) payment
-    uses traceidratio 0.2 and ignores the caller''s decision. (3) limit_mib is below what the Collector uses when
-    idle.'
+  content: 'What is wrong underneath: (1) checkout propagates B3 while the others use W3C tracecontext. (2) OTEL_PYTHON_LOG_CORRELATION
+    is not set. (3) The endpoint uses port 4319.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) An extension only runs when it is listed under service.extensions.
-    (2) Use a parent based sampler, or remove the override. (3) The limit must leave headroom above the baseline:
-    400 MiB with a 100 MiB spike suits a 512 MiB container.'
+  content: 'How to approach each repair: (1) All services must use the same propagation format, tracecontext. (2)
+    Python services add trace ids to logs only when log correlation is enabled. (3) The Service exposes 4317 (gRPC)
+    and 4318 (HTTP).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Collector passes its readiness probe on port 13133. (2)
-    payment records spans whenever its caller does. (3) The Collector accepts data again while keeping a memory
-    limiter.'
+  content: 'What has to be true when you finish: (1) Each request is one complete trace across the services. (2)
+    checkout log records carry the trace id. (3) Telemetry from inventory reaches the Collector.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add `extensions: [health_check]` under service.
+  summary: 'In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
     kubectl apply -f collector.yaml
 
@@ -98,22 +95,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. The Collector passes its readiness probe on port 13133. Cause: health_check is defined
-  but not enabled in service.extensions.
+solution_explanation: '1. Each request is one complete trace across the services. Cause: checkout propagates B3
+  while the others use W3C tracecontext.
 
-  In collector.yaml add `extensions: [health_check]` under service.
-
-
-  2. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
-  decision.
-
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
 
 
-  3. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
-  uses when idle.
+  2. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+
+  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+
+  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
 
 
   Then:
@@ -122,25 +117,25 @@ solution_explanation: '1. The Collector passes its readiness probe on port 13133
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- service.extensions
-- parentbased samplers
-- limit_mib and spike_limit_mib
-summary: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; payment records
-  spans whenever its caller does; The Collector accepts data again while keeping a memory limiter.'
+- OTEL_PROPAGATORS
+- Log correlation
+- OTEL_EXPORTER_OTLP_ENDPOINT
+summary: 'Resolve every reported problem: Each request is one complete trace across the services; checkout log records
+  carry the trace id; Telemetry from inventory reaches the Collector.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the Collector never becomes ready, payment samples on its own and the memory limiter refuses
-    everything'
-  description: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; payment
-    records spans whenever its caller does; The Collector accepts data again while keeping a memory limiter.'
-  background: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  title: 'OpenTelemetry: checkout breaks the trace context, checkout logs cannot be joined to traces and inventory
+    exports to a closed port'
+  description: 'Resolve every reported problem: Each request is one complete trace across the services; checkout
+    log records carry the trace id; Telemetry from inventory reaches the Collector.'
+  background: '1. One request shows up in Tempo as several unconnected traces.
 
-    2. Traces often stop before `payment`.
+    2. From a failed checkout trace there is no way to find the matching log lines.
 
-    3. The Collector is up but logs that data is refused due to high memory usage.'
+    3. Nothing from `inventory` appears in Tempo.'
   validation:
     type: custom_script
     script: check.sh

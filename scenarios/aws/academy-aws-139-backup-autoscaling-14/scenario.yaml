@@ -1,4 +1,4 @@
-title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and the analytics
+title: 'Autoscaling: the web group can shrink to one instance, the batch tier has no scaling group and the analytics
   database is out of space'
 slug: academy-aws-139-backup-autoscaling-14
 technology: aws
@@ -19,14 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged as a
-  finished load test still appears on the bill. Loads into the analytics database fail: it is nearly out of allocated
-  storage.
+  SYMPTOM: A single instance failure takes web-frontend-asg offline. The batch jobs run on a hand-started server
+  that nobody replaces when it fails. Loads into the analytics database fail: it is nearly out of allocated storage.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Delete the leftover load-test volume
-  vol-0a11orphan000018 and keep the archive volume. Raise the allocated storage of analytics-db to at least 200
-  GiB.
+  OBJECTIVE: Keep at least 2 instances in web-frontend-asg. Create Auto Scaling group batch-asg with minimum 1,
+  desired 1 and maximum 3. Raise the allocated storage of analytics-db to at least 200 GiB.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -36,43 +34,39 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+- Keep at least 2 instances in web-frontend-asg.
+- Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
 - Raise the allocated storage of analytics-db to at least 200 GiB.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-  as a finished load test still appears on the bill. Loads into the analytics database fail: it is nearly out of
-  allocated storage.'
+initial_state: 'A single instance failure takes web-frontend-asg offline. The batch jobs run on a hand-started server
+  that nobody replaces when it fails. Loads into the analytics database fail: it is nearly out of allocated storage.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) EC2 > Volumes, filter by state available; compare
-    the tags. (3) RDS > Databases > analytics-db.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > web-frontend-asg. (2) EC2 > Auto Scaling Groups. (3) RDS
+    > Databases > analytics-db.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) vol-0a11orphan000018 (tag Purpose=loadtest)
-    is unattached; vol-0a11archive00019 is unattached too but holds the archive. (3) analytics-db has only 50 GiB
-    allocated.
+  content: What is wrong. (1) Its minimum capacity is 1. (2) There is no group batch-asg. (3) analytics-db has only
+    50 GiB allocated.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Delete volume on the load-test
-    volume only. (3) Modify analytics-db and change allocated storage.
+  content: Which control changes it. (1) Edit the group size. (2) Create Auto Scaling group. (3) Modify analytics-db
+    and change allocated storage.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays. (3) 200 GiB or more; the instance class stays db.t3.medium.
+  content: 'Target state. (1) Minimum 2 or more, desired at least the minimum. (2) batch-asg: min 1, desired 1,
+    max 3. (3) 200 GiB or more; the instance class stays db.t3.medium.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the minimum.
 
-    2. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.
+    2. the batch tier has no scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
     3. the analytics database is out of space: Modify analytics-db and change allocated storage. 200 GiB or more;
     the instance class stays db.t3.medium.'
-summary: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed; the analytics
+summary: 'Fix 3 problems: the web group can shrink to one instance; the batch tier has no scaling group; the analytics
   database is out of space.'
 estimated_minutes: 36
 xp_reward: 100
@@ -85,9 +79,8 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
+- Its minimum capacity is 1.
+- There is no group batch-asg.
 - analytics-db has only 50 GiB allocated.
 environment:
   nodes:
@@ -106,24 +99,21 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. A leftover test volume is being billed: Delete volume
-    on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays. The analytics database
-    is out of space: Modify analytics-db and change allocated storage. 200 GiB or more; the instance class stays
-    db.t3.medium.'
+  summary: 'The web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the
+    minimum. The batch tier has no scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
+    The analytics database is out of space: Modify analytics-db and change allocated storage. 200 GiB or more; the
+    instance class stays db.t3.medium.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
-  - delete_volume(volume_id='vol-0a11orphan000018')
+  - scale_asg(name='web-frontend-asg', id='asg-web-frontend-asg', min=2, desired=2, max=4)
+  - create_asg(name='batch-asg', min=1, desired=1, max=3, launchTemplate='batch-lt')
   - 'modify_rds(id=''db-analytics-db'', name=''analytics-db'', patch={''storage'': 200})'
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. Its minimum capacity is 1. Edit the group size. Minimum 2 or more, desired at least the
+  minimum.
 
-  2. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.
+  2. There is no group batch-asg. Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
   3. analytics-db has only 50 GiB allocated. Modify analytics-db and change allocated storage. 200 GiB or more;
   the instance class stays db.t3.medium.'
@@ -133,21 +123,19 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_ha
+    command: '# task:asg_ha'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Keep at least 2 instances in web-frontend-asg.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Keep at least 2 instances in web-frontend-asg.
   - step: 2
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
+    task: asg_create
+    command: '# task:asg_create'
     next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+    title: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
+    instruction: Create Auto Scaling group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
   - step: 3
     task: rds_storage
     command: '# task:rds_storage'
@@ -158,13 +146,12 @@ guided_mode:
     expected_output: Raise the allocated storage of analytics-db to at least 200 GiB.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and the analytics
+  title: 'Autoscaling: the web group can shrink to one instance, the batch tier has no scaling group and the analytics
     database is out of space'
-  description: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed;
-    the analytics database is out of space.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-    as a finished load test still appears on the bill. Loads into the analytics database fail: it is nearly out
-    of allocated storage.'
+  description: 'Fix 3 problems: the web group can shrink to one instance; the batch tier has no scaling group; the
+    analytics database is out of space.'
+  background: 'A single instance failure takes web-frontend-asg offline. The batch jobs run on a hand-started server
+    that nobody replaces when it fails. Loads into the analytics database fail: it is nearly out of allocated storage.'
   validation:
     type: custom_script
     script: check.sh

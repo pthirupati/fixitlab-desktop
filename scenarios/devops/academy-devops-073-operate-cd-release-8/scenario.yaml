@@ -1,4 +1,4 @@
-title: A build job that can hang for hours, overlapping production deploys and a release with no automatic rollback
+title: Overlapping production deploys, production without an approval gate and an unpinned third-party action
 slug: academy-devops-073-operate-cd-release-8
 technology: devops
 category: Build
@@ -11,73 +11,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A build job that can hang for hours, overlapping production deploys and a release with no
-  automatic rollback.
+description: 'CONTEXT: Overlapping production deploys, production without an approval gate and an unpinned third-party
+  action.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost runners
-  fail the pipeline for good. (2) Two merges deployed together and left production half on each version. (3) A bad
-  release stayed half installed until somebody noticed.
+  TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
+  on each version. (2) Anyone could ship any branch to production. (3) The deploy action follows a moving branch
+  owned by an outside vendor.
 
 
-  OBJECTIVE: Repair a build job that can hang for hours, overlapping production deploys and a release with no automatic
-  rollback in the project files.
+  OBJECTIVE: Repair overlapping production deploys, production without an approval gate and an unpinned third-party
+  action in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The build job times out within 30 minutes and retries only runner failures
 - Production deploys run one at a time and are never cancelled half way
-- A failed upgrade rolls itself back within a time limit and history is capped
-initial_state: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost
-  runners fail the pipeline for good. (2) Two merges deployed together and left production half on each version.
-  (3) A bad release stayed half installed until somebody noticed.
+- Production deploys need a second person's approval and only come from main
+- Every third-party action is pinned to a full commit SHA
+initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
+  half on each version. (2) Anyone could ship any branch to production. (3) The deploy action follows a moving branch
+  owned by an outside vendor.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Hung builds occupy
-    runners all afternoon and lost runners fail the pipeline for good. Two merges deployed together and left production
-    half on each version. A bad release stayed half installed until somebody noticed.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
+    together and left production half on each version. Anyone could ship any branch to production. The deploy action
+    follows a moving branch owned by an outside vendor.'
 - order: 2
   cost: 10
-  content: Where to look. In ci/build.yml, check the timeout and retry keys of the build job. In .github/workflows/prod.yml,
-    check the concurrency settings of the prod job. In deploy/release.sh, check the flags on helm upgrade and the
-    shell options.
+  content: 'Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In environments/production.yml,
+    check the reviewers and branch list of the production environment. In .github/workflows/deploy.yml, check the
+    uses: line of the outside action.'
 - order: 3
   cost: 20
-  content: Background. Retry should cover infrastructure faults, never hide failing code. A concurrency group queues
-    runs that share a name. --atomic rolls back when the upgrade does not become healthy in time.
+  content: Background. A concurrency group queues runs that share a name. Environment protection is enforced by
+    the server, not by convention. A branch or tag can be re-pointed by its owner; a commit SHA cannot.
 - order: 4
   cost: 35
-  content: 'Start with ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. Then .github/workflows/prod.yml:
-    add concurrency: {group: production, cancel-in-progress: false}. For deploy/release.sh, apply the same thinking
-    to the flags on helm upgrade and the shell options.'
+  content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+    Then environments/production.yml: require release-managers, set prevent_self_review: true and allow only main.
+    For .github/workflows/deploy.yml, apply the same thinking to the uses: line of the outside action.'
 - order: 5
   cost: 50
-  content: 'Full solution. ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. .github/workflows/prod.yml:
-    add concurrency: {group: production, cancel-in-progress: false}. deploy/release.sh: add set -eu and run helm
-    upgrade with --atomic --timeout 5m --history-max 10. Run `pipeline` until all three pass, then press Check.'
-summary: Repair a build job that can hang for hours, overlapping production deploys and a release with no automatic
-  rollback in the project files.
+  content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
+    false}. environments/production.yml: require release-managers, set prevent_self_review: true and allow only
+    main. .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
+    Run `pipeline` until all three pass, then press Check.'
+summary: Repair overlapping production deploys, production without an approval gate and an unpinned third-party
+  action in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- timeout
 - concurrency
-- rollback
+- approval
+- sha
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Retry should cover infrastructure faults, never hide failing code.
 - A concurrency group queues runs that share a name.
-- --atomic rolls back when the upgrade does not become healthy in time.
+- Environment protection is enforced by the server, not by convention.
+- A branch or tag can be re-pointed by its owner; a commit SHA cannot.
 environment:
   nodes:
   - role: primary
@@ -88,28 +89,28 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. .github/workflows/prod.yml:
-    add concurrency: {group: production, cancel-in-progress: false}. deploy/release.sh: add set -eu and run helm
-    upgrade with --atomic --timeout 5m --history-max 10.'
+  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. environments/production.yml:
+    require release-managers, set prevent_self_review: true and allow only main. .github/workflows/deploy.yml: replace
+    @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.'
   files_changed:
-  - ci/build.yml
   - .github/workflows/prod.yml
-  - deploy/release.sh
+  - environments/production.yml
+  - .github/workflows/deploy.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. Why:
-  Retry should cover infrastructure faults, never hide failing code.
+solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+  Why: A concurrency group queues runs that share a name.
 
-  2. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Why: A concurrency
-  group queues runs that share a name.
+  2. environments/production.yml: require release-managers, set prevent_self_review: true and allow only main. Why:
+  Environment protection is enforced by the server, not by convention.
 
-  3. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. Why: --atomic
-  rolls back when the upgrade does not become healthy in time.'
-consoles:
-- secops
+  3. .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
+  Why: A branch or tag can be re-pointed by its owner; a commit SHA cannot.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -118,34 +119,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The build job times out within 30 minutes and retries only runner failures
-    instruction: 'Edit ci/build.yml: the timeout and retry keys of the build job. Press Check this task when you
-      are done.'
-    expected_output: The build job times out within 30 minutes and retries only runner failures
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: Production deploys run one at a time and are never cancelled half way
     instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
       when you are done.'
     expected_output: Production deploys run one at a time and are never cancelled half way
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Production deploys need a second person's approval and only come from main
+    instruction: 'Edit environments/production.yml: the reviewers and branch list of the production environment.
+      Press Check this task when you are done.'
+    expected_output: Production deploys need a second person's approval and only come from main
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: A failed upgrade rolls itself back within a time limit and history is capped
-    instruction: 'Edit deploy/release.sh: the flags on helm upgrade and the shell options. Press Check this task
+    title: Every third-party action is pinned to a full commit SHA
+    instruction: 'Edit .github/workflows/deploy.yml: the uses: line of the outside action. Press Check this task
       when you are done.'
-    expected_output: A failed upgrade rolls itself back within a time limit and history is capped
+    expected_output: Every third-party action is pinned to a full commit SHA
 tasks:
 - id: task_1
-  title: A build job that can hang for hours, overlapping production deploys and a release with no automatic rollback
-  description: Repair a build job that can hang for hours, overlapping production deploys and a release with no
-    automatic rollback in the project files.
-  background: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost
-    runners fail the pipeline for good. (2) Two merges deployed together and left production half on each version.
-    (3) A bad release stayed half installed until somebody noticed.
+  title: Overlapping production deploys, production without an approval gate and an unpinned third-party action
+  description: Repair overlapping production deploys, production without an approval gate and an unpinned third-party
+    action in the project files.
+  background: Three problems were reported on this project. (1) Two merges deployed together and left production
+    half on each version. (2) Anyone could ship any branch to production. (3) The deploy action follows a moving
+    branch owned by an outside vendor.
   validation:
     type: custom_script
     script: check.sh

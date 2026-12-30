@@ -1,5 +1,5 @@
-title: Application deletion that leaves workloads behind, syncs that give up on the first error and a migration
-  that runs after the application
+title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and a custom
+  resource reported healthy while broken
 slug: academy-gitops-040-integration-bootstrapping-4
 technology: gitops
 category: Cross-Technology
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Application deletion that leaves workloads behind, syncs that give up on the first error
-  and a migration that runs after the application.
+description: 'CONTEXT: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and a custom resource reported healthy while broken.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
@@ -21,81 +21,81 @@ description: 'CONTEXT: Application deletion that leaves workloads behind, syncs 
 
 
   TICKET: Three problems were reported on this project. (1) Half of the child applications never appear and removed
-  ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The new pods start
-  against the old database schema.
+  ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A failed database
+  shows a green heart in Argo CD.
 
 
-  OBJECTIVE: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-  a migration that runs after the application in the project files.
+  OBJECTIVE: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and a custom resource reported healthy while broken in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The app-of-apps finds nested children, creates them in argocd and cascades deletion
-- The database application creates its namespace and retries with a capped backoff
-- The schema migration runs before the rollout and can run again next release
+- The apps layer waits for infrastructure, prunes and reconciles often
+- The Database health check reflects its phase
 initial_state: Three problems were reported on this project. (1) Half of the child applications never appear and
-  removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The new
-  pods start against the old database schema.
+  removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A failed
+  database shows a green heart in Argo CD.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Half of the child
-    applications never appear and removed ones keep running. Bootstrap of a new cluster needs someone to press Sync
-    repeatedly. The new pods start against the old database schema.'
+    applications never appear and removed ones keep running. Flux reports a dependency cycle and the apps layer
+    never applies. A failed database shows a green heart in Argo CD.'
 - order: 2
   cost: 10
   content: Where to look. In apps/root.yml, check directory, destination and finalizers of the root application.
-    In apps/db.yml, check sync options and retry policy. In hooks/migrate.yml, check the hook annotations of the
-    migration job.
+    In flux/apps-kustomization.yml, check dependsOn, interval, prune and wait. In argocd/argocd-cm.yml, check the
+    Lua health script for db.local/Database.
 - order: 3
   cost: 20
-  content: Background. An app of apps is an Application whose manifests are Applications. Ordering problems during
-    bootstrap clear on retry. Hooks and waves control ordering within a sync.
+  content: Background. An app of apps is an Application whose manifests are Applications. A Kustomization cannot
+    depend on itself. A health script decides what Healthy means for a custom resource.
 - order: 4
   cost: 35
   content: 'Start with apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    Then apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration
-    3m. For hooks/migrate.yml, apply the same thinking to the hook annotations of the migration job.'
+    Then flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. For
+    argocd/argocd-cm.yml, apply the same thinking to the Lua health script for db.local/Database.'
 - order: 5
   cost: 50
   content: 'Full solution. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Run `reconcile`
-    until all three pass, then press Check.'
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. argocd/argocd-cm.yml:
+    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise. Run `reconcile` until
+    all three pass, then press Check.'
 solution:
   summary: 'apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
-    apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-    hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.'
+    flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. argocd/argocd-cm.yml:
+    return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.'
   files_changed:
   - apps/root.yml
-  - apps/db.yml
-  - hooks/migrate.yml
+  - flux/apps-kustomization.yml
+  - argocd/argocd-cm.yml
   commands_run:
   - reconcile
   reference_docs: gitops
 solution_explanation: '1. apps/root.yml: set directory.recurse: true, destination namespace argocd and add resources-finalizer.argocd.argoproj.io.
   Why: An app of apps is an Application whose manifests are Applications.
 
-  2. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
-  Why: Ordering problems during bootstrap clear on retry.
+  2. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.
 
-  3. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
-  and waves control ordering within a sync.'
+  3. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
+  Why: A health script decides what Healthy means for a custom resource.'
 what_you_will_learn:
 - An app of apps is an Application whose manifests are Applications.
-- Ordering problems during bootstrap clear on retry.
-- Hooks and waves control ordering within a sync.
-summary: Repair application deletion that leaves workloads behind, syncs that give up on the first error and a migration
-  that runs after the application in the project files.
+- A Kustomization cannot depend on itself.
+- A health script decides what Healthy means for a custom resource.
+summary: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+  and a custom resource reported healthy while broken in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - finalizer
-- retry
-- wave
+- fluxkust
+- health
 environment:
   nodes:
   - role: primary
@@ -123,26 +123,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The database application creates its namespace and retries with a capped backoff
-    instruction: 'Edit apps/db.yml: sync options and retry policy. Press Check this task when you are done.'
-    expected_output: The database application creates its namespace and retries with a capped backoff
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The schema migration runs before the rollout and can run again next release
-    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
-      you are done.'
-    expected_output: The schema migration runs before the rollout and can run again next release
+    title: The Database health check reflects its phase
+    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
+      when you are done.'
+    expected_output: The Database health check reflects its phase
 tasks:
 - id: task_1
-  title: Application deletion that leaves workloads behind, syncs that give up on the first error and a migration
-    that runs after the application
-  description: Repair application deletion that leaves workloads behind, syncs that give up on the first error and
-    a migration that runs after the application in the project files.
+  title: Application deletion that leaves workloads behind, a Flux layer applied before its dependencies and a custom
+    resource reported healthy while broken
+  description: Repair application deletion that leaves workloads behind, a Flux layer applied before its dependencies
+    and a custom resource reported healthy while broken in the project files.
   background: Three problems were reported on this project. (1) Half of the child applications never appear and
-    removed ones keep running. (2) Bootstrap of a new cluster needs someone to press Sync repeatedly. (3) The new
-    pods start against the old database schema.
+    removed ones keep running. (2) Flux reports a dependency cycle and the apps layer never applies. (3) A failed
+    database shows a green heart in Argo CD.
   validation:
     type: custom_script
     script: check.sh

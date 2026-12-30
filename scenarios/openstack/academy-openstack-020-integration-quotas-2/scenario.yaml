@@ -1,5 +1,5 @@
-title: 'Quotas: a forgotten test server burns quota, an attached database volume is full and the public address
-  still points at the old server'
+title: 'Quotas: the analytics project hit its instance quota, the analytics volume quota is too small and an attached
+  database volume is full'
 slug: academy-openstack-020-integration-quotas-2
 technology: openstack
 category: Cross-Technology
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An old load-test server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this cloud
-  cannot extend in-use volumes. DNS resolves to 172.24.4.160, which is still on portal-old.
+  SYMPTOM: analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create volumes:
+  the storage quota is 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
 
 
-  OBJECTIVE: Delete the server loadtest-old and keep loadtest-runner. Grow vol-ledger to 80 GB and leave it attached
-  to ledger-01. Move floating IP 172.24.4.160 from portal-old to portal-new.
+  OBJECTIVE: Set the instance quota of the analytics project to 8. Set the volume storage quota (gigabytes) of project
+  analytics to 500. Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +34,89 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Delete the server loadtest-old and keep loadtest-runner.
+- Set the instance quota of the analytics project to 8.
+- Set the volume storage quota (gigabytes) of project analytics to 500.
 - Grow vol-ledger to 80 GB and leave it attached to ledger-01.
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-initial_state: An old load-test server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this
-  cloud cannot extend in-use volumes. DNS resolves to 172.24.4.160, which is still on portal-old.
+initial_state: 'analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create
+  volumes: the storage quota is 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances. (2) Volumes > vol-ledger. (3) Network > Floating IPs.
+  content: Where to look. (1) Identity > Projects > analytics > quotas. (2) openstack quota show analytics. (3)
+    Volumes > vol-ledger.
 - order: 2
   cost: 10
-  content: What is wrong. (1) loadtest-old is no longer used. (2) vol-ledger is 40 GB and in-use. (3) 172.24.4.160
-    is associated with portal-old.
+  content: What is wrong. (1) The instances quota of analytics is 2. (2) gigabytes is 20 for analytics. (3) vol-ledger
+    is 40 GB and in-use.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack server delete (2) Detach, extend, attach again. (3) Disassociate
-    it, then associate it with the new server.
+  content: Which control changes it. (1) Use `openstack quota set --instances`. (2) Use `openstack quota set --gigabytes
+    500 analytics`. (3) Detach, extend, attach again.
 - order: 4
   cost: 40
-  content: Target state. (1) loadtest-old gone, loadtest-runner kept. (2) 80 GB or more and attached to ledger-01.
-    (3) 172.24.4.160 on portal-new.
+  content: Target state. (1) analytics instances quota 8 (not the production project's). (2) analytics gigabytes
+    quota 500. (3) 80 GB or more and attached to ledger-01.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. a forgotten test server burns quota: openstack server delete loadtest-old gone, loadtest-runner kept.
-
-    2. an attached database volume is full: Detach, extend, attach again. 80 GB or more and attached to ledger-01.
-
-    3. the public address still points at the old server: Disassociate it, then associate it with the new server.
-    172.24.4.160 on portal-new.'
+  content: "Full walkthrough:\n1. the analytics project hit its instance quota:\n   `openstack quota set --instances\
+    \ 8 analytics`\n   Done when: analytics instances quota 8 (not the production project's).\n2. the analytics\
+    \ volume quota is too small:\n   `openstack quota set --gigabytes 500 analytics`\n   Done when: analytics gigabytes\
+    \ quota 500.\n3. an attached database volume is full:\n   `openstack server remove volume ledger-01 vol-ledger`\n\
+    \   `openstack volume set --size 80 vol-ledger`\n   `openstack server add volume ledger-01 vol-ledger`\n   Done\
+    \ when: 80 GB or more and attached to ledger-01."
 cross_technology: true
 solution:
-  summary: 'A forgotten test server burns quota: openstack server delete loadtest-old gone, loadtest-runner kept.
-    An attached database volume is full: Detach, extend, attach again. 80 GB or more and attached to ledger-01.
-    The public address still points at the old server: Disassociate it, then associate it with the new server. 172.24.4.160
-    on portal-new.'
+  summary: 'The analytics project hit its instance quota: openstack quota set --instances 8 analytics. The analytics
+    volume quota is too small: openstack quota set --gigabytes 500 analytics. An attached database volume is full:
+    openstack server remove volume ledger-01 vol-ledger; openstack volume set --size 80 vol-ledger; openstack server
+    add volume ledger-01 vol-ledger.'
   files_changed: []
   commands_run:
-  - delete_instance(instance_id='loadtest-old')
+  - set_quota(project='analytics', instances=8)
+  - set_quota(project='analytics', gigabytes=500)
   - detach_volume(volume='vol-ledger')
   - extend_volume(volume='vol-ledger', size_gb=80)
   - attach_volume(volume='vol-ledger', instance_id='ledger-01')
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. loadtest-old is no longer used. openstack server delete loadtest-old gone, loadtest-runner
-  kept.
+solution_explanation: '1. The instances quota of analytics is 2.
 
-  2. vol-ledger is 40 GB and in-use. Detach, extend, attach again. 80 GB or more and attached to ledger-01.
+  ```
 
-  3. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the new server. 172.24.4.160
-  on portal-new.'
+  openstack quota set --instances 8 analytics
+
+  ```
+
+  Done when: analytics instances quota 8 (not the production project''s).
+
+  2. gigabytes is 20 for analytics.
+
+  ```
+
+  openstack quota set --gigabytes 500 analytics
+
+  ```
+
+  Done when: analytics gigabytes quota 500.
+
+  3. vol-ledger is 40 GB and in-use.
+
+  ```
+
+  openstack server remove volume ledger-01 vol-ledger
+
+  openstack volume set --size 80 vol-ledger
+
+  openstack server add volume ledger-01 vol-ledger
+
+  ```
+
+  Done when: 80 GB or more and attached to ledger-01.'
 what_you_will_learn:
-- loadtest-old is no longer used.
+- The instances quota of analytics is 2.
+- gigabytes is 20 for analytics.
 - vol-ledger is 40 GB and in-use.
-- 172.24.4.160 is associated with portal-old.
-summary: 'Fix 3 problems: a forgotten test server burns quota; an attached database volume is full; the public address
-  still points at the old server.'
+summary: 'Fix 3 problems: the analytics project hit its instance quota; the analytics volume quota is too small;
+  an attached database volume is full.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -100,13 +124,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_stray
-    command: '# task:server_stray'
+    task: quota_raise
+    command: '# task:quota_raise'
     next_on: task_check
-    title: Delete the server loadtest-old and keep loadtest-runner.
-    instruction: openstack server delete Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the server loadtest-old and keep loadtest-runner.
+    title: Set the instance quota of the analytics project to 8.
+    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Set the instance quota of the analytics project to 8.
   - step: 2
+    task: quota_volumes
+    command: '# task:quota_volumes'
+    next_on: task_check
+    title: Set the volume storage quota (gigabytes) of project analytics to 500.
+    instruction: Use `openstack quota set --gigabytes 500 analytics`. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Set the volume storage quota (gigabytes) of project analytics to 500.
+  - step: 3
     task: vol_grow_used
     command: '# task:vol_grow_used'
     next_on: task_check
@@ -114,22 +147,14 @@ guided_mode:
     instruction: Detach, extend, attach again. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
-  - step: 3
-    task: fip_move
-    command: '# task:fip_move'
-    next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
 tasks:
 - id: task_1
-  title: 'Quotas: a forgotten test server burns quota, an attached database volume is full and the public address
-    still points at the old server'
-  description: 'Fix 3 problems: a forgotten test server burns quota; an attached database volume is full; the public
-    address still points at the old server.'
-  background: An old load-test server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this
-    cloud cannot extend in-use volumes. DNS resolves to 172.24.4.160, which is still on portal-old.
+  title: 'Quotas: the analytics project hit its instance quota, the analytics volume quota is too small and an attached
+    database volume is full'
+  description: 'Fix 3 problems: the analytics project hit its instance quota; the analytics volume quota is too
+    small; an attached database volume is full.'
+  background: 'analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create
+    volumes: the storage quota is 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.'
   validation:
     type: custom_script
     script: check.sh

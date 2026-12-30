@@ -1,5 +1,4 @@
-title: 'Kubernetes: loader asks for more CPU than any node has, painter is OOMKilled and exporter crash loops on
-  a bad command'
+title: 'Kubernetes: edge has no autoscaler, avatars pods never become ready and exporter crash loops on a bad command'
 slug: academy-kubernetes-020-integration-autoscaling-2
 technology: kubernetes
 category: Project
@@ -21,16 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `loader` pods in namespace `etl` stay Pending.
+  1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
-  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
-  512Mi.
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
   3. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
 
-  OBJECTIVE: Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
-  painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment exporter in namespace reports
+  OBJECTIVE: Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; avatars runs 2 ready replicas and still has a readiness probe; Deployment exporter in namespace reports
   is running (2 ready replicas).
 
 
@@ -41,48 +40,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Make a workload schedulable
-- Size memory requests and limits
+- Add horizontal autoscaling
+- Repair a readiness probe
 - Fix a container command
-initial_state: '1. `loader` pods in namespace `etl` stay Pending.
+initial_state: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+  targeting 70% CPU.
 
-  2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
-  512Mi.
+  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
   3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n etl
-    (2) kubectl describe pod -n render (Last State) (3) kubectl describe pod -n reports
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get hpa -n front (2)
+    kubectl describe pod -n profile (probe failures in Events) (3) kubectl describe pod -n reports
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Each pod requests 16 CPUs; the nodes have 4. (2) The memory limit of 96Mi
-    is below the working set. (3) The command override points at /app/serv, which is not in the image.'
+  content: 'What is wrong underneath: (1) No HorizontalPodAutoscaler was created. (2) The readiness probe requests
+    /redy, which returns 404. (3) The command override points at /app/serv, which is not in the image.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-    (2) kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi (3) The
-    image already has the right entrypoint: remove the command override from the Deployment.'
+  content: 'How to approach each repair: (1) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+    (2) The application serves /ready: correct the probe path. (3) The image already has the right entrypoint: remove
+    the command override from the Deployment.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) loader runs 2 ready replicas with a CPU request of 1 core or
-    less. (2) painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. (3) Deployment exporter in namespace
-    reports is running (2 ready replicas).'
+  content: 'What has to be true when you finish: (1) A HorizontalPodAutoscaler scales deployment edge between 2
+    and 6 replicas at 70% CPU. (2) avatars runs 2 ready replicas and still has a readiness probe. (3) Deployment
+    exporter in namespace reports is running (2 ready replicas).'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
-    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
 
     kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
 cross_technology: true
 vmware_link: true
-summary: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less; painter
-  runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment exporter in namespace reports is running
-  (2 ready replicas).'
+summary: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; avatars runs 2 ready replicas and still has a readiness probe; Deployment exporter in namespace reports
+  is running (2 ready replicas).'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -93,8 +93,8 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- Requests drive scheduling
-- OOMKilled
+- HorizontalPodAutoscaler
+- Readiness controls endpoints
 - command versus the image entrypoint
 environment:
   nodes:
@@ -113,28 +113,31 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  summary: 'kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
-    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+    kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]''
 
     kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   files_changed: []
   commands_run:
-  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+    "value": "/ready"}]'''
   - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   reference_docs: kubernetes-platform-zero-hero
 hosted_as: vmware
-solution_explanation: '1. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests
-  16 CPUs; the nodes have 4.
+solution_explanation: '1. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU.
+  Cause: No HorizontalPodAutoscaler was created.
 
-  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
 
-  2. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
-  the working set.
+  2. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness probe requests /redy, which
+  returns 404.
 
-  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
+  kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
+  "value": "/ready"}]''
 
 
   3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
@@ -144,15 +147,15 @@ solution_explanation: '1. loader runs 2 ready replicas with a CPU request of 1 c
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: loader asks for more CPU than any node has, painter is OOMKilled and exporter crash loops
-    on a bad command'
-  description: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
-    painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment exporter in namespace reports
-    is running (2 ready replicas).'
-  background: '1. `loader` pods in namespace `etl` stay Pending.
+  title: 'Kubernetes: edge has no autoscaler, avatars pods never become ready and exporter crash loops on a bad
+    command'
+  description: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6
+    replicas at 70% CPU; avatars runs 2 ready replicas and still has a readiness probe; Deployment exporter in namespace
+    reports is running (2 ready replicas).'
+  background: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+    targeting 70% CPU.
 
-    2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
-    512Mi.
+    2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
 
     3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
   validation:

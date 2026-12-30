@@ -307,8 +307,11 @@ def apply_action(user, action: str, payload: dict | None = None) -> dict:
         if action in ("create_cluster", "use_cluster", "delete_cluster", "reset_cluster"):
             result = _cluster_action(user, entry, action, payload)
         elif action == "kubectl":
-            res = _run(entry, str(payload.get("line") or ""))
-            result = {"ok": True, "message": "", "output": res["output"], "exit_code": res["exit_code"]}
+            line = str(payload.get("line") or "")
+            result = k8s_files.editor_request(entry["files"], line, lambda command: _run(entry, command))
+            if result is None:
+                res = _run(entry, line)
+                result = {"ok": True, "message": "", "output": res["output"], "exit_code": res["exit_code"]}
         elif action == "add_starter":
             project = k8s_starters.STARTERS.get(str(payload.get("name") or ""))
             if project is None:

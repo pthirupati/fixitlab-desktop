@@ -1,5 +1,5 @@
-title: Production tracking a moving branch, image automation that ignores release tags and repository credentials
-  committed in the clear
+title: Encrypted secrets the controller cannot open, repository credentials committed in the clear and failed syncs
+  that nobody hears about
 slug: academy-gitops-115-production-secrets-12
 technology: gitops
 category: Production
@@ -12,136 +12,91 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Production tracking a moving branch, image automation that ignores release tags and repository
-  credentials committed in the clear.
+description: 'CONTEXT: Encrypted secrets the controller cannot open, repository credentials committed in the clear
+  and failed syncs that nobody hears about.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) The image updater keeps choosing an old build and once picked a feature branch tag. (3) The repository password
-  is readable by everyone with read access.
+  TICKET: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted. (2) The
+  repository password is readable by everyone with read access. (3) A sync failed overnight and no message arrived.
 
 
-  OBJECTIVE: Repair production tracking a moving branch, image automation that ignores release tags and repository
-  credentials committed in the clear in the project files.
+  OBJECTIVE: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear
+  and failed syncs that nobody hears about in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Production is pinned to release v3.2.1 and renders the production overlay
-- Only released 2.x tags are promoted automatically
+- Flux decrypts the SOPS files with the cluster's age key
 - The repository credential is pulled from Vault, not stored in Git
-initial_state: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) The image updater keeps choosing an old build and once picked a feature branch tag. (3) The repository password
-  is readable by everyone with read access.
+- A failed or errored sync sends the sync-failed message to the ops channel
+initial_state: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted.
+  (2) The repository password is readable by everyone with read access. (3) A sync failed overnight and no message
+  arrived.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Unreleased staging
-    settings appeared in production. The image updater keeps choosing an old build and once picked a feature branch
-    tag. The repository password is readable by everyone with read access.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Secrets arrive in
+    the cluster still encrypted. The repository password is readable by everyone with read access. A sync failed
+    overnight and no message arrived.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/prod.yml, check targetRevision and path of the prod application. In flux/image-policy.yml,
-    check the tag filter and ordering policy. In argocd/repo-secret.yml, check what kind of object holds the credential.
+  content: Where to look. In flux/secrets-kustomization.yml, check the decryption block of the secrets Kustomization.
+    In argocd/repo-secret.yml, check what kind of object holds the credential. In argocd/notifications.yml, check
+    the trigger condition, template name and subscriptions.
 - order: 3
   cost: 20
-  content: Background. HEAD follows every merge. Alphabetical order is not version order. Git should hold references
-    to secrets, never their values.
+  content: Background. Decryption is configured per Kustomization. Git should hold references to secrets, never
+    their values. A notification needs a trigger, a template and a subscriber.
 - order: 4
   cost: 35
-  content: 'Start with apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Then flux/image-policy.yml:
-    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. For argocd/repo-secret.yml, apply the
-    same thinking to what kind of object holds the credential.'
+  content: 'Start with flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age. Then
+    argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+    vault, labelled secret-type repository. For argocd/notifications.yml, apply the same thinking to the trigger
+    condition, template name and subscriptions.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/image-policy.yml:
-    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. argocd/repo-secret.yml: replace the Secret
-    with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled secret-type repository.
-    Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age.
+    argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+    vault, labelled secret-type repository. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send
+    sync-failed and subscribe slack:ops to on-sync-failed. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. flux/image-policy.yml: filter
-    tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. argocd/repo-secret.yml: replace the Secret with
-    an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled secret-type repository.'
+  summary: 'flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age. argocd/repo-secret.yml:
+    replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore vault, labelled
+    secret-type repository. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
+    subscribe slack:ops to on-sync-failed.'
   files_changed:
-  - apps/prod.yml
-  - flux/image-policy.yml
+  - flux/secrets-kustomization.yml
   - argocd/repo-secret.yml
+  - argocd/notifications.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows
-  every merge.
+solution_explanation: '1. flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age.
+  Why: Decryption is configured per Kustomization.
 
-  2. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
-  order is not version order.
+  2. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
+  vault, labelled secret-type repository. Why: Git should hold references to secrets, never their values.
 
-  3. argocd/repo-secret.yml: replace the Secret with an ExternalSecret reading argocd/deploy-repo from ClusterSecretStore
-  vault, labelled secret-type repository. Why: Git should hold references to secrets, never their values.'
+  3. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
+  to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.'
 what_you_will_learn:
-- HEAD follows every merge.
-- Alphabetical order is not version order.
+- Decryption is configured per Kustomization.
 - Git should hold references to secrets, never their values.
-summary: Repair production tracking a moving branch, image automation that ignores release tags and repository credentials
-  committed in the clear in the project files.
-consoles:
-- secops
+- A notification needs a trigger, a template and a subscriber.
+summary: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear and
+  failed syncs that nobody hears about in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- revision
-- image
+- sops
 - repocred
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Only released 2.x tags are promoted automatically
-    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
-      are done.'
-    expected_output: Only released 2.x tags are promoted automatically
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The repository credential is pulled from Vault, not stored in Git
-    instruction: 'Edit argocd/repo-secret.yml: what kind of object holds the credential. Press Check this task when
-      you are done.'
-    expected_output: The repository credential is pulled from Vault, not stored in Git
-tasks:
-- id: task_1
-  title: Production tracking a moving branch, image automation that ignores release tags and repository credentials
-    committed in the clear
-  description: Repair production tracking a moving branch, image automation that ignores release tags and repository
-    credentials committed in the clear in the project files.
-  background: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-    (2) The image updater keeps choosing an old build and once picked a feature branch tag. (3) The repository password
-    is readable by everyone with read access.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- notify
 environment:
   nodes:
   - role: primary
@@ -151,3 +106,50 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Flux decrypts the SOPS files with the cluster's age key
+    instruction: 'Edit flux/secrets-kustomization.yml: the decryption block of the secrets Kustomization. Press
+      Check this task when you are done.'
+    expected_output: Flux decrypts the SOPS files with the cluster's age key
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The repository credential is pulled from Vault, not stored in Git
+    instruction: 'Edit argocd/repo-secret.yml: what kind of object holds the credential. Press Check this task when
+      you are done.'
+    expected_output: The repository credential is pulled from Vault, not stored in Git
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A failed or errored sync sends the sync-failed message to the ops channel
+    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
+      this task when you are done.'
+    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
+tasks:
+- id: task_1
+  title: Encrypted secrets the controller cannot open, repository credentials committed in the clear and failed
+    syncs that nobody hears about
+  description: Repair encrypted secrets the controller cannot open, repository credentials committed in the clear
+    and failed syncs that nobody hears about in the project files.
+  background: Three problems were reported on this project. (1) Secrets arrive in the cluster still encrypted. (2)
+    The repository password is readable by everyone with read access. (3) A sync failed overnight and no message
+    arrived.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

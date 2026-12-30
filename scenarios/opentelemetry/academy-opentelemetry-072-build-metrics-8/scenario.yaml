@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, a duration without a unit crashes the Collector and
-  payment samples on its own'
+title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and a duration
+  without a unit crashes the Collector'
 slug: academy-opentelemetry-072-build-metrics-8
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `frontend` exports fail with a protocol error.
+  1. Every service except `inventory` has request metrics.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Prometheus has no application metrics.
 
-  3. Traces often stop before `payment`.
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: Telemetry from frontend reaches the Collector; The Collector configuration
-  validates and the pod stays Running; payment records spans whenever its caller does.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+  to Prometheus; The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Match protocol and port
+- Enable the metrics signal
+- Expose metrics for scraping
 - Validate a configuration before applying it
-- Use consistent sampling decisions
-initial_state: '1. `frontend` exports fail with a protocol error.
+initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Prometheus has no application metrics.
 
-  3. Traces often stop before `payment`.'
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the frontend environment in
-    services.yaml (2) `otelcol validate --config collector.yaml` (3) OTEL_TRACES_SAMPLER in services.yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
+    service.pipelines.metrics in collector.yaml (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTLP/gRPC is sent to the HTTP port 4318. (2) batch.timeout is a bare number.
-    (3) payment uses traceidratio 0.2 and ignores the caller''s decision.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The metrics pipeline exports
+    only to `debug`. (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
-    (2) Run otelcol validate --config collector.yaml: durations need a unit. (3) Use a parent based sampler, or
-    remove the override.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) Use the prometheus exporter
+    in the metrics pipeline. (3) Run otelcol validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Telemetry from frontend reaches the Collector. (2) The Collector
-    configuration validates and the pod stays Running. (3) payment records spans whenever its caller does.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Metrics
+    are exposed to Prometheus. (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
     In collector.yaml set processors.batch.timeout to 2s.
-
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
     In collector.yaml set processors.batch.timeout to 2s.
-
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
     kubectl apply -f collector.yaml
 
@@ -95,21 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port
-  4318.
+solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
+  none.
 
-  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
 
   In collector.yaml set processors.batch.timeout to 2s.
-
-
-  3. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
-  decision.
-
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
   Then:
@@ -118,25 +116,25 @@ solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: 
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTLP transports
+- Per-signal exporters
+- The prometheus exporter
 - otelcol validate
-- parentbased samplers
-summary: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; The Collector configuration
-  validates and the pod stays Running; payment records spans whenever its caller does.'
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed to
+  Prometheus; The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, a duration without a unit crashes the Collector
-    and payment samples on its own'
-  description: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; The Collector configuration
-    validates and the pod stays Running; payment records spans whenever its caller does.'
-  background: '1. `frontend` exports fail with a protocol error.
+  title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and a duration
+    without a unit crashes the Collector'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+    to Prometheus; The Collector configuration validates and the pod stays Running.'
+  background: '1. Every service except `inventory` has request metrics.
 
-    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+    2. Prometheus has no application metrics.
 
-    3. Traces often stop before `payment`.'
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:
     type: custom_script
     script: check.sh

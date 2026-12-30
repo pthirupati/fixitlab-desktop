@@ -1,4 +1,4 @@
-title: 'Service mesh: avatar routes to subsets nobody defined, profile returns 503 for its new subset and a chaos
+title: 'Service mesh: the pricing canary takes too much traffic, profile returns 503 for its new subset and a chaos
   experiment is still failing cart calls'
 slug: academy-service-mesh-109-backup-canary-11
 technology: service-mesh
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
 
   2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
   3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
 
-  OBJECTIVE: Resolve every reported problem: All avatar requests are answered by v2; All traffic to profile is answered
-  by version v2 without errors; All requests to cart succeed.
+  OBJECTIVE: Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic
+  to profile is answered by version v2 without errors; All requests to cart succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,10 +38,11 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Define the subsets a route uses
+- Control a canary with route weights
 - Make subset labels match pods
 - Recognise injected faults
-initial_state: '1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+initial_state: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+  half.
 
   2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
@@ -49,29 +50,29 @@ initial_state: '1. `avatar` (namespace `gallery`) returns 503 NR since a route t
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule
-    -n gallery (2) kubectl get pods -n members --show-labels; kubectl get destinationrule -n members -o yaml (3)
-    kubectl get virtualservice cart -n checkout -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    market -o yaml (2) kubectl get pods -n members --show-labels; kubectl get destinationrule -n members -o yaml
+    (3) kubectl get virtualservice cart -n checkout -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) No DestinationRule defines subset v2. (2) Subset v2 selects version=v-2,
-    which no pod carries. (3) A fault.abort block injects HTTP 500.'
+  content: 'What is wrong underneath: (1) The weights are 50/50. (2) Subset v2 selects version=v-2, which no pod
+    carries. (3) A fault.abort block injects HTTP 500.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add a DestinationRule for host avatar defining subsets v1 and v2 by
-    the version label. (2) Compare the subset labels in the DestinationRule with the pod labels. (3) Remove the
-    fault section from the VirtualService.'
+  content: 'How to approach each repair: (1) Set the route weights to 90 and 10. (2) Compare the subset labels in
+    the DestinationRule with the pod labels. (3) Remove the fault section from the VirtualService.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) All avatar requests are answered by v2. (2) All traffic to
-    profile is answered by version v2 without errors. (3) All requests to cart succeed.'
+  content: 'What has to be true when you finish: (1) pricing sends about 90% of requests to v1 and 10% to v2. (2)
+    All traffic to profile is answered by version v2 without errors. (3) All requests to cart succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n\
-    \        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n\
-    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit members.yaml\
+  content: "Full solution:\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit members.yaml\
     \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n\
     \  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host:\
     \ profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n \
@@ -81,11 +82,12 @@ hints:
     \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
     \ apply -f checkout.yaml"
 solution:
-  summary: "Edit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n\
-    \        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n\
-    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit members.yaml\
+  summary: "Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit members.yaml\
     \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n\
     \  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host:\
     \ profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n \
@@ -95,45 +97,47 @@ solution:
     \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
     \ apply -f checkout.yaml"
   files_changed:
-  - gallery.yaml
+  - market.yaml
   - members.yaml
   - checkout.yaml
   commands_run:
-  - kubectl apply -f gallery.yaml
+  - kubectl apply -f market.yaml
   - kubectl apply -f members.yaml
   - kubectl apply -f checkout.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. All avatar requests are answered by v2. Cause: No DestinationRule defines subset v2.\n\
-  Edit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n       \
-  \ host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-  \  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version:\
-  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\n2. All traffic to profile\
-  \ is answered by version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit\
-  \ members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n     \
-  \   host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-  \  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version:\
-  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\n\n3. All requests to cart succeed.\
-  \ Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+solution_explanation: "1. pricing sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\n\
+  Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n      \
+  \  host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset:\
+  \ v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n\
+  \  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\n\n2. All traffic to profile is answered by\
+  \ version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so\
+  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+  \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n    \
+  \    subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+  \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\n\n3. All requests to cart succeed. Cause:\
+  \ A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
   kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  -\
   \ route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 what_you_will_learn:
-- VirtualService and DestinationRule work as a pair
+- Weighted routing
 - DestinationRule subsets
 - The FI response flag
-summary: 'Resolve every reported problem: All avatar requests are answered by v2; All traffic to profile is answered
-  by version v2 without errors; All requests to cart succeed.'
+summary: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic to
+  profile is answered by version v2 without errors; All requests to cart succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: avatar routes to subsets nobody defined, profile returns 503 for its new subset and a chaos
-    experiment is still failing cart calls'
-  description: 'Resolve every reported problem: All avatar requests are answered by v2; All traffic to profile is
-    answered by version v2 without errors; All requests to cart succeed.'
-  background: '1. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  title: 'Service mesh: the pricing canary takes too much traffic, profile returns 503 for its new subset and a
+    chaos experiment is still failing cart calls'
+  description: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic
+    to profile is answered by version v2 without errors; All requests to cart succeed.'
+  background: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+    half.
 
     2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 

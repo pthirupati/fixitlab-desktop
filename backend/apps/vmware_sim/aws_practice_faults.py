@@ -760,4 +760,165 @@ def _(state):
     add_res(state, "sqs", "queues", "invoice-mail", messages=4182, type="Standard")
 
 
+# ═══ Route 53 ════════════════════════════════════════════════════════════════
+ZONE_ID, ZONE = "Z0FIXITLAB01", "fixitlab.internal"
+
+
+def zone(state):
+    zones = state["genericResources"].setdefault("route53", {}).setdefault("hosted-zones", [])
+    found = next((z for z in zones if z.get("id") == ZONE_ID), None)
+    if not found:
+        found = {"id": ZONE_ID, "name": ZONE, "type": "Private", "records": 0, "status": "available", "region": L.REGION,
+                 "created": L.NOW, "recordSets": []}
+        zones.append(found)
+    return found
+
+
+def add_record(state, name, rtype, value, ttl=300):
+    z = zone(state)
+    z["recordSets"].append({"name": name, "type": rtype, "value": value, "ttl": ttl})
+    z["records"] = len(z["recordSets"])
+
+
+def record(state, name, rtype):
+    zones = ((state.get("genericResources") or {}).get("route53") or {}).get("hosted-zones") or []
+    z = next((z for z in zones if z.get("id") == ZONE_ID), None) or {}
+    return next((r for r in z.get("recordSets") or [] if r.get("name") == name and r.get("type") == rtype), None)
+
+
+def upsert(name, rtype, value, ttl=300):
+    return ("upsert_route53_record", {"zone_id": ZONE_ID, "zone": ZONE, "record_name": name, "type": rtype, "value": value, "ttl": ttl})
+
+
+def resolves(name, rtype, value, why):
+    return lambda s: check(str((record(s, name, rtype) or {}).get("value", "")).rstrip(".") == value, why)
+
+
+def kept(name, rtype):
+    return lambda s: check(record(s, name, rtype), f"the {rtype} record {name} was deleted")
+
+
+@fault("r53_missing", "route53",
+       "a service has no DNS record", "Callers of orders-api.fixitlab.internal get NXDOMAIN.",
+       "Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.",
+       "Route 53 > Hosted zones > fixitlab.internal, Records.", "There is no record named orders-api.",
+       "Create record: name orders-api, type A.", "orders-api A 10.0.4.25.",
+       [upsert("orders-api", "A", "10.0.4.25")],
+       resolves("orders-api", "A", "10.0.4.25", "orders-api does not resolve to 10.0.4.25"))
+def _(state):
+    zone(state)
+
+
+@fault("r53_stale", "route53",
+       "a record still points at the old database", "Reports read yesterday's data: db.fixitlab.internal still resolves to the retired server.",
+       "Point the A record db at the new server 10.0.7.40.", "Route 53 > fixitlab.internal > db.", "db resolves to 10.0.7.9, the retired host.",
+       "Edit the record value.", "db A 10.0.7.40.",
+       [upsert("db", "A", "10.0.7.40")],
+       resolves("db", "A", "10.0.7.40", "db does not resolve to 10.0.7.40"), kept("db", "A"))
+def _(state):
+    add_record(state, "db", "A", "10.0.7.9")
+
+
+@fault("r53_cname", "route53",
+       "an alias name targets a deleted load balancer", "shop.fixitlab.internal fails: its CNAME names a load balancer that no longer exists.",
+       "Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.", "Route 53 > fixitlab.internal > shop.",
+       "shop is a CNAME to shop-alb-v1, which was deleted.", "Edit the record value.", "shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.",
+       [upsert("shop", "CNAME", "shop-alb-v2.us-east-1.elb.amazonaws.com")],
+       resolves("shop", "CNAME", "shop-alb-v2.us-east-1.elb.amazonaws.com", "shop does not point at shop-alb-v2"), kept("shop", "CNAME"))
+def _(state):
+    add_record(state, "shop", "CNAME", "shop-alb-v1.us-east-1.elb.amazonaws.com")
+
+
+@fault("r53_ttl", "route53",
+       "a day-long TTL would stall the cutover", "payments moves tonight, but clients would cache its record for 24 hours.",
+       "Lower the TTL of the A record payments to 60 seconds, keeping its address.", "Route 53 > fixitlab.internal > payments.",
+       "TTL is 86400.", "Edit the record TTL.", "payments A 10.0.9.12 with TTL 60.",
+       [upsert("payments", "A", "10.0.9.12", 60)],
+       lambda s: check((record(s, "payments", "A") or {}).get("ttl") == 60 and (record(s, "payments", "A") or {}).get("value") == "10.0.9.12",
+                       "payments does not have TTL 60 with address 10.0.9.12"), kept("payments", "A"))
+def _(state):
+    add_record(state, "payments", "A", "10.0.9.12", 86400)
+
+
+@fault("r53_dangling", "route53",
+       "a dangling record can be taken over", "Security scan: promo.fixitlab.internal is a CNAME to a released S3 website anyone can claim.",
+       "Delete the dangling CNAME record promo and keep the other records.", "Route 53 > fixitlab.internal > promo.",
+       "Its target bucket was deleted, so the name is open to takeover.", "Delete the record.", "No promo record; status stays.",
+       [("delete_route53_record", {"zone_id": ZONE_ID, "zone": ZONE, "record_name": "promo", "type": "CNAME"})],
+       lambda s: check(not record(s, "promo", "CNAME"), "the dangling promo record still exists"), kept("status", "A"))
+def _(state):
+    add_record(state, "promo", "CNAME", "old-promo.s3-website-us-east-1.amazonaws.com")
+    add_record(state, "status", "A", "10.0.1.80")
+
+
+# ═══ Auto Scaling ════════════════════════════════════════════════════════════
+def add_asg(state, name, lo, desired, hi):
+    state["autoScalingGroups"].append({"id": f"asg-{name}", "name": name, "region": L.REGION, "min": lo, "desired": desired, "max": hi,
+                                       "instanceIds": [], "launchTemplate": f"{name}-lt", "vpcId": L.VPC, "status": "active", "created": L.NOW})
+
+
+def scale(name, lo, desired, hi):
+    return ("scale_asg", {"name": name, "id": f"asg-{name}", "min": lo, "desired": desired, "max": hi})
+
+
+def sized(name, test, why):
+    return lambda s: check(rows(s, "autoScalingGroups", name) and test(rows(s, "autoScalingGroups", name)), why)
+
+
+def asg_kept(name):
+    return lambda s: check(rows(s, "autoScalingGroups", name), f"{name} was deleted")
+
+
+@fault("asg_ha", "autoscaling",
+       "the web group can shrink to one instance", "A single instance failure takes web-frontend-asg offline.",
+       "Keep at least 2 instances in web-frontend-asg.", "EC2 > Auto Scaling Groups > web-frontend-asg.", "Its minimum capacity is 1.",
+       "Edit the group size.", "Minimum 2 or more, desired at least the minimum.",
+       [scale("web-frontend-asg", 2, 2, 4)],
+       sized("web-frontend-asg", lambda g: g["min"] >= 2 and g["desired"] >= g["min"], "web-frontend-asg can still shrink below 2"),
+       asg_kept("web-frontend-asg"))
+def _(state):
+    add_asg(state, "web-frontend-asg", 1, 1, 4)
+
+
+@fault("asg_ceiling", "autoscaling",
+       "the worker group is capped too low", "The queue backs up every evening: worker-asg cannot grow past 2.",
+       "Raise the maximum of worker-asg to 8, keeping desired at 2.", "EC2 > Auto Scaling Groups > worker-asg.", "Maximum capacity is 2.",
+       "Edit the group size.", "Maximum 8, desired 2.",
+       [scale("worker-asg", 1, 2, 8)],
+       sized("worker-asg", lambda g: g["max"] == 8 and g["desired"] == 2, "worker-asg is not at maximum 8 with desired 2"),
+       asg_kept("worker-asg"))
+def _(state):
+    add_asg(state, "worker-asg", 1, 2, 2)
+
+
+@fault("asg_create", "autoscaling",
+       "the batch tier has no scaling group", "The batch jobs run on a hand-started server that nobody replaces when it fails.",
+       "Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.", "EC2 > Auto Scaling Groups.",
+       "There is no group batch-asg.", "Create Auto Scaling group.", "batch-asg: min 1, desired 1, max 3.",
+       [("create_asg", {"name": "batch-asg", "min": 1, "desired": 1, "max": 3, "launchTemplate": "batch-lt"})],
+       sized("batch-asg", lambda g: (g["min"], g["desired"], g["max"]) == (1, 1, 3), "batch-asg with 1/1/3 does not exist"))
+def _(state):
+    pass
+
+
+@fault("asg_stale", "autoscaling",
+       "a finished blue group still runs servers", "The blue/green release finished last week but blue-asg still keeps 3 instances.",
+       "Delete blue-asg and keep green-asg.", "EC2 > Auto Scaling Groups.", "blue-asg serves no traffic.", "Delete the group.",
+       "blue-asg gone; green-asg unchanged.",
+       [("delete_asg", {"name": "blue-asg", "id": "asg-blue-asg"})],
+       lambda s: check(not rows(s, "autoScalingGroups", "blue-asg"), "blue-asg still exists"),
+       sized("green-asg", lambda g: g["desired"] == 3, "green-asg was changed or deleted"))
+def _(state):
+    add_asg(state, "blue-asg", 3, 3, 3)
+    add_asg(state, "green-asg", 3, 3, 6)
+
+
 BY_KEY = catalogue(FAULTS)
+
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "route53": ("r53_missing", "r53_stale", "r53_cname", "r53_ttl", "r53_dangling"),
+    "autoscaling": ("asg_capacity", "asg_ha", "asg_ceiling", "asg_create", "asg_stale"),
+    "vpc": ("nacl_deny", "nat_route", "eip_attach"),
+    "ebs": ("ebs_grow", "ebs_snapshot", "ebs_orphan"),
+}

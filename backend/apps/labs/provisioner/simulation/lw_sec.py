@@ -309,9 +309,8 @@ def cmd_su(shell, args: list[str]) -> CmdOut:
             state.current_user = prev
     if not _user_shell_ok(state, target):
         return fail("This account is currently not available.", 1)
-    state.set_prompt_user(target)
-    if login:
-        state.cwd = state.users[target].home if target in state.users else "/"
+    from .shell_term import switch_user
+    switch_user(state, target, login)
     return ok("")
 
 
@@ -505,6 +504,8 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
     listing = False
     list_user = None
     nonint = False
+    shell_flag = None
+    edit = False
     i = 0
     rest = list(args)
     while i < len(rest) and rest[i].startswith("-"):
@@ -519,9 +520,13 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
             list_user = rest[i + 1]
             i += 2
             continue
+        elif a in ("-e", "--edit"):
+            edit = True
         elif a in ("-n", "--non-interactive"):
             nonint = True
-        elif a in ("-E", "-H", "-i", "-s", "-S", "-v", "-k", "-K", "--preserve-env"):
+        elif a in ("-i", "-s", "--login", "--shell"):
+            shell_flag = a
+        elif a in ("-E", "-H", "-S", "-v", "-k", "-K", "--preserve-env"):
             pass
         elif a == "--":
             i += 1
@@ -532,6 +537,8 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
                         f"usage: sudo [-bEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group] [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i|-s] [<command>]", 1)
         i += 1
     cmdv = rest[i:]
+    if edit and cmdv:
+        cmdv = ["sudoedit", *cmdv]
     banner = _sudo_syntax_banner(state)
     if banner is not None:
         return banner
@@ -556,6 +563,14 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
                 tags = " ".join(t + ":" for t in c["tags"]) + (" " if c["tags"] else "")
                 lines.append(f"    ({r['runas']}) {tags}{'!' if c['neg'] else ''}{c['cmd']}")
         return ok("\n".join(lines))
+    if not cmdv and shell_flag:
+        login = shell_flag in ("-i", "--login")
+        allowed, _nopw, _rule = sudo_decision(state, user, ["/bin/bash"], run_as)
+        if not allowed:
+            return fail(f"Sorry, user {user} is not allowed to execute '/bin/bash' as {run_as} on {state.hostname}.", 1)
+        from .shell_term import switch_user
+        switch_user(state, run_as, login)
+        return ok("")
     if not cmdv:
         return fail("usage: sudo -h | -K | -k | -V\nusage: sudo -v [-knS] [-g group] [-h host] [-p prompt] [-u user]", 1)
     allowed, nopw, rule = sudo_decision(state, user, cmdv, run_as)
@@ -565,13 +580,9 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
             f"Sorry, user {user} is not allowed to execute '{' '.join(cmdv)}' as {run_as} on {state.hostname}.", 1)
     if user != "root" and not nopw and nonint:
         return fail("sudo: a password is required", 1)
-    prev = state.current_user
-    state.current_user = run_as
-    try:
-        out = shell.run(" ".join(shlex.quote(c) for c in cmdv))
-        return CmdOut(out or "", getattr(state, "last_exit_code", 0))
-    finally:
-        state.current_user = prev
+    from .shell_term import run_as as run_as_user
+    out = run_as_user(shell, run_as, " ".join(shlex.quote(c) for c in cmdv))
+    return CmdOut(out or "", getattr(state, "last_exit_code", 0))
 
 
 def cmd_visudo(shell, args: list[str]) -> CmdOut:
@@ -591,10 +602,8 @@ def cmd_visudo(shell, args: list[str]) -> CmdOut:
     if state.current_user != "root":
         return fail("visudo: /etc/sudoers: Permission denied", 1)
     if not check:
-        path = fpath or "/etc/sudoers"
-        from .editor_mode import EditorSession
-        state.editor = EditorSession(ap(state, path), state.read_file(path) or "", "vi")
-        return CmdOut("__EDITOR__", 0)
+        from .editor_mode import visudo
+        return CmdOut(visudo(shell, fpath or "/etc/sudoers"), 0)
     files = [ap(state, fpath)] if fpath else sudoers_files(state)
     out, bad = [], False
     for f in files:
@@ -800,9 +809,8 @@ def cmd_crontab(shell, args: list[str]) -> CmdOut:
         remove_node(state, spool)
         return ok("")
     if o.get("e"):
-        from .editor_mode import EditorSession
-        state.editor = EditorSession(spool, state.read_file(spool) or "", "vi")
-        return CmdOut("__EDITOR__", 0)
+        from .editor_mode import crontab
+        return CmdOut(crontab(shell, user), 0)
     if len(operands) == 1 or (not operands and getattr(shell, "_stdin", None) is not None):
         text = state.read_file(operands[0]) if operands and operands[0] != "-" else (getattr(shell, "_stdin", None) or "")
         if text is None:

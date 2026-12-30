@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, Prometheus scrapes a port nothing serves and almost
-  every trace is sampled away'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, customer e-mail addresses are stored in logs and
+  traces are sent to the wrong Tempo port'
 slug: academy-opentelemetry-003-operate-logs
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `frontend` exports fail with a protocol error.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. The Prometheus target for the Collector is down.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. Only about one request in ten has a trace.
+  3. Tempo shows no traces at all, although the Collector pod is up.
 
 
-  OBJECTIVE: Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape
-  the Collector''s metrics; At least 95% of requests are traced in Tempo.
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; user.email is removed from
+  every log record before export; Traces reach Tempo through the otlp/tempo exporter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Match protocol and port
-- Align the scrape port
-- Find where traces are being dropped
-initial_state: '1. `frontend` exports fail with a protocol error.
+- Correlate logs with traces
+- Apply redaction to every signal that carries the data
+- Read an exporter error and correct the backend address
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. The Prometheus target for the Collector is down.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. Only about one request in ten has a trace.'
+  3. Tempo shows no traces at all, although the Collector pod is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the frontend environment in
-    services.yaml (2) exporters.prometheus and environment.txt (3) the traces pipeline
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) `backend logs` (3) `kubectl logs` of the Collector (export errors) and environment.txt'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTLP/gRPC is sent to the HTTP port 4318. (2) The exporter listens on 9999
-    while Prometheus scrapes 8889. (3) probabilistic_sampler keeps 10%.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) Nothing removes the attribute
+    from logs. (3) The gRPC exporter points at Tempo''s HTTP port.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
-    (2) environment.txt names the scraped address: otel-collector:8889. (3) A leftover probabilistic_sampler limits
-    traces to 10%.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) Add an attributes processor deleting user.email to the logs pipeline. (3) Tempo''s OTLP gRPC port
+    is 4317 (see environment.txt).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Telemetry from frontend reaches the Collector. (2) Prometheus
-    can scrape the Collector''s metrics. (3) At least 95% of requests are traced in Tempo.'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) user.email is
+    removed from every log record before export. (3) Traces reach Tempo through the otlp/tempo exporter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
@@ -95,21 +95,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port
-  4318.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
-
-
-  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
-  8889.
-
-  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
-  3. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+  2. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+
+
+  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
+
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
 
   Then:
@@ -118,25 +116,25 @@ solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: 
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTLP transports
-- Pull-based metric export
-- Head sampling in the Collector
-summary: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape the
-  Collector''s metrics; At least 95% of requests are traced in Tempo.'
+- Log correlation
+- Processors are per pipeline
+- OTLP gRPC and HTTP ports
+summary: 'Resolve every reported problem: checkout log records carry the trace id; user.email is removed from every
+  log record before export; Traces reach Tempo through the otlp/tempo exporter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, Prometheus scrapes a port nothing serves and almost
-    every trace is sampled away'
-  description: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; Prometheus can scrape
-    the Collector''s metrics; At least 95% of requests are traced in Tempo.'
-  background: '1. `frontend` exports fail with a protocol error.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, customer e-mail addresses are stored in logs
+    and traces are sent to the wrong Tempo port'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; user.email is removed from
+    every log record before export; Traces reach Tempo through the otlp/tempo exporter.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-    2. The Prometheus target for the Collector is down.
+    2. Log records in Loki contain customer e-mail addresses.
 
-    3. Only about one request in ten has a trace.'
+    3. Tempo shows no traces at all, although the Collector pod is up.'
   validation:
     type: custom_script
     script: check.sh

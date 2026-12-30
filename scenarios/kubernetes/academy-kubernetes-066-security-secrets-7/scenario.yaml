@@ -1,5 +1,4 @@
-title: 'Kubernetes: charger carries its API key in clear text, the watcher ServiceAccount is forbidden to list pods
-  and exporter crash loops on a bad command'
+title: 'Kubernetes: tokens is missing its Secret, charger carries its API key in clear text and painter is OOMKilled'
 slug: academy-kubernetes-066-security-secrets-7
 technology: kubernetes
 category: Harden
@@ -21,16 +20,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+  1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
-  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  3. `exporter` in namespace `reports` never starts; its pods restart over and over.
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
 
 
-  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; ServiceAccount
-  ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports is
-  running (2 ready replicas).
+  OBJECTIVE: Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+  replicas; charger reads API_KEY from a Secret and runs 2 ready replicas; painter runs 2 ready replicas with a
+  memory limit of 200Mi to 512Mi.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,52 +41,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
+- Create the Secret a workload depends on
 - Move a credential into a Secret
-- Grant least-privilege RBAC
-- Fix a container command
-initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+- Size memory requests and limits
+initial_state: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+  value will do in this lab.
 
-  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
-    pay -o yaml (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl describe
-    pod -n reports
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n auth
+    (2) kubectl get deploy charger -n pay -o yaml (3) kubectl describe pod -n render (Last State)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) No Role
-    or binding grants the ServiceAccount anything. (3) The command override points at /app/serv, which is not in
-    the image.'
+  content: 'What is wrong underneath: (1) Secret token-keys was never created. (2) API_KEY is set with `value:`
+    instead of a Secret reference. (3) The memory limit of 96Mi is below the working set.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
-    (2) Create a Role on pods and a RoleBinding to ops:watcher. (3) The image already has the right entrypoint:
-    remove the command override from the Deployment.'
+  content: 'How to approach each repair: (1) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>
+    (2) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef. (3) kubectl set resources
+    deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
-    (2) ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) Deployment exporter
-    in namespace reports is running (2 ready replicas).'
+  content: 'What has to be true when you finish: (1) Secret token-keys (key signing-key) exists and tokens runs
+    2 ready replicas. (2) charger reads API_KEY from a Secret and runs 2 ready replicas. (3) painter runs 2 ready
+    replicas with a memory limit of 200Mi to 512Mi.'
 - order: 5
   cost: 60
   content: 'Full solution:
+
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
 
     kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
     kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
     "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
-summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; ServiceAccount
-  ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports is
-  running (2 ready replicas).'
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
+summary: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas;
+  charger reads API_KEY from a Secret and runs 2 ready replicas; painter runs 2 ready replicas with a memory limit
+  of 200Mi to 512Mi.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,9 +95,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
+- secretKeyRef
 - Secrets versus literal env values
-- Role and RoleBinding
-- command versus the image entrypoint
+- OOMKilled
 environment:
   nodes:
   - role: primary
@@ -116,27 +115,30 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  summary: 'kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
     kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
     "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
   files_changed: []
   commands_run:
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
   - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
   - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
     "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
-  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-  - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
-  `value:` instead of a Secret reference.
+solution_explanation: '1. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret
+  token-keys was never created.
+
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+
+  2. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with `value:` instead
+  of a Secret reference.
 
   kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
@@ -144,31 +146,24 @@ solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready r
   "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
 
-  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
-  grants the ServiceAccount anything.
+  3. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
+  the working set.
 
-  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
-
-
-  3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
-  at /app/serv, which is not in the image.
-
-  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: charger carries its API key in clear text, the watcher ServiceAccount is forbidden to list
-    pods and exporter crash loops on a bad command'
-  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; ServiceAccount
-    ops/watcher can get, list and watch pods in ops, and nothing more; Deployment exporter in namespace reports
-    is running (2 ready replicas).'
-  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
+  title: 'Kubernetes: tokens is missing its Secret, charger carries its API key in clear text and painter is OOMKilled'
+  description: 'Resolve every reported problem: Secret token-keys (key signing-key) exists and tokens runs 2 ready
+    replicas; charger reads API_KEY from a Secret and runs 2 ready replicas; painter runs 2 ready replicas with
+    a memory limit of 200Mi to 512Mi.'
+  background: '1. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty
+    value will do in this lab.
 
-    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+    2. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-    3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
+    3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+    512Mi.'
   validation:
     type: custom_script
     script: check.sh

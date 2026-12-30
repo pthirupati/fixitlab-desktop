@@ -1,4 +1,4 @@
-title: 'Docker: proxy runs a floating tag, billing exits for missing settings and renderer runs as root'
+title: 'Docker: proxy runs a floating tag, the worker image defaults to root and thumbnailer is OOM killed'
 slug: academy-docker-032-build-dockerfile-4
 technology: docker
 category: Build
@@ -23,15 +23,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
   is 1.25.
 
-  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
 
-  3. `renderer` (port 9350) processes uploads from the internet while running as root.
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
 
-  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `billing` runs
-  with the settings from billing.env and answers on port 9330; `renderer` runs as a non-root user and still answers
-  on port 9350.
+  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+  declares a non-root default user; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,34 +41,36 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Pin a deployment to a specific tag
-- Pass configuration to a container with an env file
-- Run a service as an unprivileged user
+- Set a safe default user in the image
+- Recognise an OOM kill and size the limit correctly
 initial_state: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
   approved release is 1.25.
 
-  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
 
-  3. `renderer` (port 9350) processes uploads from the internet while running as root.'
+  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps --format '{{.Names}}
-    {{.Image}}' (2) docker logs billing; then read billing.env in the Files tab (3) docker exec renderer id
+    {{.Image}}' (2) docker inspect -f '{{.Config.User}}' acme/worker:1.0 (3) docker inspect -f '{{.State.OOMKilled}}
+    {{.State.ExitCode}}' thumbnailer
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) `billing` was run without
-    its environment settings. (3) Neither the image nor the run command sets a user, so the process is uid 0.'
+  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) The Dockerfile has no
+    USER instruction. (3) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel kills it (exit
+    137).'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) Remove the
-    dead container and run it again with --env-file billing.env. (3) docker rm -f renderer; docker run -d --name
-    renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
+  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) Add `USER
+    10001` to the Dockerfile before CMD and build acme/worker:1.1. (3) docker update --memory 512m --memory-swap
+    512m thumbnailer, then docker start thumbnailer.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `proxy` runs the pinned image nginx:1.25 on port 9460. (2)
-    `billing` runs with the settings from billing.env and answers on port 9330. (3) `renderer` runs as a non-root
-    user and still answers on port 9350.'
+    acme/worker:1.1 declares a non-root default user. (3) `thumbnailer` runs within a 300-768 MiB limit and answers
+    on port 9320.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -80,16 +81,25 @@ hints:
 
     docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker rm billing
+    Edit Dockerfile so that it reads:
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+    FROM python:3.12-slim
 
-    docker rm -f renderer
+    WORKDIR /srv
 
-    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
-summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `billing` runs
-  with the settings from billing.env and answers on port 9330; `renderer` runs as a non-root user and still answers
-  on port 9350.'
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+  declares a non-root default user; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -101,8 +111,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - latest is only a default tag name
-- Reading a startup error and supplying the environment
-- The --user option
+- The USER instruction
+- Reading OOMKilled and exit code 137
 environment:
   nodes:
   - role: primary
@@ -125,22 +135,32 @@ solution:
 
     docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker rm billing
+    Edit Dockerfile so that it reads:
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+    FROM python:3.12-slim
 
-    docker rm -f renderer
+    WORKDIR /srv
 
-    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
-  files_changed: []
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer'
+  files_changed:
+  - Dockerfile
   commands_run:
   - docker pull nginx:1.25
   - docker rm -f proxy
   - docker run -d --name proxy -p 9460:80 nginx:1.25
-  - docker rm billing
-  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
-  - docker rm -f renderer
-  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker build -t acme/worker:1.1 .
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable
   `latest` tag.
@@ -152,36 +172,44 @@ solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460.
   docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  2. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
-  its environment settings.
+  2. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
 
-  docker rm billing
+  Edit Dockerfile so that it reads:
 
-  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  FROM python:3.12-slim
+
+  WORKDIR /srv
+
+  COPY worker.py ./
+
+  USER 10001
+
+  CMD ["python", "worker.py"]
+
+  docker build -t acme/worker:1.1 .
 
 
-  3. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
-  sets a user, so the process is uid 0.
+  3. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
+  128 MiB, below its working set, so the kernel kills it (exit 137).
 
-  docker rm -f renderer
+  docker update --memory 512m --memory-swap 512m thumbnailer
 
-  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0'
+  docker start thumbnailer'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: proxy runs a floating tag, billing exits for missing settings and renderer runs as root'
-  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; `billing`
-    runs with the settings from billing.env and answers on port 9330; `renderer` runs as a non-root user and still
-    answers on port 9350.'
+  title: 'Docker: proxy runs a floating tag, the worker image defaults to root and thumbnailer is OOM killed'
+  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/worker:1.1
+    declares a non-root default user; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.'
   background: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
     approved release is 1.25.
 
-    2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-    in the project folder.
+    2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+    --user.
 
-    3. `renderer` (port 9350) processes uploads from the internet while running as root.'
+    3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
   validation:
     type: custom_script
     script: check.sh

@@ -18,6 +18,9 @@ export const dockerApi = {
     return Promise.resolve({ ok: true, message: 'Signed in', user })
   },
   /** Graded labs: one typed command line (docker ..., docker compose ..., or a host command) run by the engine. */
+  editorSave(sessionId, payload) {
+    return dockerApi.action(sessionId, 'editor_save', payload)
+  },
   cli(sessionId, line) {
     return dockerApi.action(sessionId, 'cli', { line })
   },

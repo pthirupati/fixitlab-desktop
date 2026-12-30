@@ -391,7 +391,7 @@ Empty fields mean no dead-letter topic and immediate retries. Add one with 5 att
 gcloud pubsub subscriptions describe billing            # ack deadline, push endpoint, dead letter, retry policy
 gcloud pubsub subscriptions pull orders-dead-sub --limit=5   # inspect without --auto-ack
 gcloud pubsub topics publish orders --message='{"order_id":"t-1","customer_id":"c-1"}'
-gcloud functions describe bill --gen2 --region=us-central1 --format="yaml(serviceConfig,eventTrigger)"
+gcloud functions describe bill --v2 --region=us-central1 --format="yaml(serviceConfig,eventTrigger)"
 gcloud functions logs read bill --gen2 --region=us-central1 --limit=50
 gcloud functions deploy bill --gen2 --region=us-central1 --runtime=python312 --trigger-topic=orders --entry-point=handle --source=. --max-instances=20 --retry""",
         failures=(

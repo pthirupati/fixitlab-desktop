@@ -1,5 +1,5 @@
-title: Firewall that blocks DNS, BGP peer configured with the wrong AS number and static route with the wrong next
-  hop
+title: Firewall that blocks DNS, filter that drops time synchronisation and access switch acting as spanning-tree
+  root
 slug: academy-networking-023-operate-firewall-3
 technology: networking
 category: Fix
@@ -12,9 +12,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
-  but every host name lookup times out. (2) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes.
-  (3) The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office. Fix all of them without breaking
-  or loosening anything that works today.
+  but every host name lookup times out. (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works.
+  (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,12 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. The BGP session from R1 to provider
-  ISP-A (198.51.23.2) never establishes. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office.
+  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. EDGE-TM never synchronises its clock
+  with 10.0.0.10 although ping works. Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN
+  100.
 
 
-  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2
-  is Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,58 +40,61 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
-- The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1.
-- R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+- EDGE-TM is synchronised while the filter keeps blocking web access from it.
+- CORE-S is the spanning-tree root bridge for VLAN 100.
 - Leave everything that already works exactly as it was.
-initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. The BGP session from R1 to provider
-  ISP-A (198.51.23.2) never establishes. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office.
+initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. EDGE-TM never synchronises its
+  clock with 10.0.0.10 although ping works. Monitoring shows the access switch EDGE-S is the spanning-tree root
+  for VLAN 100.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
-    access-lists` on R1. (2) `show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A
-    is AS 64523. (3) Check `show ip route` on R1 and `show ip route static` against the addresses on the link to
-    BR-ST.'
+    access-lists` on R1. (2) `show ntp status` on EDGE-TM, then `show access-lists` on R1. (3) `show spanning-tree
+    vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) BGP peer configured with
-    the wrong AS number: `show ip bgp summary`. (3) static route with the wrong next hop: `show ip route`.'
+  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) filter that drops time
+    synchronisation: `show access-lists`. (3) access switch acting as spanning-tree root: `show spanning-tree vlan
+    100`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
-    deny. Still to find after that: BGP peer configured with the wrong AS number, static route with the wrong next
-    hop.'
+    deny. Still to find after that: filter that drops time synchronisation, access switch acting as spanning-tree
+    root.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
-    implicit deny. (2) R1 declares 198.51.23.2 as AS 64532; the provider is AS 64523. (3) R1''s static route names
-    next hop 10.255.15.9, which is not BR-ST (10.255.15.2).'
+    implicit deny. (2) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (3) EDGE-S was given priority 4096;
+    CORE-S needs a better (lower) priority for VLAN 100.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
-    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as
-    64523; end. (3) On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
-    255.255.255.0 10.255.15.2; end.'
-summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2 is
-  Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+    udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end. (3) On CORE-S: configure terminal; spanning-tree vlan 100
+    priority 0; end.'
+summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bgp
 - capture
 - dns
 - firewall
+- harden
 - networking
-- routing
+- ntp
+- observability
 - security
-- static
+- switching
+- vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - Everything an ACL does not permit is denied, including the name lookups that come before a web request.
-- Each side checks the AS number in the peer's OPEN message against its own neighbour statement.
-- A static route is only usable if its next hop is a neighbour that actually forwards the traffic.
+- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
+- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
 environment:
   nodes:
   - role: primary
@@ -106,9 +110,8 @@ environment:
   credentials: []
 solution:
   summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
-    10.0.0.10 eq 53; end. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523; end.
-    On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0 255.255.255.0
-    10.255.15.2; end.'
+    10.0.0.10 eq 53; end. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
   - R1 | configure terminal
@@ -116,43 +119,41 @@ solution:
   - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
   - R1 | end
   - R1 | configure terminal
-  - R1 | router bgp 65001
-  - R1 | neighbor 198.51.23.2 remote-as 64523
+  - R1 | ip access-list extended EDGE-IN
+  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
   - R1 | end
-  - R1 | configure terminal
-  - R1 | no ip route 10.15.0.0 255.255.255.0 10.255.15.9
-  - R1 | ip route 10.15.0.0 255.255.255.0 10.255.15.2
-  - R1 | end
+  - CORE-S | configure terminal
+  - CORE-S | spanning-tree vlan 100 priority 0
+  - CORE-S | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
   lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
   udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
 
-  2. BGP peer configured with the wrong AS number: Each side checks the AS number in the peer''s OPEN message against
-  its own neighbour statement. On R1: configure terminal; router bgp 65001; neighbor 198.51.23.2 remote-as 64523;
-  end.
+  2. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services; each protocol and
+  port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+  0.0.0.3 host 10.0.0.10 eq 123; end.
 
-  3. Static route with the wrong next hop: A static route is only usable if its next hop is a neighbour that actually
-  forwards the traffic. On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
-  255.255.255.0 10.255.15.2; end.'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall that blocks DNS, BGP peer configured with the wrong AS number and static route with the wrong
-    next hop
-  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. The session to 198.51.23.2
-    is Established and SRV1 reaches 203.0.23.1. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+  title: Firewall that blocks DNS, filter that drops time synchronisation and access switch acting as spanning-tree
+    root
+  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. EDGE-TM is synchronised
+    while the filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
   background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
-    (2) The BGP session from R1 to provider ISP-A (198.51.23.2) never establishes. (3) The branch LAN 10.15.0.0/24
-    behind BR-ST is unreachable from head office. Fix all of them without breaking or loosening anything that works
-    today.
+    (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. (3) Monitoring shows the access
+    switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening anything
+    that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall that blocks DNS; BGP peer configured with the wrong AS number; static
-      route with the wrong next hop.'
+    error_message: 'Not fixed yet: firewall that blocks DNS; filter that drops time synchronisation; access switch
+      acting as spanning-tree root.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -170,18 +171,18 @@ guided_mode:
       you are done; the check reads the live state.
     expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
   - step: 2
-    task: bgp-as
-    command: '# task:bgp-as'
+    task: ntp-filter
+    command: '# task:ntp-filter'
     next_on: task_check
-    title: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
-    instruction: '`show ip bgp summary` on R1; compare the neighbour''s remote AS with the ticket: ISP-A is AS 64523.
-      Press Check this task when you are done; the check reads the live state.'
-    expected_output: The session to 198.51.23.2 is Established and SRV1 reaches 203.0.23.1
+    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
+      done; the check reads the live state.'
+    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
   - step: 3
-    task: static-nexthop
-    command: '# task:static-nexthop'
+    task: stp-root
+    command: '# task:stp-root'
     next_on: task_check
-    title: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
-    instruction: Check `show ip route` on R1 and `show ip route static` against the addresses on the link to BR-ST.
-      Press Check this task when you are done; the check reads the live state.
-    expected_output: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
+    title: CORE-S is the spanning-tree root bridge for VLAN 100
+    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100

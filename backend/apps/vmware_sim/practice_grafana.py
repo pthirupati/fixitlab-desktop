@@ -606,3 +606,16 @@ def _register(slug):
 
 for _slug in PLAN:
     _register(_slug)
+
+
+# academy series -> the faults that teach the topic in its name
+TOPICS = {
+    'datasources': ('dsport', 'dshost', 'dsaccess', 'dsscheme', 'dspath', 'dsstaging'),
+    'dashboards': ('library', 'dsref', 'variable', 'metric'),
+    'variables': ('variable', 'pinned'),
+    'panels': ('metric', 'unit', 'threshold', 'mapping', 'quantile', 'rawcounter'),
+    'alerting': ('athreshold', 'afor', 'nodata', 'alabel', 'aquery', 'ads', 'aop'),
+    'contact-points': ('webhook', 'slack', 'pdkey', 'email'),
+    'auth': ('folder',),
+    'sharing': ('library',),
+}

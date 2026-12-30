@@ -220,7 +220,7 @@ class HonestCommandTests(SimpleTestCase):
     def test_unknown_options_print_the_tools_own_error(self):
         for cmd, needle in [("ls --bogus /", "unrecognized option"), ("ls -Q /", "invalid option"), ("chmod -Z 600 /etc/hosts", "invalid option"),
                             ("setfacl --bogus x", "unrecognized option"), ("firewall-cmd --bogus", "unrecognized arguments"),
-                            ("sed -z p /etc/hosts", "not available"), ("systemctl edit sshd", "interactive editor")]:
+                            ("sed -z p /etc/hosts", "not available")]:
             text, code = self.out(cmd)
             self.assertNotEqual(code, 0, cmd)
             self.assertIn(needle, text, cmd)

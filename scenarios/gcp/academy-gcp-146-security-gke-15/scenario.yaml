@@ -1,4 +1,5 @@
-title: 'Gke: the GKE pool cannot absorb the load, the database accepts any address and the render VM is undersized'
+title: 'Gke: the GKE pool cannot absorb the load, the GKE control plane is open to the internet and the report VM
+  is stopped'
 slug: academy-gcp-146-security-gke-15
 technology: gcp
 category: Security
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Pods are Pending: the node pool is capped at its current size. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-  as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.
+  SYMPTOM: Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+  connections from 0.0.0.0/0. The daily report is missing: vm-reports is terminated.
 
 
-  OBJECTIVE: Let gke-prod default-pool autoscale between 3 and 8 nodes. Authorize only the office range on sql-prod.
-  Change vm-render to e2-standard-4 and leave it running.
+  OBJECTIVE: Let gke-prod default-pool autoscale between 3 and 8 nodes. Restrict the master authorized networks
+  of gke-prod to 203.0.113.0/24. Start vm-reports.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +35,59 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
 - Let gke-prod default-pool autoscale between 3 and 8 nodes.
-- Authorize only the office range on sql-prod.
-- Change vm-render to e2-standard-4 and leave it running.
-initial_state: 'Pods are Pending: the node pool is capped at its current size. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-  as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.'
+- Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+- Start vm-reports.
+initial_state: 'Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+  connections from 0.0.0.0/0. The daily report is missing: vm-reports is terminated.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Kubernetes Engine > gke-prod > Nodes. (2) SQL > sql-prod > Connections > Networking.
-    (3) VM instances > vm-render, Machine type.
+  content: Where to look. (1) Kubernetes Engine > gke-prod > Nodes. (2) Kubernetes Engine > gke-prod > Networking.
+    (3) Compute Engine > VM instances, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Autoscaling is off and the maximum is 3. (2) 0.0.0.0/0 is authorized. (3) vm-render
-    is an e2-micro.
+  content: What is wrong. (1) Autoscaling is off and the maximum is 3. (2) Authorized networks contain 0.0.0.0/0.
+    (3) vm-reports is TERMINATED.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the node pool. (2) Edit authorized networks. (3) Stop the instance,
-    edit the machine type, start it again.
+  content: Which control changes it. (1) Edit the node pool. (2) Edit control plane authorized networks. (3) Start
+    / Resume the instance.
 - order: 4
   cost: 40
-  content: Target state. (1) Autoscaling on, minimum 3, maximum 8. (2) Only 198.51.100.0/24 is authorized. (3) Machine
-    type e2-standard-4 and status RUNNING.
+  content: Target state. (1) Autoscaling on, minimum 3, maximum 8. (2) Only 203.0.113.0/24 is authorized. (3) vm-reports
+    is RUNNING.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
     1. the GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8.
 
-    2. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.
+    2. the GKE control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24
+    is authorized.
 
-    3. the render VM is undersized: Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
-    and status RUNNING.'
+    3. the report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
 solution:
-  summary: 'The GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8. The database
-    accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized. The render VM is undersized:
-    Stop the instance, edit the machine type, start it again. Machine type e2-standard-4 and status RUNNING.'
+  summary: 'The GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8. The GKE
+    control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24 is authorized.
+    The report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
   files_changed: []
   commands_run:
   - gke_update_pool(name='gke-prod', pool='default-pool', autoscale=True, min=3, max=8)
-  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
-  - instance_action(instance_name='vm-render', op='stop')
-  - Wait until the instance has stopped
-  - set_machine_type(instance_name='vm-render', machine_type='e2-standard-4')
-  - instance_action(instance_name='vm-render', op='start')
+  - gke_master_networks(name='gke-prod', enabled=True, cidrs=['203.0.113.0/24'])
+  - instance_action(instance_name='vm-reports', op='start')
   reference_docs: gcp-fundamentals
 solution_explanation: '1. Autoscaling is off and the maximum is 3. Edit the node pool. Autoscaling on, minimum 3,
   maximum 8.
 
-  2. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.
+  2. Authorized networks contain 0.0.0.0/0. Edit control plane authorized networks. Only 203.0.113.0/24 is authorized.
 
-  3. vm-render is an e2-micro. Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
-  and status RUNNING.'
+  3. vm-reports is TERMINATED. Start / Resume the instance. vm-reports is RUNNING.'
 what_you_will_learn:
 - Autoscaling is off and the maximum is 3.
-- 0.0.0.0/0 is authorized.
-- vm-render is an e2-micro.
-summary: 'Fix 3 problems: the GKE pool cannot absorb the load; the database accepts any address; the render VM is
-  undersized.'
+- Authorized networks contain 0.0.0.0/0.
+- vm-reports is TERMINATED.
+summary: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE control plane is open to the internet; the
+  report VM is stopped.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -105,27 +102,29 @@ guided_mode:
     instruction: Edit the node pool. Press Check this task when you are done; the check reads the live state.
     expected_output: Let gke-prod default-pool autoscale between 3 and 8 nodes.
   - step: 2
-    task: sql_networks
-    command: '# task:sql_networks'
+    task: gke_authorized
+    command: '# task:gke_authorized'
     next_on: task_check
-    title: Authorize only the office range on sql-prod.
-    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
-    expected_output: Authorize only the office range on sql-prod.
+    title: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+    instruction: Edit control plane authorized networks. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
   - step: 3
-    task: vm_size
-    command: '# task:vm_size'
+    task: vm_start
+    command: '# task:vm_start'
     next_on: task_check
-    title: Change vm-render to e2-standard-4 and leave it running.
-    instruction: Stop the instance, edit the machine type, start it again. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Change vm-render to e2-standard-4 and leave it running.
+    title: Start vm-reports.
+    instruction: Start / Resume the instance. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Start vm-reports.
 tasks:
 - id: task_1
-  title: 'Gke: the GKE pool cannot absorb the load, the database accepts any address and the render VM is undersized'
-  description: 'Fix 3 problems: the GKE pool cannot absorb the load; the database accepts any address; the render
-    VM is undersized.'
-  background: 'Pods are Pending: the node pool is capped at its current size. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-    as an authorized network. Render jobs on vm-render take hours; it has 2 shared vCPUs.'
+  title: 'Gke: the GKE pool cannot absorb the load, the GKE control plane is open to the internet and the report
+    VM is stopped'
+  description: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE control plane is open to the internet;
+    the report VM is stopped.'
+  background: 'Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+    connections from 0.0.0.0/0. The daily report is missing: vm-reports is terminated.'
   validation:
     type: custom_script
     script: check.sh

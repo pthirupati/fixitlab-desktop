@@ -553,15 +553,18 @@ export default function TutorialDetail() {
   }, [tutorial])
 
   useEffect(() => {
+    // The app shell scrolls inside <main>; the document itself does not move.
+    const main = document.getElementById('main-content')
     const onScroll = () => {
-      const doc = document.documentElement
+      const doc = main || document.documentElement
       const max = Math.max(1, doc.scrollHeight - doc.clientHeight)
       setScrollProgress(Math.min(100, Math.max(0, Math.round((doc.scrollTop / max) * 100))))
     }
     onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+    const target = main || window
+    target.addEventListener('scroll', onScroll, { passive: true })
+    return () => target.removeEventListener('scroll', onScroll)
+  }, [loading])
 
   useEffect(() => {
     if (!tutorial?.sections?.length) return
@@ -655,7 +658,7 @@ export default function TutorialDetail() {
           />
 
           <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
-            <aside aria-label="Tutorial contents" className="hidden lg:block sticky top-24 space-y-6">
+            <aside aria-label="Tutorial contents" className="hidden lg:block sticky top-0 max-h-[calc(100dvh-7rem)] overflow-y-auto space-y-6">
               <FixitPanel padding="p-4" className="border-accent-cyan/10">
                 <div className="flex items-center gap-2 mb-3">
                   <GraduationCap size={16} className="text-accent-cyan" />

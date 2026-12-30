@@ -1,9 +1,9 @@
-title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and records
+title: 'Autoscaling: the API scaling group cannot scale out, the web group can shrink to one instance and records
   bucket is not using KMS encryption'
 slug: academy-aws-009-backup-autoscaling
 technology: aws
 category: Fix
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,13 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged as a
-  finished load test still appears on the bill. Compliance requires KMS keys for health records; the bucket uses
-  the S3 managed key.
+  SYMPTOM: api-asg is capped at one instance and the API queues requests at peak. A single instance failure takes
+  web-frontend-asg offline. Compliance requires KMS keys for health records; the bucket uses the S3 managed key.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Delete the leftover load-test volume
-  vol-0a11orphan000018 and keep the archive volume. Set default encryption of fixitlab-health-records to SSE-KMS.
+  OBJECTIVE: Give api-asg a minimum of 2, desired 2 and maximum 6. Keep at least 2 instances in web-frontend-asg.
+  Set default encryption of fixitlab-health-records to SSE-KMS.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,42 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+- Give api-asg a minimum of 2, desired 2 and maximum 6.
+- Keep at least 2 instances in web-frontend-asg.
 - Set default encryption of fixitlab-health-records to SSE-KMS.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-  as a finished load test still appears on the bill. Compliance requires KMS keys for health records; the bucket
-  uses the S3 managed key.'
+initial_state: api-asg is capped at one instance and the API queues requests at peak. A single instance failure
+  takes web-frontend-asg offline. Compliance requires KMS keys for health records; the bucket uses the S3 managed
+  key.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) EC2 > Volumes, filter by state available; compare
-    the tags. (3) S3 > fixitlab-health-records > Properties > Default encryption.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > api-asg. (2) EC2 > Auto Scaling Groups > web-frontend-asg.
+    (3) S3 > fixitlab-health-records > Properties > Default encryption.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) vol-0a11orphan000018 (tag Purpose=loadtest)
-    is unattached; vol-0a11archive00019 is unattached too but holds the archive. (3) Default encryption of fixitlab-health-records
-    is SSE-S3.
+  content: What is wrong. (1) api-asg has min, desired and max all set to 1. (2) Its minimum capacity is 1. (3)
+    Default encryption of fixitlab-health-records is SSE-S3.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Delete volume on the load-test
-    volume only. (3) Edit default encryption.
+  content: Which control changes it. (1) Edit the group size of api-asg. (2) Edit the group size. (3) Edit default
+    encryption.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays. (3) Encryption type SSE-KMS.
+  content: Target state. (1) Minimum 2, desired capacity 2, maximum 6. (2) Minimum 2 or more, desired at least the
+    minimum. (3) Encryption type SSE-KMS.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity 2, maximum
+    6.
 
-    2. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.
+    2. the web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the minimum.
 
     3. records bucket is not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
-summary: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed; records
+summary: 'Fix 3 problems: the API scaling group cannot scale out; the web group can shrink to one instance; records
   bucket is not using KMS encryption.'
 estimated_minutes: 36
 xp_reward: 100
@@ -83,9 +80,8 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
+- api-asg has min, desired and max all set to 1.
+- Its minimum capacity is 1.
 - Default encryption of fixitlab-health-records is SSE-S3.
 environment:
   nodes:
@@ -104,23 +100,20 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. A leftover test volume is being billed: Delete volume
-    on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays. Records bucket is
-    not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
+  summary: 'The API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity
+    2, maximum 6. The web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least
+    the minimum. Records bucket is not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
-  - delete_volume(volume_id='vol-0a11orphan000018')
+  - scale_asg(name='api-asg', id='asg-0a11api', min=2, desired=2, max=6)
+  - scale_asg(name='web-frontend-asg', id='asg-web-frontend-asg', min=2, desired=2, max=4)
   - 'update_bucket(name=''fixitlab-health-records'', patch={''encryption'': ''SSE-KMS''})'
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. api-asg has min, desired and max all set to 1. Edit the group size of api-asg. Minimum
+  2, desired capacity 2, maximum 6.
 
-  2. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.
+  2. Its minimum capacity is 1. Edit the group size. Minimum 2 or more, desired at least the minimum.
 
   3. Default encryption of fixitlab-health-records is SSE-S3. Edit default encryption. Encryption type SSE-KMS.'
 graded_family: aws_practice
@@ -129,21 +122,20 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_capacity
+    command: '# task:asg_capacity'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Give api-asg a minimum of 2, desired 2 and maximum 6.
+    instruction: Edit the group size of api-asg. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Give api-asg a minimum of 2, desired 2 and maximum 6.
   - step: 2
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
+    task: asg_ha
+    command: '# task:asg_ha'
     next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+    title: Keep at least 2 instances in web-frontend-asg.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Keep at least 2 instances in web-frontend-asg.
   - step: 3
     task: s3_encryption
     command: '# task:s3_encryption'
@@ -153,13 +145,12 @@ guided_mode:
     expected_output: Set default encryption of fixitlab-health-records to SSE-KMS.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and records
+  title: 'Autoscaling: the API scaling group cannot scale out, the web group can shrink to one instance and records
     bucket is not using KMS encryption'
-  description: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed;
+  description: 'Fix 3 problems: the API scaling group cannot scale out; the web group can shrink to one instance;
     records bucket is not using KMS encryption.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-    as a finished load test still appears on the bill. Compliance requires KMS keys for health records; the bucket
-    uses the S3 managed key.'
+  background: api-asg is capped at one instance and the API queues requests at peak. A single instance failure takes
+    web-frontend-asg offline. Compliance requires KMS keys for health records; the bucket uses the S3 managed key.
   validation:
     type: custom_script
     script: check.sh

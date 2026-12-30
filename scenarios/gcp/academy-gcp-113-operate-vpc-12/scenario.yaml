@@ -1,9 +1,9 @@
-title: 'Vpc: SSH to the admin host is open to everyone, a deny rule shadows the partner allow rule and private VMs
-  have no outbound internet'
+title: 'Vpc: private VMs have no outbound internet, a stray route black-holes payments traffic and the database
+  has no automated backups'
 slug: academy-gcp-113-operate-vpc-12
 technology: gcp
 category: Operations
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Security scan: port 22 of vm-admin is reachable from any address. The partner is refused although an
-  allow rule exists for its address. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.
+  SYMPTOM: Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+  fail since a custom route was added. sql-prod cannot be restored to a point in time.
 
 
-  OBJECTIVE: Restrict SSH to vm-admin to the office range. Make allow-partner take effect without removing the deny
-  rule. Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+  OBJECTIVE: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod. Delete the custom route
+  route-payments-old and keep route-onprem. Enable automated backups and point-in-time recovery on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,64 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Restrict SSH to vm-admin to the office range.
-- Make allow-partner take effect without removing the deny rule.
 - Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
-initial_state: 'Security scan: port 22 of vm-admin is reachable from any address. The partner is refused although
-  an allow rule exists for its address. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.'
+- Delete the custom route route-payments-old and keep route-onprem.
+- Enable automated backups and point-in-time recovery on sql-prod.
+initial_state: 'Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+  fail since a custom route was added. sql-prod cannot be restored to a point in time.'
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) VPC network > Firewall > allow-admin-ssh. (2) VPC network > Firewall: compare priorities
-    of the vm-feed rules. (3) Network services > Cloud NAT.'
+  content: Where to look. (1) Network services > Cloud NAT. (2) VPC network > Routes. (3) SQL > sql-prod > Backups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) allow-admin-ssh has source 0.0.0.0/0. (2) deny-feed (priority 500) is evaluated before
-    allow-partner (priority 900). (3) No router or NAT gateway exists.
+  content: What is wrong. (1) No router or NAT gateway exists. (2) route-payments-old sends 203.0.113.0/24 to a
+    decommissioned appliance. (3) Automated backups and PITR are off.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the source ranges of the rule. (2) Change the priority of allow-partner.
-    (3) Create the router, then the NAT gateway on it.
+  content: Which control changes it. (1) Create the router, then the NAT gateway on it. (2) Delete the route. (3)
+    Edit the backup settings.
 - order: 4
   cost: 40
-  content: Target state. (1) Source range 198.51.100.0/24 only. (2) allow-partner priority below 500; deny-feed
-    stays enabled. (3) Router router-egress (us-central1, vpc-prod) with NAT nat-egress.
+  content: Target state. (1) Router router-egress (us-central1, vpc-prod) with NAT nat-egress. (2) route-payments-old
+    is gone; route-onprem stays. (3) Automated backups on and point-in-time recovery on.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
-    only.
+    1. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress.
 
-    2. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
-    below 500; deny-feed stays enabled.
+    2. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.
 
-    3. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
-    (us-central1, vpc-prod) with NAT nat-egress.'
+    3. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
+    on.'
 solution:
-  summary: 'SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
-    only. A deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
-    below 500; deny-feed stays enabled. Private VMs have no outbound internet: Create the router, then the NAT gateway
-    on it. Router router-egress (us-central1, vpc-prod) with NAT nat-egress.'
+  summary: 'Private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress. A stray route black-holes payments traffic: Delete the route. route-payments-old
+    is gone; route-onprem stays. The database has no automated backups: Edit the backup settings. Automated backups
+    on and point-in-time recovery on.'
   files_changed: []
   commands_run:
-  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
-  - update_firewall_rule(name='allow-partner', priority=400)
   - create_router(name='router-egress', network='vpc-prod', region='us-central1')
   - create_nat(router='router-egress', name='nat-egress')
+  - delete_route(name='route-payments-old')
+  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
   reference_docs: gcp-fundamentals
-solution_explanation: '1. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range
-  198.51.100.0/24 only.
+solution_explanation: '1. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router
+  router-egress (us-central1, vpc-prod) with NAT nat-egress.
 
-  2. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
-  allow-partner priority below 500; deny-feed stays enabled.
+  2. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
+  is gone; route-onprem stays.
 
-  3. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router router-egress (us-central1,
-  vpc-prod) with NAT nat-egress.'
+  3. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
+  on.'
 what_you_will_learn:
-- allow-admin-ssh has source 0.0.0.0/0.
-- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
 - No router or NAT gateway exists.
-summary: 'Fix 3 problems: SSH to the admin host is open to everyone; a deny rule shadows the partner allow rule;
-  private VMs have no outbound internet.'
+- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
+- Automated backups and PITR are off.
+summary: 'Fix 3 problems: private VMs have no outbound internet; a stray route black-holes payments traffic; the
+  database has no automated backups.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -101,22 +99,6 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_ssh
-    command: '# task:fw_ssh'
-    next_on: task_check
-    title: Restrict SSH to vm-admin to the office range.
-    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Restrict SSH to vm-admin to the office range.
-  - step: 2
-    task: fw_priority
-    command: '# task:fw_priority'
-    next_on: task_check
-    title: Make allow-partner take effect without removing the deny rule.
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make allow-partner take effect without removing the deny rule.
-  - step: 3
     task: cloud_nat
     command: '# task:cloud_nat'
     next_on: task_check
@@ -124,14 +106,28 @@ guided_mode:
     instruction: Create the router, then the NAT gateway on it. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+  - step: 2
+    task: bad_route
+    command: '# task:bad_route'
+    next_on: task_check
+    title: Delete the custom route route-payments-old and keep route-onprem.
+    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the custom route route-payments-old and keep route-onprem.
+  - step: 3
+    task: sql_backup
+    command: '# task:sql_backup'
+    next_on: task_check
+    title: Enable automated backups and point-in-time recovery on sql-prod.
+    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
+    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
 tasks:
 - id: task_1
-  title: 'Vpc: SSH to the admin host is open to everyone, a deny rule shadows the partner allow rule and private
-    VMs have no outbound internet'
-  description: 'Fix 3 problems: SSH to the admin host is open to everyone; a deny rule shadows the partner allow
-    rule; private VMs have no outbound internet.'
-  background: 'Security scan: port 22 of vm-admin is reachable from any address. The partner is refused although
-    an allow rule exists for its address. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.'
+  title: 'Vpc: private VMs have no outbound internet, a stray route black-holes payments traffic and the database
+    has no automated backups'
+  description: 'Fix 3 problems: private VMs have no outbound internet; a stray route black-holes payments traffic;
+    the database has no automated backups.'
+  background: 'Package updates fail on private VMs: there is no Cloud NAT in vpc-prod. Calls to the payment provider
+    fail since a custom route was added. sql-prod cannot be restored to a point in time.'
   validation:
     type: custom_script
     script: check.sh

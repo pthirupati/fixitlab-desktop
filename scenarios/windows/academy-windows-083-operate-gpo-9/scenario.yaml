@@ -1,20 +1,20 @@
-title: A domain password policy that allows short passwords, a team missing from its share and the Public firewall
-  profile switched off
+title: A domain password policy that allows short passwords, account lockout switched off, an unknown scheduled
+  task running as SYSTEM and a temporary firewall block that was left behind
 slug: academy-windows-083-operate-gpo-9
 technology: windows
 category: Fix
 difficulty: medium
 scenario_type: do
 simulation_type: windows
-time_limit: 1440
+time_limit: 1920
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
-  14 characters; the domain allows 7. (2) HR staff get ''access denied'' on the share HRDocs on FS01; they only
-  need to read it. (3) A scan shows the Windows firewall disabled for the Public profile on DC01. Fix all of them
-  without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 4 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Security sees WIN-SRV-APP01 contacting the internet every few minutes. (4) Users cannot reach the application
+  on tcp/8443 since a test last week. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -22,13 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. HR staff get ''access denied'' on
-  the share HRDocs on FS01; they only need to read it. A scan shows the Windows firewall disabled for the Public
-  profile on DC01.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Security sees WIN-SRV-APP01 contacting the internet every few minutes. Users
+  cannot reach the application on tcp/8443 since a test last week.
 
 
-  OBJECTIVE: The default domain password policy requires at least 14 characters. HR-Staff has Read on HRDocs and
-  no more. All three firewall profiles are enabled.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed. The rule blocking tcp/8443
+  is gone or disabled and the allow rule stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,81 +41,93 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - The default domain password policy requires at least 14 characters.
-- HR-Staff has Read on HRDocs and no more.
-- All three firewall profiles are enabled.
+- Accounts lock after 3 to 10 bad attempts.
+- The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 - Leave everything that already works exactly as it was.
-initial_state: The security baseline requires 14 characters; the domain allows 7. HR staff get 'access denied' on
-  the share HRDocs on FS01; they only need to read it. A scan shows the Windows firewall disabled for the Public
-  profile on DC01.
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Security sees WIN-SRV-APP01 contacting the internet every few minutes. Users
+  cannot reach the application on tcp/8443 since a test last week.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
-    the share permissions. (3) Get-NetFirewallProfile lists Enabled per profile.'
+    LockoutThreshold in the domain password policy. (3) Read every task with its author and description on WIN-SRV-APP01.
+    (4) Look for Block rules: a block always beats an allow.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
-    (2) a team missing from its share: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-SmbShareAccess -Name
-    HRDocs }`. (3) the Public firewall profile switched off: `Get-NetFirewallProfile`.'
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) an unknown scheduled task running
+    as SYSTEM: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-ScheduledTask }`. (4) a temporary
+    firewall block that was left behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: a team missing from its share, the
-    Public firewall profile switched off.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, an
+    unknown scheduled task running as SYSTEM, a temporary firewall block that was left behind.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) MinPasswordLength is 7. (2) Only administrators are on the share''s access list.
-    (3) The Public profile is disabled.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) The task WinTelemetry2
+    has no legitimate author and downloads a script. (4) A rule called ''TEMP block 8443'' is still active.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess
-    -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }` (3) In PowerShell on DC01 run: `Set-NetFirewallProfile
-    -Profile Public -Enabled True`'
-summary: The default domain password policy requires at least 14 characters. HR-Staff has Read on HRDocs and no
-  more. All three firewall profiles are enabled.
-estimated_minutes: 24
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Disable-ScheduledTask -TaskName WinTelemetry2 }` (4) In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName
+    ''TEMP block 8443''`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed. The rule blocking tcp/8443 is gone or
+  disabled and the allow rule stays.
+estimated_minutes: 32
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- file
+- event
 - gpo
-- groups
 - harden
-- patching
+- integration
+- powershell
 - security
-- shares
+- troubleshoot
+- users
+- viewer
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - Length is the cheapest strength a password policy can buy.
-- Grant the least right that does the job.
-- A disabled profile removes all filtering whenever the network is classified that way.
+- A threshold stops online password guessing without locking people out for one typo.
+- Persistence through scheduled tasks is common; judge a task by author and action, not by its friendly name.
+- Block rules take precedence over allow rules in Windows Firewall.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
   summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-    14` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name
-    HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }` In PowerShell on DC01 run: `Set-NetFirewallProfile
-    -Profile Public -Enabled True`'
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask
+    -TaskName WinTelemetry2 }` In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
   files_changed: []
   commands_run:
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName 'CORP\HR-Staff'
-    -AccessRight Read -Force }
-  - Set-NetFirewallProfile -Profile Public -Enabled True
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
   reference_docs: windows-fundamentals
 solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
   a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
   -MinPasswordLength 14`
 
-  2. A team missing from its share: Grant the least right that does the job. In PowerShell on DC01 run: `Invoke-Command
-  -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight
-  Read -Force }`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. The Public firewall profile switched off: A disabled profile removes all filtering whenever the network is
-  classified that way. In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`'
+  3. An unknown scheduled task running as SYSTEM: Persistence through scheduled tasks is common; judge a task by
+  author and action, not by its friendly name. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }`
+
+  4. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -129,35 +142,45 @@ guided_mode:
       the live state.
     expected_output: The default domain password policy requires at least 14 characters
   - step: 2
-    task: share-grant
-    command: '# task:share-grant'
+    task: pw-lockout
+    command: '# task:pw-lockout'
     next_on: task_check
-    title: HR-Staff has Read on HRDocs and no more
-    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
-    expected_output: HR-Staff has Read on HRDocs and no more
-  - step: 3
-    task: fw-profile
-    command: '# task:fw-profile'
-    next_on: task_check
-    title: All three firewall profiles are enabled
-    instruction: Get-NetFirewallProfile lists Enabled per profile. Press Check this task when you are done; the
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: All three firewall profiles are enabled
+    expected_output: Accounts lock after 3 to 10 bad attempts
+  - step: 3
+    task: task-rogue
+    command: '# task:task-rogue'
+    next_on: task_check
+    title: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
+    instruction: Read every task with its author and description on WIN-SRV-APP01. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
+  - step: 4
+    task: fw-block
+    command: '# task:fw-block'
+    next_on: task_check
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
 tasks:
 - id: task_1
-  title: A domain password policy that allows short passwords, a team missing from its share and the Public firewall
-    profile switched off
-  description: The default domain password policy requires at least 14 characters. HR-Staff has Read on HRDocs and
-    no more. All three firewall profiles are enabled.
-  background: 3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
-    7. (2) HR staff get 'access denied' on the share HRDocs on FS01; they only need to read it. (3) A scan shows
-    the Windows firewall disabled for the Public profile on DC01. Fix all of them without breaking or loosening
-    anything that works today.
+  title: A domain password policy that allows short passwords, account lockout switched off, an unknown scheduled
+    task running as SYSTEM and a temporary firewall block that was left behind
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed. The rule blocking tcp/8443
+    is gone or disabled and the allow rule stays.
+  background: '4 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Security sees WIN-SRV-APP01
+    contacting the internet every few minutes. (4) Users cannot reach the application on tcp/8443 since a test last
+    week. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a domain password policy that allows short passwords; a team missing from its
-      share; the Public firewall profile switched off.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; an unknown scheduled task running as SYSTEM; a temporary firewall block that was left behind.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

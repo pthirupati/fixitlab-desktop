@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the Tempo exporter insists on TLS and health
-  checks flood the traces'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and the memory
+  limiter is not first'
 slug: academy-opentelemetry-026-security-context-propagation-3
 technology: opentelemetry
 category: Security
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Log records in Loki contain customer e-mail addresses.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. Most traces in Tempo are /healthz probes.
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; Traces reach
-  Tempo (which serves plaintext inside the cluster); Spans for /healthz are dropped while real requests are still
-  traced.
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,54 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Apply redaction to every signal that carries the data
-- Match exporter TLS settings to the backend
-- Drop noise before it is stored
-initial_state: '1. Log records in Loki contain customer e-mail addresses.
+- Correlate logs with traces
+- Keep context propagation consistent
+- Order processors correctly
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. Most traces in Tempo are /healthz probes.'
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) the Collector
-    log and the backend list in environment.txt (3) `backend traces`
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) the processors order in each pipeline'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The exporter attempts TLS
-    against a plaintext backend. (3) Nothing filters health check spans.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
-    (2) environment.txt says Tempo is plaintext: set tls.insecure to true. (3) Add a filter processor with the condition
-    attributes["http.route"] == "/healthz" to the traces pipeline.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) Put memory_limiter at the
+    start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
-    (2) Traces reach Tempo (which serves plaintext inside the cluster). (3) Spans for /healthz are dropped while
-    real requests are still traced.'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) memory_limiter is the first processor of every pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-    pipeline.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-    pipeline.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -99,22 +95,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
-  attribute from logs.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
-
-
-  2. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
-  plaintext backend.
-
-  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
-  3. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters health check spans.
+  2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
+  W3C tracecontext.
 
-  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-  pipeline.
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+
+  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+
+  In collector.yaml list memory_limiter first in all three pipelines.
 
 
   Then:
@@ -123,27 +117,25 @@ solution_explanation: '1. user.email is removed from every log record before exp
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Processors are per pipeline
-- tls.insecure
-- The filter processor
-summary: 'Resolve every reported problem: user.email is removed from every log record before export; Traces reach
-  Tempo (which serves plaintext inside the cluster); Spans for /healthz are dropped while real requests are still
-  traced.'
+- Log correlation
+- OTEL_PROPAGATORS
+- Why memory_limiter goes first
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the Tempo exporter insists on TLS and health
-    checks flood the traces'
-  description: 'Resolve every reported problem: user.email is removed from every log record before export; Traces
-    reach Tempo (which serves plaintext inside the cluster); Spans for /healthz are dropped while real requests
-    are still traced.'
-  background: '1. Log records in Loki contain customer e-mail addresses.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and the memory
+    limiter is not first'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; memory_limiter is the first processor of every pipeline.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-    2. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+    2. One request shows up in Tempo as several unconnected traces.
 
-    3. Most traces in Tempo are /healthz probes.'
+    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:
     type: custom_script
     script: check.sh

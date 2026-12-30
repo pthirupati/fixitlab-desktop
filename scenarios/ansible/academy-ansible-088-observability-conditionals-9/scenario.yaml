@@ -1,5 +1,5 @@
-title: A condition that compares the wrong type, a role default that overrides the environment and a deploy with
-  no way back
+title: A condition that compares the wrong type, a check task that always reports changed and an edit that appends
+  a duplicate every run
 slug: academy-ansible-088-observability-conditionals-9
 technology: ansible
 category: Optimize
@@ -12,59 +12,60 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A condition that compares the wrong type, a role default that overrides the environment and
-  a deploy with no way back.
+description: 'CONTEXT: A condition that compares the wrong type, a check task that always reports changed and an
+  edit that appends a duplicate every run.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Production
-  hosts start on the development port despite group_vars. (3) A failed unpack left the application half written
-  and the job green on retry.
+  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) sshd_config has two PermitRootLogin lines and root can
+  still log in.
 
 
-  OBJECTIVE: Repair a condition that compares the wrong type, a role default that overrides the environment and
-  a deploy with no way back in the project files.
+  OBJECTIVE: Repair a condition that compares the wrong type, a check task that always reports changed and an edit
+  that appends a duplicate every run in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The tuning command runs only on RHEL 9 and is idempotent
-- Inventory can set the port and environment again
-- A failed release restores the previous one and still reports failure
-initial_state: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Production
-  hosts start on the development port despite group_vars. (3) A failed unpack left the application half written
-  and the job green on retry.
+- Reading the version never reports a change and fails when it should
+- PermitRootLogin is replaced in place, validated and activated
+initial_state: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) sshd_config has two PermitRootLogin lines and root can
+  still log in.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The task is skipped
-    on every RHEL 9 host. Production hosts start on the development port despite group_vars. A failed unpack left
-    the application half written and the job green on retry.'
+    on every RHEL 9 host. Every run reports changes and a broken app still passes. sshd_config has two PermitRootLogin
+    lines and root can still log in.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In roles/app/vars/main.yml,
-    check which settings live in role vars. In playbooks/deploy.yml, check the sections of the Release block.
+  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In playbooks/health.yml,
+    check change reporting and failure conditions. In playbooks/sshd.yml, check regexp, validation and the reload.
 - order: 3
   cost: 20
-  content: Background. Facts are strings; list items in when are ANDed. vars/ in a role has higher precedence than
-    inventory variables. rescue runs when a task in the block fails.
+  content: Background. Facts are strings; list items in when are ANDed. command tasks report changed unless told
+    otherwise. sshd honours the first occurrence of a setting.
 - order: 4
   cost: 35
   content: 'Start with playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. Then roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml,
-    keeping app_workers. For playbooks/deploy.yml, apply the same thinking to the sections of the Release block.'
+    | int == 9, plus args.creates. Then playbooks/health.yml: register the result, set changed_when: false, fail
+    on rc != 0 or empty stdout and drop ignore_errors. For playbooks/sshd.yml, apply the same thinking to regexp,
+    validation and the reload.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml,
-    keeping app_workers. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task.
-    Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a condition that compares the wrong type, a role default that overrides the environment and a deploy
-  with no way back in the project files.
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate:
+    sshd -t -f %s and notify a reload sshd handler. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a condition that compares the wrong type, a check task that always reports changed and an edit that
+  appends a duplicate every run in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -72,13 +73,13 @@ prerequisites:
 tags:
 - ansible
 - when
-- precedence
-- block
+- changed
+- lineinfile
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - Facts are strings; list items in when are ANDed.
-- vars/ in a role has higher precedence than inventory variables.
-- rescue runs when a task in the block fails.
+- command tasks report changed unless told otherwise.
+- sshd honours the first occurrence of a setting.
 environment:
   nodes:
   - role: primary
@@ -90,23 +91,24 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml,
-    keeping app_workers. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task.'
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate:
+    sshd -t -f %s and notify a reload sshd handler.'
   files_changed:
   - playbooks/osupdate.yml
-  - roles/app/vars/main.yml
-  - playbooks/deploy.yml
+  - playbooks/health.yml
+  - playbooks/sshd.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
   | int == 9, plus args.creates. Why: Facts are strings; list items in when are ANDed.
 
-  2. roles/app/vars/main.yml: remove app_port and app_env from roles/app/vars/main.yml, keeping app_workers. Why:
-  vars/ in a role has higher precedence than inventory variables.
+  2. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
+  ignore_errors. Why: command tasks report changed unless told otherwise.
 
-  3. playbooks/deploy.yml: add a rescue that runs /opt/deploy/restore.sh and then a fail task. Why: rescue runs
-  when a task in the block fails.'
+  3. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
+  Why: sshd honours the first occurrence of a setting.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -127,27 +129,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Inventory can set the port and environment again
-    instruction: 'Edit roles/app/vars/main.yml: which settings live in role vars. Press Check this task when you
-      are done.'
-    expected_output: Inventory can set the port and environment again
+    title: Reading the version never reports a change and fails when it should
+    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
+      you are done.'
+    expected_output: Reading the version never reports a change and fails when it should
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: A failed release restores the previous one and still reports failure
-    instruction: 'Edit playbooks/deploy.yml: the sections of the Release block. Press Check this task when you are
+    title: PermitRootLogin is replaced in place, validated and activated
+    instruction: 'Edit playbooks/sshd.yml: regexp, validation and the reload. Press Check this task when you are
       done.'
-    expected_output: A failed release restores the previous one and still reports failure
+    expected_output: PermitRootLogin is replaced in place, validated and activated
 tasks:
 - id: task_1
-  title: A condition that compares the wrong type, a role default that overrides the environment and a deploy with
-    no way back
-  description: Repair a condition that compares the wrong type, a role default that overrides the environment and
-    a deploy with no way back in the project files.
-  background: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Production
-    hosts start on the development port despite group_vars. (3) A failed unpack left the application half written
-    and the job green on retry.
+  title: A condition that compares the wrong type, a check task that always reports changed and an edit that appends
+    a duplicate every run
+  description: Repair a condition that compares the wrong type, a check task that always reports changed and an
+    edit that appends a duplicate every run in the project files.
+  background: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+    run reports changes and a broken app still passes. (3) sshd_config has two PermitRootLogin lines and root can
+    still log in.
   validation:
     type: custom_script
     script: check.sh

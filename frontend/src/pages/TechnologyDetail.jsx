@@ -16,7 +16,6 @@ import FxStatCard from '../ui/FxStatCard'
 import ScrollReveal from '../ui/ScrollReveal'
 import { fadeUp, staggerContainer, viewportOnce } from '../ui/motion'
 import { usePageTitle } from '../hooks/usePageTitle'
-import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallScreenLabGate'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
 import TechLabList from '../components/scenarios/TechLabList'
 import useLabReturnToast from '../hooks/useLabReturnToast'
@@ -143,7 +142,7 @@ function ProjectCard({ project, onStart }) {
             onClick={() => onStart(project)}
             className="text-xs font-semibold px-4 py-2 rounded-lg border border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-all"
           >
-            {done ? 'View Project' : started ? 'Continue Project' : 'Start Project'}
+            {done ? 'View Project' : started ? 'Continue Project' : 'Open Project'}
           </button>
           <button type="button" onClick={() => setExpanded(e => !e)} className="text-xs text-surface-500 hover:text-white flex items-center gap-1 px-3 py-2">
             {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -203,7 +202,6 @@ export default function TechnologyDetail() {
   const navigate = useNavigate()
   useLabReturnToast()
   const [techDetail, setTechDetail] = useState(null)
-  const labGate = useSmallScreenLabGate()
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('scenarios')
   const [techTutorials, setTechTutorials] = useState([])
@@ -263,41 +261,8 @@ export default function TechnologyDetail() {
     requestAnimationFrame(() => document.getElementById('tech-lab-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
-  const handleStartProject = async (project) => {
-    // Audit Z6-9: the other path that provisions a lab and spends a daily slot.
-    if (!labGate.guard(() => { void startProjectNow(project) })) return
-    await startProjectNow(project)
-  }
-
-  const startProjectNow = async (project) => {
-    try {
-      const { default: apiClient } = await import('../api/client')
-      const { data: started } = await apiClient.post(`/projects/${project.id}/start/`)
-      // If the project has a launchable environment, open its lab (terminal /
-      // simulation / IDE / VMware / Grafana) so the user can actually work on it.
-      if (started?.lab_scenario_id) {
-        try {
-          const { labApi } = await import('../api/labs')
-          const session = await labApi.startLab(started.lab_scenario_id)
-          toast.success(`Project workspace ready: ${project.title}`)
-          navigate(`/lab/${session.id}`, { state: { techSlug: slug } })
-          return
-        } catch (e) {
-          const data = e?.response?.data
-          if (e?.response?.status === 403) {
-            toast.error(data?.error || 'Could not open the project workspace.')
-          }
-          // Fall through to the checklist view if the environment can't start.
-        }
-      }
-      toast.success(`Project started: ${project.title}`)
-      const data = await scenarioApi.getTechnologyDetail(slug)
-      setTechDetail(data)
-      setActiveTab('projects')
-    } catch {
-      toast.error('Could not start project. Please log in.')
-    }
-  }
+  // The project page holds the tasks and starts the lab.
+  const handleStartProject = (project) => navigate(`/projects/${project.slug}`)
 
   const stats = useMemo(() => {
     if (!techDetail) return null
@@ -425,11 +390,6 @@ export default function TechnologyDetail() {
       initial="hidden"
       animate="visible"
     >
-      <SmallScreenLabGate
-        open={labGate.gateOpen}
-        onCancel={labGate.dismiss}
-        onProceed={labGate.proceed}
-      />
       {/* Page header row */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <PageBreadcrumbs
@@ -491,6 +451,18 @@ export default function TechnologyDetail() {
       </ScrollReveal>
 
       <GpuTrackPanel slug={tech.slug} onShowLabs={() => showCategory('General')} />
+
+      {tech.slug === 'kubernetes' && (
+        <FxPanel>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-white m-0">Your own cluster</h2>
+              <p className="text-xs text-surface-400 mt-1 mb-0">A simulated cluster that is kept between visits and not graded. Build, deploy and open your own application on it.</p>
+            </div>
+            <Link to="/kubernetes" className="btn-secondary text-sm shrink-0">Open the cluster</Link>
+          </div>
+        </FxPanel>
+      )}
 
       {/* Stats — depth (topics + difficulty mix) instead of duplicate catalog counts */}
       {hasScenarios && (
@@ -686,7 +658,7 @@ export default function TechnologyDetail() {
       )}
 
       {activeTab === 'scenarios' && (
-        <div className="grid lg:grid-cols-[1.6fr_1fr] gap-[22px] items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[22px] items-start">
           {tech.slug === 'aws' && (
             <ScrollReveal variant={fadeUp} className="lg:col-span-2">
               <div className="flex flex-wrap gap-2 items-center">

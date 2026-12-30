@@ -1,5 +1,4 @@
-title: 'Prometheus: registry certificate distrusted, network alerts merged into one page and latency percentile
-  without buckets'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and registry certificate distrusted'
 slug: academy-prometheus-087-automation-service-discovery-9
 technology: prometheus
 category: Optimize
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The registry target fails with an unknown-authority certificate error.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. Unrelated network problems on different devices arrive as one unreadable notification.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The recorded p95 latency of catalog returns nothing.
+  3. The registry target fails with an unknown-authority certificate error.
 
 
-  OBJECTIVE: Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route
-  groups notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; registry-1 is scraped with its certificate verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
+- Add a scrape job
+- Debug dropped targets
 - Trust the correct certificate authority
-- Group notifications sensibly
-- Query percentiles from histograms
-initial_state: '1. The registry target fails with an unknown-authority certificate error.
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. Unrelated network problems on different devices arrive as one unreadable notification.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The recorded p95 latency of catalog returns nothing.'
+  3. The registry target fails with an unknown-authority certificate error.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the tls_config of job registry
-    (2) group_by of the team="net" route (3) the job:request_seconds:p95 rule
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the tls_config of job registry'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the job trusts a decommissioned CA. (2) everything with the same env is
-    grouped together. (3) the aggregation drops le.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the job trusts a decommissioned CA.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Point ca_file at the platform CA, do not switch verification off. (2)
-    group_by decides which alerts share a notification. (3) histogram_quantile needs the le label.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Point ca_file at the platform CA,
+    do not switch verification off.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) registry-1 is scraped with its certificate verified. (2) The
-    net route groups notifications by alertname and instance. (3) job:request_seconds:p95 returns a real percentile.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) registry-1 is scraped with its certificate verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
-summary: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route groups
-  notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.'
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; registry-1 is scraped with its certificate verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
+- static_configs and target labels
+- relabel_configs keep
 - ca_file
-- group_by
-- histogram_quantile and le
 environment:
   nodes:
   - role: primary
@@ -105,44 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
   files_changed: []
   commands_run:
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
   - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned
-  CA.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-
-
-  2. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
-  together.
-
-  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
+
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: registry certificate distrusted, network alerts merged into one page and latency percentile
-    without buckets'
-  description: 'Resolve every reported problem: registry-1 is scraped with its certificate verified; The net route
-    groups notifications by alertname and instance; job:request_seconds:p95 returns a real percentile.'
-  background: '1. The registry target fails with an unknown-authority certificate error.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and registry certificate
+    distrusted'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; registry-1 is scraped with its certificate verified.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. Unrelated network problems on different devices arrive as one unreadable notification.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. The recorded p95 latency of catalog returns nothing.'
+    3. The registry target fails with an unknown-authority certificate error.'
   validation:
     type: custom_script
     script: check.sh

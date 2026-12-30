@@ -1,5 +1,4 @@
-title: Lookups for a name that does not exist, a receiver sending duplicate acknowledgements and a large upload
-  to an unknown internet host
+title: DNS queries nobody answers, a name the resolver fails on and a second machine claiming the gateway address
 slug: academy-wireshark-093-operate-dns-10
 technology: wireshark
 category: Fix
@@ -11,22 +10,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
-  cannot find its server. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) Egress volume jumped
-  and nobody knows which server received it. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) The partner VPN client on 10.0.0.29 reports a name resolution failure. (3)
+  Traffic from the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything
+  that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Video served by media-srv (10.0.2.10) freezes
-  now and then. Egress volume jumped and nobody knows which server received it.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. The partner VPN client on 10.0.0.29 reports
+  a name resolution failure. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the duplicate
-  ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
-  that conversation and record its address.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the failed
+  answers and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,59 +40,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the 'no such name' answers and record the name the client is asking for.
-- Isolate the duplicate ACKs of that transfer and record which host sends them.
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: A licensing agent on 10.0.0.27 cannot find its server. Video served by media-srv (10.0.2.10) freezes
-  now and then. Egress volume jumped and nobody knows which server received it.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. The partner VPN client on 10.0.0.29
+  reports a name resolution failure. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
-    name does not exist. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
-    (3) Statistics > Conversations sorted by bytes shows the outlier.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    Response code 2 is ''server failure''. (3) Wireshark detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) a receiver
-    sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) a large upload to an unknown internet
-    host: `tcp.len > 1000`.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a name the resolver
+    fails on: `dns.flags.rcode == 2`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: a
-    receiver sending duplicate acknowledgements, a large upload to an unknown internet host.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: a name the resolver fails on, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) A segment from the server
-    was lost, so the receiver keeps asking for it. (3) An internal host pushes a large volume of data to an external
-    address.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The resolver
+    itself fails to resolve the partner''s zone, after a long delay. (3) A host answers ARP for 10.0.15.1 with its
+    own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `tcp.analysis.duplicate_ack
-    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
-    the display filter `ip.addr == 198.51.100.77` and record ''External address receiving the data'' = 198.51.100.77.'
-summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the duplicate
-  ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
-  that conversation and record its address.
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `dns.flags.rcode == 2` and record ''Name
+    that gets a server failure'' = vpn.partner.example. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the failed
+  answers and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
+- dhcp
 - dns
-- export
-- filters
+- latency
 - observability
-- retransmits
+- production
 - security
-- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
-- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
-- Conversation statistics find volume anomalies that are invisible packet by packet.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -104,75 +103,73 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
-    'Name that does not resolve' = licence.crop.example. Apply the display filter `tcp.analysis.duplicate_ack &&
-    ip.addr == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the
-    display filter `ip.addr == 198.51.100.77` and record 'External address receiving the data' = 198.51.100.77.
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure'
+    = vpn.partner.example. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1`
+    and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
-  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
-  - record finding tcp-dupack = 10.0.0.22
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
-  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
-  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
-  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
-  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
+  2. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
+  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+  = vpn.partner.example.
 
-  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
-  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-  the data'' = 198.51.100.77.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 2
-    task: tcp-dupack
-    command: '# task:tcp-dupack'
+    task: dns-servfail
+    command: '# task:dns-servfail'
     next_on: task_check
-    title: Isolate the duplicate ACKs of that transfer and record which host sends them
-    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
   - step: 3
-    task: exfil
-    command: '# task:exfil'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: Lookups for a name that does not exist, a receiver sending duplicate acknowledgements and a large upload
-    to an unknown internet host
-  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the duplicate
-    ACKs of that transfer and record which host sends them. Find the external host receiving the bulk upload, isolate
-    that conversation and record its address.
-  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Video
-    served by media-srv (10.0.2.10) freezes now and then. (3) Egress volume jumped and nobody knows which server
-    received it. Fix all of them without breaking or loosening anything that works today.
+  title: DNS queries nobody answers, a name the resolver fails on and a second machine claiming the gateway address
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    failed answers and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record
+    the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    The partner VPN client on 10.0.0.29 reports a name resolution failure. (3) Traffic from the 10.0.15.0/24 segment
+    is being intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: lookups for a name that does not exist; a receiver sending duplicate acknowledgements;
-      a large upload to an unknown internet host.'
+    error_message: 'Not fixed yet: DNS queries nobody answers; a name the resolver fails on; a second machine claiming
+      the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

@@ -1,4 +1,4 @@
-title: 'Prometheus: finance alerts skipping a receiver, vault scraped in plain HTTP and database exporters not scraped'
+title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and critical route shadowed'
 slug: academy-prometheus-097-automation-service-discovery-10
 technology: prometheus
 category: Optimize
@@ -20,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Finance alerts are written to the audit log but never page finance.
+  1. The jmx job shows zero targets although one is configured.
 
-  2. The vault target returns HTTP 400 on every scrape.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  3. Critical platform alerts only reach chat.
 
 
-  OBJECTIVE: Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; vault-1 is
-  scraped over verified HTTPS; Both MySQL exporters are scraped by a job named mysql with env=prod.
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; Critical platform alerts page platform-pager while warnings stay in team-slack.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Deliver to several receivers
-- Scrape a TLS-only exporter
+- Debug dropped targets
 - Add a scrape job
-initial_state: '1. Finance alerts are written to the audit log but never page finance.
+- Order a routing tree
+initial_state: '1. The jmx job shows zero targets although one is configured.
 
-  2. The vault target returns HTTP 400 on every scrape.
+  2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the two team="fin" routes (2)
-    the scheme of job vault (3) the list of scrape jobs
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the list of scrape jobs (3) the order of the platform routes'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the first matching route stops evaluation. (2) vault only serves TLS,
-    and the job speaks plain HTTP. (3) nobody added a job for them.'
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) nobody added
+    a job for them. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Sibling routes are only tried when the first match says to go on. (2)
-    Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (3) Add a scrape_configs entry with static_configs
-    and labels.'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) Add a scrape_configs entry with static_configs and labels. (3) The first matching route wins:
+    put the more specific one first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=fin alerts reach both audit-log and finance-pager. (2)
-    vault-1 is scraped over verified HTTPS. (3) Both MySQL exporters are scraped by a job named mysql with env=prod.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) Both MySQL exporters
+    are scraped by a job named mysql with env=prod. (3) Critical platform alerts page platform-pager while warnings
+    stay in team-slack.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-summary: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; vault-1 is scraped
-  over verified HTTPS; Both MySQL exporters are scraped by a job named mysql with env=prod.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are scraped
+  by a job named mysql with env=prod; Critical platform alerts page platform-pager while warnings stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- continue
-- scheme and tls_config
+- relabel_configs keep
 - static_configs and target labels
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -105,43 +106,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add `continue: true` to the audit-log route and reload Alertmanager.
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
-  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
   - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route
-  stops evaluation.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
 
-  Add `continue: true` to the audit-log route and reload Alertmanager.
-
-
-  2. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
-
-  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  3. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
+  2. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: finance alerts skipping a receiver, vault scraped in plain HTTP and database exporters not
-    scraped'
-  description: 'Resolve every reported problem: team=fin alerts reach both audit-log and finance-pager; vault-1
-    is scraped over verified HTTPS; Both MySQL exporters are scraped by a job named mysql with env=prod.'
-  background: '1. Finance alerts are written to the audit log but never page finance.
+  title: 'Prometheus: JVM targets dropped by relabeling, database exporters not scraped and critical route shadowed'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; Both MySQL exporters are
+    scraped by a job named mysql with env=prod; Critical platform alerts page platform-pager while warnings stay
+    in team-slack.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-    2. The vault target returns HTTP 400 on every scrape.
+    2. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+    3. Critical platform alerts only reach chat.'
   validation:
     type: custom_script
     script: check.sh

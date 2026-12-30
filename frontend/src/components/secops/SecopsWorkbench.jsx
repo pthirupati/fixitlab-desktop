@@ -48,7 +48,11 @@ export default function SecopsWorkbench(props) {
   useEffect(() => {
     if (state && !active) setActive(state.active_file || Object.keys(state.files || {})[0] || '')
   }, [state, active])
-  useEffect(() => { consoleEnd.current?.scrollIntoView?.({ block: 'end' }) }, [state?.console?.length])
+  // Scroll the log itself: scrollIntoView also scrolls the clipped lab layout and pushes its header out of view.
+  useEffect(() => {
+    const log = consoleEnd.current?.parentElement
+    if (log) log.scrollTop = log.scrollHeight
+  }, [state?.console?.length])
   useEffect(() => () => clearTimeout(saveTimer.current), [])
 
   const files = useMemo(() => state?.files || {}, [state?.files])
@@ -179,7 +183,7 @@ export default function SecopsWorkbench(props) {
     <div className={simPanelRoot(embedded, 'flex flex-col bg-[#0b1220] text-slate-200')} data-testid="secops-workbench">
       <LabChromeBar icon={Shield} title={title} subtitle={lab?.title || scenario?.title || slug} accent={ACCENT} {...chromeProps} />
       <div className="flex flex-1 min-h-0">
-        <nav className="w-56 shrink-0 border-r border-slate-700/60 bg-[#0d1626] overflow-y-auto text-[12px]" aria-label="Project files" data-testid="secops-files">
+        <nav className="w-36 xl:w-56 shrink-0 border-r border-slate-700/60 bg-[#0d1626] overflow-y-auto text-[12px]" aria-label="Project files" data-testid="secops-files">
           <div className="flex items-center gap-1 px-3 py-2 text-[10px] uppercase tracking-wide text-slate-400">
             <span>Project</span>
             <span className="ml-auto flex items-center gap-1 normal-case">

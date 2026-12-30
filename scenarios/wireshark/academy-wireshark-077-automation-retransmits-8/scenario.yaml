@@ -1,5 +1,5 @@
-title: A transfer that keeps retransmitting, a port scan against a database server and connections refused by a
-  server
+title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and lookups for a name
+  that does not exist
 slug: academy-wireshark-077-automation-retransmits-8
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
-  stall for seconds. (2) The IDS raised an alert about hr-db (10.0.17.10). (3) A client of app-04 (10.0.4.10) reports
-  ''connection refused''. Fix all of them without breaking or loosening anything that works today.
+  stall for seconds. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) A licensing agent on 10.0.0.27
+  cannot find its server. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. The IDS raised an alert about hr-db (10.0.17.10).
-  A client of app-04 (10.0.4.10) reports ''connection refused''.
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. A licensing agent on 10.0.0.27 cannot find its server.
 
 
-  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the probes
-  against 10.0.17.10 and record the scanning host. Isolate the resets from 10.0.4.10 and record the TCP port that
-  refuses connections.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the ''no such name'' answers and record the name
+  the client is asking for.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,60 +41,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
-- Isolate the probes against 10.0.17.10 and record the scanning host.
-- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the 'no such name' answers and record the name the client is asking for.
 - Leave everything that already works exactly as it was.
-initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. The IDS raised an alert about hr-db (10.0.17.10).
-  A client of app-04 (10.0.4.10) reports 'connection refused'.
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. A licensing agent on 10.0.0.27 cannot find its server.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
-    view to 10.0.1.10. (2) Many SYNs from one source to many ports in a fraction of a second. (3) A refused connection
-    is a SYN answered by a reset. Filter on the reset flag.'
+    view to 10.0.1.10. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
+    (3) DNS response codes are filterable; 3 means the name does not exist.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
-    port scan against a database server: `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`. (3) connections refused by
-    a server: `tcp.flags.reset == 1`.'
+    receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) lookups for a name that does
+    not exist: `dns.flags.rcode == 3`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. Still to find after that: a port scan against a database server, connections refused by a server.'
+    timer is firing. Still to find after that: a receiver sending duplicate acknowledgements, lookups for a name
+    that does not exist.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. (2) One host walks the common ports of hr-db. (3) Nothing is listening on the port the client
-    uses.'
+    timer is firing. (2) A segment from the server was lost, so the receiver keeps asking for it. (3) The client
+    is configured with a misspelled host name.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
-    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.flags.syn == 1 &&
-    ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99. (3) Apply the display filter
-    `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
-summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the probes against
-  10.0.17.10 and record the scanning host. Isolate the resets from 10.0.4.10 and record the TCP port that refuses
-  connections.
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.duplicate_ack
+    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
+    the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does
+    not resolve'' = licence.crop.example.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the 'no such name' answers and record the name
+  the client is asking for.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- build
-- capture
+- dns
 - filters
 - latency
 - retransmits
-- security
 - tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
   to reveal it.
-- 'One source, many destination ports, no data: reconnaissance.'
-- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
 environment:
   nodes:
   - role: primary
@@ -107,28 +106,30 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
-    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`
-    and record 'Address of the scanning host' = 10.0.0.99. Apply the display filter `tcp.flags.reset == 1 && ip.src
-    == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443.
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr
+    == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display
+    filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record 'Name that does not resolve'
+    = licence.crop.example.
   files_changed: []
   commands_run:
   - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
   - record finding tcp-rto = 3
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
-  - record finding port-scan = 10.0.0.99
-  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
-  - record finding tcp-refused = 8443
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
   mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
   && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
-  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.
+  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
+  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
+  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
-  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
-  the connection'' = 8443.'
+  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
+  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+  and record ''Name that does not resolve'' = licence.crop.example.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -143,36 +144,36 @@ guided_mode:
       are done; the check reads the live state.
     expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 2
-    task: port-scan
-    command: '# task:port-scan'
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
     next_on: task_check
-    title: Isolate the probes against 10.0.17.10 and record the scanning host
-    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
   - step: 3
-    task: tcp-refused
-    command: '# task:tcp-refused'
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
     next_on: task_check
-    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
-    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
 tasks:
 - id: task_1
-  title: A transfer that keeps retransmitting, a port scan against a database server and connections refused by
-    a server
-  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the probes
-    against 10.0.17.10 and record the scanning host. Isolate the resets from 10.0.4.10 and record the TCP port that
-    refuses connections.
-  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) The
-    IDS raised an alert about hr-db (10.0.17.10). (3) A client of app-04 (10.0.4.10) reports 'connection refused'.
+  title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and lookups for a name
+    that does not exist
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+    ACKs of that transfer and record which host sends them. Isolate the 'no such name' answers and record the name
+    the client is asking for.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Video
+    served by media-srv (10.0.2.10) freezes now and then. (3) A licensing agent on 10.0.0.27 cannot find its server.
     Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a port scan against a database server;
-      connections refused by a server.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver sending duplicate acknowledgements;
+      lookups for a name that does not exist.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

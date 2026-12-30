@@ -51,7 +51,7 @@ const faq = (stats) => ({
   ],
   'Privacy, Data & Support': [
     ['Where is my data stored?', 'In your user folder: ~/Library/Application Support/FixItLab (macOS), %APPDATA%\\FixItLab (Windows), ~/.config/FixItLab (Linux). Deleting it resets the app.'],
-    ['Does it collect analytics?', <>No. The app has none, and this website sets no cookies, runs no analytics and does not count downloads. See the {to('/privacy', 'privacy page')}. Privacy questions: {mail(PRIVACY_EMAIL)}.</>, 'telemetry tracking privacy'],
+    ['Does it collect analytics?', <>No usage analytics. The app can report its version number and operating system, only if you say yes. This website sets no cookies, runs no analytics and does not count downloads. See the {to('/privacy', 'privacy page')}. Privacy questions: {mail(PRIVACY_EMAIL)}.</>, 'telemetry tracking privacy'],
     ['How do I get technical support?', <>Email {mail(SUPPORT_EMAIL)} or use the {to('/contact', 'support page')}.</>, `email support help ${SUPPORT_EMAIL}`],
   ],
 })

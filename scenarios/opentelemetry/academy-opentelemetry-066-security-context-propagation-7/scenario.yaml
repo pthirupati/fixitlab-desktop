@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the memory limiter refuses everything, payment reports no service name and the Tempo exporter
-  insists on TLS'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and customer
+  e-mail addresses are stored in traces'
 slug: academy-opentelemetry-066-security-context-propagation-7
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Collector is up but logs that data is refused due to high memory usage.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Tempo lists a service called unknown_service:java and none called payment.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  3. Privacy review: customer e-mail addresses are visible on spans in Tempo.
 
 
-  OBJECTIVE: Resolve every reported problem: The Collector accepts data again while keeping a memory limiter; payment
-  telemetry arrives as service.name=payment; Traces reach Tempo (which serves plaintext inside the cluster).
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; user.email is removed from every span before export.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,53 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Size the memory limiter
-- Name every service
-- Match exporter TLS settings to the backend
-initial_state: '1. The Collector is up but logs that data is refused due to high memory usage.
+- Correlate logs with traces
+- Keep context propagation consistent
+- Remove personal data in the pipeline
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Tempo lists a service called unknown_service:java and none called payment.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+  3. Privacy review: customer e-mail addresses are visible on spans in Tempo.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) processors.memory_limiter and
-    the container limit in environment.txt (2) services.yaml, the payment environment (3) the Collector log and
-    the backend list in environment.txt
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) `backend traces` span attributes'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) limit_mib is below what the Collector uses when idle. (2) OTEL_SERVICE_NAME
-    is missing. (3) The exporter attempts TLS against a plaintext backend.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) The attribute is exported unchanged.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The limit must leave headroom above the baseline: 400 MiB with a 100
-    MiB spike suits a 512 MiB container. (2) Set OTEL_SERVICE_NAME for payment. (3) environment.txt says Tempo is
-    plaintext: set tls.insecure to true.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) Add an attributes processor
+    with a delete action for user.email to the traces pipeline.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Collector accepts data again while keeping a memory limiter.
-    (2) payment telemetry arrives as service.name=payment. (3) Traces reach Tempo (which serves plaintext inside
-    the cluster).'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) user.email is removed from every span before export.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
 
     kubectl apply -f collector.yaml
 
@@ -97,21 +95,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below
-  what the Collector uses when idle.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
-
-
-  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
-
-  In services.yaml add OTEL_SERVICE_NAME: "payment".
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
-  3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
-  plaintext backend.
+  2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
+  W3C tracecontext.
 
-  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+
+  3. user.email is removed from every span before export. Cause: The attribute is exported unchanged.
+
+  In collector.yaml add attributes/pii (action delete, key user.email) to the traces pipeline.
 
 
   Then:
@@ -120,25 +117,25 @@ solution_explanation: '1. The Collector accepts data again while keeping a memor
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- limit_mib and spike_limit_mib
-- OTEL_SERVICE_NAME
-- tls.insecure
-summary: 'Resolve every reported problem: The Collector accepts data again while keeping a memory limiter; payment
-  telemetry arrives as service.name=payment; Traces reach Tempo (which serves plaintext inside the cluster).'
+- Log correlation
+- OTEL_PROPAGATORS
+- The attributes processor
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; user.email is removed from every span before export.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the memory limiter refuses everything, payment reports no service name and the Tempo exporter
-    insists on TLS'
-  description: 'Resolve every reported problem: The Collector accepts data again while keeping a memory limiter;
-    payment telemetry arrives as service.name=payment; Traces reach Tempo (which serves plaintext inside the cluster).'
-  background: '1. The Collector is up but logs that data is refused due to high memory usage.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and customer
+    e-mail addresses are stored in traces'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; user.email is removed from every span before export.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-    2. Tempo lists a service called unknown_service:java and none called payment.
+    2. One request shows up in Tempo as several unconnected traces.
 
-    3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+    3. Privacy review: customer e-mail addresses are visible on spans in Tempo.'
   validation:
     type: custom_script
     script: check.sh

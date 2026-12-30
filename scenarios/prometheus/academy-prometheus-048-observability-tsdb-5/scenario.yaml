@@ -1,4 +1,4 @@
-title: 'Prometheus: one critical silencing all warnings, etcd certificate name and critical route shadowed'
+title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and critical route shadowed'
 slug: academy-prometheus-048-observability-tsdb-5
 technology: prometheus
 category: Optimize
@@ -20,16 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. While any critical alert fires, every warning in the company goes quiet.
+  1. Series count jumped: the search service exports one series per user id.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
   3. Critical platform alerts only reach chat.
 
 
-  OBJECTIVE: Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1
-  is scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay
-  in team-slack.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; kubelet is scraped and still has a sample limit; Critical platform alerts page platform-pager while
+  warnings stay in team-slack.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +39,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Scope an inhibit rule
-- Verify a certificate under its real name
+- Control label cardinality
+- Keep a sample limit that fits the target
 - Order a routing tree
-initial_state: '1. While any critical alert fires, every warning in the company goes quiet.
+initial_state: '1. Series count jumped: the search service exports one series per user id.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
   3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) inhibit_rules in alertmanager.yml
-    (2) the error text of job etcd (3) the order of the platform routes
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) sample_limit of job kubelet (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the inhibit rule has no equal: list. (2) the certificate is for etcd.internal
-    but the target is addressed as etcd-1. (3) a broad route stands before the specific one.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the limit is far
+    below what the exporter returns. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) An inhibit rule needs an equal: list. (2) The certificate is issued
-    to etcd.internal: tell Prometheus to verify that name. (3) The first matching route wins: put the more specific
-    one first.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Raise
+    the limit to fit the exporter (under 1000); do not remove it. (3) The first matching route wins: put the more
+    specific one first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Inhibition only applies between alerts of the same instance.
-    (2) etcd-1 is scraped with its certificate name verified. (3) Critical platform alerts page platform-pager while
-    warnings stay in team-slack.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) kubelet is scraped and still has a sample limit. (3) Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
     Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1 is
-  scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay in
-  team-slack.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; kubelet is scraped and still has a sample limit; Critical platform alerts page platform-pager while warnings
+  stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,8 +88,8 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- inhibit_rules equal
-- server_name
+- dropping series at ingestion
+- sample_limit
 - first match wins
 environment:
   nodes:
@@ -108,27 +108,26 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
     Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
-  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
   - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has
-  no equal: list.
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
-  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
-  is addressed as etcd-1.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+  Set `sample_limit: 500` on job kubelet, then reload.
 
 
   3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
@@ -138,13 +137,13 @@ solution_explanation: '1. Inhibition only applies between alerts of the same ins
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: one critical silencing all warnings, etcd certificate name and critical route shadowed'
-  description: 'Resolve every reported problem: Inhibition only applies between alerts of the same instance; etcd-1
-    is scraped with its certificate name verified; Critical platform alerts page platform-pager while warnings stay
-    in team-slack.'
-  background: '1. While any critical alert fires, every warning in the company goes quiet.
+  title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and critical route shadowed'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; kubelet is scraped and still has a sample limit; Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
+  background: '1. Series count jumped: the search service exports one series per user id.
 
-    2. The etcd target reports that its certificate is valid for a different name.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
     3. Critical platform alerts only reach chat.'
   validation:

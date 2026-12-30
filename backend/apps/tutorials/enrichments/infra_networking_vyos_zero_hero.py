@@ -78,13 +78,13 @@ VyOS can serve DHCP for each subnet. The range should leave space for static ass
 
 ```bash
 $ configure
-$ set interfaces ethernet eth1 vif 10 address '10.10.1.1/24'
-$ set interfaces ethernet eth1 vif 20 address '10.10.2.1/26'
-$ set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 range 0 start '10.10.2.20'
-$ set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 range 0 stop '10.10.2.62'
-$ set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 option default-router '10.10.2.1'
-$ set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 subnet-id '20'
-$ commit
+# set interfaces ethernet eth1 vif 10 address '10.10.1.1/24'
+# set interfaces ethernet eth1 vif 20 address '10.10.2.1/26'
+# set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 range 0 start '10.10.2.20'
+# set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 range 0 stop '10.10.2.62'
+# set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 option default-router '10.10.2.1'
+# set service dhcp-server shared-network-name DEVICES subnet 10.10.2.0/26 subnet-id '20'
+# commit
 ```
 
 The `option` level and `subnet-id` belong to VyOS 1.4 and later; older releases place `default-router` directly under the subnet.
@@ -134,12 +134,12 @@ Small organisations put everything in area 0. Set the router ID explicitly so it
 
 ```bash
 $ configure
-$ set protocols ospf parameters router-id '10.255.0.1'
-$ set protocols ospf area 0 network '172.16.0.0/30'
-$ set protocols ospf area 0 network '10.10.1.0/24'
-$ set protocols ospf interface eth1.10 passive
-$ set protocols static route 10.0.0.0/20 next-hop 172.31.255.2 distance '200'
-$ commit
+# set protocols ospf parameters router-id '10.255.0.1'
+# set protocols ospf area 0 network '172.16.0.0/30'
+# set protocols ospf area 0 network '10.10.1.0/24'
+# set protocols ospf interface eth1.10 passive
+# set protocols static route 10.0.0.0/20 next-hop 172.31.255.2 distance '200'
+# commit
 ```
 
 Distance 200 is above OSPF's 110, so while the adjacency is up the OSPF route wins.
@@ -197,14 +197,14 @@ Stateful rules accept `established` and `related` packets so replies return, the
 
 ```bash
 $ configure
-$ set nat source rule 100 outbound-interface name 'eth0'
-$ set nat source rule 100 source address '10.10.0.0/20'
-$ set nat source rule 100 translation address 'masquerade'
-$ set nat destination rule 10 inbound-interface name 'eth0'
-$ set nat destination rule 10 protocol 'tcp'
-$ set nat destination rule 10 destination port '443'
-$ set nat destination rule 10 translation address '10.10.1.50'
-$ commit
+# set nat source rule 100 outbound-interface name 'eth0'
+# set nat source rule 100 source address '10.10.0.0/20'
+# set nat source rule 100 translation address 'masquerade'
+# set nat destination rule 10 inbound-interface name 'eth0'
+# set nat destination rule 10 protocol 'tcp'
+# set nat destination rule 10 destination port '443'
+# set nat destination rule 10 translation address '10.10.1.50'
+# commit
 ```
 
 The WAN to STAFF rule set must then permit destination `10.10.1.50` port 443, the translated address, because destination NAT already happened. The design review should object to publishing a server inside the staff subnet at all: a compromise there lands next to reception PCs. Moving it to its own DMZ zone costs one VLAN and two rule sets.
@@ -439,9 +439,9 @@ with shaping:     LAN --1G--> [router: shape 18M + fq_codel] --> [modem: empty] 
 Illustrative output (not captured from a live system):
 
 ```bash
-$ ping -c 20 198.51.100.20 | tail -1
+$ ping 198.51.100.20 count 20 | tail -1
 rtt min/avg/max/mdev = 14.2/15.1/17.9/0.8 ms
-$ ping -c 20 198.51.100.20 | tail -1
+$ ping 198.51.100.20 count 20 | tail -1
 rtt min/avg/max/mdev = 38.6/412.7/655.3/171.2 ms
 ```
 
@@ -457,7 +457,7 @@ $ configure
 ```
 
 Repeat the loaded ping. The target is latency within a few tens of milliseconds of idle. If it is still high, the real uplink is slower than 18, so lower the figure; if it is low with room to spare, raise it gently. The cost is about ten percent of upload capacity in exchange for working calls. VyOS 1.3 used `traffic-policy` instead of `qos`.""",
-        commands="""ping -c 50 198.51.100.20          # run once idle and once during a large upload, compare
+        commands="""ping 198.51.100.20 count 50      # run once idle and once during a large upload, compare
 show qos                          # (1.4+) policy applied per interface; output varies by release
 tc -s qdisc show dev eth0         # drops, backlog and the queue types actually installed
 show interfaces ethernet eth0     # errors and drops on the physical port

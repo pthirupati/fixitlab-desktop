@@ -1,5 +1,4 @@
-title: 'Prometheus: unacknowledged pages repeating weekly, redis exporter on the wrong port and latency percentile
-  without buckets'
+title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and alert summary without a host'
 slug: academy-prometheus-018-observability-tsdb-2
 technology: prometheus
 category: Optimize
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. An ops alert paged once and was not sent again for a week while it kept firing.
+  1. nginx is up but it has no request metrics at all.
 
-  2. The redis job has been DOWN since it was added.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The recorded p95 latency of catalog returns nothing.
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
 
-  OBJECTIVE: Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; redis-1
-  is scraped successfully; job:request_seconds:p95 returns a real percentile.
+  OBJECTIVE: Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+  kubelet is scraped and still has a sample limit; The BrokerBusy summary names the broken instance.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +38,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Tune notification repetition
-- Read a scrape error and correct the target
-- Query percentiles from histograms
-initial_state: '1. An ops alert paged once and was not sent again for a week while it kept firing.
+- Drop only the unwanted series
+- Keep a sample limit that fits the target
+- Write useful alert annotations
+initial_state: '1. nginx is up but it has no request metrics at all.
 
-  2. The redis job has been DOWN since it was added.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The recorded p95 latency of catalog returns nothing.'
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="ops" route (2) Status
-    > Targets, job redis (3) the job:request_seconds:p95 rule
+  content: Treat the 3 reports separately and inspect before changing anything. (1) metric_relabel_configs of job
+    nginx (2) sample_limit of job kubelet (3) the annotations of BrokerBusy
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) repeat_interval is a week. (2) the redis target uses a port nothing listens
-    on. (3) the aggregation drops le.'
+  content: 'What is wrong underneath: (1) the drop regex also matches http_requests_total. (2) the limit is far
+    below what the exporter returns. (3) the template refers to a label that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Look at repeat_interval on the ops route. (2) redis_exporter listens
-    on 9121 on this platform. (3) histogram_quantile needs the le label.'
+  content: 'How to approach each repair: (1) Only the go_ runtime metrics were meant to be dropped. (2) Raise the
+    limit to fit the exporter (under 1000); do not remove it. (3) Template with a label the series really has.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The ops route repeats unresolved alerts every 1 to 12 hours.
-    (2) redis-1 is scraped successfully. (3) job:request_seconds:p95 returns a real percentile.'
+  content: 'What has to be true when you finish: (1) nginx request counters are stored while its go_ series stay
+    dropped. (2) kubelet is scraped and still has a sample limit. (3) The BrokerBusy summary names the broken instance.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
-summary: 'Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; redis-1 is
-  scraped successfully; job:request_seconds:p95 returns a real percentile.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+summary: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped; kubelet
+  is scraped and still has a sample limit; The BrokerBusy summary names the broken instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +84,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- repeat_interval
-- connection refused versus name lookup failures
-- histogram_quantile and le
+- metric_relabel_configs
+- sample_limit
+- templating $labels
 environment:
   nodes:
   - role: primary
@@ -105,43 +104,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
+  summary: 'Make the drop regex of job nginx `go_.*`, then reload.
 
-    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
   files_changed: []
   commands_run:
-  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
-  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
-  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is
-  a week.
+solution_explanation: '1. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex
+  also matches http_requests_total.
 
-  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.
-
-
-  2. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
-
-  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  Make the drop regex of job nginx `go_.*`, then reload.
 
 
-  3. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Aggregate with sum by (job, le) before histogram_quantile, then reload.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
+
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: unacknowledged pages repeating weekly, redis exporter on the wrong port and latency percentile
-    without buckets'
-  description: 'Resolve every reported problem: The ops route repeats unresolved alerts every 1 to 12 hours; redis-1
-    is scraped successfully; job:request_seconds:p95 returns a real percentile.'
-  background: '1. An ops alert paged once and was not sent again for a week while it kept firing.
+  title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and alert summary without a
+    host'
+  description: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+    kubelet is scraped and still has a sample limit; The BrokerBusy summary names the broken instance.'
+  background: '1. nginx is up but it has no request metrics at all.
 
-    2. The redis job has been DOWN since it was added.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. The recorded p95 latency of catalog returns nothing.'
+    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
   validation:
     type: custom_script
     script: check.sh

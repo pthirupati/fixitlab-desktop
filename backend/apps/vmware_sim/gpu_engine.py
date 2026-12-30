@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 
+from apps.labs.editor_core import console_request, descriptor
 from apps.labs.provisioner.simulation import sim_store
 
 from . import gpu_model as M
@@ -137,6 +138,20 @@ def get_state(session_id, scenario_slug: str = "") -> dict:
             "goal": S.get("goal"), "limitations": LABS.labs[slug.lower()]["limitations"], "node": node_summary(S), "files": editable_files(S)}
 
 
+def _editor(S: dict, request: dict) -> dict:
+    """``vi``/``nano`` on the node: the file for the editor to show."""
+    name = request["name"]
+    if not request["path"]:
+        return {"ok": True, "exit": 1, "output": f"{name}: missing filename", "message": ""}
+    path = sh.norm(S, request["path"])
+    if sh.is_dir(S, path) and path not in S["fs"]:
+        return {"ok": True, "exit": 1, "output": f'"{request["path"]}" is a directory', "message": ""}
+    content = sh.read_file(S, path)
+    return {"ok": True, "exit": 0, "output": "", "message": "",
+            "editor": descriptor(path, content or "", tool=request["tool"], readonly=request["readonly"],
+                                 new=content is None, line=request["line"])}
+
+
 @sim_store.locked
 def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
@@ -146,9 +161,23 @@ def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
     S = entry["state"]
     if action == "cli":
         line = str(payload.get("line") or "")[:800]
+        request = console_request(line)
+        if request:
+            return _editor(S, request)
         res = sh.run_line(S, line)
         _save(str(session_id), entry)
         return {"ok": True, "exit": res["exit"], "output": res["out"], "message": ""}
+    if action == "editor_save":
+        # What vi/nano wrote: the node's console is root, so any existing folder is writable.
+        path = sh.norm(S, str(payload.get("path") or ""))
+        content = str(payload.get("content") or "")
+        if len(content) > MAX_FILE:
+            return {"ok": False, "error": "E514: write error: the file is too large for this lab"}
+        if sh.write_file(S, path, content):
+            return {"ok": False, "error": f"E212: Can't open file for writing: {path}"}
+        M.note(S, "write", path)
+        _save(str(session_id), entry)
+        return {"ok": True, "message": f"Saved {path}"}
     if action == "write_file":
         path = sh.norm(S, str(payload.get("path") or ""))
         content = str(payload.get("content") or "")

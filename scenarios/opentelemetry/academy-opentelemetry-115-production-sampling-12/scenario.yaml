@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: log export targets the wrong Loki port, Prometheus scrapes a port nothing serves and traces
-  are sent to the wrong Tempo port'
+title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and the OTLP receivers listen
+  on localhost only'
 slug: academy-opentelemetry-115-production-sampling-12
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No application logs have appeared in Loki.
+  1. Traces often stop before `payment`.
 
-  2. The Prometheus target for the Collector is down.
+  2. Only about one request in ten has a trace.
 
-  3. Tempo shows no traces at all, although the Collector pod is up.
+  3. Every service logs ''connection refused'' when exporting telemetry.
 
 
-  OBJECTIVE: Resolve every reported problem: Logs reach Loki; Prometheus can scrape the Collector''s metrics; Traces
-  reach Tempo through the otlp/tempo exporter.
+  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; Applications can reach the Collector''s OTLP receivers.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Repair a log exporter
-- Align the scrape port
-- Read an exporter error and correct the backend address
-initial_state: '1. No application logs have appeared in Loki.
+- Use consistent sampling decisions
+- Find where traces are being dropped
+- Bind receivers so that clients can connect
+initial_state: '1. Traces often stop before `payment`.
 
-  2. The Prometheus target for the Collector is down.
+  2. Only about one request in ten has a trace.
 
-  3. Tempo shows no traces at all, although the Collector pod is up.'
+  3. Every service logs ''connection refused'' when exporting telemetry.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
-    refused) (2) exporters.prometheus and environment.txt (3) `kubectl logs` of the Collector (export errors) and
-    environment.txt
+  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
+    (2) the traces pipeline (3) receivers.otlp.protocols
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) The exporter listens on 9999 while
-    Prometheus scrapes 8889. (3) The gRPC exporter points at Tempo''s HTTP port.'
+  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
+    probabilistic_sampler keeps 10%. (3) The receivers are bound to localhost.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) environment.txt names the scraped
-    address: otel-collector:8889. (3) Tempo''s OTLP gRPC port is 4317 (see environment.txt).'
+  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) A leftover
+    probabilistic_sampler limits traces to 10%. (3) Listen on 0.0.0.0 so other pods can connect.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) Prometheus can scrape the Collector''s
-    metrics. (3) Traces reach Tempo through the otlp/tempo exporter.'
+  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) At least
+    95% of requests are traced in Tempo. (3) Applications can reach the Collector''s OTLP receivers.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
+  ignores the caller''s decision.
 
-  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
-
-
-  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
-  8889.
-
-  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound to localhost.
+
+  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 32
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- The otlphttp exporter
-- Pull-based metric export
-- OTLP gRPC and HTTP ports
-summary: 'Resolve every reported problem: Logs reach Loki; Prometheus can scrape the Collector''s metrics; Traces
-  reach Tempo through the otlp/tempo exporter.'
+- parentbased samplers
+- Head sampling in the Collector
+- Receiver endpoints
+summary: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; Applications can reach the Collector''s OTLP receivers.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: log export targets the wrong Loki port, Prometheus scrapes a port nothing serves and traces
-    are sent to the wrong Tempo port'
-  description: 'Resolve every reported problem: Logs reach Loki; Prometheus can scrape the Collector''s metrics;
-    Traces reach Tempo through the otlp/tempo exporter.'
-  background: '1. No application logs have appeared in Loki.
+  title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and the OTLP receivers listen
+    on localhost only'
+  description: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of
+    requests are traced in Tempo; Applications can reach the Collector''s OTLP receivers.'
+  background: '1. Traces often stop before `payment`.
 
-    2. The Prometheus target for the Collector is down.
+    2. Only about one request in ten has a trace.
 
-    3. Tempo shows no traces at all, although the Collector pod is up.'
+    3. Every service logs ''connection refused'' when exporting telemetry.'
   validation:
     type: custom_script
     script: check.sh

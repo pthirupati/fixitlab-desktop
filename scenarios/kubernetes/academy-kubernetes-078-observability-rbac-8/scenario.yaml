@@ -1,4 +1,5 @@
-title: 'Kubernetes: painter is OOMKilled, avatars pods never become ready and keeper is cut off by a network policy'
+title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to list
+  pods and the nightly dump stopped running'
 slug: academy-kubernetes-078-observability-rbac-8
 technology: kubernetes
 category: Optimize
@@ -20,17 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
-  512Mi.
+  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
+  mount a token.
 
-  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.
+  3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.
 
 
-  OBJECTIVE: Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
-  avatars runs 2 ready replicas and still has a readiness probe; The toolbox pod can call http://keeper.vault:8080/
-  through an additional, specific allow policy.
+  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; CronJob nightly-dump runs again on its original
+  schedule.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,46 +42,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Size memory requests and limits
-- Repair a readiness probe
-- Open exactly one path through a default deny
-initial_state: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
-  more than 512Mi.
+- Remove unused API credentials from pods
+- Grant least-privilege RBAC
+- Resume a suspended CronJob
+initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+  yet its pods mount a token.
 
-  2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+  2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-  3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.'
+  3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n render
-    (Last State) (2) kubectl describe pod -n profile (probe failures in Events) (3) kubectl get networkpolicy -n
-    vault -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
+    kiosk -o yaml (2) kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:watcher (3) kubectl get
+    cronjob -n archive
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The memory limit of 96Mi is below the working set. (2) The readiness probe
-    requests /redy, which returns 404. (3) A default-deny ingress policy selects keeper and nothing allows the caller.'
+  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) No Role or binding grants
+    the ServiceAccount anything. (3) The CronJob is suspended.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl set resources deployment painter -n render --requests=memory=256Mi
-    --limits=memory=384Mi (2) The application serves /ready: correct the probe path. (3) Apply a NetworkPolicy that
-    selects app=keeper and allows ingress from app=toolbox on TCP 8080. Leave default-deny in place.'
+  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) Create
+    a Role on pods and a RoleBinding to ops:watcher. (3) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) painter runs 2 ready replicas with a memory limit of 200Mi
-    to 512Mi. (2) avatars runs 2 ready replicas and still has a readiness probe. (3) The toolbox pod can call http://keeper.vault:8080/
-    through an additional, specific allow policy.'
+  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
+    ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. (3) CronJob nightly-dump runs
+    again on its original schedule.'
 - order: 5
   cost: 60
-  content: "Full solution:\nkubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi\n\
-    kubectl patch deployment avatars -n profile --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/readinessProbe/httpGet/path\"\
-    , \"value\": \"/ready\"}]'\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n\
-    metadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n     \
-    \ app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n\
-    \          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF"
-summary: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; avatars
-  runs 2 ready replicas and still has a readiness probe; The toolbox pod can call http://keeper.vault:8080/ through
-  an additional, specific allow policy.'
+  content: 'Full solution:
+
+    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+  ops/watcher can get, list and watch pods in ops, and nothing more; CronJob nightly-dump runs again on its original
+  schedule.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,9 +96,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- OOMKilled
-- Readiness controls endpoints
-- Network policies are additive
+- automountServiceAccountToken
+- Role and RoleBinding
+- spec.suspend
 environment:
   nodes:
   - role: primary
@@ -110,46 +116,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi\nkubectl\
-    \ patch deployment avatars -n profile --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/readinessProbe/httpGet/path\"\
-    , \"value\": \"/ready\"}]'\nkubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n\
-    metadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n     \
-    \ app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n\
-    \          app: toolbox\n    ports:\n    - port: 8080\n      protocol: TCP\nEOF"
+  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}''
+
+    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
   files_changed: []
   commands_run:
-  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
-  - 'kubectl patch deployment avatars -n profile --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/readinessProbe/httpGet/path",
-    "value": "/ready"}]'''
-  - "kubectl apply -f - <<EOF\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n\
-    \  namespace: vault\nspec:\n  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n\
-    \  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    -\
-    \ port: 8080\n      protocol: TCP\nEOF"
+  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+    false}}}}'''
+  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: "1. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory\
-  \ limit of 96Mi is below the working set.\nkubectl set resources deployment painter -n render --requests=memory=256Mi\
-  \ --limits=memory=384Mi\n\n2. avatars runs 2 ready replicas and still has a readiness probe. Cause: The readiness\
-  \ probe requests /redy, which returns 404.\nkubectl patch deployment avatars -n profile --type=json -p='[{\"op\"\
-  : \"replace\", \"path\": \"/spec/template/spec/containers/0/readinessProbe/httpGet/path\", \"value\": \"/ready\"\
-  }]'\n\n3. The toolbox pod can call http://keeper.vault:8080/ through an additional, specific allow policy. Cause:\
-  \ A default-deny ingress policy selects keeper and nothing allows the caller.\nkubectl apply -f - <<EOF\napiVersion:\
-  \ networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: keeper-allow-toolbox\n  namespace: vault\nspec:\n\
-  \  podSelector:\n    matchLabels:\n      app: keeper\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n   \
-  \ - podSelector:\n        matchLabels:\n          app: toolbox\n    ports:\n    - port: 8080\n      protocol:\
-  \ TCP\nEOF"
+solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
+  left at its default.
+
+  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
+  false}}}}''
+
+
+  2. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
+  grants the ServiceAccount anything.
+
+  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+
+  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+
+
+  3. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
+
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: painter is OOMKilled, avatars pods never become ready and keeper is cut off by a network policy'
-  description: 'Resolve every reported problem: painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi;
-    avatars runs 2 ready replicas and still has a readiness probe; The toolbox pod can call http://keeper.vault:8080/
-    through an additional, specific allow policy.'
-  background: '1. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed
-    more than 512Mi.
+  title: 'Kubernetes: display pods carry an API token they never use, the watcher ServiceAccount is forbidden to
+    list pods and the nightly dump stopped running'
+  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; ServiceAccount
+    ops/watcher can get, list and watch pods in ops, and nothing more; CronJob nightly-dump runs again on its original
+    schedule.'
+  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
+    yet its pods mount a token.
 
-    2. `avatars` in namespace `profile` shows Running but 0/1 ready, so it receives no traffic.
+    2. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
 
-    3. Requests from the `toolbox` pod to `keeper` in namespace `vault` time out. Only toolbox may be allowed in.'
+    3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Service mesh: the pricing canary takes too much traffic, avatar routes to subsets nobody defined and the
-  orders policy rejects its real caller'
+title: 'Service mesh: profile returns 503 for its new subset, beta users never reach search v2 and the orders policy
+  rejects its real caller'
 slug: academy-service-mesh-049-backup-canary-5
 technology: service-mesh
 category: Backup & Recovery
@@ -21,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
+  1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  2. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
   3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
 
 
-  OBJECTIVE: Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All avatar
-  requests are answered by v2; Only service account sleep in trade may call orders, and it succeeds.
+  OBJECTIVE: Resolve every reported problem: All traffic to profile is answered by version v2 without errors; Requests
+  with header x-beta: true reach search v2; all others reach v1; Only service account sleep in trade may call orders,
+  and it succeeds.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,109 +39,114 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Control a canary with route weights
-- Define the subsets a route uses
+- Make subset labels match pods
+- Order VirtualService rules correctly
 - Fix an identity in an authorization policy
-initial_state: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
-  half.
+initial_state: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  2. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
   3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
-    market -o yaml (2) kubectl get destinationrule -n gallery (3) kubectl get authorizationpolicy -n trade -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n members
+    --show-labels; kubectl get destinationrule -n members -o yaml (2) kubectl get virtualservice search -n finder
+    -o yaml (3) kubectl get authorizationpolicy -n trade -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The weights are 50/50. (2) No DestinationRule defines subset v2. (3) The
-    allowed principal names a service account that does not exist.'
+  content: 'What is wrong underneath: (1) Subset v2 selects version=v-2, which no pod carries. (2) The catch-all
+    route comes before the header match. (3) The allowed principal names a service account that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set the route weights to 90 and 10. (2) Add a DestinationRule for host
-    avatar defining subsets v1 and v2 by the version label. (3) The principal is cluster.local/ns/<namespace>/sa/<service
+  content: 'How to approach each repair: (1) Compare the subset labels in the DestinationRule with the pod labels.
+    (2) Rules are evaluated top to bottom: put the header match first. (3) The principal is cluster.local/ns/<namespace>/sa/<service
     account>.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) pricing sends about 90% of requests to v1 and 10% to v2. (2)
-    All avatar requests are answered by v2. (3) Only service account sleep in trade may call orders, and it succeeds.'
+  content: 'What has to be true when you finish: (1) All traffic to profile is answered by version v2 without errors.
+    (2) Requests with header x-beta: true reach search v2; all others reach v1. (3) Only service account sleep in
+    trade may call orders, and it succeeds.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
-    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
-    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
-    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit trade.yaml so that it reads:\n\
-    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace:\
-    \ trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  - from:\n   \
-    \ - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
+  content: "Full solution:\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit finder.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: search\n \
+    \ namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n        x-beta:\n   \
+    \       exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset: v2\n  - route:\n\
+    \    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind:\
+    \ DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  - name:\
+    \ v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml\n\
+    Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action:\
+    \ ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml"
 solution:
-  summary: "Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
-    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
-    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
-    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit trade.yaml so that it reads:\n\
-    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace:\
-    \ trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  - from:\n   \
-    \ - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
+  summary: "Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit finder.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: search\n \
+    \ namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n        x-beta:\n   \
+    \       exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset: v2\n  - route:\n\
+    \    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind:\
+    \ DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  - name:\
+    \ v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml\n\
+    Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
+    \  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action:\
+    \ ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+    kubectl apply -f trade.yaml"
   files_changed:
-  - market.yaml
-  - gallery.yaml
+  - members.yaml
+  - finder.yaml
   - trade.yaml
   commands_run:
-  - kubectl apply -f market.yaml
-  - kubectl apply -f gallery.yaml
+  - kubectl apply -f members.yaml
+  - kubectl apply -f finder.yaml
   - kubectl apply -f trade.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. pricing sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\n\
-  Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n      \
-  \  host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset:\
-  \ v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n\
-  \  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
-  \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\n\n2. All avatar requests are answered by v2.\
-  \ Cause: No DestinationRule defines subset v2.\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n\
-  \  - route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
-  kind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  -\
-  \ name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\
-  \n3. Only service account sleep in trade may call orders, and it succeeds. Cause: The allowed principal names\
-  \ a service account that does not exist.\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
-  kind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n\
-  \      app: orders\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
-  kubectl apply -f trade.yaml"
+solution_explanation: "1. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects\
+  \ version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
+  \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
+  \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+  \ members.yaml\n\n2. Requests with header x-beta: true reach search v2; all others reach v1. Cause: The catch-all\
+  \ route comes before the header match.\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n \
+  \ - match:\n    - headers:\n        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n       \
+  \ host: search\n        subset: v2\n  - route:\n    - destination:\n        host: search\n        subset: v1\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: search\n  namespace: finder\n\
+  spec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n \
+  \     version: v2\nkubectl apply -f finder.yaml\n\n3. Only service account sleep in trade may call orders, and\
+  \ it succeeds. Cause: The allowed principal names a service account that does not exist.\nEdit trade.yaml so that\
+  \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+  \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  - from:\n\
+  \    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
 what_you_will_learn:
-- Weighted routing
-- VirtualService and DestinationRule work as a pair
+- DestinationRule subsets
+- First matching rule wins
 - Principals in AuthorizationPolicy
-summary: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All avatar requests
-  are answered by v2; Only service account sleep in trade may call orders, and it succeeds.'
+summary: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors; Requests
+  with header x-beta: true reach search v2; all others reach v1; Only service account sleep in trade may call orders,
+  and it succeeds.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: the pricing canary takes too much traffic, avatar routes to subsets nobody defined and the
-    orders policy rejects its real caller'
-  description: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All avatar
-    requests are answered by v2; Only service account sleep in trade may call orders, and it succeeds.'
-  background: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
-    half.
+  title: 'Service mesh: profile returns 503 for its new subset, beta users never reach search v2 and the orders
+    policy rejects its real caller'
+  description: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors;
+    Requests with header x-beta: true reach search v2; all others reach v1; Only service account sleep in trade
+    may call orders, and it succeeds.'
+  background: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-    2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+    2. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
     3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
   validation:

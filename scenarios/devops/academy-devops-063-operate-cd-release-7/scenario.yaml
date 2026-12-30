@@ -1,5 +1,5 @@
-title: Overlapping production deploys, an apply that runs without a reviewed plan and a load balancer that keeps
-  dead servers
+title: Overlapping production deploys, production without an approval gate and a registry password in the pipeline
+  file
 slug: academy-devops-063-operate-cd-release-7
 technology: devops
 category: Build
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Overlapping production deploys, an apply that runs without a reviewed plan and a load balancer
-  that keeps dead servers.
+description: 'CONTEXT: Overlapping production deploys, production without an approval gate and a registry password
+  in the pipeline file.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
@@ -21,51 +21,52 @@ description: 'CONTEXT: Overlapping production deploys, an apply that runs withou
 
 
   TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
-  on each version. (2) An apply deleted a database that drift had added to the plan. (3) Half of all requests fail
-  while one server is down.
+  on each version. (2) Anyone could ship any branch to production. (3) An auditor found the registry password committed
+  in the image workflow.
 
 
-  OBJECTIVE: Repair overlapping production deploys, an apply that runs without a reviewed plan and a load balancer
-  that keeps dead servers in the project files.
+  OBJECTIVE: Repair overlapping production deploys, production without an approval gate and a registry password
+  in the pipeline file in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Production deploys run one at a time and are never cancelled half way
-- Only the saved, approved plan is applied
-- The load balancer health-checks every backend server
+- Production deploys need a second person's approval and only come from main
+- The registry password comes from the secret store and is fed to docker login on stdin
 initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
-  half on each version. (2) An apply deleted a database that drift had added to the plan. (3) Half of all requests
-  fail while one server is down.
+  half on each version. (2) Anyone could ship any branch to production. (3) An auditor found the registry password
+  committed in the image workflow.
 hints:
 - order: 1
   cost: 0
   content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
-    together and left production half on each version. An apply deleted a database that drift had added to the plan.
-    Half of all requests fail while one server is down.'
+    together and left production half on each version. Anyone could ship any branch to production. An auditor found
+    the registry password committed in the image workflow.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In infra/pipeline.sh,
-    check the terraform commands and their order. In edge/haproxy.cfg, check the health check options in the api
-    backend.
+  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In environments/production.yml,
+    check the reviewers and branch list of the production environment. In .github/workflows/image.yml, check the
+    env block and the docker login command.
 - order: 3
   cost: 20
-  content: Background. A concurrency group queues runs that share a name. Applying a saved plan guarantees that
-    what was reviewed is what runs. HAProxy only removes a server it has been told to check.
+  content: Background. A concurrency group queues runs that share a name. Environment protection is enforced by
+    the server, not by convention. Workflow files are source code; secrets belong in the secret store and off the
+    process list.
 - order: 4
   cost: 35
   content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
-    Then infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
-    For edge/haproxy.cfg, apply the same thinking to the health check options in the api backend.'
+    Then environments/production.yml: require release-managers, set prevent_self_review: true and allow only main.
+    For .github/workflows/image.yml, apply the same thinking to the env block and the docker login command.'
 - order: 5
   cost: 50
   content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
-    false}. infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
-    edge/haproxy.cfg: add option httpchk GET /healthz and the check keyword on both servers. Run `pipeline` until
-    all three pass, then press Check.'
-summary: Repair overlapping production deploys, an apply that runs without a reviewed plan and a load balancer that
-  keeps dead servers in the project files.
+    false}. environments/production.yml: require release-managers, set prevent_self_review: true and allow only
+    main. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into
+    docker login --password-stdin. Run `pipeline` until all three pass, then press Check.'
+summary: Repair overlapping production deploys, production without an approval gate and a registry password in the
+  pipeline file in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,13 +74,13 @@ prerequisites:
 tags:
 - devops
 - concurrency
-- drift
-- upstream
+- approval
+- secret
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
 - A concurrency group queues runs that share a name.
-- Applying a saved plan guarantees that what was reviewed is what runs.
-- HAProxy only removes a server it has been told to check.
+- Environment protection is enforced by the server, not by convention.
+- Workflow files are source code; secrets belong in the secret store and off the process list.
 environment:
   nodes:
   - role: primary
@@ -90,28 +91,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. infra/pipeline.sh:
-    plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan. edge/haproxy.cfg: add
-    option httpchk GET /healthz and the check keyword on both servers.'
+  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. environments/production.yml:
+    require release-managers, set prevent_self_review: true and allow only main. .github/workflows/image.yml: set
+    REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker login --password-stdin.'
   files_changed:
   - .github/workflows/prod.yml
-  - infra/pipeline.sh
-  - edge/haproxy.cfg
+  - environments/production.yml
+  - .github/workflows/image.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
 solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
   Why: A concurrency group queues runs that share a name.
 
-  2. infra/pipeline.sh: plan with -out=tfplan, call ./wait-for-approval.sh tfplan, then terraform apply tfplan.
-  Why: Applying a saved plan guarantees that what was reviewed is what runs.
+  2. environments/production.yml: require release-managers, set prevent_self_review: true and allow only main. Why:
+  Environment protection is enforced by the server, not by convention.
 
-  3. edge/haproxy.cfg: add option httpchk GET /healthz and the check keyword on both servers. Why: HAProxy only
-  removes a server it has been told to check.'
-consoles:
-- secops
+  3. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker
+  login --password-stdin. Why: Workflow files are source code; secrets belong in the secret store and off the process
+  list.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -128,27 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Only the saved, approved plan is applied
-    instruction: 'Edit infra/pipeline.sh: the terraform commands and their order. Press Check this task when you
-      are done.'
-    expected_output: Only the saved, approved plan is applied
+    title: Production deploys need a second person's approval and only come from main
+    instruction: 'Edit environments/production.yml: the reviewers and branch list of the production environment.
+      Press Check this task when you are done.'
+    expected_output: Production deploys need a second person's approval and only come from main
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The load balancer health-checks every backend server
-    instruction: 'Edit edge/haproxy.cfg: the health check options in the api backend. Press Check this task when
-      you are done.'
-    expected_output: The load balancer health-checks every backend server
+    title: The registry password comes from the secret store and is fed to docker login on stdin
+    instruction: 'Edit .github/workflows/image.yml: the env block and the docker login command. Press Check this
+      task when you are done.'
+    expected_output: The registry password comes from the secret store and is fed to docker login on stdin
 tasks:
 - id: task_1
-  title: Overlapping production deploys, an apply that runs without a reviewed plan and a load balancer that keeps
-    dead servers
-  description: Repair overlapping production deploys, an apply that runs without a reviewed plan and a load balancer
-    that keeps dead servers in the project files.
+  title: Overlapping production deploys, production without an approval gate and a registry password in the pipeline
+    file
+  description: Repair overlapping production deploys, production without an approval gate and a registry password
+    in the pipeline file in the project files.
   background: Three problems were reported on this project. (1) Two merges deployed together and left production
-    half on each version. (2) An apply deleted a database that drift had added to the plan. (3) Half of all requests
-    fail while one server is down.
+    half on each version. (2) Anyone could ship any branch to production. (3) An auditor found the registry password
+    committed in the image workflow.
   validation:
     type: custom_script
     script: check.sh

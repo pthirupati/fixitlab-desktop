@@ -1,5 +1,5 @@
-title: 'Floating ips: the billing server is shut off, the search server is too small and an orphaned volume occupies
-  quota'
+title: 'Floating ips: the shop server has no public address, an unused floating IP is still allocated and an orphaned
+  volume occupies quota'
 slug: academy-openstack-138-observability-floating-ips-14
 technology: openstack
 category: Observability
@@ -19,11 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. vol-old-migration
-  was left behind and counts against the storage quota.
+  SYMPTOM: shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been idle
+  for months and uses the floating IP quota. vol-old-migration was left behind and counts against the storage quota.
 
 
-  OBJECTIVE: Start billing-01. Resize search-01 to flavor m1.large. Delete vol-old-migration and keep vol-archive.
+  OBJECTIVE: Associate floating IP 172.24.4.150 with shop-01. Release the floating IP 172.24.4.170. Delete vol-old-migration
+  and keep vol-archive.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,61 +34,79 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Start billing-01.
-- Resize search-01 to flavor m1.large.
+- Associate floating IP 172.24.4.150 with shop-01.
+- Release the floating IP 172.24.4.170.
 - Delete vol-old-migration and keep vol-archive.
-initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. vol-old-migration
-  was left behind and counts against the storage quota.'
+initial_state: 'shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been
+  idle for months and uses the floating IP quota. vol-old-migration was left behind and counts against the storage
+  quota.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances (openstack server list). (2) Compute > Instances > search-01,
-    flavor. (3) Volumes.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volumes.
 - order: 2
   cost: 10
-  content: What is wrong. (1) billing-01 is SHUTOFF. (2) search-01 runs on m1.small (2 GB). (3) vol-old-migration
-    is not attached and not needed.
+  content: What is wrong. (1) 172.24.4.150 is DOWN and unassigned. (2) 172.24.4.170 is allocated to nothing. (3)
+    vol-old-migration is not attached and not needed.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack server start (2) openstack server resize --flavor (3) openstack
-    volume delete
+  content: Which control changes it. (1) Use `openstack server add floating ip`. (2) Use `openstack floating ip
+    delete`. (3) Use `openstack volume delete`.
 - order: 4
   cost: 40
-  content: Target state. (1) billing-01 is ACTIVE. (2) search-01 has flavor m1.large; do not rebuild it. (3) vol-old-migration
-    gone, vol-archive kept.
+  content: Target state. (1) 172.24.4.150 on shop-01. (2) The address is released. (3) vol-old-migration gone, vol-archive
+    kept.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. the billing server is shut off: openstack server start billing-01 is ACTIVE.
-
-    2. the search server is too small: openstack server resize --flavor search-01 has flavor m1.large; do not rebuild
-    it.
-
-    3. an orphaned volume occupies quota: openstack volume delete vol-old-migration gone, vol-archive kept.'
+  content: "Full walkthrough:\n1. the shop server has no public address:\n   `openstack server add floating ip shop-01\
+    \ 172.24.4.150`\n   Done when: 172.24.4.150 on shop-01.\n2. an unused floating IP is still allocated:\n   `openstack\
+    \ floating ip delete 172.24.4.170`\n   Done when: The address is released.\n3. an orphaned volume occupies quota:\n\
+    \   `openstack volume delete vol-old-migration`\n   Done when: vol-old-migration gone, vol-archive kept."
 solution:
-  summary: 'The billing server is shut off: openstack server start billing-01 is ACTIVE. The search server is too
-    small: openstack server resize --flavor search-01 has flavor m1.large; do not rebuild it. An orphaned volume
-    occupies quota: openstack volume delete vol-old-migration gone, vol-archive kept.'
+  summary: 'The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. An unused
+    floating IP is still allocated: openstack floating ip delete 172.24.4.170. An orphaned volume occupies quota:
+    openstack volume delete vol-old-migration.'
   files_changed: []
   commands_run:
-  - start_instance(instance_id='billing-01')
-  - resize_instance(instance_id='search-01', flavor='m1.large')
+  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - release_floating_ip(address='172.24.4.170')
   - delete_volume(volume='vol-old-migration')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. billing-01 is SHUTOFF. openstack server start billing-01 is ACTIVE.
+solution_explanation: '1. 172.24.4.150 is DOWN and unassigned.
 
-  2. search-01 runs on m1.small (2 GB). openstack server resize --flavor search-01 has flavor m1.large; do not rebuild
-  it.
+  ```
 
-  3. vol-old-migration is not attached and not needed. openstack volume delete vol-old-migration gone, vol-archive
-  kept.'
+  openstack server add floating ip shop-01 172.24.4.150
+
+  ```
+
+  Done when: 172.24.4.150 on shop-01.
+
+  2. 172.24.4.170 is allocated to nothing.
+
+  ```
+
+  openstack floating ip delete 172.24.4.170
+
+  ```
+
+  Done when: The address is released.
+
+  3. vol-old-migration is not attached and not needed.
+
+  ```
+
+  openstack volume delete vol-old-migration
+
+  ```
+
+  Done when: vol-old-migration gone, vol-archive kept.'
 what_you_will_learn:
-- billing-01 is SHUTOFF.
-- search-01 runs on m1.small (2 GB).
+- 172.24.4.150 is DOWN and unassigned.
+- 172.24.4.170 is allocated to nothing.
 - vol-old-migration is not attached and not needed.
-summary: 'Fix 3 problems: the billing server is shut off; the search server is too small; an orphaned volume occupies
-  quota.'
+summary: 'Fix 3 problems: the shop server has no public address; an unused floating IP is still allocated; an orphaned
+  volume occupies quota.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -95,35 +114,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_start
-    command: '# task:server_start'
+    task: fip_attach
+    command: '# task:fip_attach'
     next_on: task_check
-    title: Start billing-01.
-    instruction: openstack server start Press Check this task when you are done; the check reads the live state.
-    expected_output: Start billing-01.
+    title: Associate floating IP 172.24.4.150 with shop-01.
+    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Associate floating IP 172.24.4.150 with shop-01.
   - step: 2
-    task: server_resize
-    command: '# task:server_resize'
+    task: fip_release
+    command: '# task:fip_release'
     next_on: task_check
-    title: Resize search-01 to flavor m1.large.
-    instruction: openstack server resize --flavor Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Resize search-01 to flavor m1.large.
+    title: Release the floating IP 172.24.4.170.
+    instruction: Use `openstack floating ip delete`. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Release the floating IP 172.24.4.170.
   - step: 3
     task: vol_orphan
     command: '# task:vol_orphan'
     next_on: task_check
     title: Delete vol-old-migration and keep vol-archive.
-    instruction: openstack volume delete Press Check this task when you are done; the check reads the live state.
+    instruction: Use `openstack volume delete`. Press Check this task when you are done; the check reads the live
+      state.
     expected_output: Delete vol-old-migration and keep vol-archive.
 tasks:
 - id: task_1
-  title: 'Floating ips: the billing server is shut off, the search server is too small and an orphaned volume occupies
-    quota'
-  description: 'Fix 3 problems: the billing server is shut off; the search server is too small; an orphaned volume
-    occupies quota.'
-  background: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. vol-old-migration
-    was left behind and counts against the storage quota.'
+  title: 'Floating ips: the shop server has no public address, an unused floating IP is still allocated and an orphaned
+    volume occupies quota'
+  description: 'Fix 3 problems: the shop server has no public address; an unused floating IP is still allocated;
+    an orphaned volume occupies quota.'
+  background: 'shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been
+    idle for months and uses the floating IP quota. vol-old-migration was left behind and counts against the storage
+    quota.'
   validation:
     type: custom_script
     script: check.sh

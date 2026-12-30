@@ -1,4 +1,5 @@
-title: 'Prometheus: per-user series flooding storage, registry certificate distrusted and critical route shadowed'
+title: 'Prometheus: latency percentile without buckets, recording rule losing the instance and etcd certificate
+  name'
 slug: academy-prometheus-012-build-promql-2
 technology: prometheus
 category: Build
@@ -20,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Series count jumped: the search service exports one series per user id.
+  1. The recorded p95 latency of catalog returns nothing.
 
-  2. The registry target fails with an unknown-authority certificate error.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. Critical platform alerts only reach chat.
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-  metrics stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager
-  while warnings stay in team-slack.
+  OBJECTIVE: Resolve every reported problem: job:request_seconds:p95 returns a real percentile; instance:http_requests:rate5m
+  has one series per billing instance; etcd-1 is scraped with its certificate name verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +39,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Control label cardinality
-- Trust the correct certificate authority
-- Order a routing tree
-initial_state: '1. Series count jumped: the search service exports one series per user id.
+- Query percentiles from histograms
+- Aggregate without losing labels
+- Verify a certificate under its real name
+initial_state: '1. The recorded p95 latency of catalog returns nothing.
 
-  2. The registry target fails with an unknown-authority certificate error.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. Critical platform alerts only reach chat.'
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
-    (2) the tls_config of job registry (3) the order of the platform routes
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the job:request_seconds:p95
+    rule (2) query instance:http_requests:rate5m (3) the error text of job etcd
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the job trusts a
-    decommissioned CA. (3) a broad route stands before the specific one.'
+  content: 'What is wrong underneath: (1) the aggregation drops le. (2) sum() without by (instance) removes the
+    label. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Point
-    ca_file at the platform CA, do not switch verification off. (3) The first matching route wins: put the more
-    specific one first.'
+  content: 'How to approach each repair: (1) histogram_quantile needs the le label. (2) Keep the instance label
+    in the aggregation. (3) The certificate is issued to etcd.internal: tell Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
-    other metrics stay. (2) registry-1 is scraped with its certificate verified. (3) Critical platform alerts page
-    platform-pager while warnings stay in team-slack.'
+  content: 'What has to be true when you finish: (1) job:request_seconds:p95 returns a real percentile. (2) instance:http_requests:rate5m
+    has one series per billing instance. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
-  stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager while
-  warnings stay in team-slack.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; instance:http_requests:rate5m
+  has one series per billing instance; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -88,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- dropping series at ingestion
-- ca_file
-- first match wins
+- histogram_quantile and le
+- by ()
+- server_name
 environment:
   nodes:
   - role: primary
@@ -108,44 +105,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  summary: 'Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
-  http_requests_by_user_total has a user_id label.
+solution_explanation: '1. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-
-
-  2. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
-
-  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
 
-  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
-  before the specific one.
+  2. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
+  the label.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  is addressed as etcd-1.
+
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: per-user series flooding storage, registry certificate distrusted and critical route shadowed'
-  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-    metrics stay; registry-1 is scraped with its certificate verified; Critical platform alerts page platform-pager
-    while warnings stay in team-slack.'
-  background: '1. Series count jumped: the search service exports one series per user id.
+  title: 'Prometheus: latency percentile without buckets, recording rule losing the instance and etcd certificate
+    name'
+  description: 'Resolve every reported problem: job:request_seconds:p95 returns a real percentile; instance:http_requests:rate5m
+    has one series per billing instance; etcd-1 is scraped with its certificate name verified.'
+  background: '1. The recorded p95 latency of catalog returns nothing.
 
-    2. The registry target fails with an unknown-authority certificate error.
+    2. The per-instance request panel shows a single nameless line for billing.
 
-    3. Critical platform alerts only reach chat.'
+    3. The etcd target reports that its certificate is valid for a different name.'
   validation:
     type: custom_script
     script: check.sh

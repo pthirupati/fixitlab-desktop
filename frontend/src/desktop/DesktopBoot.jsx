@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { desktopApi } from './api'
 import SetupWizard from './SetupWizard'
+import VersionReportPrompt from './VersionReportPrompt'
 import { restoreUiState, startUiSync } from './uiState'
 import { Spinner } from './ui'
 
@@ -70,5 +71,5 @@ export default function DesktopBoot({ children }) {
     )
   }
   if (phase === 'wizard') return <><SetupWizard onDone={() => setPhase('ready')} /><StartedPing /></>
-  return <>{children}</>
+  return <>{children}<VersionReportPrompt /></>
 }

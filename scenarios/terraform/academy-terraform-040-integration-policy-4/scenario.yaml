@@ -1,8 +1,8 @@
-title: 'Policy: a key has no alias, instances get no DNS names and a private subnet hands out public IPs'
+title: 'Policy: the records bucket can be destroyed, a bucket breaks the tagging policy and a key has no alias'
 slug: academy-terraform-040-integration-policy-4
 technology: terraform
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +18,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC. Instances
-  in the app subnet received public addresses.
+  SYMPTOM: Retention policy: the records bucket must survive any terraform run. Policy check: every data bucket
+  needs Owner and DataClass tags. Applications look up alias/exports and it does not exist.
 
 
-  OBJECTIVE: Give aws_kms_key.exports the alias alias/exports and apply. Enable DNS hostnames on aws_vpc.data and
-  apply. Stop aws_subnet.app from mapping public IPs on launch and apply.
+  OBJECTIVE: Protect aws_s3_bucket.records with lifecycle prevent_destroy. Tag aws_s3_bucket.exports_data with Owner
+  = "data" and DataClass = "internal" and apply. Give aws_kms_key.exports the alias alias/exports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +33,39 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+- Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" and apply.
 - Give aws_kms_key.exports the alias alias/exports and apply.
-- Enable DNS hostnames on aws_vpc.data and apply.
-- Stop aws_subnet.app from mapping public IPs on launch and apply.
-initial_state: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC.
-  Instances in the app subnet received public addresses.
+initial_state: 'Retention policy: the records bucket must survive any terraform run. Policy check: every data bucket
+  needs Owner and DataClass tags. Applications look up alias/exports and it does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) kms_alias.tf. (2) vpc_dns.tf. (3) subnet_public.tf.
+  content: Where to look. (1) pol_destroy.tf. (2) pol_tags.tf. (3) kms_alias.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_kms_alias exists. (2) enable_dns_hostnames is false. (3) map_public_ip_on_launch
-    is true.
+  content: What is wrong. (1) Nothing blocks a destroy. (2) The bucket has no tags. (3) No aws_kms_alias exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_kms_alias. (2) Set it to true. (3) Set it to false.
+  content: Which control changes it. (1) Add lifecycle { prevent_destroy = true }. (2) Add a tags map. (3) Add aws_kms_alias.
 - order: 4
   cost: 40
-  content: Target state. (1) alias/exports pointing at the exports key. (2) enable_dns_hostnames true on the same
-    VPC. (3) map_public_ip_on_launch false on the same subnet.
+  content: Target state. (1) A destroy plan for the bucket fails. (2) Both tags on the same bucket. (3) alias/exports
+    pointing at the exports key.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.
+    1. the records bucket can be destroyed: Add lifecycle { prevent_destroy = true }. A destroy plan for the bucket
+    fails.
 
-    2. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.
+    2. a bucket breaks the tagging policy: Add a tags map. Both tags on the same bucket.
 
-    3. a private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.'
+    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
 cross_technology: true
 vmware_link: true
-summary: 'Fix 3 problems: a key has no alias; instances get no DNS names; a private subnet hands out public IPs.'
+summary: 'Fix 3 problems: the records bucket can be destroyed; a bucket breaks the tagging policy; a key has no
+  alias.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +76,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Nothing blocks a destroy.
+- The bucket has no tags.
 - No aws_kms_alias exists.
-- enable_dns_hostnames is false.
-- map_public_ip_on_launch is true.
 environment:
   nodes:
   - role: primary
@@ -93,58 +94,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key. Instances get no DNS
-    names: Set it to true. enable_dns_hostnames true on the same VPC. A private subnet hands out public IPs: Set
-    it to false. map_public_ip_on_launch false on the same subnet.'
+  summary: 'The records bucket can be destroyed: Add lifecycle { prevent_destroy = true }. A destroy plan for the
+    bucket fails. A bucket breaks the tagging policy: Add a tags map. Both tags on the same bucket. A key has no
+    alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
   files_changed: []
   commands_run:
+  - "In pol_destroy.tf, replace `bucket = \"fixitlab-records-prod\"\n` with `bucket = \"fixitlab-records-prod\"\n\
+    \n  lifecycle {\n    prevent_destroy = true\n  }\n`"
+  - "In pol_tags.tf, replace `bucket = \"fixitlab-exports-data\"\n` with `bucket = \"fixitlab-exports-data\"\n \
+    \ tags = {\n    Owner     = \"data\"\n    DataClass = \"internal\"\n  }\n`"
+  - terraform apply -auto-approve
   - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
     \ = aws_kms_key.exports.id\n}"
   - terraform apply -auto-approve
-  - In vpc_dns.tf, replace `enable_dns_hostnames = false` with `enable_dns_hostnames = true`
-  - terraform apply -auto-approve
-  - In subnet_public.tf, replace `= true` with `= false`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-solution_explanation: '1. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.
+solution_explanation: '1. Nothing blocks a destroy. Add lifecycle { prevent_destroy = true }. A destroy plan for
+  the bucket fails.
 
-  2. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.
+  2. The bucket has no tags. Add a tags map. Both tags on the same bucket.
 
-  3. map_public_ip_on_launch is true. Set it to false. map_public_ip_on_launch false on the same subnet.'
+  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pol_destroy
+    command: '# task:pol_destroy'
+    next_on: task_check
+    title: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+    instruction: Add lifecycle { prevent_destroy = true }. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+  - step: 2
+    task: pol_tags
+    command: '# task:pol_tags'
+    next_on: task_check
+    title: Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" a…
+    instruction: Add a tags map. Press Check this task when you are done; the check reads the live state.
+    expected_output: Tag aws_s3_bucket.exports_data with Owner = "data" and DataClass = "internal" and apply.
+  - step: 3
     task: kms_alias
     command: '# task:kms_alias'
     next_on: task_check
     title: Give aws_kms_key.exports the alias alias/exports and apply.
     instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
     expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
-  - step: 2
-    task: vpc_dns
-    command: '# task:vpc_dns'
-    next_on: task_check
-    title: Enable DNS hostnames on aws_vpc.data and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable DNS hostnames on aws_vpc.data and apply.
-  - step: 3
-    task: subnet_public
-    command: '# task:subnet_public'
-    next_on: task_check
-    title: Stop aws_subnet.app from mapping public IPs on launch and apply.
-    instruction: Set it to false. Press Check this task when you are done; the check reads the live state.
-    expected_output: Stop aws_subnet.app from mapping public IPs on launch and apply.
 tasks:
 - id: task_1
-  title: 'Policy: a key has no alias, instances get no DNS names and a private subnet hands out public IPs'
-  description: 'Fix 3 problems: a key has no alias; instances get no DNS names; a private subnet hands out public
-    IPs.'
-  background: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC.
-    Instances in the app subnet received public addresses.
+  title: 'Policy: the records bucket can be destroyed, a bucket breaks the tagging policy and a key has no alias'
+  description: 'Fix 3 problems: the records bucket can be destroyed; a bucket breaks the tagging policy; a key has
+    no alias.'
+  background: 'Retention policy: the records bucket must survive any terraform run. Policy check: every data bucket
+    needs Owner and DataClass tags. Applications look up alias/exports and it does not exist.'
   validation:
     type: custom_script
     script: check.sh

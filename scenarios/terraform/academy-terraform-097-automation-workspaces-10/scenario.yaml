@@ -1,4 +1,5 @@
-title: 'Workspaces: a key has no alias, instances get no DNS names and a consumer needs an output'
+title: 'Workspaces: a finished preview workspace still runs, the environment tag is hard-coded and a key has no
+  alias'
 slug: academy-terraform-097-automation-workspaces-10
 technology: terraform
 category: Optimize
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC. The
-  deploy job reads the output uploads_arn, which does not exist.
+  SYMPTOM: The preview environment ended last week and still costs money. Resources from every workspace are tagged
+  Environment=dev. Applications look up alias/exports and it does not exist.
 
 
-  OBJECTIVE: Give aws_kms_key.exports the alias alias/exports and apply. Enable DNS hostnames on aws_vpc.data and
-  apply. Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+  OBJECTIVE: Destroy what workspace preview manages, then delete the workspace; keep the default one. Tag aws_instance.tagged
+  with the current workspace name instead of a literal, and apply. Give aws_kms_key.exports the alias alias/exports
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,35 +35,39 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Destroy what workspace preview manages, then delete the workspace; keep the default one.
+- Tag aws_instance.tagged with the current workspace name instead of a literal, and apply.
 - Give aws_kms_key.exports the alias alias/exports and apply.
-- Enable DNS hostnames on aws_vpc.data and apply.
-- Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-initial_state: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC.
-  The deploy job reads the output uploads_arn, which does not exist.
+initial_state: The preview environment ended last week and still costs money. Resources from every workspace are
+  tagged Environment=dev. Applications look up alias/exports and it does not exist.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) kms_alias.tf. (2) vpc_dns.tf. (3) output_add.tf.
+  content: Where to look. (1) terraform workspace list, ws_cleanup.tf. (2) ws_tag.tf. (3) kms_alias.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_kms_alias exists. (2) enable_dns_hostnames is false. (3) No output is declared.
+  content: What is wrong. (1) Workspace preview still holds cache-preview. (2) Environment is the literal "dev".
+    (3) No aws_kms_alias exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_kms_alias. (2) Set it to true. (3) Add an output block, apply.
+  content: Which control changes it. (1) Select preview, destroy its queue, select default, workspace delete preview.
+    (2) Use terraform.workspace in the tags map. (3) Add aws_kms_alias.
 - order: 4
   cost: 40
-  content: Target state. (1) alias/exports pointing at the exports key. (2) enable_dns_hostnames true on the same
-    VPC. (3) Output uploads_arn equals the queue ARN.
+  content: Target state. (1) No preview workspace and no cache-preview queue; cache-default remains. (2) Environment
+    tag follows terraform.workspace. (3) alias/exports pointing at the exports key.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.
+    1. a finished preview workspace still runs: Select preview, destroy its queue, select default, workspace delete
+    preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-    2. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.
+    2. the environment tag is hard-coded: Use terraform.workspace in the tags map. Environment tag follows terraform.workspace.
 
-    3. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
-summary: 'Fix 3 problems: a key has no alias; instances get no DNS names; a consumer needs an output.'
+    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
+summary: 'Fix 3 problems: a finished preview workspace still runs; the environment tag is hard-coded; a key has
+  no alias.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -72,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Workspace preview still holds cache-preview.
+- Environment is the literal "dev".
 - No aws_kms_alias exists.
-- enable_dns_hostnames is false.
-- No output is declared.
 environment:
   nodes:
   - role: primary
@@ -90,56 +96,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key. Instances get no DNS
-    names: Set it to true. enable_dns_hostnames true on the same VPC. A consumer needs an output: Add an output
-    block, apply. Output uploads_arn equals the queue ARN.'
+  summary: 'A finished preview workspace still runs: Select preview, destroy its queue, select default, workspace
+    delete preview. No preview workspace and no cache-preview queue; cache-default remains. The environment tag
+    is hard-coded: Use terraform.workspace in the tags map. Environment tag follows terraform.workspace. A key has
+    no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
   files_changed: []
   commands_run:
+  - terraform workspace select preview
+  - terraform destroy -target=aws_sqs_queue.ws_cache -auto-approve
+  - terraform workspace select default
+  - terraform workspace delete preview
+  - In ws_tag.tf, replace `Environment = "dev"` with `Environment = terraform.workspace`
+  - terraform apply -auto-approve
   - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
     \ = aws_kms_key.exports.id\n}"
   - terraform apply -auto-approve
-  - In vpc_dns.tf, replace `enable_dns_hostnames = false` with `enable_dns_hostnames = true`
-  - terraform apply -auto-approve
-  - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.
+solution_explanation: '1. Workspace preview still holds cache-preview. Select preview, destroy its queue, select
+  default, workspace delete preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-  2. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.
+  2. Environment is the literal "dev". Use terraform.workspace in the tags map. Environment tag follows terraform.workspace.
 
-  3. No output is declared. Add an output block, apply. Output uploads_arn equals the queue ARN.'
+  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_cleanup
+    command: '# task:ws_cleanup'
+    next_on: task_check
+    title: Destroy what workspace preview manages, then delete the workspace; keep the def…
+    instruction: Select preview, destroy its queue, select default, workspace delete preview. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Destroy what workspace preview manages, then delete the workspace; keep the default one.
+  - step: 2
+    task: ws_tag
+    command: '# task:ws_tag'
+    next_on: task_check
+    title: Tag aws_instance.tagged with the current workspace name instead of a literal, a…
+    instruction: Use terraform.workspace in the tags map. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Tag aws_instance.tagged with the current workspace name instead of a literal, and apply.
+  - step: 3
     task: kms_alias
     command: '# task:kms_alias'
     next_on: task_check
     title: Give aws_kms_key.exports the alias alias/exports and apply.
     instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
     expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
-  - step: 2
-    task: vpc_dns
-    command: '# task:vpc_dns'
-    next_on: task_check
-    title: Enable DNS hostnames on aws_vpc.data and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable DNS hostnames on aws_vpc.data and apply.
-  - step: 3
-    task: output_add
-    command: '# task:output_add'
-    next_on: task_check
-    title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-    instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: a key has no alias, instances get no DNS names and a consumer needs an output'
-  description: 'Fix 3 problems: a key has no alias; instances get no DNS names; a consumer needs an output.'
-  background: Applications look up alias/exports and it does not exist. Service discovery fails in the data VPC.
-    The deploy job reads the output uploads_arn, which does not exist.
+  title: 'Workspaces: a finished preview workspace still runs, the environment tag is hard-coded and a key has no
+    alias'
+  description: 'Fix 3 problems: a finished preview workspace still runs; the environment tag is hard-coded; a key
+    has no alias.'
+  background: The preview environment ended last week and still costs money. Resources from every workspace are
+    tagged Environment=dev. Applications look up alias/exports and it does not exist.
   validation:
     type: custom_script
     script: check.sh

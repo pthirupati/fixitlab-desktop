@@ -1,4 +1,5 @@
-title: 'Prometheus: database exporters not scraped, database alerts going to chat and gateway alert without severity'
+title: 'Prometheus: alert reading a misnamed recording, recording rule losing the instance and database-down alert
+  watching no job'
 slug: academy-prometheus-004-troubleshoot-recording-rules
 technology: prometheus
 category: Fix
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  2. A critical database alert showed up in chat instead of paging the database on-call.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-  team=db alerts are delivered to db-pager; GatewaySaturated is labelled severity=critical.
+  OBJECTIVE: Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; instance:http_requests:rate5m
+  has one series per billing instance; DatabaseDown would fire if pg-1 stopped answering.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Add a scrape job
-- Route alerts to the owning team
-- Label alerts for routing
-initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
-  all.
+- Chain an alert onto a recording rule
+- Aggregate without losing labels
+- Test that an alert can actually fire
+initial_state: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  2. A critical database alert showed up in chat instead of paging the database on-call.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
-    the team="db" route in alertmanager.yml (3) the labels of GatewaySaturated
+  content: Treat the 3 reports separately and inspect before changing anything. (1) recording.yml next to the LedgerSLOBurn
+    expression (2) query instance:http_requests:rate5m (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) nobody added a job for them. (2) the route names the wrong receiver. (3)
-    the rule has no severity label, so no route matches it.'
+  content: 'What is wrong underneath: (1) the alert queries a series name that is never recorded. (2) sum() without
+    by (instance) removes the label. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Check
-    the receiver of the team="db" route. (3) Routing decides by labels; give the rule a severity label.'
+  content: 'How to approach each repair: (1) Compare the name the alert queries with the name the recording rule
+    writes. (2) Keep the instance label in the aggregation. (3) Compare the job matcher of the rule with the job
+    name on the Targets page.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
-    env=prod. (2) team=db alerts are delivered to db-pager. (3) GatewaySaturated is labelled severity=critical.'
+  content: 'What has to be true when you finish: (1) LedgerSLOBurn fires from the recorded error ratio. (2) instance:http_requests:rate5m
+    has one series per billing instance. (3) DatabaseDown would fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
-summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; team=db
-  alerts are delivered to db-pager; GatewaySaturated is labelled severity=critical.'
+    Match job="payments-db" in DatabaseDown, then reload.'
+summary: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; instance:http_requests:rate5m
+  has one series per billing instance; DatabaseDown would fire if pg-1 stopped answering.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- static_configs and target labels
-- routes and receivers
-- alert labels
+- recorded series names
+- by ()
+- label matchers
 environment:
   nodes:
   - role: primary
@@ -105,43 +106,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+  summary: 'Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+    Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
-  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
-  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Match job="payments-db" in DatabaseDown, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
-  a job for them.
+solution_explanation: '1. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name
+  that is never recorded.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
-
-
-  2. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
-
-  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
 
-  3. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
-  it.
+  2. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
+  the label.
 
-  Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+
+  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+
+  Match job="payments-db" in DatabaseDown, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database exporters not scraped, database alerts going to chat and gateway alert without severity'
-  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-    team=db alerts are delivered to db-pager; GatewaySaturated is labelled severity=critical.'
-  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  title: 'Prometheus: alert reading a misnamed recording, recording rule losing the instance and database-down alert
+    watching no job'
+  description: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; instance:http_requests:rate5m
+    has one series per billing instance; DatabaseDown would fire if pg-1 stopped answering.'
+  background: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    2. A critical database alert showed up in chat instead of paging the database on-call.
+    2. The per-instance request panel shows a single nameless line for billing.
 
-    3. GatewaySaturated fires but only lands in the default mailbox instead of paging.'
+    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
   validation:
     type: custom_script
     script: check.sh

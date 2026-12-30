@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useAuthStore } from '../store/authStore'
 import { authApi } from '../api/auth'
-import { User, Save, Download, Trash2, Mic2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { User, Save, Download, Mic2 } from 'lucide-react'
+import StoredResume from '../components/interviews/StoredResume'
 import toast from 'react-hot-toast'
 import { useConfirm } from '../hooks/useConfirm'
 import { validators } from '../utils/validators'
@@ -149,36 +151,21 @@ export default function Profile() {
               className="h-5 w-5 accent-accent-cyan shrink-0"
             />
           </label>
-          <div className="flex items-center justify-between p-3 rounded-lg bg-surface-800/50 border border-surface-700/40 gap-3">
-            <div>
-              <p className="text-sm text-white">Uploaded resume</p>
-              <p className="text-xs text-surface-500">
-                {interviewProfile?.has_resume ? 'On file, used to personalize questions' : 'No resume stored'}
-              </p>
+          {interviewProfile?.has_resume ? (
+            <StoredResume
+              profile={interviewProfile}
+              onReplaced={setInterviewProfile}
+              onRemoved={() => setInterviewProfile(p => ({ ...p, has_resume: false, resume_name: '', resume_text: '' }))}
+            />
+          ) : (
+            <div className="flex items-center justify-between p-3 rounded-lg bg-surface-800/50 border border-surface-700/40 gap-3">
+              <div>
+                <p className="text-sm text-white">Uploaded resume</p>
+                <p className="text-xs text-surface-500">No resume stored</p>
+              </div>
+              <Link to="/interviews/setup" className="btn-secondary text-xs px-3 py-1.5 shrink-0">Upload a resume</Link>
             </div>
-            {interviewProfile?.has_resume && (
-              <button
-                type="button"
-                disabled={gdprBusy === 'resume'}
-                onClick={async () => {
-                  if (!await confirm({ message: 'Delete your stored resume and parsed data? This cannot be undone.', danger: true, confirmLabel: 'Delete resume' })) return
-                  setGdprBusy('resume')
-                  try {
-                    await interviewsApi.deleteResume()
-                    setInterviewProfile(p => ({ ...p, has_resume: false, resume_text: '' }))
-                    toast.success('Resume removed')
-                  } catch {
-                    toast.error('Could not delete resume')
-                  } finally {
-                    setGdprBusy(null)
-                  }
-                }}
-                className="btn-secondary text-xs px-3 py-1.5 flex items-center gap-1 text-accent-red border-accent-red/30 shrink-0"
-              >
-                <Trash2 size={12} /> Delete resume
-              </button>
-            )}
-          </div>
+          )}
           <div className="flex items-center justify-between p-3 rounded-lg bg-surface-800/50 border border-surface-700/40 gap-3">
             <div>
               <p className="text-sm text-white">Interview transcripts</p>

@@ -4,6 +4,8 @@ import { awxApi } from '../../api/awx'
 import { SimDataTable, SimStatusBadge, SimModal } from '../sim/shared'
 import { Field, Check, Footer, inputCls, btnGhost } from './awxUi'
 import { capLines } from '../../utils/capLines'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import { wordCompleter } from '../terminal/lineEditing'
 
 /* Controller pages for the graded AWX labs beyond projects/templates: workflows, notifications, schedules (with the lab clock), users, teams
    and access (RBAC), inventory sources and the control-node Terminal. Every control maps to one engine action. */
@@ -483,7 +485,6 @@ export function TerminalView({ sessionId, busy, refresh }) {
   const [prompt, setPrompt] = useState('runner@awx-control:~/project$')
   const [cmd, setCmd] = useState('')
   const [hist, setHist] = useState([])
-  const [hi, setHi] = useState(-1)
   const [working, setWorking] = useState(false)
   const endRef = useRef(null)
   useEffect(() => { endRef.current?.scrollIntoView?.({ block: 'end' }) }, [lines])
@@ -492,7 +493,6 @@ export function TerminalView({ sessionId, busy, refresh }) {
     if (!line || working) return
     setLines((l) => capLines([...l, { kind: 'cmd', text: `${prompt} ${line}` }]))
     setHist((h) => [...h, line])
-    setHi(-1)
     setCmd('')
     setWorking(true)
     try {
@@ -508,10 +508,20 @@ export function TerminalView({ sessionId, busy, refresh }) {
       setWorking(false)
     }
   }
+  const terminalKeys = useTerminalKeys({
+    value: cmd,
+    setValue: setCmd,
+    history: hist,
+    complete: wordCompleter(['ansible', 'ansible-playbook', 'ansible-inventory', 'ansible-vault', 'ansible-galaxy', 'ansible-doc', '--check', '--diff', '--limit', '--tags', 'clear']),
+    onList: (found) => setLines((l) => capLines([...l, { kind: 'info', text: found.join('  ') }])),
+    onCancel: (line) => setLines((l) => capLines([...l, { kind: 'cmd', text: `${prompt} ${line}^C` }])),
+    onClear: () => setLines([]),
+    onLines: async (pasted) => { for (const line of pasted) await submit(line) },
+  })
+
   const onKey = (e) => {
+    if (terminalKeys.onKeyDown(e)) return
     if (e.key === 'Enter') { e.preventDefault(); submit(cmd) }
-    else if (e.key === 'ArrowUp' && hist.length) { e.preventDefault(); const i = hi < 0 ? hist.length - 1 : Math.max(0, hi - 1); setHi(i); setCmd(hist[i]) }
-    else if (e.key === 'ArrowDown' && hi >= 0) { e.preventDefault(); const i = hi + 1; if (i >= hist.length) { setHi(-1); setCmd('') } else { setHi(i); setCmd(hist[i]) } }
   }
   return (
     <div className="space-y-2" data-testid="awx-terminal">
@@ -529,7 +539,7 @@ export function TerminalView({ sessionId, busy, refresh }) {
         ))}
         <div className="flex items-center gap-2">
           <span className="text-emerald-400 whitespace-nowrap">{prompt}</span>
-          <input id="awx-term-input" className="flex-1 bg-transparent outline-none text-slate-100 min-w-0" value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={onKey}
+          <input id="awx-term-input" className="flex-1 bg-transparent outline-none text-slate-100 min-w-0" value={cmd} onChange={(e) => setCmd(e.target.value)} onKeyDown={onKey} onPaste={terminalKeys.onPaste}
             disabled={working || busy} autoComplete="off" spellCheck={false} aria-label="Terminal command" data-testid="awx-term-input" autoFocus />
           {working && <span className="text-slate-500">running…</span>}
         </div>

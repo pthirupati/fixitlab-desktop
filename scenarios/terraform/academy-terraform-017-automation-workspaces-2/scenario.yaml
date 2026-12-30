@@ -1,5 +1,5 @@
-title: 'Workspaces: instances get no DNS names, a private subnet hands out public IPs and a public route table has
-  no default route'
+title: 'Workspaces: there is no staging copy of the jobs queue, the environment tag is hard-coded and instances
+  get no DNS names'
 slug: academy-terraform-017-automation-workspaces-2
 technology: terraform
 category: Optimize
@@ -19,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Service discovery fails in the data VPC. Instances in the app subnet received public addresses. The web
-  VPC has a gateway but nothing is routed to it.
+  SYMPTOM: QA needs a staging queue that does not share state with this one. Resources from every workspace are
+  tagged Environment=dev. Service discovery fails in the data VPC.
 
 
-  OBJECTIVE: Enable DNS hostnames on aws_vpc.data and apply. Stop aws_subnet.app from mapping public IPs on launch
-  and apply. Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
+  OBJECTIVE: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again. Tag
+  aws_instance.tagged with the current workspace name instead of a literal, and apply. Enable DNS hostnames on aws_vpc.data
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +35,39 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+- Tag aws_instance.tagged with the current workspace name instead of a literal, and apply.
 - Enable DNS hostnames on aws_vpc.data and apply.
-- Stop aws_subnet.app from mapping public IPs on launch and apply.
-- Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
-initial_state: Service discovery fails in the data VPC. Instances in the app subnet received public addresses. The
-  web VPC has a gateway but nothing is routed to it.
+initial_state: QA needs a staging queue that does not share state with this one. Resources from every workspace
+  are tagged Environment=dev. Service discovery fails in the data VPC.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) vpc_dns.tf. (2) subnet_public.tf. (3) route_default.tf.
+  content: Where to look. (1) ws_new.tf and terraform workspace list. (2) ws_tag.tf. (3) vpc_dns.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) enable_dns_hostnames is false. (2) map_public_ip_on_launch is true. (3) No aws_route
-    exists.
+  content: What is wrong. (1) Only the default workspace exists. (2) Environment is the literal "dev". (3) enable_dns_hostnames
+    is false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Set it to true. (2) Set it to false. (3) Add aws_route.
+  content: Which control changes it. (1) terraform workspace new staging, apply with -target, then workspace select
+    default. (2) Use terraform.workspace in the tags map. (3) Set it to true.
 - order: 4
   cost: 40
-  content: Target state. (1) enable_dns_hostnames true on the same VPC. (2) map_public_ip_on_launch false on the
-    same subnet. (3) Default route in the public route table through the internet gateway.
+  content: Target state. (1) State of workspace staging holds queue jobs-staging; jobs-default is unchanged. (2)
+    Environment tag follows terraform.workspace. (3) enable_dns_hostnames true on the same VPC.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.
+    1. there is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then workspace
+    select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-    2. a private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.
+    2. the environment tag is hard-coded: Use terraform.workspace in the tags map. Environment tag follows terraform.workspace.
 
-    3. a public route table has no default route: Add aws_route. Default route in the public route table through
-    the internet gateway.'
-summary: 'Fix 3 problems: instances get no DNS names; a private subnet hands out public IPs; a public route table
-  has no default route.'
+    3. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.'
+summary: 'Fix 3 problems: there is no staging copy of the jobs queue; the environment tag is hard-coded; instances
+  get no DNS names.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the default workspace exists.
+- Environment is the literal "dev".
 - enable_dns_hostnames is false.
-- map_public_ip_on_launch is true.
-- No aws_route exists.
 environment:
   nodes:
   - role: primary
@@ -94,58 +96,62 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC. A private subnet
-    hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet. A public route table
-    has no default route: Add aws_route. Default route in the public route table through the internet gateway.'
+  summary: 'There is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then
+    workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged. The
+    environment tag is hard-coded: Use terraform.workspace in the tags map. Environment tag follows terraform.workspace.
+    Instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.'
   files_changed: []
   commands_run:
+  - terraform workspace new staging
+  - terraform apply -target=aws_sqs_queue.ws_jobs -auto-approve
+  - terraform workspace select default
+  - In ws_tag.tf, replace `Environment = "dev"` with `Environment = terraform.workspace`
+  - terraform apply -auto-approve
   - In vpc_dns.tf, replace `enable_dns_hostnames = false` with `enable_dns_hostnames = true`
   - terraform apply -auto-approve
-  - In subnet_public.tf, replace `= true` with `= false`
-  - terraform apply -auto-approve
-  - "Add to route_default.tf:\nresource \"aws_route\" \"default\" {\n  route_table_id         = aws_route_table.public.id\n\
-    \  destination_cidr_block = \"0.0.0.0/0\"\n  gateway_id             = aws_internet_gateway.web.id\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.
+solution_explanation: '1. Only the default workspace exists. terraform workspace new staging, apply with -target,
+  then workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-  2. map_public_ip_on_launch is true. Set it to false. map_public_ip_on_launch false on the same subnet.
+  2. Environment is the literal "dev". Use terraform.workspace in the tags map. Environment tag follows terraform.workspace.
 
-  3. No aws_route exists. Add aws_route. Default route in the public route table through the internet gateway.'
+  3. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_new
+    command: '# task:ws_new'
+    next_on: task_check
+    title: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then sele…
+    instruction: terraform workspace new staging, apply with -target, then workspace select default. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+  - step: 2
+    task: ws_tag
+    command: '# task:ws_tag'
+    next_on: task_check
+    title: Tag aws_instance.tagged with the current workspace name instead of a literal, a…
+    instruction: Use terraform.workspace in the tags map. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Tag aws_instance.tagged with the current workspace name instead of a literal, and apply.
+  - step: 3
     task: vpc_dns
     command: '# task:vpc_dns'
     next_on: task_check
     title: Enable DNS hostnames on aws_vpc.data and apply.
     instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable DNS hostnames on aws_vpc.data and apply.
-  - step: 2
-    task: subnet_public
-    command: '# task:subnet_public'
-    next_on: task_check
-    title: Stop aws_subnet.app from mapping public IPs on launch and apply.
-    instruction: Set it to false. Press Check this task when you are done; the check reads the live state.
-    expected_output: Stop aws_subnet.app from mapping public IPs on launch and apply.
-  - step: 3
-    task: route_default
-    command: '# task:route_default'
-    next_on: task_check
-    title: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public an…
-    instruction: Add aws_route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: instances get no DNS names, a private subnet hands out public IPs and a public route table
-    has no default route'
-  description: 'Fix 3 problems: instances get no DNS names; a private subnet hands out public IPs; a public route
-    table has no default route.'
-  background: Service discovery fails in the data VPC. Instances in the app subnet received public addresses. The
-    web VPC has a gateway but nothing is routed to it.
+  title: 'Workspaces: there is no staging copy of the jobs queue, the environment tag is hard-coded and instances
+    get no DNS names'
+  description: 'Fix 3 problems: there is no staging copy of the jobs queue; the environment tag is hard-coded; instances
+    get no DNS names.'
+  background: QA needs a staging queue that does not share state with this one. Resources from every workspace are
+    tagged Environment=dev. Service discovery fails in the data VPC.
   validation:
     type: custom_script
     script: check.sh

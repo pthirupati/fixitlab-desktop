@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import AutoBackupSection from './AutoBackupSection'
 import BackupSection from './BackupSection'
 import StorageSection from './StorageSection'
 import EraseSection from './EraseSection'
@@ -266,6 +267,7 @@ export default function DesktopSettings() {
       <StorageSection key={freed} onRemoved={async () => { await load(); setFreed((n) => n + 1) }} />
 
       <BackupSection />
+      <AutoBackupSection />
       <EraseSection />
 
       <Section title="About &amp; privacy">
@@ -276,6 +278,10 @@ export default function DesktopSettings() {
         <p className="text-xs text-surface-500 mt-3 mb-0">
           Your progress, notes and interview transcripts stay on this computer. <Link to="/privacy" className="text-accent-cyan">What uses the network</Link>.
         </p>
+        <label className="flex items-start gap-2 text-sm text-surface-300 mt-3">
+          <input type="checkbox" checked={cfg.version_report === 'yes'} onChange={(e) => saveCfg({ version_report: e.target.checked ? 'yes' : 'no' })} />
+          <span>Share the app version and operating system, once a month and after an update (then also the previous version), to show which versions are in use. Nothing else is sent.</span>
+        </label>
         <p className="text-xs text-surface-500 mt-2 mb-0">
           FixItLab Desktop is provided as is, for personal learning. Code you write in coding labs runs on this computer. <Link to="/terms" className="text-accent-cyan">Terms of use</Link>.
         </p>

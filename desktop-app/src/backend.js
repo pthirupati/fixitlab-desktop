@@ -9,6 +9,9 @@ const READY_RE = /FIXITLAB_READY port=(\d+)/
 // Printed by the engine once a verified update is staged and waiting for the app to close.
 const QUIT_FOR_UPDATE_RE = /^FIXITLAB_QUIT_FOR_UPDATE\r?$/m
 
+// Printed by the engine when it cannot open the database: {reason, message, copies}.
+const RECOVERY_RE = /^FIXITLAB_RECOVERY (\{.*\})\r?$/m
+
 /** What the engine needs to replace and restart an installed app. Nothing when run from source. */
 function updateEnv({ isPackaged, execPath, pid, args, env = process.env }) {
   if (!isPackaged) return {}
@@ -71,6 +74,8 @@ class Backend {
     this.port = null
     this.exited = null // { code, signal } once the process is gone
     this.logTail = []
+    this.recovery = null
+    this._recent = ''
   }
 
   /** Resolves with the port once the HTTP API answers. Rejects if the process dies or times out. */
@@ -97,6 +102,11 @@ class Backend {
         const lines = partial + text
         partial = lines.slice(lines.lastIndexOf('\n') + 1)
         if (QUIT_FOR_UPDATE_RE.test(lines.slice(0, lines.length - partial.length))) this.onQuitForUpdate?.()
+        this._recent = (this._recent + text).slice(-20000) // the line may arrive in pieces
+        const broken = RECOVERY_RE.exec(this._recent)
+        if (broken && !this.recovery) {
+          try { this.recovery = JSON.parse(broken[1]) } catch { /* split across two chunks: the next one completes it */ }
+        }
         const m = READY_RE.exec(text)
         if (m && !this.port) {
           this.port = Number(m[1])
@@ -151,4 +161,4 @@ class Backend {
   }
 }
 
-module.exports = { Backend, resolveCommand, getJson, updateEnv, READY_RE, QUIT_FOR_UPDATE_RE }
+module.exports = { Backend, resolveCommand, getJson, updateEnv, READY_RE, QUIT_FOR_UPDATE_RE, RECOVERY_RE }

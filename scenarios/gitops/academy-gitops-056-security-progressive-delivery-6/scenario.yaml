@@ -1,5 +1,5 @@
-title: Production tracking a moving branch, a project that allows any source and target and a migration that runs
-  after the application
+title: A migration that runs after the application, a canary that sends everyone the new version at once and a Flux
+  layer applied before its dependencies
 slug: academy-gitops-056-security-progressive-delivery-6
 technology: gitops
 category: Security
@@ -12,134 +12,89 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Production tracking a moving branch, a project that allows any source and target and a migration
-  that runs after the application.
+description: 'CONTEXT: A migration that runs after the application, a canary that sends everyone the new version
+  at once and a Flux layer applied before its dependencies.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) The shop team was able to deploy into kube-system. (3) The new pods start against the old database schema.
+  TICKET: Three problems were reported on this project. (1) The new pods start against the old database schema.
+  (2) A bad release reached every user in one step. (3) Flux reports a dependency cycle and the apps layer never
+  applies.
 
 
-  OBJECTIVE: Repair production tracking a moving branch, a project that allows any source and target and a migration
-  that runs after the application in the project files.
+  OBJECTIVE: Repair a migration that runs after the application, a canary that sends everyone the new version at
+  once and a Flux layer applied before its dependencies in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Production is pinned to release v3.2.1 and renders the production overlay
-- The team project only deploys the shop repositories into shop namespaces
 - The schema migration runs before the rollout and can run again next release
-initial_state: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-  (2) The shop team was able to deploy into kube-system. (3) The new pods start against the old database schema.
+- The new version gets 10 percent, is measured, then 50 percent
+- The apps layer waits for infrastructure, prunes and reconciles often
+initial_state: Three problems were reported on this project. (1) The new pods start against the old database schema.
+  (2) A bad release reached every user in one step. (3) Flux reports a dependency cycle and the apps layer never
+  applies.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Unreleased staging
-    settings appeared in production. The shop team was able to deploy into kube-system. The new pods start against
-    the old database schema.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: The new pods start
+    against the old database schema. A bad release reached every user in one step. Flux reports a dependency cycle
+    and the apps layer never applies.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/prod.yml, check targetRevision and path of the prod application. In projects/team.yml,
-    check sourceRepos and destinations of the AppProject. In hooks/migrate.yml, check the hook annotations of the
-    migration job.
+  content: Where to look. In hooks/migrate.yml, check the hook annotations of the migration job. In rollouts/web.yml,
+    check the canary steps. In flux/apps-kustomization.yml, check dependsOn, interval, prune and wait.
 - order: 3
   cost: 20
-  content: Background. HEAD follows every merge. An AppProject is the tenancy boundary. Hooks and waves control
-    ordering within a sync.
+  content: Background. Hooks and waves control ordering within a sync. Progressive delivery limits the blast radius
+    and measures before widening it. A Kustomization cannot depend on itself.
 - order: 4
   cost: 35
-  content: 'Start with apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Then projects/team.yml:
-    allow only https://git.local/shop/* and namespace shop-* on the in-cluster server. For hooks/migrate.yml, apply
-    the same thinking to the hook annotations of the migration job.'
+  content: 'Start with hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    Then rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m.
+    For flux/apps-kustomization.yml, apply the same thinking to dependsOn, interval, prune and wait.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. projects/team.yml:
-    allow only https://git.local/shop/* and namespace shop-* on the in-cluster server. hooks/migrate.yml: set hook
-    PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Run `reconcile` until all three pass, then
-    press Check.'
+  content: 'Full solution. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+    rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. flux/apps-kustomization.yml:
+    depend on infrastructure, set interval 10m, prune: true and wait: true. Run `reconcile` until all three pass,
+    then press Check.'
 solution:
-  summary: 'apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. projects/team.yml: allow only
-    https://git.local/shop/* and namespace shop-* on the in-cluster server. hooks/migrate.yml: set hook PreSync,
-    sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.'
+  summary: 'hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. rollouts/web.yml:
+    steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. flux/apps-kustomization.yml:
+    depend on infrastructure, set interval 10m, prune: true and wait: true.'
   files_changed:
-  - apps/prod.yml
-  - projects/team.yml
   - hooks/migrate.yml
+  - rollouts/web.yml
+  - flux/apps-kustomization.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows
-  every merge.
+solution_explanation: '1. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.
+  Why: Hooks and waves control ordering within a sync.
 
-  2. projects/team.yml: allow only https://git.local/shop/* and namespace shop-* on the in-cluster server. Why:
-  An AppProject is the tenancy boundary.
+  2. rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. Why:
+  Progressive delivery limits the blast radius and measures before widening it.
 
-  3. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
-  and waves control ordering within a sync.'
+  3. flux/apps-kustomization.yml: depend on infrastructure, set interval 10m, prune: true and wait: true. Why: A
+  Kustomization cannot depend on itself.'
 what_you_will_learn:
-- HEAD follows every merge.
-- An AppProject is the tenancy boundary.
 - Hooks and waves control ordering within a sync.
-summary: Repair production tracking a moving branch, a project that allows any source and target and a migration
-  that runs after the application in the project files.
-consoles:
-- secops
+- Progressive delivery limits the blast radius and measures before widening it.
+- A Kustomization cannot depend on itself.
+summary: Repair a migration that runs after the application, a canary that sends everyone the new version at once
+  and a Flux layer applied before its dependencies in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- revision
-- project
 - wave
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The team project only deploys the shop repositories into shop namespaces
-    instruction: 'Edit projects/team.yml: sourceRepos and destinations of the AppProject. Press Check this task
-      when you are done.'
-    expected_output: The team project only deploys the shop repositories into shop namespaces
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The schema migration runs before the rollout and can run again next release
-    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
-      you are done.'
-    expected_output: The schema migration runs before the rollout and can run again next release
-tasks:
-- id: task_1
-  title: Production tracking a moving branch, a project that allows any source and target and a migration that runs
-    after the application
-  description: Repair production tracking a moving branch, a project that allows any source and target and a migration
-    that runs after the application in the project files.
-  background: Three problems were reported on this project. (1) Unreleased staging settings appeared in production.
-    (2) The shop team was able to deploy into kube-system. (3) The new pods start against the old database schema.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- canary
+- fluxkust
 environment:
   nodes:
   - role: primary
@@ -149,3 +104,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The schema migration runs before the rollout and can run again next release
+    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
+      you are done.'
+    expected_output: The schema migration runs before the rollout and can run again next release
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The new version gets 10 percent, is measured, then 50 percent
+    instruction: 'Edit rollouts/web.yml: the canary steps. Press Check this task when you are done.'
+    expected_output: The new version gets 10 percent, is measured, then 50 percent
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The apps layer waits for infrastructure, prunes and reconciles often
+    instruction: 'Edit flux/apps-kustomization.yml: dependsOn, interval, prune and wait. Press Check this task when
+      you are done.'
+    expected_output: The apps layer waits for infrastructure, prunes and reconciles often
+tasks:
+- id: task_1
+  title: A migration that runs after the application, a canary that sends everyone the new version at once and a
+    Flux layer applied before its dependencies
+  description: Repair a migration that runs after the application, a canary that sends everyone the new version
+    at once and a Flux layer applied before its dependencies in the project files.
+  background: Three problems were reported on this project. (1) The new pods start against the old database schema.
+    (2) A bad release reached every user in one step. (3) Flux reports a dependency cycle and the apps layer never
+    applies.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

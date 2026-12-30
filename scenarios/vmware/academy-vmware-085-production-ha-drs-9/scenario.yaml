@@ -1,5 +1,5 @@
-title: DRS only recommending moves, a host left in maintenance mode and an outside group with rights on the whole
-  vCenter
+title: A critical VM excluded from HA restarts, an unnecessary full memory reservation and a VM given too little
+  memory
 slug: academy-vmware-085-production-ha-drs-9
 technology: vmware
 category: Fix
@@ -11,9 +11,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Load is never rebalanced: DRS
-  raises recommendations that nobody applies. (2) The cluster runs short of capacity: esxi-02 was never taken out
-  of maintenance. (3) An audit finds CORP\Vendors holding Administrator on vCenter. Fix all of them without breaking
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) queue-broker-01 did not come
+  back after the last host test: HA skips it. (2) cache-node-01 reserves all of its 16 GB and starves HA admission
+  control. (3) search-idx-01 keeps swapping: it was built with 1 GB instead of 8 GB. Fix all of them without breaking
   or loosening anything that works today.
 
 
@@ -21,12 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: Load is never rebalanced: DRS raises recommendations that nobody applies. The cluster runs short of capacity:
-  esxi-02 was never taken out of maintenance. An audit finds CORP\Vendors holding Administrator on vCenter.
+  SYMPTOM: queue-broker-01 did not come back after the last host test: HA skips it. cache-node-01 reserves all of
+  its 16 GB and starves HA admission control. search-idx-01 keeps swapping: it was built with 1 GB instead of 8
+  GB.
 
 
-  OBJECTIVE: DRS is enabled and fully automated. esxi-02 is out of maintenance mode. CORP\Vendors has no permission
-  on vCenter.
+  OBJECTIVE: queue-broker-01 has HA restart priority high. cache-node-01 has no memory reservation. search-idx-01
+  has 8192 MB of memory and is powered on.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,38 +38,38 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   exist, a task completes at once and nothing was measured on real hardware. Guest operating systems are not modelled
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
-- DRS is enabled and fully automated.
-- esxi-02 is out of maintenance mode.
-- CORP\Vendors has no permission on vCenter.
+- queue-broker-01 has HA restart priority high.
+- cache-node-01 has no memory reservation.
+- search-idx-01 has 8192 MB of memory and is powered on.
 - Leave everything that already works exactly as it was.
-initial_state: 'Load is never rebalanced: DRS raises recommendations that nobody applies. The cluster runs short
-  of capacity: esxi-02 was never taken out of maintenance. An audit finds CORP\Vendors holding Administrator on
-  vCenter.'
+initial_state: 'queue-broker-01 did not come back after the last host test: HA skips it. cache-node-01 reserves
+  all of its 16 GB and starves HA admission control. search-idx-01 keeps swapping: it was built with 1 GB instead
+  of 8 GB.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Open the cluster''s vSphere DRS settings. (2) Look
-    at the state of the hosts in the cluster. (3) Review the permissions on the vCenter object.'
+  content: 'Several separate faults are present. Start here: (1) Check the VM override in the cluster''s HA settings.
+    (2) Check the resource settings of cache-node-01. (3) Read the configured memory of the VM.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DRS only recommending moves: `Cluster > Configure > vSphere DRS`. (2) a host
-    left in maintenance mode: `the cluster''s Hosts tab`. (3) an outside group with rights on the whole vCenter:
-    `vCenter > Permissions`.'
+  content: 'What shows each one: (1) a critical VM excluded from HA restarts: `the cluster''s VM overrides`. (2)
+    an unnecessary full memory reservation: `the resource settings of cache-node-01`. (3) a VM given too little
+    memory: `the Summary tab of search-idx-01`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The automation level is Manual. Still to find after that: a host left in maintenance
-    mode, an outside group with rights on the whole vCenter.'
+  content: 'Cause of fault 1: Its restart priority is Disabled. Still to find after that: an unnecessary full memory
+    reservation, a VM given too little memory.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The automation level is Manual. (2) esxi-02 is still in maintenance mode. (3) A
-    propagating Administrator permission was left for the vendor group.'
+  content: 'All the causes: (1) Its restart priority is Disabled. (2) 16384 MB are reserved for it. (3) It has only
+    1024 MB.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Set the DRS automation level to Fully Automated. (2) Exit maintenance mode on esxi-02.
-    (3) Remove the permission of CORP\Vendors.'
+  content: 'Full fix: (1) Set the HA restart priority of queue-broker-01 to High. (2) Set the memory reservation
+    of cache-node-01 to 0. (3) With search-idx-01 powered off, set 8192 MB, then power it on.'
 vmware_link: true
-summary: DRS is enabled and fully automated. esxi-02 is out of maintenance mode. CORP\Vendors has no permission
-  on vCenter.
+summary: queue-broker-01 has HA restart priority high. cache-node-01 has no memory reservation. search-idx-01 has
+  8192 MB of memory and is powered on.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -76,82 +77,83 @@ prerequisites:
 tags:
 - drs
 - ha
-- patching
+- lifecycle
+- pools
 - production
-- rbac
-- security
-- vcenter
-- vmotion
+- resource
+- templates
+- vm
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
-- Manual DRS only advises; automation is what balances the cluster.
-- A host in maintenance mode takes no virtual machines, so HA and DRS cannot use it.
-- A propagating permission at the root applies to every object below it.
+- An override can silently remove one VM from cluster protection.
+- Reserved memory is held back from every other VM and from failover capacity.
+- Memory can only be changed cold on this VM, so plan the change around a power cycle.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Set the DRS automation level to Fully Automated. Exit maintenance mode on esxi-02. Remove the permission
-    of CORP\Vendors.
+  summary: Set the HA restart priority of queue-broker-01 to High. Set the memory reservation of cache-node-01 to
+    0. With search-idx-01 powered off, set 8192 MB, then power it on.
   files_changed: []
   commands_run:
-  - set_drs_config enabled=True, automation=fullyAutomated
-  - exit_maintenance host_name=esxi-02.fixitlab.local
-  - revoke_permission permission_id=perm-vendors
+  - set_vm_ha_override vm_name=queue-broker-01, restart_priority=high
+  - set_vm_reservation vm_name=cache-node-01, memory_reservation_mb=0
+  - edit_vm vm_name=search-idx-01, memory_mb=8192
+  - power_on vm_name=search-idx-01
   reference_docs: vmware-fundamentals
 hosted_as: vmware
-solution_explanation: '1. DRS only recommending moves: Manual DRS only advises; automation is what balances the
-  cluster. Set the DRS automation level to Fully Automated.
+solution_explanation: '1. A critical VM excluded from HA restarts: An override can silently remove one VM from cluster
+  protection. Set the HA restart priority of queue-broker-01 to High.
 
-  2. A host left in maintenance mode: A host in maintenance mode takes no virtual machines, so HA and DRS cannot
-  use it. Exit maintenance mode on esxi-02.
+  2. An unnecessary full memory reservation: Reserved memory is held back from every other VM and from failover
+  capacity. Set the memory reservation of cache-node-01 to 0.
 
-  3. An outside group with rights on the whole vCenter: A propagating permission at the root applies to every object
-  below it. Remove the permission of CORP\Vendors.'
+  3. A VM given too little memory: Memory can only be changed cold on this VM, so plan the change around a power
+  cycle. With search-idx-01 powered off, set 8192 MB, then power it on.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: drs-manual
-    command: '# task:drs-manual'
+    task: ha-priority
+    command: '# task:ha-priority'
     next_on: task_check
-    title: DRS is enabled and fully automated
-    instruction: Open the cluster's vSphere DRS settings. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: DRS is enabled and fully automated
+    title: queue-broker-01 has HA restart priority high
+    instruction: Check the VM override in the cluster's HA settings. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: queue-broker-01 has HA restart priority high
   - step: 2
-    task: maintenance
-    command: '# task:maintenance'
+    task: mem-reservation
+    command: '# task:mem-reservation'
     next_on: task_check
-    title: esxi-02 is out of maintenance mode
-    instruction: Look at the state of the hosts in the cluster. Press Check this task when you are done; the check
+    title: cache-node-01 has no memory reservation
+    instruction: Check the resource settings of cache-node-01. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: esxi-02 is out of maintenance mode
+    expected_output: cache-node-01 has no memory reservation
   - step: 3
-    task: permission
-    command: '# task:permission'
+    task: vmem-small
+    command: '# task:vmem-small'
     next_on: task_check
-    title: CORP\Vendors has no permission on vCenter
-    instruction: Review the permissions on the vCenter object. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: CORP\Vendors has no permission on vCenter
+    title: search-idx-01 has 8192 MB of memory and is powered on
+    instruction: Read the configured memory of the VM. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: search-idx-01 has 8192 MB of memory and is powered on
 tasks:
 - id: task_1
-  title: DRS only recommending moves, a host left in maintenance mode and an outside group with rights on the whole
-    vCenter
-  description: DRS is enabled and fully automated. esxi-02 is out of maintenance mode. CORP\Vendors has no permission
-    on vCenter.
-  background: '3 problems have been reported. (1) Load is never rebalanced: DRS raises recommendations that nobody
-    applies. (2) The cluster runs short of capacity: esxi-02 was never taken out of maintenance. (3) An audit finds
-    CORP\Vendors holding Administrator on vCenter. Fix all of them without breaking or loosening anything that works
-    today.'
+  title: A critical VM excluded from HA restarts, an unnecessary full memory reservation and a VM given too little
+    memory
+  description: queue-broker-01 has HA restart priority high. cache-node-01 has no memory reservation. search-idx-01
+    has 8192 MB of memory and is powered on.
+  background: '3 problems have been reported. (1) queue-broker-01 did not come back after the last host test: HA
+    skips it. (2) cache-node-01 reserves all of its 16 GB and starves HA admission control. (3) search-idx-01 keeps
+    swapping: it was built with 1 GB instead of 8 GB. Fix all of them without breaking or loosening anything that
+    works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DRS only recommending moves; a host left in maintenance mode; an outside group
-      with rights on the whole vCenter.'
+    error_message: 'Not fixed yet: a critical VM excluded from HA restarts; an unnecessary full memory reservation;
+      a VM given too little memory.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

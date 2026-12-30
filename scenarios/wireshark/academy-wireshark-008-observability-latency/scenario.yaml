@@ -1,4 +1,5 @@
-title: DNS queries nobody answers, an endpoint returning server errors and a client that does not trust a certificate
+title: A transfer that keeps retransmitting, a receiver that advertises a zero window and a second machine claiming
+  the gateway address
 slug: academy-wireshark-008-observability-latency
 technology: wireshark
 category: Fix
@@ -10,23 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
-  ages to open file shares by name. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A script calling the
-  CRM on 10.0.14.10 aborts during the handshake. Fix all of them without breaking or loosening anything that works
-  today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
+  stall for seconds. (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) Traffic from the
+  10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Customers cannot pay; the shop API is 10.0.9.10.
-  A script calling the CRM on 10.0.14.10 aborts during the handshake.
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Uploads to nas-03 (10.0.3.10) pause for seconds
+  with no packet loss. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the server
-  errors from 10.0.9.10 and record the failing request path. Isolate the TLS alert of that connection and record
-  its alert number.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the conflicting ARP replies and record
+  the hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,58 +40,62 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Customers cannot pay; the shop API
-  is 10.0.9.10. A script calling the CRM on 10.0.14.10 aborts during the handshake.
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Uploads to nas-03 (10.0.3.10) pause for
+  seconds with no packet loss. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
-    Filter on the HTTP status code range. (3) Look for the fatal alert right after the handshake starts.'
+  content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
+    view to 10.0.1.10. (2) A sender must stop when the receive window is zero. Expert analysis flags it. (3) Wireshark
+    detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) an endpoint returning
-    server errors: `http.response.code >= 500`. (3) a client that does not trust a certificate: `tls.alert_message`.'
+  content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
+    receiver that advertises a zero window: `tcp.analysis.zero_window`. (3) a second machine claiming the gateway
+    address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
-    after that: an endpoint returning server errors, a client that does not trust a certificate.'
+  content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. Still to find after that: a receiver that advertises a zero window, a second machine claiming
+    the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) One endpoint
-    answers 503 while the rest of the site works. (3) The handshake ends with alert 48: the certificate chain leads
-    to an unknown authority.'
+  content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. (2) The application on the receiving side stopped reading, so its buffer filled up. (3) A host
+    answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-    server that never answers'' = 10.0.8.53. (2) Apply the display filter `http.response.code >= 500 && ip.addr
-    == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter `tls.alert_message
-    && ip.addr == 10.0.14.10` and record ''Alert description number'' = 48.'
-summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the server
-  errors from 10.0.9.10 and record the failing request path. Isolate the TLS alert of that connection and record
-  its alert number.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.zero_window
+    && ip.addr == 10.0.3.10` and record ''Address of the host advertising the zero window'' = 10.0.3.10. (3) Apply
+    the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address
+    of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the conflicting ARP replies and record
+  the hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dns
-- http
+- capture
+- dhcp
 - latency
 - observability
-- production
+- retransmits
 - security
-- tls
-- troubleshoot
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Every lookup waits for the dead resolver to time out before the next one is tried.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
+- A zero window is flow control from the receiver, not a network fault.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -103,73 +107,75 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-    'Request path that fails' = /api/pay. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10`
-    and record 'Alert description number' = 48.
+  summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.zero_window && ip.addr ==
+    10.0.3.10` and record 'Address of the host advertising the zero window' = 10.0.3.10. Apply the display filter
+    `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor'
+    = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
-  - record finding dns-noreply = 10.0.8.53
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
-  - record finding tls-trust = 48
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
-  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-  server that never answers'' = 10.0.8.53.
+solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
+  mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
+  && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.
+  2. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
+  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
+  the zero window'' = 10.0.3.10.
 
-  3. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
-  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
-  = 48.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-noreply
-    command: '# task:dns-noreply'
+    task: tcp-rto
+    command: '# task:tcp-rto'
     next_on: task_check
-    title: Isolate the queries that get no answer and record which DNS server they are sen…
-    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 2
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
   - step: 3
-    task: tls-trust
-    command: '# task:tls-trust'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the TLS alert of that connection and record its alert number
-    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Isolate the TLS alert of that connection and record its alert number
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: DNS queries nobody answers, an endpoint returning server errors and a client that does not trust a certificate
-  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
-    server errors from 10.0.9.10 and record the failing request path. Isolate the TLS alert of that connection and
-    record its alert number.
-  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
-    Customers cannot pay; the shop API is 10.0.9.10. (3) A script calling the CRM on 10.0.14.10 aborts during the
-    handshake. Fix all of them without breaking or loosening anything that works today.
+  title: A transfer that keeps retransmitting, a receiver that advertises a zero window and a second machine claiming
+    the gateway address
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+    frames of that upload and record which host is not reading its data. Isolate the conflicting ARP replies and
+    record the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Uploads
+    to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) Traffic from the 10.0.15.0/24 segment is being
+    intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DNS queries nobody answers; an endpoint returning server errors; a client that
-      does not trust a certificate.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver that advertises a zero window;
+      a second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

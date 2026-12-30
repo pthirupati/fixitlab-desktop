@@ -1,4 +1,5 @@
-title: Release jobs that skip the tests, a deploy job with no build output and overlapping production deploys
+title: A build job that can hang for hours, a dependency cache that never invalidates and a runbook nobody can follow
+  at night
 slug: academy-devops-032-build-ci-pipeline-4
 technology: devops
 category: Build
@@ -11,74 +12,73 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Release jobs that skip the tests, a deploy job with no build output and overlapping production
-  deploys.
+description: 'CONTEXT: A build job that can hang for hours, a dependency cache that never invalidates and a runbook
+  nobody can follow at night.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A broken build reached the package repository while
-  its tests were still running. (2) Deploy fails with ''dist/app.tar.gz: no such file''. (3) Two merges deployed
-  together and left production half on each version.
+  TICKET: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost runners
+  fail the pipeline for good. (2) Pipelines keep building with last month''s libraries. (3) Following the runbook
+  at 3am would delete the database.
 
 
-  OBJECTIVE: Repair release jobs that skip the tests, a deploy job with no build output and overlapping production
-  deploys in the project files.
+  OBJECTIVE: Repair a build job that can hang for hours, a dependency cache that never invalidates and a runbook
+  nobody can follow at night in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The publish job only runs after the unit job succeeds
-- The build output is kept as an expiring artifact and handed to deploy
-- Production deploys run one at a time and are never cancelled half way
-initial_state: 'Three problems were reported on this project. (1) A broken build reached the package repository
-  while its tests were still running. (2) Deploy fails with ''dist/app.tar.gz: no such file''. (3) Two merges deployed
-  together and left production half on each version.'
+- The build job times out within 30 minutes and retries only runner failures
+- The dependency cache is keyed on the lock file and installs are reproducible
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+initial_state: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost
+  runners fail the pipeline for good. (2) Pipelines keep building with last month's libraries. (3) Following the
+  runbook at 3am would delete the database.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A broken build reached
-    the package repository while its tests were still running. Deploy fails with ''dist/app.tar.gz: no such file''.
-    Two merges deployed together and left production half on each version.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Hung builds occupy
+    runners all afternoon and lost runners fail the pipeline for good. Pipelines keep building with last month''s
+    libraries. Following the runbook at 3am would delete the database.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/release.yml, check how the publish job is ordered relative to unit.
-    In ci/artifacts.yml, check artifacts on build and dependencies on deploy. In .github/workflows/prod.yml, check
-    the concurrency settings of the prod job.
+  content: Where to look. In ci/build.yml, check the timeout and retry keys of the build job. In ci/cache.yml, check
+    the cache key and the install command. In runbooks/disk-full.yml, check owner, the order of the steps and escalation.
 - order: 3
   cost: 20
-  content: Background. Jobs in a workflow run in parallel unless one declares needs. Every job starts in a clean
-    workspace. A concurrency group queues runs that share a name.
+  content: Background. Retry should cover infrastructure faults, never hide failing code. A constant cache key is
+    reused forever. A runbook diagnoses before it changes and proves the result.
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/release.yml: add needs: [unit] to the publish job. Then ci/artifacts.yml:
-    publish artifacts paths: [dist/] with expire_in: 7 days and set dependencies: [build] on deploy. For .github/workflows/prod.yml,
-    apply the same thinking to the concurrency settings of the prod job.'
+  content: 'Start with ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. Then ci/cache.yml:
+    set cache key to files: [package-lock.json] and run npm ci. For runbooks/disk-full.yml, apply the same thinking
+    to owner, the order of the steps and escalation.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/release.yml: add needs: [unit] to the publish job. ci/artifacts.yml:
-    publish artifacts paths: [dist/] with expire_in: 7 days and set dependencies: [build] on deploy. .github/workflows/prod.yml:
-    add concurrency: {group: production, cancel-in-progress: false}. Run `pipeline` until all three pass, then press
-    Check.'
-summary: Repair release jobs that skip the tests, a deploy job with no build output and overlapping production deploys
-  in the project files.
+  content: 'Full solution. ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. ci/cache.yml:
+    set cache key to files: [package-lock.json] and run npm ci. runbooks/disk-full.yml: set owner dba-oncall; steps:
+    run df -h on the data directory, run journalctl --vacuum-size=500M, then verify with df; escalate after 15 minutes.
+    Run `pipeline` until all three pass, then press Check.'
+summary: Repair a build job that can hang for hours, a dependency cache that never invalidates and a runbook nobody
+  can follow at night in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- needs
-- artifact
-- concurrency
+- timeout
+- cache
+- runbook
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Jobs in a workflow run in parallel unless one declares needs.
-- Every job starts in a clean workspace.
-- A concurrency group queues runs that share a name.
+- Retry should cover infrastructure faults, never hide failing code.
+- A constant cache key is reused forever.
+- A runbook diagnoses before it changes and proves the result.
 environment:
   nodes:
   - role: primary
@@ -89,28 +89,28 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/release.yml: add needs: [unit] to the publish job. ci/artifacts.yml: publish artifacts
-    paths: [dist/] with expire_in: 7 days and set dependencies: [build] on deploy. .github/workflows/prod.yml: add
-    concurrency: {group: production, cancel-in-progress: false}.'
+  summary: 'ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. ci/cache.yml: set cache
+    key to files: [package-lock.json] and run npm ci. runbooks/disk-full.yml: set owner dba-oncall; steps: run df
+    -h on the data directory, run journalctl --vacuum-size=500M, then verify with df; escalate after 15 minutes.'
   files_changed:
-  - .github/workflows/release.yml
-  - ci/artifacts.yml
-  - .github/workflows/prod.yml
+  - ci/build.yml
+  - ci/cache.yml
+  - runbooks/disk-full.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/release.yml: add needs: [unit] to the publish job. Why: Jobs in a workflow
-  run in parallel unless one declares needs.
+solution_explanation: '1. ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. Why:
+  Retry should cover infrastructure faults, never hide failing code.
 
-  2. ci/artifacts.yml: publish artifacts paths: [dist/] with expire_in: 7 days and set dependencies: [build] on
-  deploy. Why: Every job starts in a clean workspace.
+  2. ci/cache.yml: set cache key to files: [package-lock.json] and run npm ci. Why: A constant cache key is reused
+  forever.
 
-  3. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Why: A concurrency
-  group queues runs that share a name.'
-consoles:
-- secops
+  3. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -119,34 +119,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The publish job only runs after the unit job succeeds
-    instruction: 'Edit .github/workflows/release.yml: how the publish job is ordered relative to unit. Press Check
-      this task when you are done.'
-    expected_output: The publish job only runs after the unit job succeeds
+    title: The build job times out within 30 minutes and retries only runner failures
+    instruction: 'Edit ci/build.yml: the timeout and retry keys of the build job. Press Check this task when you
+      are done.'
+    expected_output: The build job times out within 30 minutes and retries only runner failures
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The build output is kept as an expiring artifact and handed to deploy
-    instruction: 'Edit ci/artifacts.yml: artifacts on build and dependencies on deploy. Press Check this task when
-      you are done.'
-    expected_output: The build output is kept as an expiring artifact and handed to deploy
+    title: The dependency cache is keyed on the lock file and installs are reproducible
+    instruction: 'Edit ci/cache.yml: the cache key and the install command. Press Check this task when you are done.'
+    expected_output: The dependency cache is keyed on the lock file and installs are reproducible
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Production deploys run one at a time and are never cancelled half way
-    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
       when you are done.'
-    expected_output: Production deploys run one at a time and are never cancelled half way
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
 tasks:
 - id: task_1
-  title: Release jobs that skip the tests, a deploy job with no build output and overlapping production deploys
-  description: Repair release jobs that skip the tests, a deploy job with no build output and overlapping production
-    deploys in the project files.
-  background: 'Three problems were reported on this project. (1) A broken build reached the package repository while
-    its tests were still running. (2) Deploy fails with ''dist/app.tar.gz: no such file''. (3) Two merges deployed
-    together and left production half on each version.'
+  title: A build job that can hang for hours, a dependency cache that never invalidates and a runbook nobody can
+    follow at night
+  description: Repair a build job that can hang for hours, a dependency cache that never invalidates and a runbook
+    nobody can follow at night in the project files.
+  background: Three problems were reported on this project. (1) Hung builds occupy runners all afternoon and lost
+    runners fail the pipeline for good. (2) Pipelines keep building with last month's libraries. (3) Following the
+    runbook at 3am would delete the database.
   validation:
     type: custom_script
     script: check.sh

@@ -888,3 +888,20 @@ def _register(slug):
 
 for _slug in PLAN:
     _register(_slug)
+
+
+# academy series -> the faults that teach the topic in its name
+TOPICS = {
+    'images-layers': ('floating', 'contextleak', 'push'),
+    'dockerfile': ('imageuser', 'imagehealth', 'contextleak', 'floating'),
+    'compose': ('composeport', 'composerestart', 'env'),
+    'volumes': ('persist', 'volowner', 'rwmount', 'backup'),
+    'networks': ('dns', 'loopback', 'portmap', 'dbpublished'),
+    'security': ('privileged', 'rootuser', 'readonly', 'secret'),
+    'healthchecks': ('healthcheck', 'imagehealth'),
+    'logs': ('logrotate',),
+    'rootless': ('rootuser', 'imageuser', 'privileged'),
+    'backup': ('backup', 'persist'),
+    'registry': ('push', 'rollback'),
+    'resource-limits': ('memcap', 'oom', 'cpu', 'pids'),
+}

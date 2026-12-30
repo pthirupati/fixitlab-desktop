@@ -1,4 +1,4 @@
-title: 'Drift: a bucket has no versioning, a server has no cost tag and a key is never rotated'
+title: 'Drift: an emergency resize is not in the code, a managed queue was deleted by hand and a bucket has no versioning'
 slug: academy-terraform-039-backup-drift-4
 technology: terraform
 category: Fix
@@ -18,12 +18,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: An overwritten report could not be recovered. Finance cannot allocate the cost of the mailer server.
-  Audit: the payroll KMS key has rotation off.
+  SYMPTOM: An on-call engineer resized the queue worker to t3.large; the next apply would shrink it. Publishing
+  to billing-retries fails: the queue no longer exists. An overwritten report could not be recovered.
 
 
-  OBJECTIVE: Enable versioning on aws_s3_bucket.reports and apply. Add the tag CostCenter = "platform" to aws_instance.mailer
-  (keep Name) and apply. Enable key rotation on aws_kms_key.payroll and apply.
+  OBJECTIVE: Make the code match the live size of aws_instance.consumer without resizing it. Restore the queue aws_sqs_queue.retries
+  from code. Enable versioning on aws_s3_bucket.reports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +33,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Make the code match the live size of aws_instance.consumer without resizing it.
+- Restore the queue aws_sqs_queue.retries from code.
 - Enable versioning on aws_s3_bucket.reports and apply.
-- Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-- Enable key rotation on aws_kms_key.payroll and apply.
-initial_state: 'An overwritten report could not be recovered. Finance cannot allocate the cost of the mailer server.
-  Audit: the payroll KMS key has rotation off.'
+initial_state: 'An on-call engineer resized the queue worker to t3.large; the next apply would shrink it. Publishing
+  to billing-retries fails: the queue no longer exists. An overwritten report could not be recovered.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_versioning.tf. (2) vm_tags.tf, the tags map. (3) kms_rotation.tf.
+  content: Where to look. (1) terraform plan. (2) terraform plan. (3) s3_versioning.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_versioning resource exists for it. (2) There is no CostCenter tag.
-    (3) enable_key_rotation is false.
+  content: What is wrong. (1) The live server is t3.large and drift_size.tf still says t3.small. (2) State still
+    lists it, the account does not. (3) No aws_s3_bucket_versioning resource exists for it.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_s3_bucket_versioning with a versioning_configuration block. (2)
-    Add the key to tags and apply. (3) Set it to true.
+  content: Which control changes it. (1) Change instance_type in code; the plan should then be empty. (2) Plan shows
+    it must be created; apply it. (3) Add aws_s3_bucket_versioning with a versioning_configuration block.
 - order: 4
   cost: 40
-  content: Target state. (1) Versioning status "Enabled" for the reports bucket. (2) CostCenter "platform" and Name
-    "mailer". (3) enable_key_rotation true on the same key.
+  content: Target state. (1) Code and server both t3.large. (2) billing-retries exists again and the plan is clean.
+    (3) Versioning status "Enabled" for the reports bucket.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket.
+    1. an emergency resize is not in the code: Change instance_type in code; the plan should then be empty. Code
+    and server both t3.large.
 
-    2. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".
+    2. a managed queue was deleted by hand: Plan shows it must be created; apply it. billing-retries exists again
+    and the plan is clean.
 
-    3. a key is never rotated: Set it to true. enable_key_rotation true on the same key.'
-summary: 'Fix 3 problems: a bucket has no versioning; a server has no cost tag; a key is never rotated.'
+    3. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
+summary: 'Fix 3 problems: an emergency resize is not in the code; a managed queue was deleted by hand; a bucket
+  has no versioning.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The live server is t3.large and drift_size.tf still says t3.small.
+- State still lists it, the account does not.
 - No aws_s3_bucket_versioning resource exists for it.
-- There is no CostCenter tag.
-- enable_key_rotation is false.
 environment:
   nodes:
   - role: primary
@@ -93,31 +96,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket. A server has no cost tag: Add the key to tags and apply. CostCenter
-    "platform" and Name "mailer". A key is never rotated: Set it to true. enable_key_rotation true on the same key.'
+  summary: 'An emergency resize is not in the code: Change instance_type in code; the plan should then be empty.
+    Code and server both t3.large. A managed queue was deleted by hand: Plan shows it must be created; apply it.
+    billing-retries exists again and the plan is clean. A bucket has no versioning: Add aws_s3_bucket_versioning
+    with a versioning_configuration block. Versioning status "Enabled" for the reports bucket.'
   files_changed: []
   commands_run:
+  - In drift_size.tf, replace `"t3.small"` with `"t3.large"`
+  - terraform apply -target=aws_sqs_queue.retries -auto-approve
   - "Add to s3_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"reports\" {\n  bucket = aws_s3_bucket.reports.id\n\
     \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
   - terraform apply -auto-approve
-  - "In vm_tags.tf, replace `Name = \"mailer\"` with `Name = \"mailer\"\n    CostCenter = \"platform\"`"
-  - terraform apply -auto-approve
-  - In kms_rotation.tf, replace `= false` with `= true`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with
-  a versioning_configuration block. Versioning status "Enabled" for the reports bucket.
+solution_explanation: '1. The live server is t3.large and drift_size.tf still says t3.small. Change instance_type
+  in code; the plan should then be empty. Code and server both t3.large.
 
-  2. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name "mailer".
+  2. State still lists it, the account does not. Plan shows it must be created; apply it. billing-retries exists
+  again and the plan is clean.
 
-  3. enable_key_rotation is false. Set it to true. enable_key_rotation true on the same key.'
+  3. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with a versioning_configuration
+  block. Versioning status "Enabled" for the reports bucket.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: drift_size
+    command: '# task:drift_size'
+    next_on: task_check
+    title: Make the code match the live size of aws_instance.consumer without resizing it.
+    instruction: Change instance_type in code; the plan should then be empty. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Make the code match the live size of aws_instance.consumer without resizing it.
+  - step: 2
+    task: drift_deleted
+    command: '# task:drift_deleted'
+    next_on: task_check
+    title: Restore the queue aws_sqs_queue.retries from code.
+    instruction: Plan shows it must be created; apply it. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restore the queue aws_sqs_queue.retries from code.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
@@ -125,27 +145,14 @@ guided_mode:
     instruction: Add aws_s3_bucket_versioning with a versioning_configuration block. Press Check this task when
       you are done; the check reads the live state.
     expected_output: Enable versioning on aws_s3_bucket.reports and apply.
-  - step: 2
-    task: vm_tags
-    command: '# task:vm_tags'
-    next_on: task_check
-    title: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and appl…
-    instruction: Add the key to tags and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-  - step: 3
-    task: kms_rotation
-    command: '# task:kms_rotation'
-    next_on: task_check
-    title: Enable key rotation on aws_kms_key.payroll and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable key rotation on aws_kms_key.payroll and apply.
 tasks:
 - id: task_1
-  title: 'Drift: a bucket has no versioning, a server has no cost tag and a key is never rotated'
-  description: 'Fix 3 problems: a bucket has no versioning; a server has no cost tag; a key is never rotated.'
-  background: 'An overwritten report could not be recovered. Finance cannot allocate the cost of the mailer server.
-    Audit: the payroll KMS key has rotation off.'
+  title: 'Drift: an emergency resize is not in the code, a managed queue was deleted by hand and a bucket has no
+    versioning'
+  description: 'Fix 3 problems: an emergency resize is not in the code; a managed queue was deleted by hand; a bucket
+    has no versioning.'
+  background: 'An on-call engineer resized the queue worker to t3.large; the next apply would shrink it. Publishing
+    to billing-retries fails: the queue no longer exists. An overwritten report could not be recovered.'
   validation:
     type: custom_script
     script: check.sh

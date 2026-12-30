@@ -1,5 +1,4 @@
-title: A name the resolver fails on, an endpoint returning server errors and a handshake rejected for an old TLS
-  version
+title: Lookups for a name that does not exist, DNS queries nobody answers and a port scan against a database server
 slug: academy-wireshark-063-operate-dns-7
 technology: wireshark
 category: Fix
@@ -11,23 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The partner VPN client on 10.0.0.29
-  reports a name resolution failure. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) An old integration
-  to billing on 10.0.13.10 fails at connect time. Fix all of them without breaking or loosening anything that works
-  today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) The IDS raised an
+  alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: The partner VPN client on 10.0.0.29 reports a name resolution failure. Customers cannot pay; the shop
-  API is 10.0.9.10. An old integration to billing on 10.0.13.10 fails at connect time.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Workstation 10.0.0.28 takes ages to open file
+  shares by name. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the server errors
-  from 10.0.9.10 and record the failing request path. Isolate the TLS alert from 10.0.13.10 and record its alert
-  number.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the queries
+  that get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,54 +39,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the failed answers and record the name the resolver cannot resolve.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the TLS alert from 10.0.13.10 and record its alert number.
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: The partner VPN client on 10.0.0.29 reports a name resolution failure. Customers cannot pay; the
-  shop API is 10.0.9.10. An old integration to billing on 10.0.13.10 fails at connect time.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. Workstation 10.0.0.28 takes ages to open file
+  shares by name. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Response code 2 is ''server failure''. (2) Filter
-    on the HTTP status code range. (3) A failed handshake ends in a TLS alert; its description number says why.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Wireshark marks queries without a response. (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a name the resolver fails on: `dns.flags.rcode == 2`. (2) an endpoint returning
-    server errors: `http.response.code >= 500`. (3) a handshake rejected for an old TLS version: `tls.alert_message`.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) DNS queries
+    nobody answers: `dns.response_missing`. (3) a port scan against a database server: `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The resolver itself fails to resolve the partner''s zone, after a long delay. Still
-    to find after that: an endpoint returning server errors, a handshake rejected for an old TLS version.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: DNS
+    queries nobody answers, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The resolver itself fails to resolve the partner''s zone, after a long delay. (2)
-    One endpoint answers 503 while the rest of the site works. (3) The client offers TLS 1.0 and the server answers
-    with alert 70 (protocol_version).'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) The workstation still
+    uses a resolver that has been decommissioned. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-    = vpn.partner.example. (2) Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and
-    record ''Request path that fails'' = /api/pay. (3) Apply the display filter `tls.alert_message && ip.addr ==
-    10.0.13.10` and record ''Alert description number'' = 70.'
-summary: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the server errors from
-  10.0.9.10 and record the failing request path. Isolate the TLS alert from 10.0.13.10 and record its alert number.
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `dns.response_missing
+    && ip.dst == 10.0.8.53` and record ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the queries that
+  get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record the
+  scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
 - dns
-- http
-- production
-- tls
-- troubleshoot
+- filters
+- latency
+- observability
+- security
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -100,74 +101,72 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure' = vpn.partner.example.
-    Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request path that fails'
-    = /api/pay. Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description
-    number' = 70.
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `dns.response_missing && ip.dst
+    == 10.0.8.53` and record 'DNS server that never answers' = 10.0.8.53. Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: dns.flags.rcode == 2'
-  - record finding dns-servfail = vpn.partner.example
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
-  - record finding tls-version = 70
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which
-  is different from the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that
-  gets a server failure'' = vpn.partner.example.
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.
+  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.
 
-  3. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common: the client has to
-  be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and
-  record ''Alert description number'' = 70.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-servfail
-    command: '# task:dns-servfail'
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
     next_on: task_check
-    title: Isolate the failed answers and record the name the resolver cannot resolve
-    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
   - step: 2
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 3
-    task: tls-version
-    command: '# task:tls-version'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the TLS alert from 10.0.13.10 and record its alert number
-    instruction: A failed handshake ends in a TLS alert; its description number says why. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A name the resolver fails on, an endpoint returning server errors and a handshake rejected for an old TLS
-    version
-  description: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the server errors
-    from 10.0.9.10 and record the failing request path. Isolate the TLS alert from 10.0.13.10 and record its alert
-    number.
-  background: 3 problems have been reported. (1) The partner VPN client on 10.0.0.29 reports a name resolution failure.
-    (2) Customers cannot pay; the shop API is 10.0.9.10. (3) An old integration to billing on 10.0.13.10 fails at
-    connect time. Fix all of them without breaking or loosening anything that works today.
+  title: Lookups for a name that does not exist, DNS queries nobody answers and a port scan against a database server
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the queries
+    that get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record
+    the scanning host.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Workstation
+    10.0.0.28 takes ages to open file shares by name. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix
+    all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a name the resolver fails on; an endpoint returning server errors; a handshake
-      rejected for an old TLS version.'
+    error_message: 'Not fixed yet: lookups for a name that does not exist; DNS queries nobody answers; a port scan
+      against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

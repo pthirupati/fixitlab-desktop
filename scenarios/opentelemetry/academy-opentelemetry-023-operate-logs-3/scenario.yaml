@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: inventory exports to a closed port, almost every trace is sampled away and checkout logs
-  cannot be joined to traces'
+title: 'OpenTelemetry: the logs pipeline only writes to the console, checkout logs cannot be joined to traces and
+  the metrics pipeline never exposes metrics'
 slug: academy-opentelemetry-023-operate-logs-3
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Nothing from `inventory` appears in Tempo.
+  1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  2. Only about one request in ten has a trace.
+  2. From a failed checkout trace there is no way to find the matching log lines.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.
+  3. Prometheus has no application metrics.
 
 
-  OBJECTIVE: Resolve every reported problem: Telemetry from inventory reaches the Collector; At least 95% of requests
-  are traced in Tempo; checkout log records carry the trace id.
+  OBJECTIVE: Resolve every reported problem: The logs pipeline delivers to Loki; checkout log records carry the
+  trace id; Metrics are exposed to Prometheus.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Point an SDK at the Collector
-- Find where traces are being dropped
+- Wire a pipeline to its backend
 - Correlate logs with traces
-initial_state: '1. Nothing from `inventory` appears in Tempo.
+- Expose metrics for scraping
+initial_state: '1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  2. Only about one request in ten has a trace.
+  2. From a failed checkout trace there is no way to find the matching log lines.
 
-  3. From a failed checkout trace there is no way to find the matching log lines.'
+  3. Prometheus has no application metrics.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the inventory SDK log and its
-    endpoint (2) the traces pipeline (3) `backend logs` for checkout: the trace_id column'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) service.pipelines.logs in collector.yaml
+    (2) `backend logs` for checkout: the trace_id column (3) service.pipelines.metrics in collector.yaml'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The endpoint uses port 4319. (2) probabilistic_sampler keeps 10%. (3)
-    OTEL_PYTHON_LOG_CORRELATION is not set.'
+  content: 'What is wrong underneath: (1) The logs pipeline exports only to `debug`. (2) OTEL_PYTHON_LOG_CORRELATION
+    is not set. (3) The metrics pipeline exports only to `debug`.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The Service exposes 4317 (gRPC) and 4318 (HTTP). (2) A leftover probabilistic_sampler
-    limits traces to 10%. (3) Python services add trace ids to logs only when log correlation is enabled.'
+  content: 'How to approach each repair: (1) The otlphttp/loki exporter is defined but no pipeline uses it. (2)
+    Python services add trace ids to logs only when log correlation is enabled. (3) Use the prometheus exporter
+    in the metrics pipeline.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Telemetry from inventory reaches the Collector. (2) At least
-    95% of requests are traced in Tempo. (3) checkout log records carry the trace id.'
+  content: 'What has to be true when you finish: (1) The logs pipeline delivers to Loki. (2) checkout log records
+    carry the trace id. (3) Metrics are exposed to Prometheus.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
-
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
     In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
-
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  summary: 'In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
     In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
     kubectl apply -f collector.yaml
 
@@ -94,19 +95,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+solution_explanation: '1. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
-
-
-  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
-
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
 
-  3. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+  2. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
   In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+
+
+  3. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
 
   Then:
@@ -115,25 +116,25 @@ solution_explanation: '1. Telemetry from inventory reaches the Collector. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTEL_EXPORTER_OTLP_ENDPOINT
-- Head sampling in the Collector
+- Defined components do nothing until a pipeline uses them
 - Log correlation
-summary: 'Resolve every reported problem: Telemetry from inventory reaches the Collector; At least 95% of requests
-  are traced in Tempo; checkout log records carry the trace id.'
+- The prometheus exporter
+summary: 'Resolve every reported problem: The logs pipeline delivers to Loki; checkout log records carry the trace
+  id; Metrics are exposed to Prometheus.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: inventory exports to a closed port, almost every trace is sampled away and checkout logs
-    cannot be joined to traces'
-  description: 'Resolve every reported problem: Telemetry from inventory reaches the Collector; At least 95% of
-    requests are traced in Tempo; checkout log records carry the trace id.'
-  background: '1. Nothing from `inventory` appears in Tempo.
+  title: 'OpenTelemetry: the logs pipeline only writes to the console, checkout logs cannot be joined to traces
+    and the metrics pipeline never exposes metrics'
+  description: 'Resolve every reported problem: The logs pipeline delivers to Loki; checkout log records carry the
+    trace id; Metrics are exposed to Prometheus.'
+  background: '1. The Collector receives logs (they show in its output) but Loki stays empty.
 
-    2. Only about one request in ten has a trace.
+    2. From a failed checkout trace there is no way to find the matching log lines.
 
-    3. From a failed checkout trace there is no way to find the matching log lines.'
+    3. Prometheus has no application metrics.'
   validation:
     type: custom_script
     script: check.sh

@@ -12,8 +12,17 @@ export const projectApi = {
     return data
   },
 
-  async start(projectId) {
-    const { data } = await api.post(`/projects/${projectId}/start/`)
+  async start(projectId, stageId) {
+    const { data } = await api.post(`/projects/${projectId}/start/`, stageId ? { stage_id: stageId } : {})
+    return data
+  },
+
+  /** `patch` is {status, notes}, or a FormData with a screenshot. */
+  async updateTask(projectId, taskId, patch) {
+    const { data } = await api.post(`/projects/${projectId}/tasks/${taskId}/update/`, patch, {
+      silentError: true,
+      ...(patch instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {}),
+    })
     return data
   },
 }

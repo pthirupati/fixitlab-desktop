@@ -1,4 +1,4 @@
-title: Data leaving inside DNS queries, an endpoint returning server errors and a name the resolver fails on
+title: Data leaving inside DNS queries, a password sent without encryption and a port scan against a database server
 slug: academy-wireshark-040-integration-export-4
 technology: wireshark
 category: Fix
@@ -11,21 +11,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Security flags unusual DNS volume
-  from 10.0.0.30. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) The partner VPN client on 10.0.0.29 reports
-  a name resolution failure. Fix all of them without breaking or loosening anything that works today.
+  from 10.0.0.30. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised
+  an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Security flags unusual DNS volume from 10.0.0.30. Customers cannot pay; the shop API is 10.0.9.10. The
-  partner VPN client on 10.0.0.29 reports a name resolution failure.
+  SYMPTOM: Security flags unusual DNS volume from 10.0.0.30. Audit asks whether the timesheet system on 10.0.12.10
+  protects logins. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the server
-  errors from 10.0.9.10 and record the failing request path. Isolate the failed answers and record the name the
-  resolver cannot resolve.
+  OBJECTIVE: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the login
+  request and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,57 +40,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the suspicious lookups and record the registered domain that receives them.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Security flags unusual DNS volume from 10.0.0.30. Customers cannot pay; the shop API is 10.0.9.10.
-  The partner VPN client on 10.0.0.29 reports a name resolution failure.
+initial_state: Security flags unusual DNS volume from 10.0.0.30. Audit asks whether the timesheet system on 10.0.12.10
+  protects logins. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Compare the query names from 10.0.0.30: long random-looking
-    labels under one domain. (2) Filter on the HTTP status code range. (3) Response code 2 is ''server failure''.'
+    labels under one domain. (2) Find the POST to 10.0.12.10 and follow its stream. (3) Many SYNs from one source
+    to many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) data leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`. (2) an endpoint
-    returning server errors: `http.response.code >= 500`. (3) a name the resolver fails on: `dns.flags.rcode ==
-    2`.'
+  content: 'What shows each one: (1) data leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`. (2) a password
+    sent without encryption: `http.request.method == "POST"`. (3) a port scan against a database server: `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The host encodes data in subdomain labels of one domain: DNS tunnelling. Still to
-    find after that: an endpoint returning server errors, a name the resolver fails on.'
+    find after that: a password sent without encryption, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The host encodes data in subdomain labels of one domain: DNS tunnelling. (2) One
-    endpoint answers 503 while the rest of the site works. (3) The resolver itself fails to resolve the partner''s
-    zone, after a long delay.'
+  content: 'All the causes: (1) The host encodes data in subdomain labels of one domain: DNS tunnelling. (2) The
+    login form is submitted over plain HTTP. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain
-    that receives the encoded queries'' = badcdn.example. (2) Apply the display filter `http.response.code >= 500
-    && ip.addr == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter `dns.flags.rcode
-    == 2` and record ''Name that gets a server failure'' = vpn.partner.example.'
+    that receives the encoded queries'' = badcdn.example. (2) Apply the display filter `http.request.method == "POST"
+    && ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 cross_technology: true
-summary: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the server
-  errors from 10.0.9.10 and record the failing request path. Isolate the failed answers and record the name the
-  resolver cannot resolve.
+summary: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the login request
+  and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record the scanning
+  host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
 - dns
 - export
+- filters
+- follow
 - http
-- production
 - security
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - DNS is often allowed out unfiltered, so it is abused to carry data.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- Anyone on the path can read credentials sent over HTTP.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -103,29 +104,28 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that receives the
-    encoded queries' = badcdn.example. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10`
-    and record 'Request path that fails' = /api/pay. Apply the display filter `dns.flags.rcode == 2` and record
-    'Name that gets a server failure' = vpn.partner.example.
+    encoded queries' = badcdn.example. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10`
+    and record 'User name visible in the capture' = r.sato. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
   - 'display filter: dns.qry.name contains "badcdn.example"'
   - record finding dns-tunnel = badcdn.example
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: dns.flags.rcode == 2'
-  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
+  - record finding http-cleartext = r.sato
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused
   to carry data. Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives
   the encoded queries'' = badcdn.example.
 
-  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.
+  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
+  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
+  = r.sato.
 
-  3. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
-  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-  = vpn.partner.example.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -140,35 +140,36 @@ guided_mode:
       this task when you are done; the check reads the live state.'
     expected_output: Isolate the suspicious lookups and record the registered domain that receives them
   - step: 2
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: http-cleartext
+    command: '# task:http-cleartext'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the login request and record the user name that travelled in clear text
+    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the login request and record the user name that travelled in clear text
   - step: 3
-    task: dns-servfail
-    command: '# task:dns-servfail'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the failed answers and record the name the resolver cannot resolve
-    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: Data leaving inside DNS queries, an endpoint returning server errors and a name the resolver fails on
-  description: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the server
-    errors from 10.0.9.10 and record the failing request path. Isolate the failed answers and record the name the
-    resolver cannot resolve.
-  background: 3 problems have been reported. (1) Security flags unusual DNS volume from 10.0.0.30. (2) Customers
-    cannot pay; the shop API is 10.0.9.10. (3) The partner VPN client on 10.0.0.29 reports a name resolution failure.
+  title: Data leaving inside DNS queries, a password sent without encryption and a port scan against a database
+    server
+  description: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the login
+    request and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record
+    the scanning host.
+  background: 3 problems have been reported. (1) Security flags unusual DNS volume from 10.0.0.30. (2) Audit asks
+    whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised an alert about hr-db (10.0.17.10).
     Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: data leaving inside DNS queries; an endpoint returning server errors; a name
-      the resolver fails on.'
+    error_message: 'Not fixed yet: data leaving inside DNS queries; a password sent without encryption; a port scan
+      against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

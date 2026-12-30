@@ -1,4 +1,4 @@
-title: 'Docker: thumbnailer is OOM killed, renderer runs as root and the compose services do not restart'
+title: 'Docker: netagent runs privileged, renderer runs as root and finished CI containers pile up'
 slug: academy-docker-058-observability-rootless-6
 technology: docker
 category: Build
@@ -20,16 +20,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+  1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
   2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
 
-  OBJECTIVE: Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
-  `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with a restart
-  policy, set in docker-compose.yml.
+  OBJECTIVE: Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `renderer` runs as a non-root user and still answers on port 9350; All stopped containers labelled purpose=ci-job
+  are removed; the audit container stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +40,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Recognise an OOM kill and size the limit correctly
+- Replace privileged mode with a single capability
 - Run a service as an unprivileged user
-- Declare restart behaviour in the compose file
-initial_state: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+- Prune by label without collateral damage
+initial_state: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network
+  interfaces.
 
   2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.OOMKilled}}
-    {{.State.ExitCode}}' thumbnailer (2) docker exec renderer id (3) docker compose ps; read docker-compose.yml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.Privileged}}
+    {{.HostConfig.CapAdd}}' netagent (2) docker exec renderer id (3) docker ps -a --filter label=purpose=ci-job
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel
-    kills it (exit 137). (2) Neither the image nor the run command sets a user, so the process is uid 0. (3) The
-    compose file sets no restart policy.'
+  content: 'What is wrong underneath: (1) `netagent` was given every capability instead of NET_ADMIN alone. (2)
+    Neither the image nor the run command sets a user, so the process is uid 0. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker update --memory 512m --memory-swap 512m thumbnailer, then docker
-    start thumbnailer. (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p 9350:9350
-    acme/renderer:1.0 (3) Add `restart: unless-stopped` under each service and run docker compose up -d.'
+  content: 'How to approach each repair: (1) docker rm -f netagent; docker run -d --name netagent --cap-add NET_ADMIN
+    -p 9340:9340 acme/netagent:1.0 (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p
+    9350:9350 acme/renderer:1.0 (3) docker container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `thumbnailer` runs within a 300-768 MiB limit and answers on
-    port 9320. (2) `renderer` runs as a non-root user and still answers on port 9350. (3) Both compose services
-    are running with a restart policy, set in docker-compose.yml.'
+  content: 'What has to be true when you finish: (1) `netagent` runs without --privileged, with only the NET_ADMIN
+    capability added. (2) `renderer` runs as a non-root user and still answers on port 9350. (3) All stopped containers
+    labelled purpose=ci-job are removed; the audit container stays.'
 - order: 5
   cost: 60
-  content: "Full solution:\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\
-    docker rm -f renderer\ndocker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\nEdit\
-    \ docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
-    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
-    \ up -d"
-summary: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
-  `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with a restart
-  policy, set in docker-compose.yml.'
+  content: 'Full solution:
+
+    docker rm -f netagent
+
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker container prune -f --filter label=purpose=ci-job'
+summary: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+  added; `renderer` runs as a non-root user and still answers on port 9350; All stopped containers labelled purpose=ci-job
+  are removed; the audit container stays.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +95,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Reading OOMKilled and exit code 137
+- Linux capabilities in containers
 - The --user option
-- Compose service options
+- Filtered prune
 environment:
   nodes:
   - role: primary
@@ -106,42 +114,58 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "docker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\ndocker rm -f renderer\n\
-    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\nEdit docker-compose.yml so\
-    \ that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n  \
-    \  image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d"
-  files_changed:
-  - docker-compose.yml
+  summary: 'docker rm -f netagent
+
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+
+    docker rm -f renderer
+
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+    docker container prune -f --filter label=purpose=ci-job'
+  files_changed: []
   commands_run:
-  - docker update --memory 512m --memory-swap 512m thumbnailer
-  - docker start thumbnailer
+  - docker rm -f netagent
+  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
   - docker rm -f renderer
   - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
-  - docker compose up -d
+  - docker container prune -f --filter label=purpose=ci-job
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer`\
-  \ is limited to 128 MiB, below its working set, so the kernel kills it (exit 137).\ndocker update --memory 512m\
-  \ --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\n2. `renderer` runs as a non-root user and still\
-  \ answers on port 9350. Cause: Neither the image nor the run command sets a user, so the process is uid 0.\ndocker\
-  \ rm -f renderer\ndocker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0\n\n3. Both compose\
-  \ services are running with a restart policy, set in docker-compose.yml. Cause: The compose file sets no restart\
-  \ policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
-  \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
-  \ndocker compose up -d"
+solution_explanation: '1. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause:
+  `netagent` was given every capability instead of NET_ADMIN alone.
+
+  docker rm -f netagent
+
+  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+
+
+  2. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
+  sets a user, so the process is uid 0.
+
+  docker rm -f renderer
+
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+
+
+  3. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: thumbnailer is OOM killed, renderer runs as root and the compose services do not restart'
-  description: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port
-    9320; `renderer` runs as a non-root user and still answers on port 9350; Both compose services are running with
-    a restart policy, set in docker-compose.yml.'
-  background: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+  title: 'Docker: netagent runs privileged, renderer runs as root and finished CI containers pile up'
+  description: 'Resolve every reported problem: `netagent` runs without --privileged, with only the NET_ADMIN capability
+    added; `renderer` runs as a non-root user and still answers on port 9350; All stopped containers labelled purpose=ci-job
+    are removed; the audit container stays.'
+  background: '1. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
     2. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-    3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+    3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.'
   validation:
     type: custom_script
     script: check.sh

@@ -17,6 +17,8 @@ from uuid import uuid4
 
 from django.db.models import Count
 from django.utils import timezone
+
+from apps.billing.subscription_utils import is_desktop_mode
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -47,7 +49,7 @@ logger = logging.getLogger(__name__)
 EXAM_SCENARIOS_PER_OBJECTIVE = 2
 
 
-def _completed_scenario_ids(user, scenario_ids, since=None):
+def _completed_scenario_ids(user, scenario_ids, since=None, until=None):
     """Scenario ids the user has completed (optionally only since a datetime)."""
     if not user or not user.is_authenticated or not scenario_ids:
         return set()
@@ -56,12 +58,13 @@ def _completed_scenario_ids(user, scenario_ids, since=None):
     )
     if since is None:
         return set(qs.values_list("scenario_id", flat=True))
-    done = set(qs.filter(completed_at__gte=since).values_list("scenario_id", flat=True))
+    window = {"completed_at__gte": since, **({"completed_at__lte": until} if until else {})}
+    done = set(qs.filter(**window).values_list("scenario_id", flat=True))
     # ``completed_at`` keeps the FIRST solve, so a lab practised before the exam and
     # solved again during it is only visible in the per-session completion events.
     events = LabCompletionEvent.objects.filter(
         user=user,
-        completed_at__gte=since,
+        **window,
         scenario_slug__in=Scenario.objects.filter(id__in=scenario_ids).values("slug"),
     ).values("scenario_slug")
     done.update(Scenario.objects.filter(slug__in=events, id__in=scenario_ids).values_list("id", flat=True))
@@ -214,6 +217,91 @@ class MyCertDashboardView(APIView):
         return Response({"tracks": rows})
 
 
+def grade_attempt(attempt):
+    """Grade an in-progress attempt, save it, and return the certificate if it passed."""
+    scenarios = attempt.results.get("scenarios", [])
+    scenario_ids = [s["scenario_id"] for s in scenarios]
+    # Exam integrity: only completions DURING this attempt's window count.
+    # On the desktop a late submission still counts what was solved before the clock ran out.
+    completed_ids = _completed_scenario_ids(
+        attempt.user, scenario_ids, since=attempt.started_at,
+        until=attempt.expires_at if is_desktop_mode() else None,
+    )
+
+    # Re-read objective weights from the DB (don't trust the snapshot) and
+    # divide by the FULL track weight, so an untested/failed objective drags
+    # the score down — a cert can't be earned on partial objective coverage.
+    track_weights = {o.code: (o.weight or 1) for o in attempt.track.objectives.all()}
+    by_obj = {}
+    for s in scenarios:
+        passed = s["scenario_id"] in completed_ids
+        s["passed"] = passed
+        s["score"] = 100 if passed else 0
+        o = by_obj.setdefault(s["objective_code"], {"total": 0, "passed": 0})
+        o["total"] += 1
+        o["passed"] += 1 if passed else 0
+
+    weighted_sum = sum(
+        (o["passed"] / o["total"]) * 100 * track_weights.get(code, 1)
+        for code, o in by_obj.items()
+        if o["total"]
+    )
+    weight_total = sum(track_weights.values()) or 1
+    overall = round(weighted_sum / weight_total)
+
+    attempt.score = overall
+    attempt.submitted_at = min(timezone.now(), attempt.expires_at) if is_desktop_mode() else timezone.now()
+    attempt.results["objective_breakdown"] = by_obj
+    expired = attempt.is_expired and not is_desktop_mode()
+
+    certificate = None
+    if expired:
+        attempt.status = "expired"
+    elif overall >= attempt.track.passing_score:
+        attempt.status = "passed"
+        certificate = ExamSubmitView._issue_certificate(attempt.user, attempt, overall)
+    else:
+        attempt.status = "failed"
+    attempt.save(update_fields=["score", "submitted_at", "results", "status"])
+    return certificate
+
+
+def grade_timed_out(user) -> list:
+    """Desktop: grade attempts whose clock ran out while nothing was there to submit them."""
+    graded = []
+    if not (is_desktop_mode() and user and user.is_authenticated):
+        return graded
+    stale = ExamAttempt.objects.select_related("track", "user").filter(
+        user=user, status="in_progress", expires_at__lt=timezone.now())
+    for attempt in stale:
+        grade_attempt(attempt)
+        graded.append(attempt)
+    return graded
+
+
+def exam_covers(user, scenario) -> bool:
+    """True while a running exam includes this scenario: no hints or solutions then."""
+    if not is_desktop_mode():
+        return False
+    live = ExamAttempt.objects.filter(user=user, status="in_progress", expires_at__gt=timezone.now())
+    return any(s.get("scenario_id") == scenario.id for a in live for s in a.results.get("scenarios", []))
+
+
+class ActiveExamView(APIView):
+    """GET /api/certifications/exam/active/ — running exams, so the lab screen can show the clock."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        finished = [ExamSubmitView._result_payload(a) for a in grade_timed_out(request.user)]
+        live = ExamAttempt.objects.select_related("track").filter(
+            user=request.user, status="in_progress", expires_at__gt=timezone.now())
+        return Response({
+            "exams": [{**ExamStartView._attempt_payload(a), "track_name": a.track.name} for a in live],
+            "finished": finished,
+        })
+
+
 class TrackDetailView(APIView):
     """GET /api/certifications/<slug>/ — track + objectives + per-user progress."""
 
@@ -230,6 +318,7 @@ class TrackDetailView(APIView):
             return Response({"error": "Track not found"}, status=404)
 
         user = request.user if request.user.is_authenticated else None
+        timed_out = [a for a in grade_timed_out(user) if a.track_id == track.id]
         objectives, overall = _track_objectives_payload(track, user)
 
         active_attempt = None
@@ -284,6 +373,7 @@ class TrackDetailView(APIView):
                 "objectives": objectives,
                 "active_attempt": active_attempt,
                 "earned_certificate": earned,
+                "last_result": ExamSubmitView._result_payload(timed_out[-1]) if timed_out else None,
             }
         )
 
@@ -320,6 +410,7 @@ class ExamStartView(APIView):
                 status=403,
             )
 
+        grade_timed_out(request.user)
         # Reuse an existing live attempt instead of stacking duplicates.
         existing = (
             ExamAttempt.objects.filter(user=request.user, track=track, status="in_progress")
@@ -512,49 +603,7 @@ class ExamSubmitView(APIView):
             # Already graded — return the stored result idempotently.
             return Response(self._result_payload(attempt))
 
-        scenarios = attempt.results.get("scenarios", [])
-        scenario_ids = [s["scenario_id"] for s in scenarios]
-        # Exam integrity: only completions DURING this attempt's window count.
-        completed_ids = _completed_scenario_ids(
-            request.user, scenario_ids, since=attempt.started_at
-        )
-
-        # Re-read objective weights from the DB (don't trust the snapshot) and
-        # divide by the FULL track weight, so an untested/failed objective drags
-        # the score down — a cert can't be earned on partial objective coverage.
-        track_weights = {o.code: (o.weight or 1) for o in attempt.track.objectives.all()}
-        by_obj = {}
-        for s in scenarios:
-            passed = s["scenario_id"] in completed_ids
-            s["passed"] = passed
-            s["score"] = 100 if passed else 0
-            o = by_obj.setdefault(s["objective_code"], {"total": 0, "passed": 0})
-            o["total"] += 1
-            o["passed"] += 1 if passed else 0
-
-        weighted_sum = sum(
-            (o["passed"] / o["total"]) * 100 * track_weights.get(code, 1)
-            for code, o in by_obj.items()
-            if o["total"]
-        )
-        weight_total = sum(track_weights.values()) or 1
-        overall = round(weighted_sum / weight_total)
-
-        attempt.score = overall
-        attempt.submitted_at = timezone.now()
-        attempt.results["objective_breakdown"] = by_obj
-        expired = attempt.is_expired
-
-        certificate = None
-        if expired:
-            attempt.status = "expired"
-        elif overall >= attempt.track.passing_score:
-            attempt.status = "passed"
-            certificate = self._issue_certificate(request.user, attempt, overall)
-        else:
-            attempt.status = "failed"
-        attempt.save(update_fields=["score", "submitted_at", "results", "status"])
-
+        certificate = grade_attempt(attempt)
         return Response(self._result_payload(attempt, certificate))
 
     @staticmethod

@@ -574,6 +574,8 @@ class Interpreter:
 def run_compound(shell, line: str, script: bool = False) -> str:
     interp = Interpreter(shell)
     interp.script = script
+    if script:
+        shell._script_depth = getattr(shell, "_script_depth", 0) + 1
     try:
         tree = parse(tokens(line))
         interp.run_list(tree)
@@ -588,4 +590,7 @@ def run_compound(shell, line: str, script: bool = False) -> str:
     except ShellLimit as exc:
         shell.state.last_exit_code = 1
         interp.out.append(str(exc))
+    finally:
+        if script:
+            shell._script_depth -= 1
     return "\n".join(interp.out)

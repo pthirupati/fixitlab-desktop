@@ -1,5 +1,5 @@
-title: 'Prometheus: database exporters not scraped, finance alerts skipping a receiver and memory alert on a missing
-  metric'
+title: 'Prometheus: JVM targets dropped by relabeling, gateway alert without severity and disk threshold in the
+  wrong unit'
 slug: academy-prometheus-079-backup-labels-8
 technology: prometheus
 category: Fix
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  1. The jmx job shows zero targets although one is configured.
 
-  2. Finance alerts are written to the audit log but never page finance.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. mem-1 is out of memory and HighMemory never fired.
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-  team=fin alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+  severity=critical; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Add a scrape job
-- Deliver to several receivers
-- Validate metric names in rules
-initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
-  all.
+- Debug dropped targets
+- Label alerts for routing
+- Choose thresholds in the right unit
+initial_state: '1. The jmx job shows zero targets although one is configured.
 
-  2. Finance alerts are written to the audit log but never page finance.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. mem-1 is out of memory and HighMemory never fired.'
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
-    the two team="fin" routes (3) the HighMemory expression in alerts.yml
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the labels of GatewaySaturated (3) the threshold of DiskAlmostFull'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) nobody added a job for them. (2) the first matching route stops evaluation.
-    (3) the expression uses a metric name no exporter exposes.'
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) the rule has
+    no severity label, so no route matches it. (3) the threshold is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Sibling
-    routes are only tried when the first match says to go on. (3) Query the metric name on its own and see what
-    exists.'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) Routing decides by labels; give the rule a severity label. (3) The expression is a ratio between
+    0 and 1.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
-    env=prod. (2) team=fin alerts reach both audit-log and finance-pager. (3) HighMemory fires for mem-1 and only
-    when memory is low.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) GatewaySaturated
+    is labelled severity=critical. (3) DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
+    disk.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
-summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; team=fin
-  alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+  severity=critical; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- static_configs and target labels
-- continue
-- an empty vector never alerts
+- relabel_configs keep
+- alert labels
+- ratios versus percentages
 environment:
   nodes:
   - role: primary
@@ -108,44 +107,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add `continue: true` to the audit-log route and reload Alertmanager.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
-  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-  - 'Add `continue: true` to the audit-log route and reload Alertmanager.'
-  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Compare the DiskAlmostFull ratio with 0.10, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
-  a job for them.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
-
-
-  2. team=fin alerts reach both audit-log and finance-pager. Cause: the first matching route stops evaluation.
-
-  Add `continue: true` to the audit-log route and reload Alertmanager.
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
-  exposes.
+  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
+
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database exporters not scraped, finance alerts skipping a receiver and memory alert on a missing
-    metric'
-  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-    team=fin alerts reach both audit-log and finance-pager; HighMemory fires for mem-1 and only when memory is low.'
-  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  title: 'Prometheus: JVM targets dropped by relabeling, gateway alert without severity and disk threshold in the
+    wrong unit'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+    severity=critical; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-    2. Finance alerts are written to the audit log but never page finance.
+    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-    3. mem-1 is out of memory and HighMemory never fired.'
+    3. disk-1 has 3 percent free and no disk alert fired.'
   validation:
     type: custom_script
     script: check.sh

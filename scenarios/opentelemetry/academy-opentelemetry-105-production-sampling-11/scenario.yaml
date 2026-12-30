@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: customer e-mail addresses are stored in logs, checkout exports to localhost and a pipeline
-  names a processor that is not defined'
+title: 'OpenTelemetry: health checks flood the traces, almost every trace is sampled away and the memory limiter
+  is not first'
 slug: academy-opentelemetry-105-production-sampling-11
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Log records in Loki contain customer e-mail addresses.
+  1. Most traces in Tempo are /healthz probes.
 
-  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  2. Only about one request in ten has a trace.
 
-  3. The Collector will not start since someone edited the traces pipeline.
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; Telemetry
-  from checkout reaches the Collector; Every component used by a pipeline is defined and the Collector runs.
+  OBJECTIVE: Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
+  At least 95% of requests are traced in Tempo; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,54 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Apply redaction to every signal that carries the data
-- Use the Collector Service address
-- Fix a component reference
-initial_state: '1. Log records in Loki contain customer e-mail addresses.
+- Drop noise before it is stored
+- Find where traces are being dropped
+- Order processors correctly
+initial_state: '1. Most traces in Tempo are /healthz probes.
 
-  2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  2. Only about one request in ten has a trace.
 
-  3. The Collector will not start since someone edited the traces pipeline.'
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) the checkout
-    endpoint in services.yaml (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend traces` (2) the traces
+    pipeline (3) the processors order in each pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The endpoint is localhost,
-    where nothing listens. (3) The traces pipeline references attributes/cleanup, which does not exist.'
+  content: 'What is wrong underneath: (1) Nothing filters health check spans. (2) probabilistic_sampler keeps 10%.
+    (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
-    (2) The Collector runs in its own pod: use the Service name otel-collector. (3) Remove the reference to the
-    missing processor, or define it.'
+  content: 'How to approach each repair: (1) Add a filter processor with the condition attributes["http.route"]
+    == "/healthz" to the traces pipeline. (2) A leftover probabilistic_sampler limits traces to 10%. (3) Put memory_limiter
+    at the start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
-    (2) Telemetry from checkout reaches the Collector. (3) Every component used by a pipeline is defined and the
-    Collector runs.'
+  content: 'What has to be true when you finish: (1) Spans for /healthz are dropped while real requests are still
+    traced. (2) At least 95% of requests are traced in Tempo. (3) memory_limiter is the first processor of every
+    pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
 
-    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+  summary: 'In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to
+    the traces pipeline.
 
-    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -96,21 +98,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
-  attribute from logs.
+solution_explanation: '1. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters
+  health check spans.
 
-  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
-
-
-  2. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where nothing listens.
-
-  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+  pipeline.
 
 
-  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
-  attributes/cleanup, which does not exist.
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+
+  In collector.yaml list memory_limiter first in all three pipelines.
 
 
   Then:
@@ -119,25 +121,25 @@ solution_explanation: '1. user.email is removed from every log record before exp
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Processors are per pipeline
-- In-cluster endpoints
-- Pipelines refer to defined component ids
-summary: 'Resolve every reported problem: user.email is removed from every log record before export; Telemetry from
-  checkout reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
+- The filter processor
+- Head sampling in the Collector
+- Why memory_limiter goes first
+summary: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced; At
+  least 95% of requests are traced in Tempo; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, checkout exports to localhost and a pipeline
-    names a processor that is not defined'
-  description: 'Resolve every reported problem: user.email is removed from every log record before export; Telemetry
-    from checkout reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
-  background: '1. Log records in Loki contain customer e-mail addresses.
+  title: 'OpenTelemetry: health checks flood the traces, almost every trace is sampled away and the memory limiter
+    is not first'
+  description: 'Resolve every reported problem: Spans for /healthz are dropped while real requests are still traced;
+    At least 95% of requests are traced in Tempo; memory_limiter is the first processor of every pipeline.'
+  background: '1. Most traces in Tempo are /healthz probes.
 
-    2. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+    2. Only about one request in ten has a trace.
 
-    3. The Collector will not start since someone edited the traces pipeline.'
+    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:
     type: custom_script
     script: check.sh

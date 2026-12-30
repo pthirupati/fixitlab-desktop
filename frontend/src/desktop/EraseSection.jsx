@@ -31,9 +31,10 @@ export default function EraseSection() {
     <section className="glass-card rounded-2xl p-5 mb-5 space-y-3" aria-labelledby="erase-title">
       <h2 id="erase-title" className="text-lg font-semibold m-0 text-white">Erase my data</h2>
       <p className="text-sm text-surface-400 m-0">
-        Removes your progress, notes, interview transcripts and resume, terminal history, logs and the copies
-        kept from before updates. Files you saved elsewhere, such as exported backups (which contain your
-        transcripts, unencrypted), are yours to delete. Downloaded models stay; remove them under Disk space.
+        Removes your progress, notes, interview transcripts and resume, terminal history, logs, the copies of
+        the database and the automatic backups, also from a folder you chose for them (if it is connected).
+        Backups you exported yourself contain your transcripts, unencrypted, and are yours to delete.
+        Downloaded models stay; remove them under Disk space.
       </p>
       {pending ? (
         <div className="text-sm text-amber-300 space-y-2" role="status">

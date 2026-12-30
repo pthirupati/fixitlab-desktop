@@ -1,9 +1,9 @@
-title: 'Providers: a database is publicly accessible, a server has basic monitoring only and a server has no cost
-  tag'
+title: 'Providers: the DR bucket is missing from the second region, the AWS provider version floats and a database
+  is publicly accessible'
 slug: academy-terraform-071-learn-providers-8
 technology: terraform
 category: Learn
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -19,12 +19,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: crm-db resolves to a public address. The gateway server has 5 minute metrics. Finance cannot allocate
-  the cost of the mailer server.
+  SYMPTOM: Disaster recovery has no bucket in us-west-2. CI picked a newer provider than the one that was reviewed.
+  crm-db resolves to a public address.
 
 
-  OBJECTIVE: Make aws_db_instance.crm private and apply. Enable detailed monitoring on aws_instance.gateway and
-  apply. Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
+  OBJECTIVE: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias. Pin the
+  AWS provider to exactly 5.82.0 and update the dependency lock file. Make aws_db_instance.crm private and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +34,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias.
+- Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
 - Make aws_db_instance.crm private and apply.
-- Enable detailed monitoring on aws_instance.gateway and apply.
-- Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-initial_state: crm-db resolves to a public address. The gateway server has 5 minute metrics. Finance cannot allocate
-  the cost of the mailer server.
+initial_state: Disaster recovery has no bucket in us-west-2. CI picked a newer provider than the one that was reviewed.
+  crm-db resolves to a public address.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_public.tf. (2) vm_monitoring.tf. (3) vm_tags.tf, the tags map.
+  content: Where to look. (1) prov_west.tf. (2) main.tf required_providers, .terraform.lock.hcl. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) publicly_accessible is true. (2) monitoring is false. (3) There is no CostCenter tag.
+  content: What is wrong. (1) Only the us-east-1 provider is configured. (2) "~> 5.0" allows any 5.x release. (3)
+    publicly_accessible is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the argument and apply. (2) Set monitoring = true. (3) Add the key
-    to tags and apply.
+  content: Which control changes it. (1) Add a provider "aws" block with alias "west" and set provider = aws.west
+    on the resource. (2) Set version = "5.82.0" and run terraform init -upgrade. (3) Change the argument and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) publicly_accessible false, database not replaced. (2) monitoring true on the same instance.
-    (3) CostCenter "platform" and Name "mailer".
+  content: Target state. (1) fixitlab-dr-replica exists in us-west-2. (2) Lock file and constraint both say 5.82.0.
+    (3) publicly_accessible false, database not replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.
+    1. the DR bucket is missing from the second region: Add a provider "aws" block with alias "west" and set provider
+    = aws.west on the resource. fixitlab-dr-replica exists in us-west-2.
 
-    2. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
+    2. the AWS provider version floats: Set version = "5.82.0" and run terraform init -upgrade. Lock file and constraint
+    both say 5.82.0.
 
-    3. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
-summary: 'Fix 3 problems: a database is publicly accessible; a server has basic monitoring only; a server has no
-  cost tag.'
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: the DR bucket is missing from the second region; the AWS provider version floats; a database
+  is publicly accessible.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the us-east-1 provider is configured.
+- '"~> 5.0" allows any 5.x release.'
 - publicly_accessible is true.
-- monitoring is false.
-- There is no CostCenter tag.
 environment:
   nodes:
   - role: primary
@@ -94,30 +97,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
-    not replaced. A server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
-    A server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  summary: 'The DR bucket is missing from the second region: Add a provider "aws" block with alias "west" and set
+    provider = aws.west on the resource. fixitlab-dr-replica exists in us-west-2. The AWS provider version floats:
+    Set version = "5.82.0" and run terraform init -upgrade. Lock file and constraint both say 5.82.0. A database
+    is publicly accessible: Change the argument and apply. publicly_accessible false, database not replaced.'
   files_changed: []
   commands_run:
+  - "Add to prov_west.tf:\nprovider \"aws\" {\n  alias  = \"west\"\n  region = \"us-west-2\"\n}\n\nresource \"aws_s3_bucket\"\
+    \ \"replica\" {\n  provider = aws.west\n  bucket = \"fixitlab-dr-replica\"\n}"
+  - terraform apply -auto-approve
+  - In main.tf, replace `"~> 5.0"` with `"5.82.0"`
+  - terraform init -upgrade
   - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
   - terraform apply -auto-approve
-  - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
-  - terraform apply -auto-approve
-  - "In vm_tags.tf, replace `Name = \"mailer\"` with `Name = \"mailer\"\n    CostCenter = \"platform\"`"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. publicly_accessible is true. Change the argument and apply. publicly_accessible false,
-  database not replaced.
+solution_explanation: '1. Only the us-east-1 provider is configured. Add a provider "aws" block with alias "west"
+  and set provider = aws.west on the resource. fixitlab-dr-replica exists in us-west-2.
 
-  2. monitoring is false. Set monitoring = true. monitoring true on the same instance.
+  2. "~> 5.0" allows any 5.x release. Set version = "5.82.0" and run terraform init -upgrade. Lock file and constraint
+  both say 5.82.0.
 
-  3. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: prov_west
+    command: '# task:prov_west'
+    next_on: task_check
+    title: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a p…
+    instruction: Add a provider "aws" block with alias "west" and set provider = aws.west on the resource. Press
+      Check this task when you are done; the check reads the live state.
+    expected_output: Create bucket fixitlab-dr-replica in us-west-2 (aws_s3_bucket.replica) with a provider alias.
+  - step: 2
+    task: prov_pin
+    command: '# task:prov_pin'
+    next_on: task_check
+    title: Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
+    instruction: Set version = "5.82.0" and run terraform init -upgrade. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pin the AWS provider to exactly 5.82.0 and update the dependency lock file.
+  - step: 3
     task: db_public
     command: '# task:db_public'
     next_on: task_check
@@ -125,29 +147,14 @@ guided_mode:
     instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make aws_db_instance.crm private and apply.
-  - step: 2
-    task: vm_monitoring
-    command: '# task:vm_monitoring'
-    next_on: task_check
-    title: Enable detailed monitoring on aws_instance.gateway and apply.
-    instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
-  - step: 3
-    task: vm_tags
-    command: '# task:vm_tags'
-    next_on: task_check
-    title: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and appl…
-    instruction: Add the key to tags and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
 tasks:
 - id: task_1
-  title: 'Providers: a database is publicly accessible, a server has basic monitoring only and a server has no cost
-    tag'
-  description: 'Fix 3 problems: a database is publicly accessible; a server has basic monitoring only; a server
-    has no cost tag.'
-  background: crm-db resolves to a public address. The gateway server has 5 minute metrics. Finance cannot allocate
-    the cost of the mailer server.
+  title: 'Providers: the DR bucket is missing from the second region, the AWS provider version floats and a database
+    is publicly accessible'
+  description: 'Fix 3 problems: the DR bucket is missing from the second region; the AWS provider version floats;
+    a database is publicly accessible.'
+  background: Disaster recovery has no bucket in us-west-2. CI picked a newer provider than the one that was reviewed.
+    crm-db resolves to a public address.
   validation:
     type: custom_script
     script: check.sh

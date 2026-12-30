@@ -1,4 +1,5 @@
 // The workstation: an SSH terminal, the BMC web console and the vendor case portal.
+import LazyTerminalEditor from '../editor/LazyTerminalEditor'
 import { useEffect, useRef, useState } from 'react'
 import { CaseCard } from './aiHallPanels'
 
@@ -19,30 +20,15 @@ export function promptFor(host, devices) {
 
 /** What `vi`, `vim` or `nano` opens: the file of the simulated host, saved back to it. */
 function Editor({ file, save, onClose }) {
-  const [text, setText] = useState(file.content)
-  const [status, setStatus] = useState('')
-  const [saving, setSaving] = useState(false)
-  const write = async () => {
-    setSaving(true)
-    const res = await save(file.host, file.path, text)
-    setSaving(false)
-    setStatus(res?.ok ? 'Saved' : res?.error || 'The file was not saved')
+  const [session] = useState(() => ({ id: `${file.host}:${file.path}`, tool: 'vim', ...file }))
+  const write = async (content) => {
+    const res = await save(file.host, file.path, content)
+    return res?.ok ? { ok: true } : { ok: false, message: res?.error || 'The file was not saved' }
   }
   // Escape and typed letters stay in the editor: they must not close the workstation or move the walker.
-  const onKeyDown = (e) => {
-    e.stopPropagation()
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!file.readonly) write() }
-  }
   return (
-    <div className="aih-editor" role="group" aria-label={`Editing ${file.path}`} onKeyDown={onKeyDown}>
-      <div className="aih-row">
-        <b>{file.path}{file.readonly ? ' (read-only)' : ''}</b>
-        <button type="button" disabled={file.readonly || saving} onClick={write}>Save</button>
-        <button type="button" onClick={onClose}>Close editor</button>
-        <span role="status">{status}</span>
-      </div>
-      <textarea aria-label="File contents" value={text} readOnly={file.readonly} autoFocus spellCheck={false}
-        onChange={(e) => { setText(e.target.value); setStatus('') }} />
+    <div className="aih-editor" onKeyDown={(e) => e.stopPropagation()}>
+      <LazyTerminalEditor session={session} write={write} finish={async () => ({ done: '' })} onClose={onClose} />
     </div>
   )
 }

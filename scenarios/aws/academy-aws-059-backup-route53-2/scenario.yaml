@@ -1,8 +1,9 @@
-title: 'Route53: no restore point before the CRM upgrade, the order workflow is disabled and alerts reach no inbox'
+title: 'Route53: a record still points at the old database, a day-long TTL would stall the cutover and no restore
+  point before the CRM upgrade'
 slug: academy-aws-059-backup-route53-2
 technology: aws
 category: Fix
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -18,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The CRM database is upgraded tonight and has no manual snapshot. Orders are accepted but never fulfilled.
-  Alarms publish to SNS but the on-call inbox receives nothing.
+  SYMPTOM: Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. payments moves
+  tonight, but clients would cache its record for 24 hours. The CRM database is upgraded tonight and has no manual
+  snapshot.
 
 
-  OBJECTIVE: Create a manual RDS snapshot named crm-db-pre-upgrade. Enable the Step Functions state machine order-fulfilment.
-  Subscribe oncall@fixitlab.example to alerts by Email.
+  OBJECTIVE: Point the A record db at the new server 10.0.7.40. Lower the TTL of the A record payments to 60 seconds,
+  keeping its address. Create a manual RDS snapshot named crm-db-pre-upgrade.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,39 +35,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Point the A record db at the new server 10.0.7.40.
+- Lower the TTL of the A record payments to 60 seconds, keeping its address.
 - Create a manual RDS snapshot named crm-db-pre-upgrade.
-- Enable the Step Functions state machine order-fulfilment.
-- Subscribe oncall@fixitlab.example to alerts by Email.
-initial_state: The CRM database is upgraded tonight and has no manual snapshot. Orders are accepted but never fulfilled.
-  Alarms publish to SNS but the on-call inbox receives nothing.
+initial_state: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. payments
+  moves tonight, but clients would cache its record for 24 hours. The CRM database is upgraded tonight and has no
+  manual snapshot.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) RDS > Snapshots. (2) Step Functions > State machines, Status column. (3) SNS > Subscriptions.
+  content: Where to look. (1) Route 53 > fixitlab.internal > db. (2) Route 53 > fixitlab.internal > payments. (3)
+    RDS > Snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) There is no snapshot called crm-db-pre-upgrade. (2) The state machine order-fulfilment
-    is Disabled. (3) No subscription exists for the on-call address.
+  content: What is wrong. (1) db resolves to 10.0.7.9, the retired host. (2) TTL is 86400. (3) There is no snapshot
+    called crm-db-pre-upgrade.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create snapshot under RDS > Snapshots. (2) Open order-fulfilment and use
-    Enable. (3) Create it from SNS > Subscriptions.
+  content: Which control changes it. (1) Edit the record value. (2) Edit the record TTL. (3) Create snapshot under
+    RDS > Snapshots.
 - order: 4
   cost: 40
-  content: Target state. (1) A snapshot named exactly crm-db-pre-upgrade exists. (2) order-fulfilment shows the
-    status Active. (3) Endpoint oncall@fixitlab.example, protocol Email.
+  content: Target state. (1) db A 10.0.7.40. (2) payments A 10.0.9.12 with TTL 60. (3) A snapshot named exactly
+    crm-db-pre-upgrade exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
-    crm-db-pre-upgrade exists.
+    1. a record still points at the old database: Edit the record value. db A 10.0.7.40.
 
-    2. the order workflow is disabled: Open order-fulfilment and use Enable. order-fulfilment shows the status Active.
+    2. a day-long TTL would stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60.
 
-    3. alerts reach no inbox: Create it from SNS > Subscriptions. Endpoint oncall@fixitlab.example, protocol Email.'
-summary: 'Fix 3 problems: no restore point before the CRM upgrade; the order workflow is disabled; alerts reach
-  no inbox.'
+    3. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
+    crm-db-pre-upgrade exists.'
+summary: 'Fix 3 problems: a record still points at the old database; a day-long TTL would stall the cutover; no
+  restore point before the CRM upgrade.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +80,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- db resolves to 10.0.7.9, the retired host.
+- TTL is 86400.
 - There is no snapshot called crm-db-pre-upgrade.
-- The state machine order-fulfilment is Disabled.
-- No subscription exists for the on-call address.
 environment:
   nodes:
   - role: primary
@@ -96,31 +100,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'No restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
-    crm-db-pre-upgrade exists. The order workflow is disabled: Open order-fulfilment and use Enable. order-fulfilment
-    shows the status Active. Alerts reach no inbox: Create it from SNS > Subscriptions. Endpoint oncall@fixitlab.example,
-    protocol Email.'
+  summary: 'A record still points at the old database: Edit the record value. db A 10.0.7.40. A day-long TTL would
+    stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60. No restore point before the CRM upgrade:
+    Create snapshot under RDS > Snapshots. A snapshot named exactly crm-db-pre-upgrade exists.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='db', type='A', value='10.0.7.40',
+    ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='payments', type='A', value='10.0.9.12',
+    ttl=60)
   - create_rds_snapshot(service='rds', resource='snapshots', name='crm-db-pre-upgrade')
-  - 'update_generic_resource(service=''states'', resource=''state-machines'', id=''states-order-fulfilment'', patch={''status'':
-    ''Active''})'
-  - create_sns_subscription(service='sns', resource='subscriptions', name='oncall@fixitlab.example', protocol='Email')
   reference_docs: aws-fundamentals
-solution_explanation: '1. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots.
-  A snapshot named exactly crm-db-pre-upgrade exists.
+solution_explanation: '1. db resolves to 10.0.7.9, the retired host. Edit the record value. db A 10.0.7.40.
 
-  2. The state machine order-fulfilment is Disabled. Open order-fulfilment and use Enable. order-fulfilment shows
-  the status Active.
+  2. TTL is 86400. Edit the record TTL. payments A 10.0.9.12 with TTL 60.
 
-  3. No subscription exists for the on-call address. Create it from SNS > Subscriptions. Endpoint oncall@fixitlab.example,
-  protocol Email.'
+  3. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots. A snapshot named exactly
+  crm-db-pre-upgrade exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_stale
+    command: '# task:r53_stale'
+    next_on: task_check
+    title: Point the A record db at the new server 10.0.7.40.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the A record db at the new server 10.0.7.40.
+  - step: 2
+    task: r53_ttl
+    command: '# task:r53_ttl'
+    next_on: task_check
+    title: Lower the TTL of the A record payments to 60 seconds, keeping its address.
+    instruction: Edit the record TTL. Press Check this task when you are done; the check reads the live state.
+    expected_output: Lower the TTL of the A record payments to 60 seconds, keeping its address.
+  - step: 3
     task: rds_snapshot
     command: '# task:rds_snapshot'
     next_on: task_check
@@ -128,29 +144,15 @@ guided_mode:
     instruction: Create snapshot under RDS > Snapshots. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create a manual RDS snapshot named crm-db-pre-upgrade.
-  - step: 2
-    task: sm_off
-    command: '# task:sm_off'
-    next_on: task_check
-    title: Enable the Step Functions state machine order-fulfilment.
-    instruction: Open order-fulfilment and use Enable. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the Step Functions state machine order-fulfilment.
-  - step: 3
-    task: sns_sub
-    command: '# task:sns_sub'
-    next_on: task_check
-    title: Subscribe oncall@fixitlab.example to alerts by Email.
-    instruction: Create it from SNS > Subscriptions. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Subscribe oncall@fixitlab.example to alerts by Email.
 tasks:
 - id: task_1
-  title: 'Route53: no restore point before the CRM upgrade, the order workflow is disabled and alerts reach no inbox'
-  description: 'Fix 3 problems: no restore point before the CRM upgrade; the order workflow is disabled; alerts
-    reach no inbox.'
-  background: The CRM database is upgraded tonight and has no manual snapshot. Orders are accepted but never fulfilled.
-    Alarms publish to SNS but the on-call inbox receives nothing.
+  title: 'Route53: a record still points at the old database, a day-long TTL would stall the cutover and no restore
+    point before the CRM upgrade'
+  description: 'Fix 3 problems: a record still points at the old database; a day-long TTL would stall the cutover;
+    no restore point before the CRM upgrade.'
+  background: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. payments
+    moves tonight, but clients would cache its record for 24 hours. The CRM database is upgraded tonight and has
+    no manual snapshot.'
   validation:
     type: custom_script
     script: check.sh

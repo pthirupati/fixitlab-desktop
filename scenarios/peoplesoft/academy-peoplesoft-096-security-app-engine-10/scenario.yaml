@@ -1,5 +1,5 @@
-title: A run control with an invalid ledger group, Application Engine concurrency set to zero on PSUNX and missing
-  SetID control for the European unit
+title: A run control with an invalid ledger group, a full tablespace and Application Engine concurrency set to zero
+  on PSUNX
 slug: academy-peoplesoft-096-security-app-engine-10
 technology: peoplesoft
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The nightly journal post with
-  run control gl_nightly ends in Error. (2) Application Engine requests on PSUNX stay Queued although the server
-  is up. (3) Processing for business unit EU001 fails with ''SetID not found''. Fix all of them without breaking
-  or loosening anything that works today.
+  run control gl_nightly ends in Error. (2) Voucher posting fails with ORA-01653 on tablespace APLARGE. (3) Application
+  Engine requests on PSUNX stay Queued although the server is up. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  SYMPTOM: The nightly journal post with run control gl_nightly ends in Error. Application Engine requests on PSUNX
-  stay Queued although the server is up. Processing for business unit EU001 fails with ''SetID not found''.
+  SYMPTOM: The nightly journal post with run control gl_nightly ends in Error. Voucher posting fails with ORA-01653
+  on tablespace APLARGE. Application Engine requests on PSUNX stay Queued although the server is up.
 
 
-  OBJECTIVE: Run control gl_nightly uses the ledger group ACTUALS. PSUNX runs Application Engine requests again
-  (Max Concurrent at least 1). EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE.
+  OBJECTIVE: Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space or
+  autoextend on. PSUNX runs Application Engine requests again (Max Concurrent at least 1).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,76 +38,75 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   the SQL console exposes simplified tables.'
 objectives:
 - Run control gl_nightly uses the ledger group ACTUALS.
+- 'APLARGE can grow again: it has free space or autoextend on.'
 - PSUNX runs Application Engine requests again (Max Concurrent at least 1).
-- EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE.
 - Leave everything that already works exactly as it was.
-initial_state: The nightly journal post with run control gl_nightly ends in Error. Application Engine requests on
-  PSUNX stay Queued although the server is up. Processing for business unit EU001 fails with 'SetID not found'.
+initial_state: The nightly journal post with run control gl_nightly ends in Error. Voucher posting fails with ORA-01653
+  on tablespace APLARGE. Application Engine requests on PSUNX stay Queued although the server is up.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Read the parameters of run control gl_nightly.
-    (2) Read the process categories of server PSUNX. (3) Query PS_SET_CNTRL_REC for EU001.'
+    (2) Check size, used space and autoextend of APLARGE. (3) Read the process categories of server PSUNX.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a run control with an invalid ledger group: `Process Monitor > Run Control`. (2) Application Engine concurrency set to zero on PSUNX: `Process Monitor > Server List`. (3) missing SetID
-    control for the European unit: `SELECT * FROM PS_SET_CNTRL_REC`.'
+  content: 'What shows each one: (1) a run control with an invalid ledger group: `Process Monitor > Run Control`.
+    (2) a full tablespace: `Database > Tablespaces`. (3) Application Engine concurrency set to zero on PSUNX: `Process
+    Monitor > Server List`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: Its ledger group is ''ACTUAL'', which does not exist. Still to find after that: Application
-    Engine concurrency set to zero on PSUNX, missing SetID control for the European unit.'
+  content: 'Cause of fault 1: Its ledger group is ''ACTUAL'', which does not exist. Still to find after that: a
+    full tablespace, Application Engine concurrency set to zero on PSUNX.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Its ledger group is ''ACTUAL'', which does not exist. (2) Max Concurrent for Application
-    Engine on PSUNX is 0. (3) EU001 has no control rows for the GL record groups.'
+  content: 'All the causes: (1) Its ledger group is ''ACTUAL'', which does not exist. (2) APLARGE is full and autoextend
+    is off. (3) Max Concurrent for Application Engine on PSUNX is 0.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Save run control gl_nightly with LEDGER_GROUP = ACTUALS. (2) Set Max Concurrent of category
-    Application Engine on PSUNX to 3. (3) Add SetID control rows EU001/GL_LEDGER and EU001/GL_CALENDAR with SetID
-    SHARE.'
-summary: Run control gl_nightly uses the ledger group ACTUALS. PSUNX runs Application Engine requests again (Max
-  Concurrent at least 1). EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE.
+  content: 'Full fix: (1) Save run control gl_nightly with LEDGER_GROUP = ACTUALS. (2) Turn autoextend on for APLARGE
+    and add a datafile (size_mb=2048). (3) Set Max Concurrent of category Application Engine on PSUNX to 3.'
+summary: 'Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space or autoextend
+  on. PSUNX runs Application Engine requests again (Max Concurrent at least 1).'
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic peoplesoft literacy
 tags:
 - app
-- component
+- database
 - engine
 - financials
 - peoplesoft
 - process
 - scheduler
 - server
-- setid
-- tree
+- table
 linked_tutorial: peoplesoft-zero-hero
 what_you_will_learn:
 - An Error request is fixed at its input, then submitted again.
+- Add space; never delete business rows to free it.
 - A concurrency of 0 holds every request of that category in the queue.
-- SetID control decides which set of setup rows a business unit reads.
 environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: Save run control gl_nightly with LEDGER_GROUP = ACTUALS. Set Max Concurrent of category Application Engine
-    on PSUNX to 3. Add SetID control rows EU001/GL_LEDGER and EU001/GL_CALENDAR with SetID SHARE.
+  summary: Save run control gl_nightly with LEDGER_GROUP = ACTUALS. Turn autoextend on for APLARGE and add a datafile
+    (size_mb=2048). Set Max Concurrent of category Application Engine on PSUNX to 3.
   files_changed: []
   commands_run:
   - 'save_run_control id=gl_nightly, params={''LEDGER_GROUP'': ''ACTUALS''}'
+  - ts_autoextend tablespace=APLARGE, enabled=True
+  - ts_add_datafile tablespace=APLARGE, size_mb=2048
   - set_category_max server=PSUNX, category=Application Engine, max=3
-  - set_set_control business_unit=EU001, record_group=GL_LEDGER, setid=SHARE
-  - set_set_control business_unit=EU001, record_group=GL_CALENDAR, setid=SHARE
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
 solution_explanation: '1. A run control with an invalid ledger group: An Error request is fixed at its input, then
   submitted again. Save run control gl_nightly with LEDGER_GROUP = ACTUALS.
 
-  2. Application Engine concurrency set to zero on PSUNX: A concurrency of 0 holds every request of that category
-  in the queue. Set Max Concurrent of category Application Engine on PSUNX to 3.
+  2. A full tablespace: Add space; never delete business rows to free it. Turn autoextend on for APLARGE and add
+  a datafile (size_mb=2048).
 
-  3. Missing SetID control for the European unit: SetID control decides which set of setup rows a business unit
-  reads. Add SetID control rows EU001/GL_LEDGER and EU001/GL_CALENDAR with SetID SHARE.'
+  3. Application Engine concurrency set to zero on PSUNX: A concurrency of 0 holds every request of that category
+  in the queue. Set Max Concurrent of category Application Engine on PSUNX to 3.'
 graded_family: peoplesoft_practice
 guided_mode:
   authored: true
@@ -122,6 +121,14 @@ guided_mode:
       reads the live state.
     expected_output: Run control gl_nightly uses the ledger group ACTUALS
   - step: 2
+    task: tablespace
+    command: '# task:tablespace'
+    next_on: task_check
+    title: 'APLARGE can grow again: it has free space or autoextend on'
+    instruction: Check size, used space and autoextend of APLARGE. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: 'APLARGE can grow again: it has free space or autoextend on'
+  - step: 3
     task: cat-ae
     command: '# task:cat-ae'
     next_on: task_check
@@ -129,28 +136,20 @@ guided_mode:
     instruction: Read the process categories of server PSUNX. Press Check this task when you are done; the check
       reads the live state.
     expected_output: PSUNX runs Application Engine requests again (Max Concurrent at least 1)
-  - step: 3
-    task: setid
-    command: '# task:setid'
-    next_on: task_check
-    title: EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE
-    instruction: Query PS_SET_CNTRL_REC for EU001. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE
 tasks:
 - id: task_1
-  title: A run control with an invalid ledger group, Application Engine concurrency set to zero on PSUNX and missing
-    SetID control for the European unit
-  description: Run control gl_nightly uses the ledger group ACTUALS. PSUNX runs Application Engine requests again
-    (Max Concurrent at least 1). EU001 has SetID control rows for GL_LEDGER and GL_CALENDAR using SetID SHARE.
+  title: A run control with an invalid ledger group, a full tablespace and Application Engine concurrency set to
+    zero on PSUNX
+  description: 'Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space
+    or autoextend on. PSUNX runs Application Engine requests again (Max Concurrent at least 1).'
   background: 3 problems have been reported. (1) The nightly journal post with run control gl_nightly ends in Error.
-    (2) Application Engine requests on PSUNX stay Queued although the server is up. (3) Processing for business
-    unit EU001 fails with 'SetID not found'. Fix all of them without breaking or loosening anything that works today.
+    (2) Voucher posting fails with ORA-01653 on tablespace APLARGE. (3) Application Engine requests on PSUNX stay
+    Queued although the server is up. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a run control with an invalid ledger group; Application Engine concurrency set
-      to zero on PSUNX; missing SetID control for the European unit.'
+    error_message: 'Not fixed yet: a run control with an invalid ledger group; a full tablespace; Application Engine
+      concurrency set to zero on PSUNX.'
 limitations:
 - 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
   not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console

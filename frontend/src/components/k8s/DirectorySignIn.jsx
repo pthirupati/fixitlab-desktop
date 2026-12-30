@@ -38,10 +38,10 @@ export default function DirectorySignIn() {
       ) : (
         <form className="flex gap-2 flex-wrap items-center" onSubmit={(e) => { e.preventDefault(); send('sign_in', { session_id: lab || labs[0].session_id, user }) }}>
           <span>You are the cluster administrator. Sign in with a directory account of</span>
-          <select aria-label="Lab whose directory to use" className="input-field text-xs py-1" value={lab} onChange={(e) => setLab(e.target.value)}>
+          <select aria-label="Lab whose directory to use" className="input-field text-xs py-1 !w-auto min-w-0 max-w-[260px]" value={lab} onChange={(e) => setLab(e.target.value)}>
             {labs.map((l) => <option key={l.session_id} value={l.session_id}>{l.title}</option>)}
           </select>
-          <input aria-label="Directory account" className="input-field text-xs py-1" placeholder="account" value={user} onChange={(e) => setUser(e.target.value)} />
+          <input aria-label="Directory account" className="input-field text-xs py-1 !w-36" placeholder="account" value={user} onChange={(e) => setUser(e.target.value)} />
           <button type="submit" className="btn-secondary text-xs" disabled={!user}>Sign in</button>
         </form>
       )}

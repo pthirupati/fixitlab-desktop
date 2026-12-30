@@ -1,4 +1,5 @@
-title: 'Workspaces: a server has basic monitoring only, a key is never rotated and a key has no alias'
+title: 'Workspaces: a finished preview workspace still runs, the default workspace falls back to the smallest size
+  and a server has basic monitoring only'
 slug: academy-terraform-047-automation-workspaces-5
 technology: terraform
 category: Optimize
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The gateway server has 5 minute metrics. Audit: the payroll KMS key has rotation off. Applications look
-  up alias/exports and it does not exist.
+  SYMPTOM: The preview environment ended last week and still costs money. The indexer is throttled: it runs as t3.micro.
+  The gateway server has 5 minute metrics.
 
 
-  OBJECTIVE: Enable detailed monitoring on aws_instance.gateway and apply. Enable key rotation on aws_kms_key.payroll
-  and apply. Give aws_kms_key.exports the alias alias/exports and apply.
+  OBJECTIVE: Destroy what workspace preview manages, then delete the workspace; keep the default one. Give the default
+  workspace t3.medium in the per-workspace size map and apply. Enable detailed monitoring on aws_instance.gateway
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,35 +35,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Destroy what workspace preview manages, then delete the workspace; keep the default one.
+- Give the default workspace t3.medium in the per-workspace size map and apply.
 - Enable detailed monitoring on aws_instance.gateway and apply.
-- Enable key rotation on aws_kms_key.payroll and apply.
-- Give aws_kms_key.exports the alias alias/exports and apply.
-initial_state: 'The gateway server has 5 minute metrics. Audit: the payroll KMS key has rotation off. Applications
-  look up alias/exports and it does not exist.'
+initial_state: 'The preview environment ended last week and still costs money. The indexer is throttled: it runs
+  as t3.micro. The gateway server has 5 minute metrics.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) vm_monitoring.tf. (2) kms_rotation.tf. (3) kms_alias.tf.
+  content: Where to look. (1) terraform workspace list, ws_cleanup.tf. (2) ws_size.tf. (3) vm_monitoring.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) monitoring is false. (2) enable_key_rotation is false. (3) No aws_kms_alias exists.
+  content: What is wrong. (1) Workspace preview still holds cache-preview. (2) local.indexer_sizes has no entry
+    for default, so lookup() returns its fallback. (3) monitoring is false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Set monitoring = true. (2) Set it to true. (3) Add aws_kms_alias.
+  content: Which control changes it. (1) Select preview, destroy its queue, select default, workspace delete preview.
+    (2) Add default to the map; keep the lookup by terraform.workspace. (3) Set monitoring = true.
 - order: 4
   cost: 40
-  content: Target state. (1) monitoring true on the same instance. (2) enable_key_rotation true on the same key.
-    (3) alias/exports pointing at the exports key.
+  content: Target state. (1) No preview workspace and no cache-preview queue; cache-default remains. (2) The indexer
+    is a t3.medium chosen by workspace. (3) monitoring true on the same instance.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
+    1. a finished preview workspace still runs: Select preview, destroy its queue, select default, workspace delete
+    preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-    2. a key is never rotated: Set it to true. enable_key_rotation true on the same key.
+    2. the default workspace falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace.
+    The indexer is a t3.medium chosen by workspace.
 
-    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
-summary: 'Fix 3 problems: a server has basic monitoring only; a key is never rotated; a key has no alias.'
+    3. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.'
+summary: 'Fix 3 problems: a finished preview workspace still runs; the default workspace falls back to the smallest
+  size; a server has basic monitoring only.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -72,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Workspace preview still holds cache-preview.
+- local.indexer_sizes has no entry for default, so lookup() returns its fallback.
 - monitoring is false.
-- enable_key_rotation is false.
-- No aws_kms_alias exists.
 environment:
   nodes:
   - role: primary
@@ -90,56 +97,66 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A server has basic monitoring only: Set monitoring = true. monitoring true on the same instance. A key
-    is never rotated: Set it to true. enable_key_rotation true on the same key. A key has no alias: Add aws_kms_alias.
-    alias/exports pointing at the exports key.'
+  summary: 'A finished preview workspace still runs: Select preview, destroy its queue, select default, workspace
+    delete preview. No preview workspace and no cache-preview queue; cache-default remains. The default workspace
+    falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace. The indexer
+    is a t3.medium chosen by workspace. A server has basic monitoring only: Set monitoring = true. monitoring true
+    on the same instance.'
   files_changed: []
   commands_run:
+  - terraform workspace select preview
+  - terraform destroy -target=aws_sqs_queue.ws_cache -auto-approve
+  - terraform workspace select default
+  - terraform workspace delete preview
+  - "In ws_size.tf, replace `    prod = \"t3.large\"\n` with `    prod    = \"t3.large\"\n    default = \"t3.medium\"\
+    \n`"
+  - terraform apply -auto-approve
   - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
   - terraform apply -auto-approve
-  - In kms_rotation.tf, replace `= false` with `= true`
-  - terraform apply -auto-approve
-  - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
-    \ = aws_kms_key.exports.id\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. monitoring is false. Set monitoring = true. monitoring true on the same instance.
+solution_explanation: '1. Workspace preview still holds cache-preview. Select preview, destroy its queue, select
+  default, workspace delete preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-  2. enable_key_rotation is false. Set it to true. enable_key_rotation true on the same key.
+  2. local.indexer_sizes has no entry for default, so lookup() returns its fallback. Add default to the map; keep
+  the lookup by terraform.workspace. The indexer is a t3.medium chosen by workspace.
 
-  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
+  3. monitoring is false. Set monitoring = true. monitoring true on the same instance.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_cleanup
+    command: '# task:ws_cleanup'
+    next_on: task_check
+    title: Destroy what workspace preview manages, then delete the workspace; keep the def…
+    instruction: Select preview, destroy its queue, select default, workspace delete preview. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Destroy what workspace preview manages, then delete the workspace; keep the default one.
+  - step: 2
+    task: ws_size
+    command: '# task:ws_size'
+    next_on: task_check
+    title: Give the default workspace t3.medium in the per-workspace size map and apply.
+    instruction: Add default to the map; keep the lookup by terraform.workspace. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Give the default workspace t3.medium in the per-workspace size map and apply.
+  - step: 3
     task: vm_monitoring
     command: '# task:vm_monitoring'
     next_on: task_check
     title: Enable detailed monitoring on aws_instance.gateway and apply.
     instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
-  - step: 2
-    task: kms_rotation
-    command: '# task:kms_rotation'
-    next_on: task_check
-    title: Enable key rotation on aws_kms_key.payroll and apply.
-    instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable key rotation on aws_kms_key.payroll and apply.
-  - step: 3
-    task: kms_alias
-    command: '# task:kms_alias'
-    next_on: task_check
-    title: Give aws_kms_key.exports the alias alias/exports and apply.
-    instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: a server has basic monitoring only, a key is never rotated and a key has no alias'
-  description: 'Fix 3 problems: a server has basic monitoring only; a key is never rotated; a key has no alias.'
-  background: 'The gateway server has 5 minute metrics. Audit: the payroll KMS key has rotation off. Applications
-    look up alias/exports and it does not exist.'
+  title: 'Workspaces: a finished preview workspace still runs, the default workspace falls back to the smallest
+    size and a server has basic monitoring only'
+  description: 'Fix 3 problems: a finished preview workspace still runs; the default workspace falls back to the
+    smallest size; a server has basic monitoring only.'
+  background: 'The preview environment ended last week and still costs money. The indexer is throttled: it runs
+    as t3.micro. The gateway server has 5 minute metrics.'
   validation:
     type: custom_script
     script: check.sh

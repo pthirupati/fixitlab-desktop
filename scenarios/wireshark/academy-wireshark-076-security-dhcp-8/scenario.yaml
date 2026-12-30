@@ -1,5 +1,5 @@
-title: A second machine claiming the gateway address, one page that takes seconds to answer and a client that does
-  not trust a certificate
+title: A second DHCP server on the LAN, a second machine claiming the gateway address and connections refused by
+  a server
 slug: academy-wireshark-076-security-dhcp-8
 technology: wireshark
 category: Fix
@@ -11,22 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Traffic from the 10.0.15.0/24
-  segment is being intercepted. (2) Users of 10.0.11.10 say ''the site is slow''. (3) A script calling the CRM on
-  10.0.14.10 aborts during the handshake. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get
+  addresses and gateways nobody planned. (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) A client
+  of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Traffic from the 10.0.15.0/24 segment is being intercepted. Users of 10.0.11.10 say ''the site is slow''.
-  A script calling the CRM on 10.0.14.10 aborts during the handshake.
+  SYMPTOM: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Traffic from the 10.0.15.0/24 segment
+  is being intercepted. A client of app-04 (10.0.4.10) reports ''connection refused''.
 
 
-  OBJECTIVE: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the slow
-  response and record the request path that is slow. Isolate the TLS alert of that connection and record its alert
-  number.
+  OBJECTIVE: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting ARP
+  replies and record the hardware address of the impostor. Isolate the resets from 10.0.4.10 and record the TCP
+  port that refuses connections.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,59 +41,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the offer of the unauthorised DHCP server and record its address.
 - Isolate the conflicting ARP replies and record the hardware address of the impostor.
-- Isolate the slow response and record the request path that is slow.
-- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
 - Leave everything that already works exactly as it was.
-initial_state: Traffic from the 10.0.15.0/24 segment is being intercepted. Users of 10.0.11.10 say 'the site is
-  slow'. A script calling the CRM on 10.0.14.10 aborts during the handshake.
+initial_state: Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Traffic from the 10.0.15.0/24
+  segment is being intercepted. A client of app-04 (10.0.4.10) reports 'connection refused'.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark detects two MAC addresses claiming one
-    IP. (2) Wireshark measures the time from each request to its response (http.time). (3) Look for the fatal alert
-    right after the handshake starts.'
+  content: 'Several separate faults are present. Start here: (1) Two offers answer one discover. The documented
+    server is 10.0.16.1. (2) Wireshark detects two MAC addresses claiming one IP. (3) A refused connection is a
+    SYN answered by a reset. Filter on the reset flag.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a second machine claiming the gateway address: `arp.duplicate-address-detected`.
-    (2) one page that takes seconds to answer: `http.time > 1`. (3) a client that does not trust a certificate:
-    `tls.alert_message`.'
+  content: 'What shows each one: (1) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`. (2) a second machine
+    claiming the gateway address: `arp.duplicate-address-detected`. (3) connections refused by a server: `tcp.flags.reset
+    == 1`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A host answers ARP for 10.0.15.1 with its own MAC. Still to find after that: one page
-    that takes seconds to answer, a client that does not trust a certificate.'
+  content: 'Cause of fault 1: 10.0.16.200 offers leases and, answering first, wins. Still to find after that: a
+    second machine claiming the gateway address, connections refused by a server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A host answers ARP for 10.0.15.1 with its own MAC. (2) Only one request is slow;
-    the network and the other pages are fine. (3) The handshake ends with alert 48: the certificate chain leads
-    to an unknown authority.'
+  content: 'All the causes: (1) 10.0.16.200 offers leases and, answering first, wins. (2) A host answers ARP for
+    10.0.15.1 with its own MAC. (3) Nothing is listening on the port the client uses.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1`
-    and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (2) Apply the display filter `http.time > 1
-    && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the
-    display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number'' = 48.'
-summary: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the slow response
-  and record the request path that is slow. Isolate the TLS alert of that connection and record its alert number.
+  content: 'Full fix: (1) Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address
+    of the rogue DHCP server'' = 10.0.16.200. (2) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15. (3) Apply the display filter `tcp.flags.reset
+    == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
+summary: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting ARP replies
+  and record the hardware address of the impostor. Isolate the resets from 10.0.4.10 and record the TCP port that
+  refuses connections.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- build
 - capture
 - dhcp
-- http
-- latency
-- observability
-- production
 - security
-- tls
+- tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- Clients take the first offer, so a rogue server takes over the network settings.
 - ARP has no authentication, so the last reply wins and traffic is redirected.
-- http.time separates a slow application from a slow network.
-- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
 environment:
   nodes:
   - role: primary
@@ -104,35 +103,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
-    'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
-    and record 'Request path with the slow response' = /reports/yearly. Apply the display filter `tls.alert_message
-    && ip.addr == 10.0.14.10` and record 'Alert description number' = 48.
+  summary: Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record 'Address of the
+    rogue DHCP server' = 10.0.16.200. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15. Apply the display filter `tcp.flags.reset
+    == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443.
   files_changed: []
   commands_run:
+  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
+  - record finding dhcp-rogue = 10.0.16.200
   - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
   - record finding arp-spoof = 00:0c:29:de:ad:15
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
-  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
-  - record finding tls-trust = 48
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A second machine claiming the gateway address: ARP has no authentication, so the last
-  reply wins and traffic is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
-  == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
+solution_explanation: '1. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes
+  over the network settings. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record
+  ''Address of the rogue DHCP server'' = 10.0.16.200.
 
-  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
+  2. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.
 
-  3. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
-  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
-  = 48.'
+  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: dhcp-rogue
+    command: '# task:dhcp-rogue'
+    next_on: task_check
+    title: Isolate the offer of the unauthorised DHCP server and record its address
+    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+  - step: 2
     task: arp-spoof
     command: '# task:arp-spoof'
     next_on: task_check
@@ -140,37 +148,29 @@ guided_mode:
     instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
-  - step: 2
-    task: http-slow
-    command: '# task:http-slow'
-    next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
   - step: 3
-    task: tls-trust
-    command: '# task:tls-trust'
+    task: tcp-refused
+    command: '# task:tcp-refused'
     next_on: task_check
-    title: Isolate the TLS alert of that connection and record its alert number
-    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Isolate the TLS alert of that connection and record its alert number
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
 tasks:
 - id: task_1
-  title: A second machine claiming the gateway address, one page that takes seconds to answer and a client that
-    does not trust a certificate
-  description: Isolate the conflicting ARP replies and record the hardware address of the impostor. Isolate the
-    slow response and record the request path that is slow. Isolate the TLS alert of that connection and record
-    its alert number.
-  background: 3 problems have been reported. (1) Traffic from the 10.0.15.0/24 segment is being intercepted. (2)
-    Users of 10.0.11.10 say 'the site is slow'. (3) A script calling the CRM on 10.0.14.10 aborts during the handshake.
-    Fix all of them without breaking or loosening anything that works today.
+  title: A second DHCP server on the LAN, a second machine claiming the gateway address and connections refused
+    by a server
+  description: Isolate the offer of the unauthorised DHCP server and record its address. Isolate the conflicting
+    ARP replies and record the hardware address of the impostor. Isolate the resets from 10.0.4.10 and record the
+    TCP port that refuses connections.
+  background: 3 problems have been reported. (1) Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+    (2) Traffic from the 10.0.15.0/24 segment is being intercepted. (3) A client of app-04 (10.0.4.10) reports 'connection
+    refused'. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a second machine claiming the gateway address; one page that takes seconds to
-      answer; a client that does not trust a certificate.'
+    error_message: 'Not fixed yet: a second DHCP server on the LAN; a second machine claiming the gateway address;
+      connections refused by a server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

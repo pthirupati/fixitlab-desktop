@@ -34,6 +34,13 @@ def redis_bind_ok(state) -> bool:
 OUT_OF_BAND = ("ipmitool ", "aws ", "az ", "gcloud ", "openstack ", "govc ")
 
 
+# Real tools a learner may reach for: saying "command not found" would read as "not installed on this server".
+NOT_MODELLED = frozenset((
+    "tmux", "screen", "stty", "tput", "sftp", "telnet", "ssh-copy-id", "ssh-agent", "ssh-add", "mktemp", "pushd", "popd",
+    "dirs", "strace", "ltrace", "make", "gcc", "g++", "npm", "node", "irb", "sar", "mpstat", "iostat", "locate", "updatedb",
+))
+
+
 class RHELShell:
     """Full RHEL-like shell backed by RHELOSState."""
 
@@ -193,12 +200,12 @@ class RHELShell:
         u = self.state.current_user
         h = self.state.hostname
         cwd = self.state.cwd
-        if cwd.startswith("/home/" + u):
-            disp = "~" + cwd[len("/home/" + u):]
-        elif cwd == f"/home/{u}":
+        user = self.state.users.get(u)
+        # bash's \W, as in RHEL's default PS1: "~" at home, otherwise only the last directory name.
+        if cwd == (user.home if user else f"/home/{u}"):
             disp = "~"
         else:
-            disp = cwd
+            disp = cwd.rstrip("/").rsplit("/", 1)[-1] or "/"
         sym = "#" if u == "root" else "$"
         return f"[{u}@{h} {disp}]{sym} "
 
@@ -282,6 +289,8 @@ class RHELShell:
             self.state.last_exit_code = pending.get("abort_code", 1)
             return pending.get("abort_message", "Operation aborted.")
 
+        if "\n" not in line:
+            line = self._strip_comment(line)
         if not line:
             return ""
         if line.startswith("#"):
@@ -351,6 +360,10 @@ class RHELShell:
         # next only on failure). We handle them here — before dispatch — so any
         # command can participate, honouring last_exit_code between segments.
         seq = self._split_operators(line)
+        if seq is None and line.startswith("(") and not line.startswith("(("):
+            out = self._run_subshell(line)
+            if out is not None:
+                return out
         if seq is not None:
             chunks: list[str] = []
             for op, segment in seq:
@@ -624,9 +637,14 @@ class RHELShell:
             "grub-install": self._cmd_grub2_install,
             "bash": self._cmd_bash,
             "sh": self._cmd_bash,
-            "vi": self._cmd_nano,
-            "vim": self._cmd_nano,
-            "nano": self._cmd_nano,
+            "vi": self._cmd_editor,
+            "vim": self._cmd_editor,
+            "view": self._cmd_editor,
+            "rvim": self._cmd_editor,
+            "nano": self._cmd_editor,
+            "vimdiff": self._cmd_editor,
+            "sudoedit": self._cmd_sudoedit,
+            "visudo": self._cmd_visudo,
             "pvs": self._cmd_pvs,
             "vgs": self._cmd_vgs,
             "lvs": self._cmd_lvs,
@@ -704,6 +722,8 @@ class RHELShell:
         if "/" in cmd:
             return self._apply_redirect(self._exec_path(cmd, parts), redirect)
         self.state.last_exit_code = 127
+        if cmd in NOT_MODELLED:
+            return self._apply_redirect(f"bash: {cmd}: this tool is not available in this lab terminal", redirect)
         return self._apply_redirect(f"bash: {cmd}: command not found", redirect)
 
     def _exec_path(self, cmd: str, parts: list[str]) -> str:
@@ -739,11 +759,67 @@ class RHELShell:
         return f"bash: {cmd}: cannot execute: required file not found"
 
     @staticmethod
+    def _strip_comment(line: str) -> str:
+        """Drop an unquoted `#` that starts a word, and everything after it."""
+        quote, i = "", 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1] in " \t;&|"):
+                return line[:i].rstrip()
+            i += 1
+        return line
+
+    def _run_subshell(self, line: str) -> str | None:
+        """`( list )`, optionally piped or redirected: directory and variable changes do not outlive it."""
+        quote, depth, i = "", 0, 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if not depth:
+                    break
+            i += 1
+        if depth or i >= len(line):
+            return None
+        inner, tail = line[1:i], line[i + 1:].strip()
+        if tail and not (tail[0] in "|>" or re.match(r"\d>", tail)):
+            return None
+        state = self.state
+        cwd, env, user = state.cwd, dict(state.env), state.current_user
+        try:
+            out = self.run(inner)
+        finally:
+            state.cwd, state.env, state.current_user = cwd, env, user
+        if not tail:
+            return out
+        if tail.startswith("|"):
+            return self.run_with_stdin(tail[1:].strip(), str(out))
+        _, redirect = self._extract_redirect(f"true {tail}")
+        return self._apply_redirect(out, redirect)
+
+    @staticmethod
     def _split_pipes(line: str) -> list[str]:
         """Split on `|` that is not inside quotes."""
         parts: list[str] = []
         buf = ""
         quote = ""
+        depth = 0
         i = 0
         while i < len(line):
             ch = line[i]
@@ -751,6 +827,14 @@ class RHELShell:
                 buf += ch
                 if ch == quote:
                     quote = ""
+            elif ch == "(" and (depth or not buf.strip()):
+                depth += 1
+                buf += ch
+            elif depth:
+                depth -= ch == ")"
+                if ch in "'\"":
+                    quote = ch
+                buf += ch
             elif ch == "\\" and i + 1 < len(line):
                 buf += line[i:i + 2]  # an escaped character (\' \" \|) never opens a quote or splits
                 i += 2
@@ -818,6 +902,8 @@ class RHELShell:
                 continue
             if depth and ch in "()":
                 depth += 1 if ch == "(" else -1
+            elif ch == "(" and not buf.strip():
+                depth = 1
             if depth:
                 buf += ch
                 i += 1
@@ -858,8 +944,11 @@ class RHELShell:
     _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=")
 
     @staticmethod
-    def _word_end(text: str, i: int) -> int:
-        """Index just past the shell word starting at ``i``: quotes, backticks and ``$( )`` keep their spaces."""
+    def _word_end(text: str, i: int, group: bool = False) -> int:
+        """Index just past the shell word starting at ``i``: quotes, backticks and ``$( )`` keep their spaces.
+
+        With ``group`` the scan stops where the construct opened at ``i`` closes, even if the word goes on.
+        """
         closers: list[str] = []
         while i < len(text):
             ch, top = text[i], closers[-1] if closers else ""
@@ -868,6 +957,8 @@ class RHELShell:
                 continue
             if ch == top:
                 closers.pop()
+                if group and not closers:
+                    return i + 1
             elif top == "'":
                 pass
             elif text.startswith("$(", i):
@@ -908,13 +999,13 @@ class RHELShell:
         while i < len(raw):
             ch = raw[i]
             if raw.startswith("$(", i) or ch == "`":
-                i = self._word_end(raw, i) if ch == "`" else self._word_end(raw, i + 1)
+                i = self._word_end(raw, i if ch == "`" else i + 1, group=True)
                 continue
             if ch in "'\"":
                 end = self._word_end(raw, i)
                 close = i + 1
                 while close < end and raw[close] != ch:
-                    close = self._word_end(raw, close + 1) if raw.startswith("$(", close) else close + 1
+                    close = self._word_end(raw, close + 1, group=True) if raw.startswith("$(", close) else close + 1
                 out.append(expand(self._expand_tilde(raw[plain:i])))
                 out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close], True))
                 i = plain = close + 1
@@ -1015,7 +1106,12 @@ class RHELShell:
         if "$((" not in line:
             return line
 
+        # nothing inside single quotes is expanded; a ' inside double quotes is an ordinary character
+        literal = [q.span() for q in re.finditer(r"""\\.|"(?:\\.|[^"\\])*"|('[^']*')""", line) if q.group(1)]
+
         def ev(m):
+            if any(start < m.start() < end for start, end in literal):
+                return m.group(0)
             expr = m.group(1)
             try:
                 return str(value_of(self.state.env, expr))
@@ -1032,9 +1128,13 @@ class RHELShell:
             return line
 
         def run_inner(inner: str) -> str:
-            out = self.run(inner.strip())
-            # Command substitution collapses runs of whitespace/newlines.
-            return bounded(" ".join(out.split()))
+            out = str(self.run(inner.strip()))
+            if not double:
+                return bounded(" ".join(out.split()))  # unquoted: word splitting collapses whitespace and newlines
+            out = out.rstrip("\n")
+            if not inside_double:  # the quotes are still on the line, so the text must not be able to close them
+                out = out.replace("\\", "\\\\").replace('"', '\\"')
+            return bounded(out)
 
         # One quote-aware scan: nothing inside single quotes runs; a ' inside double quotes is an ordinary character.
         out = ""
@@ -1153,6 +1253,11 @@ class RHELShell:
                     continue
                 if (nxt.isdigit() or nxt in "#@*") and nxt in env:  # set inside scripts and functions
                     out = bounded(out + env[nxt])
+                    i += 2
+                    continue
+                # in a script an argument that was not given is empty (and $# is 0), as in bash
+                if (nxt in "123456789#@*") and getattr(self, "_script_depth", 0):
+                    out = bounded(out + ("0" if nxt == "#" else ""))
                     i += 2
                     continue
                 m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", line[i + 1:])
@@ -1679,6 +1784,9 @@ class RHELShell:
         return f"{ftype}{self._mode_symbolic(mode)} 1 {owner} {group} {size:>6} Jun 14 10:00 {name}"
 
     def _cmd_cat(self, p: list[str]) -> str:
+        files = [f for f in p[1:] if f != "-" and not f.startswith("-")]
+        if not files and getattr(self, "_stdin", None) is not None:  # `cmd | more`, `cmd | less`
+            return self._stdin.rstrip("\n")
         if len(p) < 2:
             return "cat: missing file operand"
         out = []
@@ -1951,7 +2059,8 @@ class RHELShell:
         return ""
 
     def _cmd_passwd(self, p: list[str]) -> str:
-        user = p[1] if len(p) > 1 else self.state.current_user
+        names = [a for a in p[1:] if not a.startswith("-")]
+        user = names[0] if names else self.state.current_user
         if user not in self.state.users:
             return f"passwd: user '{user}' does not exist"
         self.state.users[user].locked = False
@@ -1993,6 +2102,9 @@ class RHELShell:
                 show_props.extend(x for x in a.split("=", 1)[1].split(",") if x)
         action = words[0] if words else ""
         unit = words[1] if len(words) > 1 else ""
+        if action == "edit":
+            from .editor_mode import systemctl_edit
+            return systemctl_edit(self, p)
         unit = unit.replace(".service", "").replace(".socket", "").replace(".target", "")
 
         # Cross-tech: a service an Ansible/AWX playbook just configured for this
@@ -2038,7 +2150,7 @@ class RHELShell:
             # rather than the hard "could not be found" error mutating verbs use.
             if action == "is-active":
                 self.state.last_exit_code = 3
-                return "inactive"
+                return "" if {"--quiet", "-q"} & set(opts) else "inactive"
             if action == "is-enabled":
                 self.state.last_exit_code = 1
                 return f"Failed to get unit file state for {unit}.service: No such file or directory"
@@ -2192,7 +2304,7 @@ class RHELShell:
             return f"Removed \"/etc/systemd/system/{unit}.service\"."
         if action == "is-active":
             self.state.last_exit_code = 0 if svc.active == "active" else 3
-            return svc.active
+            return "" if {"--quiet", "-q"} & set(opts) else svc.active
         if action == "is-enabled":
             self.state.last_exit_code = 0 if svc.enabled == "enabled" else 1
             return svc.enabled
@@ -2445,8 +2557,11 @@ class RHELShell:
         procs = sorted(self.state.processes, key=lambda x: (-x.cpu, x.pid))
         total = len(procs)
         running = sum(1 for pr in procs if pr.cpu > 0)
+        minutes = int(max(0, time.time() - self.state.boot_time) // 60)
+        load = sum(pr.cpu for pr in procs) / 100
         header = [
-            f"top - {time.strftime('%H:%M:%S', time.gmtime())} up  1:00,  1 user,  load average: 0.08, 0.04, 0.01",
+            f"top - {time.strftime('%H:%M:%S', time.gmtime())} up {minutes // 60:>2}:{minutes % 60:02d},  1 user,  "
+            f"load average: {load:.2f}, {load * 0.8:.2f}, {load * 0.6:.2f}",
             f"Tasks: {total:>3} total, {running:>3} running, {total - running:>3} sleeping,   0 stopped,   0 zombie",
             "%Cpu(s):  1.3 us,  0.7 sy,  0.0 ni, 97.8 id,  0.2 wa,  0.0 hi,  0.0 si,  0.0 st",
             "MiB Mem :  16000.0 total,  11264.0 free,   2000.0 used,   2736.0 buff/cache",
@@ -2928,7 +3043,6 @@ class RHELShell:
     def _cmd_tail(self, p: list[str]) -> str:
         n = self._head_tail_count(p)
         files = [a for a in p[1:] if not a.startswith("-")]
-        follow = any(a in ("-f", "--follow", "--follow=name", "--follow=descriptor") for a in p[1:])
         if not files and self._stdin_lines() is not None:
             return "\n".join(self._stdin_lines()[-n:])
         if not files:
@@ -2940,14 +3054,6 @@ class RHELShell:
             self.state.last_exit_code = 1
             return f"tail: cannot open '{f}' for reading: No such file or directory"
         lines = content.splitlines()[-n:]
-        if follow:
-            # Append a few synthetic live lines so StreamedCommandResult paces them.
-            host = self.state.hostname
-            lines = list(lines) + [
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 1",
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 2",
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 3",
-            ]
         return "\n".join(lines)
 
     def _cmd_wc(self, p: list[str]) -> str:
@@ -3288,15 +3394,37 @@ class RHELShell:
                 return self.run(p[at + 1])
             finally:
                 self.state.current_user = previous
-        user = p[-1].lstrip("-") if len(p) > 1 else "root"
-        if not self.state.set_prompt_user(user):
+        names = [a for a in p[1:] if not a.startswith("-")]
+        user = names[0] if names else "root"
+        from .shell_term import switch_user
+        if not switch_user(self.state, user, any(a in ("-", "-l", "--login") for a in p[1:])):
+            self.state.last_exit_code = 1
             return f"su: user {user} does not exist"
-        return f"Password: \n[switched to {user}]"
+        return ""
 
     def _cmd_sudo(self, p: list[str]) -> str:
-        if len(p) < 2:
+        args, target, shell_flag = list(p[1:]), "root", None
+        while args and args[0].startswith("-"):
+            flag = args.pop(0)
+            if flag in ("-e", "--edit"):
+                return self._cmd_sudoedit(["sudoedit", *args])
+            if flag == "-u" and args:
+                target = args.pop(0)
+            elif flag in ("-i", "-s"):
+                shell_flag = flag
+            elif flag == "--":
+                break
+        if target not in self.state.users:
+            self.state.last_exit_code = 1
+            return f"sudo: unknown user {target}"
+        from .shell_term import run_as, switch_user
+        if not args:
+            if shell_flag:
+                switch_user(self.state, target, shell_flag == "-i")
+                return ""
+            self.state.last_exit_code = 1
             return "usage: sudo command"
-        return self.run(" ".join(p[1:]))
+        return run_as(self, target, shlex.join(args))
 
     def _cmd_journalctl(self, p: list[str]) -> str:
         unit = ""
@@ -3346,13 +3474,6 @@ class RHELShell:
             if mine:
                 lines = ([] if any("Starting" in line for line in mine) else lines) + mine
             out = self._journal_tail(lines, p)
-            if "-f" in p or "--follow" in p:
-                extra = [
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 1",
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 2",
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 3",
-                ]
-                return out + ("\n" if out else "") + "\n".join(extra)
             return out
 
         # No -u: a system-wide view (journalctl / -b / -xe / --no-pager).
@@ -3368,14 +3489,6 @@ class RHELShell:
                 lines.append(f"{booted} {host} systemd[1]: Failed to start {svc.description}.")
         lines += [line for _u, line in recorded]
         out = self._journal_tail(lines, p)
-        if "-f" in p or "--follow" in p:
-            # Follow stream: a few extra lines for paced WS delivery.
-            extra = [
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 1",
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 2",
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 3",
-            ]
-            return out + ("\n" if out else "") + "\n".join(extra)
         return out
 
     @staticmethod
@@ -5144,8 +5257,8 @@ class RHELShell:
             self._remove_path(path)
             return ""
         if "-e" in p:
-            self.state.last_exit_code = 1
-            return "crontab: editing is not available in this terminal; install a file with `crontab FILE` or `... | crontab -`"
+            from .editor_mode import crontab
+            return crontab(self, user)
         source = next((a for a in p[1:] if not a.startswith("-") and a != user), None)
         table = self.state.read_file(source) if source else getattr(self, "_stdin", None)
         if table is None:
@@ -5388,15 +5501,31 @@ class RHELShell:
                 self._functions = functions
         return f"bash: {p[1]}: No such file or directory"
 
-    def _cmd_nano(self, p: list[str]) -> str:
+    def _cmd_editor(self, p: list[str]) -> str:
+        from .editor_mode import open_editor
+        return open_editor(self, p)
+
+    def _cmd_sudoedit(self, p: list[str]) -> str:
         if len(p) < 2:
-            return "nano: missing filename"
-        path = p[1]
-        editor_type = "vi" if p[0] in ("vi", "vim") else "nano"
-        content = self.state.read_file(path) or ""
-        from .editor_mode import EditorSession
-        self.state.editor = EditorSession(path, content, editor_type)
-        return "__EDITOR__"
+            return "usage: sudoedit file ..."
+        previous = self.state.current_user
+        self.state.current_user = "root"
+        try:
+            return self._cmd_editor(["vi", *p[1:]])
+        finally:
+            self.state.current_user = previous
+
+    def _cmd_visudo(self, p: list[str]) -> str:
+        from .editor_mode import visudo
+        from .lw_sec import cmd_visudo
+        args = p[1:]
+        checking = any(a == "--check" or (a.startswith("-") and not a.startswith("--") and "c" in a) for a in args)
+        if checking or self.state.current_user != "root":
+            out = cmd_visudo(self, args)
+            self.state.last_exit_code = out.code
+            return str(out)
+        target = args[args.index("-f") + 1] if "-f" in args[:-1] else "/etc/sudoers"
+        return visudo(self, target)
 
     def _cmd_pvs(self, p: list[str]) -> str:
         return self.state.lvm.format_pvs()
@@ -6028,7 +6157,12 @@ class RHELShell:
     def _cmd_git(self, p: list[str]) -> str:
         from .git_commands import run_git
         # Re-split from the raw line so quoted args (commit -m "msg") survive.
-        return run_git(self.state, p, " ".join(p))
+        out = run_git(self.state, p, " ".join(p))
+        request = self.state.__dict__.pop("git_editor", None)
+        if request:
+            from .editor_mode import git_commit
+            return git_commit(self.state, self, *request)
+        return out
 
     def _cmd_virsh(self, p: list[str]) -> str:
         if len(p) > 1 and p[1] == "list":
@@ -7379,6 +7513,7 @@ class RHELShell:
     def _cmd_reboot(self, p: list[str]) -> str:
         if refusal := self._change_block("reboot"):
             return refusal
+        self.state.__dict__.pop("su_stack", None)
         # Restart the uptime clock. The unified engine resets boot_time again in
         # _reboot_from_shell after running the boot sequence; doing it here too
         # keeps the bare-shell (no-engine) path correct and is idempotent.
@@ -7430,6 +7565,10 @@ class RHELShell:
         return "Powering off."
 
     def _cmd_exit(self, p: list[str]) -> str:
+        from .shell_term import pop_session
+        left_session = pop_session(self.state)
+        if left_session:
+            return left_session
         home = self.state.__dict__.get("_peer_of")
         if home is None:
             return "logout"

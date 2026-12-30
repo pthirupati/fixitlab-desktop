@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the Collector never becomes ready, frontend speaks gRPC to the HTTP port and payment reports
-  no service name'
+title: 'OpenTelemetry: customer e-mail addresses are stored in logs, log export targets the wrong Loki port and
+  the memory limiter refuses everything'
 slug: academy-opentelemetry-033-operate-logs-4
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  1. Log records in Loki contain customer e-mail addresses.
 
-  2. `frontend` exports fail with a protocol error.
+  2. No application logs have appeared in Loki.
 
-  3. Tempo lists a service called unknown_service:java and none called payment.
+  3. The Collector is up but logs that data is refused due to high memory usage.
 
 
-  OBJECTIVE: Resolve every reported problem: The Collector passes its readiness probe on port 13133; Telemetry from
-  frontend reaches the Collector; payment telemetry arrives as service.name=payment.
+  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; Logs reach
+  Loki; The Collector accepts data again while keeping a memory limiter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable a Collector extension
-- Match protocol and port
-- Name every service
-initial_state: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+- Apply redaction to every signal that carries the data
+- Repair a log exporter
+- Size the memory limiter
+initial_state: '1. Log records in Loki contain customer e-mail addresses.
 
-  2. `frontend` exports fail with a protocol error.
+  2. No application logs have appeared in Loki.
 
-  3. Tempo lists a service called unknown_service:java and none called payment.'
+  3. The Collector is up but logs that data is refused due to high memory usage.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `kubectl describe` of the Collector
-    pod; the extensions section (2) the frontend environment in services.yaml (3) services.yaml, the payment environment
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) the Collector
+    log (connection refused) (3) processors.memory_limiter and the container limit in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) health_check is defined but not enabled in service.extensions. (2) OTLP/gRPC
-    is sent to the HTTP port 4318. (3) OTEL_SERVICE_NAME is missing.'
+  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The Loki exporter uses port
+    3200. (3) limit_mib is below what the Collector uses when idle.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) An extension only runs when it is listed under service.extensions.
-    (2) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318. (3) Set OTEL_SERVICE_NAME for payment.'
+  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
+    (2) Loki ingests OTLP on port 3100. (3) The limit must leave headroom above the baseline: 400 MiB with a 100
+    MiB spike suits a 512 MiB container.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Collector passes its readiness probe on port 13133. (2)
-    Telemetry from frontend reaches the Collector. (3) payment telemetry arrives as service.name=payment.'
+  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
+    (2) Logs reach Loki. (3) The Collector accepts data again while keeping a memory limiter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add `extensions: [health_check]` under service.
+  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
@@ -94,20 +95,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. The Collector passes its readiness probe on port 13133. Cause: health_check is defined
-  but not enabled in service.extensions.
+solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
+  attribute from logs.
 
-  In collector.yaml add `extensions: [health_check]` under service.
-
-
-  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
-
-  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
 
-  3. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
+  2. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  In services.yaml add OTEL_SERVICE_NAME: "payment".
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+
+
+  3. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
+
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
 
   Then:
@@ -116,25 +118,25 @@ solution_explanation: '1. The Collector passes its readiness probe on port 13133
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- service.extensions
-- OTLP transports
-- OTEL_SERVICE_NAME
-summary: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; Telemetry from
-  frontend reaches the Collector; payment telemetry arrives as service.name=payment.'
+- Processors are per pipeline
+- The otlphttp exporter
+- limit_mib and spike_limit_mib
+summary: 'Resolve every reported problem: user.email is removed from every log record before export; Logs reach
+  Loki; The Collector accepts data again while keeping a memory limiter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the Collector never becomes ready, frontend speaks gRPC to the HTTP port and payment reports
-    no service name'
-  description: 'Resolve every reported problem: The Collector passes its readiness probe on port 13133; Telemetry
-    from frontend reaches the Collector; payment telemetry arrives as service.name=payment.'
-  background: '1. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, log export targets the wrong Loki port and
+    the memory limiter refuses everything'
+  description: 'Resolve every reported problem: user.email is removed from every log record before export; Logs
+    reach Loki; The Collector accepts data again while keeping a memory limiter.'
+  background: '1. Log records in Loki contain customer e-mail addresses.
 
-    2. `frontend` exports fail with a protocol error.
+    2. No application logs have appeared in Loki.
 
-    3. Tempo lists a service called unknown_service:java and none called payment.'
+    3. The Collector is up but logs that data is refused due to high memory usage.'
   validation:
     type: custom_script
     script: check.sh

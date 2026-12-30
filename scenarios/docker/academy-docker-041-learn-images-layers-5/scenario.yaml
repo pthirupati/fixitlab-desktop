@@ -1,4 +1,5 @@
-title: 'Docker: docs does not answer on 9380, transcoder hogs every CPU and the site image ships a secret file'
+title: 'Docker: the site image ships a secret file, the exporter release is not in the registry and edge has a writable
+  root filesystem'
 slug: academy-docker-041-learn-images-layers-5
 technology: docker
 category: Learn
@@ -20,15 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+  1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.
 
 
-  OBJECTIVE: Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited
-  to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.
+  OBJECTIVE: Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The
+  local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `edge` runs with a read-only
+  root filesystem and a tmpfs at /tmp.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,50 +42,59 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Map a host port to the port the application really listens on
-- Limit the CPU share of a noisy neighbour
 - Keep secrets out of the build context
-initial_state: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+- Publish a versioned image to a private registry
+- Run with an immutable root filesystem
+initial_state: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
+  to /tmp.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port docs; docker inspect
-    -f '{{.Config.ExposedPorts}}' docs (2) docker inspect -f '{{.HostConfig.NanoCpus}}' transcoder (3) docker history
-    acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker history acme/site:1.0;
+    docker run --rm acme/site:1.0 ls -a /app (2) docker images acme/exporter; cat registry-credentials.txt (3) docker
+    inspect -f '{{.HostConfig.ReadonlyRootfs}}' edge
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Host port 9380 is mapped to container port 80 while the application listens
-    on 3000. (2) `transcoder` has no CPU limit. (3) COPY . . copies the whole build context and there is no .dockerignore.'
+  content: 'What is wrong underneath: (1) COPY . . copies the whole build context and there is no .dockerignore.
+    (2) The image was never tagged for and pushed to the private registry. (3) `edge` runs with the default writable
+    layer.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The application listens on 3000 inside the container: recreate with
-    -p 9380:3000. (2) docker update --cpus 1 transcoder (3) Create .dockerignore containing .env (Files tab), then
-    docker build -t acme/site:1.1 .'
+  content: 'How to approach each repair: (1) Create .dockerignore containing .env (Files tab), then docker build
+    -t acme/site:1.1 . (2) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+    and docker push it. (3) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) http://localhost:9380 is served by `docs`. (2) `transcoder`
-    is limited to 1.5 CPUs or fewer. (3) acme/site:1.1 is built from the project without the .env file.'
+  content: 'What has to be true when you finish: (1) acme/site:1.1 is built from the project without the .env file.
+    (2) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. (3) `edge` runs
+    with a read-only root filesystem and a tmpfs at /tmp.'
 - order: 5
   cost: 60
   content: 'Full solution:
-
-    docker rm -f docs
-
-    docker run -d --name docs -p 9380:3000 acme/docs:1.0
-
-    docker update --cpus 1 transcoder
 
     Edit .dockerignore so that it reads:
 
     .env
 
-    docker build -t acme/site:1.1 .'
-summary: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited to
-  1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
+    docker build -t acme/site:1.1 .
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+summary: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The local
+  image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `edge` runs with a read-only
+  root filesystem and a tmpfs at /tmp.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -92,9 +105,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Port publishing
-- CPU limits with docker update
 - .dockerignore
+- Registry references, login, tag and push
+- --read-only together with --tmpfs
 environment:
   nodes:
   - role: primary
@@ -111,59 +124,74 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f docs
-
-    docker run -d --name docs -p 9380:3000 acme/docs:1.0
-
-    docker update --cpus 1 transcoder
-
-    Edit .dockerignore so that it reads:
+  summary: 'Edit .dockerignore so that it reads:
 
     .env
 
-    docker build -t acme/site:1.1 .'
+    docker build -t acme/site:1.1 .
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker rm -f edge
+
+    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
   files_changed:
   - .dockerignore
   commands_run:
-  - docker rm -f docs
-  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
-  - docker update --cpus 1 transcoder
   - docker build -t acme/site:1.1 .
+  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+  - docker push registry.local:5000/acme/exporter:1.4.0
+  - docker rm -f edge
+  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container
-  port 80 while the application listens on 3000.
-
-  docker rm -f docs
-
-  docker run -d --name docs -p 9380:3000 acme/docs:1.0
-
-
-  2. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
-
-  docker update --cpus 1 transcoder
-
-
-  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
-  and there is no .dockerignore.
+solution_explanation: '1. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies
+  the whole build context and there is no .dockerignore.
 
   Edit .dockerignore so that it reads:
 
   .env
 
-  docker build -t acme/site:1.1 .'
+  docker build -t acme/site:1.1 .
+
+
+  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
+  was never tagged for and pushed to the private registry.
+
+  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+  docker push registry.local:5000/acme/exporter:1.4.0
+
+
+  3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
+  layer.
+
+  docker rm -f edge
+
+  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: docs does not answer on 9380, transcoder hogs every CPU and the site image ships a secret file'
-  description: 'Resolve every reported problem: http://localhost:9380 is served by `docs`; `transcoder` is limited
-    to 1.5 CPUs or fewer; acme/site:1.1 is built from the project without the .env file.'
-  background: '1. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+  title: 'Docker: the site image ships a secret file, the exporter release is not in the registry and edge has a
+    writable root filesystem'
+  description: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The
+    local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `edge` runs with a read-only
+    root filesystem and a tmpfs at /tmp.'
+  background: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-    2. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
+    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+    Credentials are in registry-credentials.txt.
 
-    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
+    files to /tmp.'
   validation:
     type: custom_script
     script: check.sh

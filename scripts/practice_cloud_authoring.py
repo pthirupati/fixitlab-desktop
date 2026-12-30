@@ -107,6 +107,7 @@ SKIP = {"terraform-vmware-vm-clone-from-template"}
 
 def run(tech: str) -> None:
     kit = importlib.import_module("apps.vmware_sim.practice_kit")
+    difficulty = importlib.import_module("apps.vmware_sim.practice_difficulty")
     faults = importlib.import_module(f"apps.vmware_sim.{tech}_practice_faults").BY_KEY
     map_path = SIM / f"{tech}_practice_map.py"
     ns: dict = {}
@@ -121,12 +122,15 @@ def run(tech: str) -> None:
             scen[d["slug"]] = (f, d)
     mapping = kit.assign([(s, d.get("difficulty") or "medium") for s, (_, d) in scen.items()], faults,
                          {s: k for s, k in (ns.get("MAP") or {}).items() if s in scen}, TECHS[tech]["clash"])
+    module = importlib.import_module(f"apps.vmware_sim.{tech}_practice_faults")
+    mapping = kit.retopic(mapping, faults, getattr(module, "TOPICS", {}), TECHS[tech]["clash"])
     head = f'"""Which faults each composed {tech} lab plants (written by scripts/practice_cloud_authoring.py)."""\n\nMAP: dict[str, list[str]] = {{\n'
     changed = write(map_path, head + "".join(f'    "{s}": {mapping[s]},\n'.replace("'", '"') for s in sorted(mapping)) + "}\n")
     ns = {}
     exec(compile((SIM / f"{tech}_labs_practice.py").read_text().split("LIMITS = ")[1].split("\n\n")[0].join(("LIMITS = ", "")), "limits", "exec"), ns)
     for slug, (path, old) in scen.items():
         d = build(tech, slug, old, [faults[k] for k in mapping[slug]], kit, ns["LIMITS"])
+        d["difficulty"] = difficulty.level(tech, mapping[slug])
         changed += write(path, yaml.dump(d, Dumper=NoAlias, sort_keys=False, allow_unicode=True, width=110))
         check = path.parent / "check.sh"
         changed += write(check, stub(tech))

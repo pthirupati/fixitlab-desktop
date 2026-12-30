@@ -1,6 +1,8 @@
 """One test or group per finding of docs/audit/AUDIT-security-2026-12-30.md."""
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -16,7 +18,7 @@ from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from desktop import config_store, jobs, lifecycle, ollama, self_update, updater, views, workspaces
+from desktop import config_store, jobs, lifecycle, ollama, run_server, self_update, updater, views, workspaces
 
 from .helpers import TEST_PUB_B64, Server, sign
 from .test_updates_ollama import make_zip
@@ -350,6 +352,38 @@ class EraseTests(_Data, SimpleTestCase):  # DATA-002
         erase.request(self.dir, workspaces=False)
         erase.apply_pending(self.dir)
         self.assertEqual(self._left(), ["secret.key", "workspaces/a/notes"])
+
+
+    def test_automatic_backups_in_a_chosen_folder_go_and_other_files_there_stay(self):
+        from desktop import auto_backup, erase
+
+        self.assertEqual(erase.AUTO_BACKUP_RE.pattern, auto_backup.NAME_RE.pattern)
+        chosen = self.dir / "elsewhere"
+        chosen.mkdir()
+        for name in ("fixitlab-auto-20261230-120000.json", ".fixitlab-x.part", "my-export.json"):
+            (chosen / name).write_text("learner text")
+        config_store.save({"backup_folder": str(chosen)})
+        (self.dir / "backups" / "auto").mkdir(parents=True)
+        (self.dir / "backups" / "auto" / "fixitlab-auto-20261230-120000.json").write_text("learner text")
+        erase.request(self.dir, workspaces=False)
+        erase.apply_pending(self.dir)
+        self.assertEqual([p.name for p in chosen.iterdir()], ["my-export.json"])
+        self.assertFalse((self.dir / "backups").exists())
+        self.assertFalse(erase.pending(self.dir))
+
+
+class NewerDataRecoveryTests(_Data, TestCase):  # REL-002 with the recovery screen
+    def test_data_from_a_later_build_is_offered_recovery_and_left_alone(self):
+        MigrationRecorder(connection).record_applied("labs", "9999_from_the_future")
+        config_store.save({"app_version": "1.4.0"})
+        out = io.StringIO()
+        with mock.patch.object(connection, "close"), mock.patch("desktop.seed.install_bundled_catalog"), \
+                mock.patch.object(run_server, "migrate_if_needed") as migrate, contextlib.redirect_stdout(out):
+            self.assertFalse(run_server.prepare_database())
+        migrate.assert_not_called()
+        self.assertEqual(config_store.load()["app_version"], "1.4.0")
+        self.assertIn("FIXITLAB_RECOVERY ", out.getvalue())
+        self.assertIn("later build", out.getvalue())
 
 
 class NoticesTests(SimpleTestCase):

@@ -1,5 +1,5 @@
-title: A password printed in the job log, a template that fails on a missing value and a check task that always
-  reports changed
+title: A password printed in the job log, vaulted files the run cannot decrypt and a rolling update that takes every
+  host down
 slug: academy-ansible-066-security-vault-7
 technology: ansible
 category: Harden
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A password printed in the job log, a template that fails on a missing value and a check task
-  that always reports changed.
+description: 'CONTEXT: A password printed in the job log, vaulted files the run cannot decrypt and a rolling update
+  that takes every host down.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -21,51 +21,52 @@ description: 'CONTEXT: A password printed in the job log, a template that fails 
 
 
   TICKET: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) Templating fails with a syntax error and then ''http_port is undefined''. (3) Every run reports changes
-  and a broken app still passes.
+  text. (2) Production runs stop with ''no vault secrets were found that could decrypt''. (3) The upgrade took the
+  whole web tier down.
 
 
-  OBJECTIVE: Repair a password printed in the job log, a template that fails on a missing value and a check task
-  that always reports changed in the project files.
+  OBJECTIVE: Repair a password printed in the job log, vaulted files the run cannot decrypt and a rolling update
+  that takes every host down in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The database password comes from the vault and never appears in logs or the process list
-- The virtual host template renders, with port 80 as the default
-- Reading the version never reports a change and fails when it should
+- Files of both vault ids decrypt from password files, with no password in the repository
+- Hosts are drained, upgraded one at a time and verified before the next
 initial_state: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) Templating fails with a syntax error and then 'http_port is undefined'. (3) Every run reports changes
-  and a broken app still passes.
+  text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The upgrade took the
+  whole web tier down.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The job output
-    shows the database password in clear text. Templating fails with a syntax error and then ''http_port is undefined''.
-    Every run reports changes and a broken app still passes.'
+    shows the database password in clear text. Production runs stop with ''no vault secrets were found that could
+    decrypt''. The upgrade took the whole web tier down.'
 - order: 2
   cost: 10
   content: Where to look. In playbooks/dbuser.yml, check where the password is defined and how it reaches the command.
-    In templates/vhost.conf.j2, check the delimiters and the optional variable. In playbooks/health.yml, check change
-    reporting and failure conditions.
+    In config/vault.cfg, check the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+    In playbooks/rolling.yml, check serial, failure limit, delegation and the health wait.
 - order: 3
   cost: 20
-  content: Background. no_log hides module arguments; Vault encrypts them at rest. Every {% for %} needs {% endfor
-    %}. command tasks report changed unless told otherwise.
+  content: Background. no_log hides module arguments; Vault encrypts them at rest. A vault id label selects which
+    password decrypts a file. serial batches hosts; delegate_to runs a task elsewhere for the current host.
 - order: 4
   cost: 35
   content: 'Start with playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
-    no_log: true. Then templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80)
-    }}. For playbooks/health.yml, apply the same thinking to change reporting and failure conditions.'
+    no_log: true. Then config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. For playbooks/rolling.yml, apply the same thinking to serial, failure limit,
+    delegation and the health wait.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and
-    set no_log: true. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80)
-    }}. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and
-    drop ignore_errors. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a password printed in the job log, a template that fails on a missing value and a check task that
-  always reports changed in the project files.
+    set no_log: true. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task
+    delegated to lb1 and a uri task that retries /healthz. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a password printed in the job log, vaulted files the run cannot decrypt and a rolling update that
+  takes every host down in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,13 +74,13 @@ prerequisites:
 tags:
 - ansible
 - secretlog
-- jinja
-- changed
+- vaultid
+- serial
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - no_log hides module arguments; Vault encrypts them at rest.
-- Every {% for %} needs {% endfor %}.
-- command tasks report changed unless told otherwise.
+- A vault id label selects which password decrypts a file.
+- serial batches hosts; delegate_to runs a task elsewhere for the current host.
 environment:
   nodes:
   - role: primary
@@ -91,23 +92,24 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set no_log: true.
-    templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. playbooks/health.yml:
-    register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop ignore_errors.'
+    config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+    = True. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and
+    a uri task that retries /healthz.'
   files_changed:
   - playbooks/dbuser.yml
-  - templates/vhost.conf.j2
-  - playbooks/health.yml
+  - config/vault.cfg
+  - playbooks/rolling.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
   no_log: true. Why: no_log hides module arguments; Vault encrypts them at rest.
 
-  2. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. Why: Every
-  {% for %} needs {% endfor %}.
+  2. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.
 
-  3. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
-  ignore_errors. Why: command tasks report changed unless told otherwise.'
+  3. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri task
+  that retries /healthz. Why: serial batches hosts; delegate_to runs a task elsewhere for the current host.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -128,27 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The virtual host template renders, with port 80 as the default
-    instruction: 'Edit templates/vhost.conf.j2: the delimiters and the optional variable. Press Check this task
-      when you are done.'
-    expected_output: The virtual host template renders, with port 80 as the default
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Reading the version never reports a change and fails when it should
-    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
-      you are done.'
-    expected_output: Reading the version never reports a change and fails when it should
+    title: Hosts are drained, upgraded one at a time and verified before the next
+    instruction: 'Edit playbooks/rolling.yml: serial, failure limit, delegation and the health wait. Press Check
+      this task when you are done.'
+    expected_output: Hosts are drained, upgraded one at a time and verified before the next
 tasks:
 - id: task_1
-  title: A password printed in the job log, a template that fails on a missing value and a check task that always
-    reports changed
-  description: Repair a password printed in the job log, a template that fails on a missing value and a check task
-    that always reports changed in the project files.
+  title: A password printed in the job log, vaulted files the run cannot decrypt and a rolling update that takes
+    every host down
+  description: Repair a password printed in the job log, vaulted files the run cannot decrypt and a rolling update
+    that takes every host down in the project files.
   background: Three problems were reported on this project. (1) The job output shows the database password in clear
-    text. (2) Templating fails with a syntax error and then 'http_port is undefined'. (3) Every run reports changes
-    and a broken app still passes.
+    text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The upgrade took the
+    whole web tier down.
   validation:
     type: custom_script
     script: check.sh

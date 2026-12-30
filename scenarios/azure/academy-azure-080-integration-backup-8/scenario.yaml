@@ -1,9 +1,8 @@
-title: 'Backup: a deleted data disk must be restored, SSH is open to the internet and a deny rule shadows the API
-  allow rule'
+title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and the intranet VM is deallocated'
 slug: academy-azure-080-integration-backup-8
 technology: azure
 category: Cross-Technology
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +18,13 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The wiki data disk was deleted by mistake; only its snapshot is left. Defender reports SSH on the admin
-  subnet reachable from anywhere. The partner cannot call the API although an allow rule for it exists.
+  SYMPTOM: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. The intranet is down: vm-intranet was deallocated at the weekend and never
+  started.
 
 
-  OBJECTIVE: Create disk-wiki-restored from the snapshot snap-wiki-nightly. Limit SSH on nsg-admin to the office
-  range. Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+  OBJECTIVE: Snapshot disk-crm-data as snap-crm-preupgrade. Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+  Start vm-intranet.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,69 +34,65 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
+- Snapshot disk-crm-data as snap-crm-preupgrade.
 - Create disk-wiki-restored from the snapshot snap-wiki-nightly.
-- Limit SSH on nsg-admin to the office range.
-- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
-initial_state: The wiki data disk was deleted by mistake; only its snapshot is left. Defender reports SSH on the
-  admin subnet reachable from anywhere. The partner cannot call the API although an allow rule for it exists.
+- Start vm-intranet.
+initial_state: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. The intranet is down: vm-intranet was deallocated at the weekend and never
+  started.'
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) Snapshots > snap-wiki-nightly. (2) Network security groups > nsg-admin, Inbound rules.
-    (3) Network security groups > nsg-api: compare priorities.'
+  content: Where to look. (1) Snapshots (nothing exists for disk-crm-data). (2) Snapshots > snap-wiki-nightly. (3)
+    Virtual machines > vm-intranet, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The wiki disk no longer exists; snap-wiki-nightly holds its data. (2) The rule allow-ssh-any
-    on nsg-admin allows 22 from any source. (3) deny-all-web (priority 150) is evaluated before allow-partner (priority
-    300).
+  content: What is wrong. (1) No snapshot of disk-crm-data exists. (2) The wiki disk no longer exists; snap-wiki-nightly
+    holds its data. (3) vm-intranet is deallocated.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a disk from the snapshot (az disk create --source). (2) Edit allow-ssh-any
-    (az network nsg rule update). (3) Change the priority of allow-partner.
+  content: Which control changes it. (1) Create a snapshot (az snapshot create). (2) Create a disk from the snapshot
+    (az disk create --source). (3) Start the VM (az vm start).
 - order: 4
   cost: 40
-  content: Target state. (1) A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
-    (2) Source of allow-ssh-any is 198.51.100.0/24. (3) allow-partner priority lower than 150 (for example 110);
-    deny-all-web stays.
+  content: Target state. (1) Snapshot name exactly snap-crm-preupgrade, source disk-crm-data. (2) A disk named disk-wiki-restored
+    sourced from snap-wiki-nightly; keep the snapshot. (3) vm-intranet is Running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
+    1. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data.
+
+    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
     disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-    2. SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is
-    198.51.100.0/24.
-
-    3. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
-    than 150 (for example 110); deny-all-web stays.'
+    3. the intranet VM is deallocated: Start the VM (az vm start). vm-intranet is Running.'
 cross_technology: true
 solution:
-  summary: 'A deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk
-    named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. SSH is open to the internet: Edit
-    allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is 198.51.100.0/24. A deny rule shadows
-    the API allow rule: Change the priority of allow-partner. allow-partner priority lower than 150 (for example
-    110); deny-all-web stays.'
+  summary: 'The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data. A deleted data disk must be restored: Create a disk from the snapshot (az disk create
+    --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. The intranet VM
+    is deallocated: Start the VM (az vm start). vm-intranet is Running.'
   files_changed: []
   commands_run:
+  - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
   - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
-  - update_nsg_rule(nsg_name='nsg-admin', name='allow-ssh-any', source='198.51.100.0/24')
-  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
+  - start_vm(vm_name='vm-intranet')
   reference_docs: azure-fundamentals
-solution_explanation: '1. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the
-  snapshot (az disk create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
+solution_explanation: '1. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot
+  name exactly snap-crm-preupgrade, source disk-crm-data.
 
-  2. The rule allow-ssh-any on nsg-admin allows 22 from any source. Edit allow-ssh-any (az network nsg rule update).
-  Source of allow-ssh-any is 198.51.100.0/24.
+  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
+  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-  3. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the priority of allow-partner.
-  allow-partner priority lower than 150 (for example 110); deny-all-web stays.'
+  3. vm-intranet is deallocated. Start the VM (az vm start). vm-intranet is Running.'
 what_you_will_learn:
+- No snapshot of disk-crm-data exists.
 - The wiki disk no longer exists; snap-wiki-nightly holds its data.
-- The rule allow-ssh-any on nsg-admin allows 22 from any source.
-- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
-summary: 'Fix 3 problems: a deleted data disk must be restored; SSH is open to the internet; a deny rule shadows
-  the API allow rule.'
+- vm-intranet is deallocated.
+summary: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; the intranet
+  VM is deallocated.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -104,6 +100,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
+    next_on: task_check
+    title: Snapshot disk-crm-data as snap-crm-preupgrade.
+    instruction: Create a snapshot (az snapshot create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
+  - step: 2
     task: disk_restore
     command: '# task:disk_restore'
     next_on: task_check
@@ -111,30 +115,22 @@ guided_mode:
     instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
       the check reads the live state.
     expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
-  - step: 2
-    task: nsg_ssh
-    command: '# task:nsg_ssh'
-    next_on: task_check
-    title: Limit SSH on nsg-admin to the office range.
-    instruction: Edit allow-ssh-any (az network nsg rule update). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Limit SSH on nsg-admin to the office range.
   - step: 3
-    task: nsg_priority
-    command: '# task:nsg_priority'
+    task: vm_start
+    command: '# task:vm_start'
     next_on: task_check
-    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+    title: Start vm-intranet.
+    instruction: Start the VM (az vm start). Press Check this task when you are done; the check reads the live state.
+    expected_output: Start vm-intranet.
 tasks:
 - id: task_1
-  title: 'Backup: a deleted data disk must be restored, SSH is open to the internet and a deny rule shadows the
-    API allow rule'
-  description: 'Fix 3 problems: a deleted data disk must be restored; SSH is open to the internet; a deny rule shadows
-    the API allow rule.'
-  background: The wiki data disk was deleted by mistake; only its snapshot is left. Defender reports SSH on the
-    admin subnet reachable from anywhere. The partner cannot call the API although an allow rule for it exists.
+  title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and the intranet VM is
+    deallocated'
+  description: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; the intranet
+    VM is deallocated.'
+  background: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+    by mistake; only its snapshot is left. The intranet is down: vm-intranet was deallocated at the weekend and
+    never started.'
   validation:
     type: custom_script
     script: check.sh

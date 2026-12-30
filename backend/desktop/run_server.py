@@ -10,6 +10,7 @@ The Electron shell spawns this and waits for /api/desktop/status/.
 from __future__ import annotations
 
 import atexit
+import json
 import logging
 import os
 import socket
@@ -18,6 +19,7 @@ import threading
 
 logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8765
+RECOVERY_EXIT = 3
 
 
 def hold_port(preferred: int = DEFAULT_PORT) -> socket.socket:
@@ -88,6 +90,32 @@ def migrate_if_needed() -> bool:
     return True
 
 
+def prepare_database() -> bool:
+    """Get the database ready. On failure, tell the app what it can offer instead of just dying."""
+    from desktop import lifecycle, recovery, seed
+
+    choice = os.environ.pop("FIXITLAB_RECOVER", "")
+    try:
+        recovery.apply_pending()
+        recovery.apply_choice(choice)
+        recovery.check_database(choice)
+        # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
+        seed.install_bundled_catalog()
+        lifecycle.refuse_newer_database()  # before anything writes to it
+        lifecycle.backup_before_upgrade()
+        # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
+        migrate_if_needed()
+
+        from desktop.local_user import ensure_local_user
+
+        ensure_local_user()
+    except (Exception, SystemExit) as exc:
+        logger.exception("Could not open the database")
+        print("FIXITLAB_RECOVERY " + json.dumps(recovery.describe_failure(exc)), flush=True)
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     limit_native_memory_and_threads()
     if getattr(sys, "frozen", False):
@@ -113,16 +141,8 @@ def main(argv: list[str] | None = None) -> int:
 
     from desktop import jobs, lifecycle, ollama, seed
 
-    # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
-    seed.install_bundled_catalog()
-    lifecycle.refuse_newer_database()  # before anything writes to it
-    lifecycle.backup_before_upgrade()
-    # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
-    migrate_if_needed()
-
-    from desktop.local_user import ensure_local_user
-
-    ensure_local_user()
+    if not prepare_database():
+        return RECOVERY_EXIT
 
     # 3. Interviews use the local model if the wizard chose one (falls back to rules otherwise).
     ollama.apply_interview_llm()

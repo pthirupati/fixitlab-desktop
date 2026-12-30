@@ -1,4 +1,4 @@
-title: 'Prometheus: security webhook pointing nowhere, alert summary without a host and JVM targets dropped by relabeling'
+title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and critical route shadowed'
 slug: academy-prometheus-058-observability-tsdb-6
 technology: prometheus
 category: Optimize
@@ -20,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Security alerts are routed but the webhook never arrives.
+  1. nginx is up but it has no request metrics at all.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The jmx job shows zero targets although one is configured.
+  3. Critical platform alerts only reach chat.
 
 
-  OBJECTIVE: Resolve every reported problem: sec-webhook posts to the pager bridge; The BrokerBusy summary names
-  the broken instance; jmx-1 is kept by relabeling and scraped.
+  OBJECTIVE: Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+  kubelet is scraped and still has a sample limit; Critical platform alerts page platform-pager while warnings stay
+  in team-slack.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Fix a webhook receiver
-- Write useful alert annotations
-- Debug dropped targets
-initial_state: '1. Security alerts are routed but the webhook never arrives.
+- Drop only the unwanted series
+- Keep a sample limit that fits the target
+- Order a routing tree
+initial_state: '1. nginx is up but it has no request metrics at all.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The jmx job shows zero targets although one is configured.'
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the sec-webhook receiver (2)
-    the annotations of BrokerBusy (3) Service Discovery: dropped targets of job jmx'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) metric_relabel_configs of job
+    nginx (2) sample_limit of job kubelet (3) the order of the platform routes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the webhook URL has the wrong port. (2) the template refers to a label
-    that does not exist. (3) a keep rule matches a host prefix that does not exist.'
+  content: 'What is wrong underneath: (1) the drop regex also matches http_requests_total. (2) the limit is far
+    below what the exporter returns. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The pager bridge listens at http://pager-bridge:9094/alert. (2) Template
-    with a label the series really has. (3) Compare the keep regex with the target address; see Status > Service
-    Discovery.'
+  content: 'How to approach each repair: (1) Only the go_ runtime metrics were meant to be dropped. (2) Raise the
+    limit to fit the exporter (under 1000); do not remove it. (3) The first matching route wins: put the more specific
+    one first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) sec-webhook posts to the pager bridge. (2) The BrokerBusy summary
-    names the broken instance. (3) jmx-1 is kept by relabeling and scraped.'
+  content: 'What has to be true when you finish: (1) nginx request counters are stored while its go_ series stay
+    dropped. (2) kubelet is scraped and still has a sample limit. (3) Critical platform alerts page platform-pager
+    while warnings stay in team-slack.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
-summary: 'Resolve every reported problem: sec-webhook posts to the pager bridge; The BrokerBusy summary names the
-  broken instance; jmx-1 is kept by relabeling and scraped.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped; kubelet
+  is scraped and still has a sample limit; Critical platform alerts page platform-pager while warnings stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- webhook_configs
-- templating $labels
-- relabel_configs keep
+- metric_relabel_configs
+- sample_limit
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -105,42 +107,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
+  summary: 'Make the drop regex of job nginx `go_.*`, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. sec-webhook posts to the pager bridge. Cause: the webhook URL has the wrong port.
+solution_explanation: '1. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex
+  also matches http_requests_total.
 
-  Set the sec-webhook url to http://pager-bridge:9094/alert and reload Alertmanager.
-
-
-  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
-
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  Make the drop regex of job nginx `go_.*`, then reload.
 
 
-  3. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Change the keep regex of job jmx to `jmx-.*`, then reload.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: security webhook pointing nowhere, alert summary without a host and JVM targets dropped by
-    relabeling'
-  description: 'Resolve every reported problem: sec-webhook posts to the pager bridge; The BrokerBusy summary names
-    the broken instance; jmx-1 is kept by relabeling and scraped.'
-  background: '1. Security alerts are routed but the webhook never arrives.
+  title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and critical route shadowed'
+  description: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+    kubelet is scraped and still has a sample limit; Critical platform alerts page platform-pager while warnings
+    stay in team-slack.'
+  background: '1. nginx is up but it has no request metrics at all.
 
-    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. The jmx job shows zero targets although one is configured.'
+    3. Critical platform alerts only reach chat.'
   validation:
     type: custom_script
     script: check.sh

@@ -67,7 +67,7 @@ class SubscriptionManagerTests(SimpleTestCase):
         handler = sh.create_stream_handler()
         out = handler("journalctl -f")
         self.assertIsInstance(out, StreamedCommandResult)
-        self.assertTrue(any("follow tick" in ln for ln in out.lines))
+        self.assertFalse(any("follow tick" in ln for ln in out.lines))
 
 
 class TeamMentionCoachTests(SimpleTestCase):

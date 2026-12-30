@@ -47,6 +47,8 @@ export const desktopApi = {
   diagnostics: () => http.get('/diagnostics/').then((r) => r.data),
   exportBackup: () => http.get('/backup/', { timeout: 60000 }).then((r) => r.data),
   restoreBackup: (data) => http.post('/backup/', data, { timeout: 120000 }).then((r) => r.data),
+  backups: () => http.get('/backups/').then((r) => r.data),
+  backupAction: (body) => http.post('/backups/', body, { timeout: 120000 }).then((r) => r.data),
 }
 
 let sessionPromise = null

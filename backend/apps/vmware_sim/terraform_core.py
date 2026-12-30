@@ -60,6 +60,7 @@ class RBlock:
     file: str
     line: int
     conds: list = field(default_factory=list)   # (kind, cond Attr, message Attr | None) for pre/postconditions
+    provider: str = ""   # alias named by the `provider = aws.<alias>` meta-argument
 
     @property
     def context(self) -> str:
@@ -278,8 +279,16 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
                     conds.append((cb.type, cond, msg))
             else:
                 nested.append(sub)
-        store[key] = RBlock(key, mode, labels[0], labels[1], bl, dict(body.attrs), nested, life,
-                            body.attrs.get("count"), body.attrs.get("for_each"), fname, bl.line, conds)
+        attrs, alias = dict(body.attrs), ""
+        ref = attrs.pop("provider", None)
+        if ref is not None:
+            e = ref.expr
+            if e[0] == "trav" and len(e) > 2 and len(e[2]) == 1 and e[2][0][0] == "attr":
+                alias = e[2][0][1]
+            elif not (e[0] == "trav" and e[1] == labels[0].split("_")[0] and (len(e) < 3 or not e[2])):
+                raise TFError("Invalid provider reference", "The provider argument must be a reference such as aws or aws.<alias>.", fname, ref.line, ref.col)
+        store[key] = RBlock(key, mode, labels[0], labels[1], bl, attrs, nested, life,
+                            body.attrs.get("count"), body.attrs.get("for_each"), fname, bl.line, conds, alias)
         return
     if t == "module":
         if len(labels) != 1:
@@ -757,6 +766,7 @@ class Change:
     file: str = ""
     line: int = 0
     stage: str = ""
+    region: str = ""             # set when an aliased provider places the object outside the default region
 
 
 class ModInst:
@@ -1121,6 +1131,8 @@ class Planner:
         prior_entry = self.res.get(addr)
         ch = Change(addr, rb.type, rb.name, mi.address, key, "create", {}, after, sens=sens, block_key=rb.address,
                     cbd=life["cbd"], file=rb.file, line=rb.line)
+        if rb.provider:
+            ch.region = self._alias_region(rb, c)
         imp = self.importing.get(addr)
         if prior_entry is None:
             if addr in self.res:
@@ -1290,6 +1302,48 @@ class Planner:
                     life["ignore"] = [i[1] for i in e[1] if i[0] == "trav"]
         return life
 
+    def _alias_region(self, rb: RBlock, c: EvalCtx) -> str:
+        for p in self.cfg.root.providers:
+            a = p["attrs"].get("alias")
+            if a is not None and evaluate(a.expr, c) == rb.provider:
+                r = p["attrs"].get("region")
+                return str(evaluate(r.expr, c)) if r is not None else prov.DEFAULT_REGION
+        raise TFError("Provider configuration not present",
+                      f'No provider configuration "{rb.type.split("_")[0]}.{rb.provider}" is declared in the root module.', rb.file, rb.line, 0, rb.context)
+
+    def _remote_outputs(self, rb: RBlock, attrs: dict) -> dict:
+        cfg = attrs.get("config") or {}
+        if attrs.get("backend") != "s3":
+            raise TFError("Unsupported remote state backend", "Only the s3 backend can be read by terraform_remote_state in this lab.", rb.file, rb.line, 0, rb.context)
+        bucket = self.cloud.tfw["remote"]["buckets"].get(cfg.get("bucket"))
+        obj = (bucket or {}).get("objects", {}).get(cfg.get("key"))
+        if not obj:
+            raise TFError("Unable to find remote state", f'No stored state was found at s3://{cfg.get("bucket")}/{cfg.get("key")}.', rb.file, rb.line, 0, rb.context)
+        return {k: v.get("value") for k, v in (obj.get("outputs") or {}).items()}
+
+    def _lookup(self, rb: RBlock, attrs: dict, c: EvalCtx) -> dict:
+        """A data source that reads one existing object of the account: every argument and filter must match it."""
+        rtype, wanted = prov.DATA_LOOKUPS[rb.type], {k: v for k, v in attrs.items() if v is not None}
+        filters = [(evaluate(b.body.attrs["name"].expr, c), evaluate(b.body.attrs["values"].expr, c))
+                   for b in rb.nested if b.type == "filter"]
+        found = []
+        for row in self.cloud.tfw.get("cloud", {}).values():
+            if row["type"] != rtype:
+                continue
+            obj = row["attrs"]
+            tags = obj.get("tags") or {}
+            ok = all(all(tags.get(tk) == tv for tk, tv in v.items()) if k == "tags" else
+                     obj.get(prov.DATA_KEYS.get((rb.type, k), k)) == v for k, v in wanted.items())
+            for name, values in filters:
+                cur = tags.get(name[4:]) if str(name).startswith("tag:") else obj.get({"cidr": "cidr_block"}.get(name, str(name).replace("-", "_")))
+                ok = ok and cur in (values or [])
+            if ok:
+                found.append(obj)
+        if len(found) != 1:
+            why = "no matching object" if not found else "multiple objects matched; narrow the query"
+            raise TFError(f"Your query returned {why}.", "", rb.file, rb.line, 0, rb.context)
+        return dict(found[0], id=found[0].get("id"))
+
     def _plan_data(self, mi: ModInst, rb: RBlock) -> BlockResult:
         c = self.ctx(mi, rb.file, rb.context)
         attrs: dict = {}
@@ -1297,7 +1351,11 @@ class Planner:
             if name in META_ARGS:
                 continue
             attrs[name] = evaluate(a.expr, c)
-        if rb.type == "aws_ami":
+        if rb.type == "terraform_remote_state":
+            attrs["outputs"] = self._remote_outputs(rb, attrs)
+        elif rb.type in prov.DATA_LOOKUPS:
+            attrs.update(self._lookup(rb, attrs, c))
+        elif rb.type == "aws_ami":
             reg = [i for i in (self.registry or []) if i.get("state") == "available"]
             owners = attrs.get("owners")
             matches = []
@@ -1352,6 +1410,8 @@ class Planner:
                 ch.stage = "create"
                 attrs = self._final_attrs(ch, sc)
                 rid, full = self.cloud.create(rtype, attrs, addr)
+                if ch.region:
+                    full["region"] = self.cloud.store[self.cloud.key(rtype, rid)]["attrs"]["region"] = ch.region
                 ch.new_id = rid
                 self.seq += 1
                 self.res[addr] = _entry(rtype, rb.name, mi.address, ch.key, full, ch.sens, self.seq)

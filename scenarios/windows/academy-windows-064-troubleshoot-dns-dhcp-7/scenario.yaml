@@ -1,4 +1,4 @@
-title: An inactive DHCP scope, a disabled user account and a team missing from its share
+title: A missing DNS alias, a DHCP scope handing out the wrong gateway and a disabled reporting service
 slug: academy-windows-064-troubleshoot-dns-dhcp-7
 technology: windows
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) New devices on the lab network
-  10.0.7.0 get no address. (2) Rosa Lopez (rlopez) is back from leave and is told her account is disabled. (3) HR
-  staff get ''access denied'' on the share HRDocs on FS01; they only need to read it. Fix all of them without breaking
-  or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The application is configured
+  to use the name `files`, which does not resolve. (2) PCs on 10.0.8.0 get an address but cannot leave their subnet;
+  the router is 10.0.8.1. (3) Nightly reports stopped: the reporting service on WIN-SRV-APP01 is down. Fix all of
+  them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: New devices on the lab network 10.0.7.0 get no address. Rosa Lopez (rlopez) is back from leave and is
-  told her account is disabled. HR staff get ''access denied'' on the share HRDocs on FS01; they only need to read
-  it.
+  SYMPTOM: The application is configured to use the name `files`, which does not resolve. PCs on 10.0.8.0 get an
+  address but cannot leave their subnet; the router is 10.0.8.1. Nightly reports stopped: the reporting service
+  on WIN-SRV-APP01 is down.
 
 
-  OBJECTIVE: The DHCP scope 10.0.7.0 is active. rlopez can sign in again. HR-Staff has Read on HRDocs and no more.
+  OBJECTIVE: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. Scope 10.0.8.0 offers 10.0.8.1
+  as the router. FixitReportSvc on WIN-SRV-APP01 runs and starts automatically.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,120 +38,132 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- The DHCP scope 10.0.7.0 is active.
-- rlopez can sign in again.
-- HR-Staff has Read on HRDocs and no more.
+- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- Scope 10.0.8.0 offers 10.0.8.1 as the router.
+- FixitReportSvc on WIN-SRV-APP01 runs and starts automatically.
 - Leave everything that already works exactly as it was.
-initial_state: New devices on the lab network 10.0.7.0 get no address. Rosa Lopez (rlopez) is back from leave and
-  is told her account is disabled. HR staff get 'access denied' on the share HRDocs on FS01; they only need to read
-  it.
+initial_state: 'The application is configured to use the name `files`, which does not resolve. PCs on 10.0.8.0 get
+  an address but cannot leave their subnet; the router is 10.0.8.1. Nightly reports stopped: the reporting service
+  on WIN-SRV-APP01 is down.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the scopes and their state. (2) Check the
-    account''s Enabled state with Get-ADUser. (3) Read the share permissions.'
+  content: 'Several separate faults are present. Start here: (1) Look for a record called files in the zone. (2)
+    Read the option values of the scope. (3) Query the service on WIN-SRV-APP01 with Get-Service and its startup
+    type.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an inactive DHCP scope: `Get-DhcpServerv4Scope`. (2) a disabled user account:
-    `Get-ADUser -Identity rlopez`. (3) a team missing from its share: `Invoke-Command -ComputerName FS01 -ScriptBlock
-    { Get-SmbShareAccess -Name HRDocs }`.'
+  content: 'What shows each one: (1) a missing DNS alias: `Resolve-DnsName files.corp.fixitlab.local`. (2) a DHCP
+    scope handing out the wrong gateway: `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`. (3) a disabled reporting
+    service: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-Service FixitReportSvc }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The scope exists but is InActive. Still to find after that: a disabled user account,
-    a team missing from its share.'
+  content: 'Cause of fault 1: No CNAME called files exists. Still to find after that: a DHCP scope handing out the
+    wrong gateway, a disabled reporting service.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The scope exists but is InActive. (2) The account was disabled and never re-enabled.
-    (3) Only administrators are on the share''s access list.'
+  content: 'All the causes: (1) No CNAME called files exists. (2) Option 3 (router) is set to 10.0.8.254. (3) FixitReportSvc
+    is stopped and its startup type is Disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` (2)
-    In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` (3) In PowerShell on DC01 run: `Invoke-Command
-    -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight
-    Read -Force }`'
-summary: The DHCP scope 10.0.7.0 is active. rlopez can sign in again. HR-Staff has Read on HRDocs and no more.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local
+    -Name files -HostNameAlias fs01.corp.fixitlab.local` (2) In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue
+    -ScopeId 10.0.8.0 -Router 10.0.8.1` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01
+    -ScriptBlock { Set-Service -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName
+    WIN-SRV-APP01 -ScriptBlock { Start-Service -Name FixitReportSvc }`'
+summary: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. Scope 10.0.8.0 offers 10.0.8.1
+  as the router. FixitReportSvc on WIN-SRV-APP01 runs and starts automatically.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
+- backup
+- build
 - dhcp
-- directory
 - dns
 - file
-- groups
+- iis
+- services
 - shares
-- users
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- An inactive scope hands out nothing even though the server is healthy.
-- A disabled account is refused before its password is even checked.
-- Grant the least right that does the job.
+- An alias lets the server behind a name change without reconfiguring clients.
+- Clients trust the gateway the scope gives them.
+- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` In PowerShell on
-    DC01 run: `Enable-ADAccount -Identity rlopez` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01
-    -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }`'
+  summary: 'In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files
+    -HostNameAlias fs01.corp.fixitlab.local` In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0
+    -Router 10.0.8.1` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-Service
+    -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Start-Service -Name FixitReportSvc }`'
   files_changed: []
   commands_run:
-  - Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active
-  - Enable-ADAccount -Identity rlopez
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName 'CORP\HR-Staff'
-    -AccessRight Read -Force }
+  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
+  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-Service -Name FixitReportSvc -StartupType Automatic
+    }
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Start-Service -Name FixitReportSvc }
   reference_docs: windows-fundamentals
-solution_explanation: '1. An inactive DHCP scope: An inactive scope hands out nothing even though the server is
-  healthy. In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active`
+solution_explanation: '1. A missing DNS alias: An alias lets the server behind a name change without reconfiguring
+  clients. In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files
+  -HostNameAlias fs01.corp.fixitlab.local`
 
-  2. A disabled user account: A disabled account is refused before its password is even checked. In PowerShell on
-  DC01 run: `Enable-ADAccount -Identity rlopez`
+  2. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
+  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`
 
-  3. A team missing from its share: Grant the least right that does the job. In PowerShell on DC01 run: `Invoke-Command
-  -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight
-  Read -Force }`'
+  3. A disabled reporting service: A disabled service cannot be started until its startup type is changed, and would
+  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+  { Set-Service -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Start-Service -Name FixitReportSvc }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dhcp-inactive
-    command: '# task:dhcp-inactive'
+    task: dns-cname
+    command: '# task:dns-cname'
     next_on: task_check
-    title: The DHCP scope 10.0.7.0 is active
-    instruction: List the scopes and their state. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: The DHCP scope 10.0.7.0 is active
+    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
   - step: 2
-    task: acct-disabled
-    command: '# task:acct-disabled'
+    task: dhcp-router
+    command: '# task:dhcp-router'
     next_on: task_check
-    title: rlopez can sign in again
-    instruction: Check the account's Enabled state with Get-ADUser. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: rlopez can sign in again
+    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
+    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
   - step: 3
-    task: share-grant
-    command: '# task:share-grant'
+    task: svc-report
+    command: '# task:svc-report'
     next_on: task_check
-    title: HR-Staff has Read on HRDocs and no more
-    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
-    expected_output: HR-Staff has Read on HRDocs and no more
+    title: FixitReportSvc on WIN-SRV-APP01 runs and starts automatically
+    instruction: Query the service on WIN-SRV-APP01 with Get-Service and its startup type. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: FixitReportSvc on WIN-SRV-APP01 runs and starts automatically
 tasks:
 - id: task_1
-  title: An inactive DHCP scope, a disabled user account and a team missing from its share
-  description: The DHCP scope 10.0.7.0 is active. rlopez can sign in again. HR-Staff has Read on HRDocs and no more.
-  background: 3 problems have been reported. (1) New devices on the lab network 10.0.7.0 get no address. (2) Rosa
-    Lopez (rlopez) is back from leave and is told her account is disabled. (3) HR staff get 'access denied' on the
-    share HRDocs on FS01; they only need to read it. Fix all of them without breaking or loosening anything that
-    works today.
+  title: A missing DNS alias, a DHCP scope handing out the wrong gateway and a disabled reporting service
+  description: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. Scope 10.0.8.0 offers
+    10.0.8.1 as the router. FixitReportSvc on WIN-SRV-APP01 runs and starts automatically.
+  background: '3 problems have been reported. (1) The application is configured to use the name `files`, which does
+    not resolve. (2) PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1. (3) Nightly
+    reports stopped: the reporting service on WIN-SRV-APP01 is down. Fix all of them without breaking or loosening
+    anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an inactive DHCP scope; a disabled user account; a team missing from its share.'
+    error_message: 'Not fixed yet: a missing DNS alias; a DHCP scope handing out the wrong gateway; a disabled reporting
+      service.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

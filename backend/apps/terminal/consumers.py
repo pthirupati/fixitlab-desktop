@@ -324,6 +324,8 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         from urllib.parse import parse_qs
         qs = parse_qs((self.scope.get("query_string") or b"").decode())
         self._terminal_host = qs.get("host", ["primary"])[0]
+        tab = qs.get("tab", ["1"])[0]
+        self._terminal_tab = int(tab) if tab.isdigit() else 1
 
         # Determine provider and resource ID
         self.provider_type = self.lab_session.provider or "docker"
@@ -447,12 +449,22 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         try:
             data = json.loads(text_data)
 
+            if "editor" in data and isinstance(self.raw_socket, SimulationStreamHolder):
+                # A write or quit from the editor the page has open over the terminal.
+                await database_sync_to_async(self.raw_socket.editor_action)(data["editor"])
+                await self._maybe_snapshot_simulation()
+                return
+
             if "input" in data:
                 input_bytes = data["input"].encode("utf-8")
 
+                # A password typed at a hidden prompt is neither a command nor part of the replay.
+                hidden = getattr(self.raw_socket, "hidden_input", False) is True
+
                 # Build command buffer and check on Enter key
-                self._input_buffer += data["input"]
-                if "\r" in data["input"] or "\n" in data["input"]:
+                if not hidden:
+                    self._input_buffer += data["input"]
+                if not hidden and ("\r" in data["input"] or "\n" in data["input"]):
                     cmd = self._input_buffer.strip()
                     self._input_buffer = ""
 
@@ -489,7 +501,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 await asyncio.to_thread(self.raw_socket.send, input_bytes)
 
                 # Record input for replay
-                if self._session_start_time:
+                if self._session_start_time and not hidden:
                     elapsed = time.time() - self._session_start_time
                     self._recording_events.append([elapsed, "i", data["input"]])
 
@@ -551,6 +563,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 resource_id,
                 str(self.lab_session.id),
                 host_key,
+                **({"tab": self._terminal_tab} if getattr(self, "_terminal_tab", 1) > 1 else {}),
             )
         if self.provider_type in ("docker",):
             return provisioner.create_exec_stream(
@@ -602,7 +615,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 vmware_link=vmware_link,
                 datacenter_link=datacenter_link,
             )
-            self._welcome_duration_limit = session.duration_limit or 0
+            self._welcome_duration_limit = 0 if session.is_untimed else (session.duration_limit or 0)
             return session
         except LabSession.DoesNotExist:
             return None

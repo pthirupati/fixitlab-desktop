@@ -1,8 +1,18 @@
 import api, { TIMEOUTS } from './client'
 
 export const labApi = {
-  async startLab(scenarioId) {
-    const { data } = await api.post(`/labs/${scenarioId}/start/`)
+  async startLab(scenarioId, { timed } = {}) {
+    const { data } = await api.post(`/labs/${scenarioId}/start/`, timed ? { timed: true } : undefined)
+    return data
+  },
+
+  async pauseLab(sessionId) {
+    const { data } = await api.post(`/labs/${sessionId}/pause/`)
+    return data
+  },
+
+  async resumeLab(sessionId) {
+    const { data } = await api.post(`/labs/${sessionId}/resume/`)
     return data
   },
 

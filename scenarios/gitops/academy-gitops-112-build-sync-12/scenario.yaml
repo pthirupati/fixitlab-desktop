@@ -1,4 +1,5 @@
-title: Manual cluster edits that stick, releases blocked at all hours and an overlay that does not include its base
+title: An application that is always out of sync, a migration that runs after the application and image automation
+  that ignores release tags
 slug: academy-gitops-112-build-sync-12
 technology: gitops
 category: Build Lab
@@ -11,135 +12,89 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Manual cluster edits that stick, releases blocked at all hours and an overlay that does not
-  include its base.
+description: 'CONTEXT: An application that is always out of sync, a migration that runs after the application and
+  image automation that ignores release tags.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) No application has synced since the freeze was configured. (3) The production overlay fails to build
-  and would run one replica of latest.
+  TICKET: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each other''s
+  replica count. (2) The new pods start against the old database schema. (3) The image updater keeps choosing an
+  old build and once picked a feature branch tag.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, releases blocked at all hours and an overlay that does not
-  include its base in the project files.
+  OBJECTIVE: Repair an application that is always out of sync, a migration that runs after the application and image
+  automation that ignores release tags in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The shop application reverts manual changes made in the cluster
-- The freeze covers the weekend only and still permits a manual emergency sync
-- The production overlay builds on the base with the release tag and three replicas
-initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) No application has synced since the freeze was configured. (3) The production overlay fails to
-  build and would run one replica of latest.
+- The autoscaler owns the replica count without disabling self-healing
+- The schema migration runs before the rollout and can run again next release
+- Only released 2.x tags are promoted automatically
+initial_state: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each
+  other's replica count. (2) The new pods start against the old database schema. (3) The image updater keeps choosing
+  an old build and once picked a feature branch tag.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. No application has synced since the freeze was configured. The
-    production overlay fails to build and would run one replica of latest.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: Argo CD and the autoscaler
+    keep resetting each other''s replica count. The new pods start against the old database schema. The image updater
+    keeps choosing an old build and once picked a feature branch tag.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In projects/windows.yml, check
-    the deny window schedule, duration and manualSync. In overlays/production/kustomization.yaml, check resources,
-    images and replicas in the overlay.
+  content: Where to look. In apps/hpa.yml, check ignoreDifferences and sync options. In hooks/migrate.yml, check
+    the hook annotations of the migration job. In flux/image-policy.yml, check the tag filter and ordering policy.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. A sync window uses cron
-    syntax plus a duration. Overlays patch a shared base.
+  content: Background. Two controllers must not own the same field. Hooks and waves control ordering within a sync.
+    Alphabetical order is not version order.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then projects/windows.yml: use
-    schedule ''0 18 * * 5'', duration 62h and manualSync: true. For overlays/production/kustomization.yaml, apply
-    the same thinking to resources, images and replicas in the overlay.'
+  content: 'Start with apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+    Then hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. For flux/image-policy.yml,
+    apply the same thinking to the tag filter and ordering policy.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. projects/windows.yml: use
-    schedule ''0 18 * * 5'', duration 62h and manualSync: true. overlays/production/kustomization.yaml: point resources
-    at ../../base, set newTag v3.2.1 and count 3. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+    hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. flux/image-policy.yml:
+    filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Run `reconcile` until all three pass,
+    then press Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. projects/windows.yml: use schedule ''0
-    18 * * 5'', duration 62h and manualSync: true. overlays/production/kustomization.yaml: point resources at ../../base,
-    set newTag v3.2.1 and count 3.'
+  summary: 'apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. hooks/migrate.yml:
+    set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. flux/image-policy.yml: filter
+    tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0.'
   files_changed:
-  - apps/shop-sync.yml
-  - projects/windows.yml
-  - overlays/production/kustomization.yaml
+  - apps/hpa.yml
+  - hooks/migrate.yml
+  - flux/image-policy.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
-  reacts to Git changes, not to cluster changes.
+solution_explanation: '1. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true.
+  Why: Two controllers must not own the same field.
 
-  2. projects/windows.yml: use schedule ''0 18 * * 5'', duration 62h and manualSync: true. Why: A sync window uses
-  cron syntax plus a duration.
+  2. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
+  and waves control ordering within a sync.
 
-  3. overlays/production/kustomization.yaml: point resources at ../../base, set newTag v3.2.1 and count 3. Why:
-  Overlays patch a shared base.'
+  3. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
+  order is not version order.'
 what_you_will_learn:
-- Automated sync alone reacts to Git changes, not to cluster changes.
-- A sync window uses cron syntax plus a duration.
-- Overlays patch a shared base.
-summary: Repair manual cluster edits that stick, releases blocked at all hours and an overlay that does not include
-  its base in the project files.
-consoles:
-- secops
+- Two controllers must not own the same field.
+- Hooks and waves control ordering within a sync.
+- Alphabetical order is not version order.
+summary: Repair an application that is always out of sync, a migration that runs after the application and image
+  automation that ignores release tags in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- selfheal
-- window
-- kustomize
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The shop application reverts manual changes made in the cluster
-    instruction: 'Edit apps/shop-sync.yml: the automated sync settings. Press Check this task when you are done.'
-    expected_output: The shop application reverts manual changes made in the cluster
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The freeze covers the weekend only and still permits a manual emergency sync
-    instruction: 'Edit projects/windows.yml: the deny window schedule, duration and manualSync. Press Check this
-      task when you are done.'
-    expected_output: The freeze covers the weekend only and still permits a manual emergency sync
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The production overlay builds on the base with the release tag and three replicas
-    instruction: 'Edit overlays/production/kustomization.yaml: resources, images and replicas in the overlay. Press
-      Check this task when you are done.'
-    expected_output: The production overlay builds on the base with the release tag and three replicas
-tasks:
-- id: task_1
-  title: Manual cluster edits that stick, releases blocked at all hours and an overlay that does not include its
-    base
-  description: Repair manual cluster edits that stick, releases blocked at all hours and an overlay that does not
-    include its base in the project files.
-  background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) No application has synced since the freeze was configured. (3) The production overlay fails
-    to build and would run one replica of latest.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- ignore
+- wave
+- image
 environment:
   nodes:
   - role: primary
@@ -149,3 +104,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The schema migration runs before the rollout and can run again next release
+    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
+      you are done.'
+    expected_output: The schema migration runs before the rollout and can run again next release
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Only released 2.x tags are promoted automatically
+    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
+      are done.'
+    expected_output: Only released 2.x tags are promoted automatically
+tasks:
+- id: task_1
+  title: An application that is always out of sync, a migration that runs after the application and image automation
+    that ignores release tags
+  description: Repair an application that is always out of sync, a migration that runs after the application and
+    image automation that ignores release tags in the project files.
+  background: Three problems were reported on this project. (1) Argo CD and the autoscaler keep resetting each other's
+    replica count. (2) The new pods start against the old database schema. (3) The image updater keeps choosing
+    an old build and once picked a feature branch tag.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

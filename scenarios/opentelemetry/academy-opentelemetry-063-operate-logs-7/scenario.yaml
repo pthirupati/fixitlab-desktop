@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the Collector never becomes
-  ready'
+title: 'OpenTelemetry: log export targets the wrong Loki port, customer e-mail addresses are stored in logs and
+  the OTLP receivers listen on localhost only'
 slug: academy-opentelemetry-063-operate-logs-7
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Traces often stop before `payment`.
+  1. No application logs have appeared in Loki.
 
-  2. Users report failed checkouts, but Tempo never shows an error span.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  3. Every service logs ''connection refused'' when exporting telemetry.
 
 
-  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
-  reach Tempo; The Collector passes its readiness probe on port 13133.
+  OBJECTIVE: Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before
+  export; Applications can reach the Collector''s OTLP receivers.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Use consistent sampling decisions
-- Check what a filter discards
-- Enable a Collector extension
-initial_state: '1. Traces often stop before `payment`.
+- Repair a log exporter
+- Apply redaction to every signal that carries the data
+- Bind receivers so that clients can connect
+initial_state: '1. No application logs have appeared in Loki.
 
-  2. Users report failed checkouts, but Tempo never shows an error span.
+  2. Log records in Loki contain customer e-mail addresses.
 
-  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
+  3. Every service logs ''connection refused'' when exporting telemetry.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
-    (2) the filter processors in the traces pipeline (3) `kubectl describe` of the Collector pod; the extensions
-    section
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the Collector log (connection
+    refused) (2) `backend logs` (3) receivers.otlp.protocols
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
-    filter/noise drops every span with error status. (3) health_check is defined but not enabled in service.extensions.'
+  content: 'What is wrong underneath: (1) The Loki exporter uses port 3200. (2) Nothing removes the attribute from
+    logs. (3) The receivers are bound to localhost.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) Look at what
-    filter/noise matches. (3) An extension only runs when it is listed under service.extensions.'
+  content: 'How to approach each repair: (1) Loki ingests OTLP on port 3100. (2) Add an attributes processor deleting
+    user.email to the logs pipeline. (3) Listen on 0.0.0.0 so other pods can connect.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) Spans of
-    failed requests reach Tempo. (3) The Collector passes its readiness probe on port 13133.'
+  content: 'What has to be true when you finish: (1) Logs reach Loki. (2) user.email is removed from every log record
+    before export. (3) Applications can reach the Collector''s OTLP receivers.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+  summary: 'In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
-  ignores the caller''s decision.
+solution_explanation: '1. Logs reach Loki. Cause: The Loki exporter uses port 3200.
 
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
-
-
-  2. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error status.
-
-  In collector.yaml remove filter/noise from the traces pipeline.
+  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
 
 
-  3. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
+  2. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
 
-  In collector.yaml add `extensions: [health_check]` under service.
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+
+
+  3. Applications can reach the Collector''s OTLP receivers. Cause: The receivers are bound to localhost.
+
+  In collector.yaml set the OTLP grpc and http endpoints to 0.0.0.0:4317 and 0.0.0.0:4318.
 
 
   Then:
@@ -117,25 +115,25 @@ solution_explanation: '1. payment records spans whenever its caller does. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- parentbased samplers
-- filter processor conditions
-- service.extensions
-summary: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed requests
-  reach Tempo; The Collector passes its readiness probe on port 13133.'
+- The otlphttp exporter
+- Processors are per pipeline
+- Receiver endpoints
+summary: 'Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before export;
+  Applications can reach the Collector''s OTLP receivers.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment samples on its own, a filter throws away failed spans and the Collector never becomes
-    ready'
-  description: 'Resolve every reported problem: payment records spans whenever its caller does; Spans of failed
-    requests reach Tempo; The Collector passes its readiness probe on port 13133.'
-  background: '1. Traces often stop before `payment`.
+  title: 'OpenTelemetry: log export targets the wrong Loki port, customer e-mail addresses are stored in logs and
+    the OTLP receivers listen on localhost only'
+  description: 'Resolve every reported problem: Logs reach Loki; user.email is removed from every log record before
+    export; Applications can reach the Collector''s OTLP receivers.'
+  background: '1. No application logs have appeared in Loki.
 
-    2. Users report failed checkouts, but Tempo never shows an error span.
+    2. Log records in Loki contain customer e-mail addresses.
 
-    3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
+    3. Every service logs ''connection refused'' when exporting telemetry.'
   validation:
     type: custom_script
     script: check.sh

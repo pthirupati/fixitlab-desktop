@@ -241,3 +241,17 @@ MODS = [
             look="rule, source, window and expiry", concept="Tune narrowly and temporarily.", change="rule port-scan, source 10.0.9.50/32, window 01:00-03:00 and an expiry date",
             kw=("ids", "siem", "troubleshoot", "observability")),
 ]
+
+# academy series -> the modules that teach the topic in its name
+TOPICS = {
+    'siem': ('ingest', 'retention', 'suppression', 'bruteforce'),
+    'edr': ('edr', 'powershell'),
+    'incident-response': ('phishing', 'keyleak'),
+    'threat-hunting': ('beacon', 'dnsexfil', 'spray'),
+    'forensics': ('forensics', 'logclear'),
+    'vulnerability': ('vulnprio', 'log4shell'),
+    'firewall': ('blocklist', 'ingest'),
+    'ids-ips': ('log4shell', 'dnsexfil', 'suppression'),
+    'iam-security': ('admingroup', 'travel', 'spray', 'keyleak'),
+    'compliance': ('retention', 'logclear'),
+}

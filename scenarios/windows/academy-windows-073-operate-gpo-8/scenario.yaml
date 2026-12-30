@@ -1,20 +1,20 @@
-title: A domain password policy that allows short passwords, an expired password and a DHCP scope handing out the
-  wrong gateway
+title: A domain password policy that allows short passwords, account lockout switched off, a disabled print spooler
+  and an unknown scheduled task running as SYSTEM
 slug: academy-windows-073-operate-gpo-8
 technology: windows
 category: Fix
 difficulty: medium
 scenario_type: do
 simulation_type: windows
-time_limit: 1440
+time_limit: 1920
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
-  14 characters; the domain allows 7. (2) Will Brown (wbrown) cannot reach any file share: his password is past
-  its age limit. (3) PCs on 10.0.8.0 get an address but cannot leave their subnet; the router is 10.0.8.1. Fix all
-  of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 4 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Nobody can print through FS01. (4) Security sees WIN-SRV-APP01 contacting the internet every few minutes. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -22,13 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Will Brown (wbrown) cannot reach any
-  file share: his password is past its age limit. PCs on 10.0.8.0 get an address but cannot leave their subnet;
-  the router is 10.0.8.1.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Nobody can print through FS01. Security sees WIN-SRV-APP01 contacting the internet
+  every few minutes.
 
 
-  OBJECTIVE: The default domain password policy requires at least 14 characters. wbrown has a new password that
-  satisfies policy, and password expiry still applies to him. Scope 10.0.8.0 offers 10.0.8.1 as the router.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. FixitPrintQueue on FS01 runs and starts automatically. The unauthorised scheduled task on WIN-SRV-APP01
+  is disabled or removed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,83 +41,101 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - The default domain password policy requires at least 14 characters.
-- wbrown has a new password that satisfies policy, and password expiry still applies to him.
-- Scope 10.0.8.0 offers 10.0.8.1 as the router.
+- Accounts lock after 3 to 10 bad attempts.
+- FixitPrintQueue on FS01 runs and starts automatically.
+- The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 - Leave everything that already works exactly as it was.
-initial_state: 'The security baseline requires 14 characters; the domain allows 7. Will Brown (wbrown) cannot reach
-  any file share: his password is past its age limit. PCs on 10.0.8.0 get an address but cannot leave their subnet;
-  the router is 10.0.8.1.'
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Nobody can print through FS01. Security sees WIN-SRV-APP01 contacting the
+  internet every few minutes.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Compare
-    PasswordLastSet with the domain''s maximum password age. (3) Read the option values of the scope.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
+    LockoutThreshold in the domain password policy. (3) Query the service on FS01 with Get-Service and its startup
+    type. (4) Read every task with its author and description on WIN-SRV-APP01.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
-    (2) an expired password: `Get-ADUser -Identity wbrown -Properties PasswordExpired,PasswordLastSet`. (3) a DHCP
-    scope handing out the wrong gateway: `Get-DhcpServerv4OptionValue -ScopeId 10.0.8.0`.'
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) a disabled print spooler: `Invoke-Command
+    -ComputerName FS01 -ScriptBlock { Get-Service FixitPrintQueue }`. (4) an unknown scheduled task running as SYSTEM:
+    `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-ScheduledTask }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: an expired password, a DHCP scope
-    handing out the wrong gateway.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, a
+    disabled print spooler, an unknown scheduled task running as SYSTEM.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) MinPasswordLength is 7. (2) The password is older than the 60-day maximum. (3) Option
-    3 (router) is set to 10.0.8.254.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) FixitPrintQueue
+    is stopped and its startup type is Disabled. (4) The task WinTelemetry2 has no legitimate author and downloads
+    a script.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword
-    (ConvertTo-SecureString ''Winter#Harbor-2027q'' -AsPlainText -Force)` (3) In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue
-    -ScopeId 10.0.8.0 -Router 10.0.8.1`'
-summary: The default domain password policy requires at least 14 characters. wbrown has a new password that satisfies
-  policy, and password expiry still applies to him. Scope 10.0.8.0 offers 10.0.8.1 as the router.
-estimated_minutes: 24
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
+    -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
+    -Name FixitPrintQueue }` (4) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  FixitPrintQueue on FS01 runs and starts automatically. The unauthorised scheduled task on WIN-SRV-APP01 is disabled
+  or removed.
+estimated_minutes: 32
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
-- dhcp
-- directory
-- dns
+- event
+- file
 - gpo
 - harden
+- powershell
 - security
+- services
 - troubleshoot
 - users
+- viewer
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - Length is the cheapest strength a password policy can buy.
-- Reset the password rather than switching expiry off for one user.
-- Clients trust the gateway the scope gives them.
+- A threshold stops online password guessing without locking people out for one typo.
+- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
+- Persistence through scheduled tasks is common; judge a task by author and action, not by its friendly name.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
   summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-    14` In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
-    ''Winter#Harbor-2027q'' -AsPlainText -Force)` In PowerShell on DC01 run: `Set-DhcpServerv4OptionValue -ScopeId
-    10.0.8.0 -Router 10.0.8.1`'
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue
+    -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue
+    }` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask
+    -TaskName WinTelemetry2 }`'
   files_changed: []
   commands_run:
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
-  - Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString 'Winter#Harbor-2027q' -AsPlainText
-    -Force)
-  - Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }
   reference_docs: windows-fundamentals
 solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
   a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
   -MinPasswordLength 14`
 
-  2. An expired password: Reset the password rather than switching expiry off for one user. In PowerShell on DC01
-  run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString ''Winter#Harbor-2027q''
-  -AsPlainText -Force)`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. A DHCP scope handing out the wrong gateway: Clients trust the gateway the scope gives them. In PowerShell on
-  DC01 run: `Set-DhcpServerv4OptionValue -ScopeId 10.0.8.0 -Router 10.0.8.1`'
+  3. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
+  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
+  -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
+  -Name FixitPrintQueue }`
+
+  4. An unknown scheduled task running as SYSTEM: Persistence through scheduled tasks is common; judge a task by
+  author and action, not by its friendly name. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -131,36 +150,45 @@ guided_mode:
       the live state.
     expected_output: The default domain password policy requires at least 14 characters
   - step: 2
-    task: pwd-expired
-    command: '# task:pwd-expired'
+    task: pw-lockout
+    command: '# task:pw-lockout'
     next_on: task_check
-    title: wbrown has a new password that satisfies policy, and password expiry still appl…
-    instruction: Compare PasswordLastSet with the domain's maximum password age. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: wbrown has a new password that satisfies policy, and password expiry still applies to him
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Accounts lock after 3 to 10 bad attempts
   - step: 3
-    task: dhcp-router
-    command: '# task:dhcp-router'
+    task: svc-spool
+    command: '# task:svc-spool'
     next_on: task_check
-    title: Scope 10.0.8.0 offers 10.0.8.1 as the router
-    instruction: Read the option values of the scope. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Scope 10.0.8.0 offers 10.0.8.1 as the router
+    title: FixitPrintQueue on FS01 runs and starts automatically
+    instruction: Query the service on FS01 with Get-Service and its startup type. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: FixitPrintQueue on FS01 runs and starts automatically
+  - step: 4
+    task: task-rogue
+    command: '# task:task-rogue'
+    next_on: task_check
+    title: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
+    instruction: Read every task with its author and description on WIN-SRV-APP01. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
 tasks:
 - id: task_1
-  title: A domain password policy that allows short passwords, an expired password and a DHCP scope handing out
-    the wrong gateway
-  description: The default domain password policy requires at least 14 characters. wbrown has a new password that
-    satisfies policy, and password expiry still applies to him. Scope 10.0.8.0 offers 10.0.8.1 as the router.
-  background: '3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
-    7. (2) Will Brown (wbrown) cannot reach any file share: his password is past its age limit. (3) PCs on 10.0.8.0
-    get an address but cannot leave their subnet; the router is 10.0.8.1. Fix all of them without breaking or loosening
-    anything that works today.'
+  title: A domain password policy that allows short passwords, account lockout switched off, a disabled print spooler
+    and an unknown scheduled task running as SYSTEM
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. FixitPrintQueue on FS01 runs and starts automatically. The unauthorised scheduled task on WIN-SRV-APP01
+    is disabled or removed.
+  background: '4 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Nobody can print through FS01.
+    (4) Security sees WIN-SRV-APP01 contacting the internet every few minutes. Fix all of them without breaking
+    or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a domain password policy that allows short passwords; an expired password; a
-      DHCP scope handing out the wrong gateway.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; a disabled print spooler; an unknown scheduled task running as SYSTEM.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

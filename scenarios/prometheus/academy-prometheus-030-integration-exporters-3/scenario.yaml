@@ -1,5 +1,5 @@
-title: 'Prometheus: per-user series flooding storage, database-down alert watching no job and JVM targets dropped
-  by relabeling'
+title: 'Prometheus: redis exporter on the wrong port, slow SNMP exporter timing out and memory alert on a missing
+  metric'
 slug: academy-prometheus-030-integration-exporters-3
 technology: prometheus
 category: Project
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Series count jumped: the search service exports one series per user id.
+  1. The redis job has been DOWN since it was added.
 
-  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  2. The snmp target fails with ''context deadline exceeded''.
 
-  3. The jmx job shows zero targets although one is configured.
+  3. mem-1 is out of memory and HighMemory never fired.
 
 
-  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-  metrics stay; DatabaseDown would fire if pg-1 stopped answering; jmx-1 is kept by relabeling and scraped.
+  OBJECTIVE: Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+  HighMemory fires for mem-1 and only when memory is low.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +39,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Control label cardinality
-- Test that an alert can actually fire
-- Debug dropped targets
-initial_state: '1. Series count jumped: the search service exports one series per user id.
+- Read a scrape error and correct the target
+- Size a scrape timeout
+- Validate metric names in rules
+initial_state: '1. The redis job has been DOWN since it was added.
 
-  2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  2. The snmp target fails with ''context deadline exceeded''.
 
-  3. The jmx job shows zero targets although one is configured.'
+  3. mem-1 is out of memory and HighMemory never fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
-    (2) the matcher in DatabaseDown (3) Service Discovery: dropped targets of job jmx'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Status > Targets, job redis
+    (2) scrape_timeout of job snmp (3) the HighMemory expression in alerts.yml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the rule selects
-    a job name that does not exist. (3) a keep rule matches a host prefix that does not exist.'
+  content: 'What is wrong underneath: (1) the redis target uses a port nothing listens on. (2) the exporter needs
+    8s and the job allows 5s. (3) the expression uses a metric name no exporter exposes.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Compare
-    the job matcher of the rule with the job name on the Targets page. (3) Compare the keep regex with the target
-    address; see Status > Service Discovery.'
+  content: 'How to approach each repair: (1) redis_exporter listens on 9121 on this platform. (2) It needs about
+    8 seconds; the timeout may not exceed the scrape interval. (3) Query the metric name on its own and see what
+    exists.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
-    other metrics stay. (2) DatabaseDown would fire if pg-1 stopped answering. (3) jmx-1 is kept by relabeling and
-    scraped.'
+  content: 'What has to be true when you finish: (1) redis-1 is scraped successfully. (2) snmp-1 is scraped within
+    its timeout. (3) HighMemory fires for mem-1 and only when memory is low.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+    In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
 cross_technology: true
-summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
-  stay; DatabaseDown would fire if pg-1 stopped answering; jmx-1 is kept by relabeling and scraped.'
+summary: 'Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+  HighMemory fires for mem-1 and only when memory is low.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- dropping series at ingestion
-- label matchers
-- relabel_configs keep
+- connection refused versus name lookup failures
+- scrape_timeout
+- an empty vector never alerts
 environment:
   nodes:
   - role: primary
@@ -108,43 +107,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  summary: 'In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Set `scrape_timeout: 10s` on job snmp, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
+    Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
   files_changed: []
   commands_run:
-  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-  - Match job="payments-db" in DatabaseDown, then reload.
-  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
+  - 'Set `scrape_timeout: 10s` on job snmp, then reload.'
+  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
-  http_requests_by_user_total has a user_id label.
+solution_explanation: '1. redis-1 is scraped successfully. Cause: the redis target uses a port nothing listens on.
 
-  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
-
-
-  2. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
-
-  Match job="payments-db" in DatabaseDown, then reload.
+  In prometheus.yml point job redis at redis-1:9121, then reload Prometheus.
 
 
-  3. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
+  2. snmp-1 is scraped within its timeout. Cause: the exporter needs 8s and the job allows 5s.
 
-  Change the keep regex of job jmx to `jmx-.*`, then reload.'
+  Set `scrape_timeout: 10s` on job snmp, then reload.
+
+
+  3. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
+  exposes.
+
+  Use node_memory_MemAvailable_bytes in HighMemory, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: per-user series flooding storage, database-down alert watching no job and JVM targets dropped
-    by relabeling'
-  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
-    metrics stay; DatabaseDown would fire if pg-1 stopped answering; jmx-1 is kept by relabeling and scraped.'
-  background: '1. Series count jumped: the search service exports one series per user id.
+  title: 'Prometheus: redis exporter on the wrong port, slow SNMP exporter timing out and memory alert on a missing
+    metric'
+  description: 'Resolve every reported problem: redis-1 is scraped successfully; snmp-1 is scraped within its timeout;
+    HighMemory fires for mem-1 and only when memory is low.'
+  background: '1. The redis job has been DOWN since it was added.
 
-    2. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+    2. The snmp target fails with ''context deadline exceeded''.
 
-    3. The jmx job shows zero targets although one is configured.'
+    3. mem-1 is out of memory and HighMemory never fired.'
   validation:
     type: custom_script
     script: check.sh

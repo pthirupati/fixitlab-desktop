@@ -1,4 +1,5 @@
-title: Native VLAN mismatch on a trunk, PC with the wrong default gateway and static route with the wrong next hop
+title: Native VLAN mismatch on a trunk, VLAN that was never created on a distribution switch and OSPF authentication
+  key mismatch
 slug: academy-networking-074-troubleshoot-vlan-8
 technology: networking
 category: Fix
@@ -11,9 +12,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach
-  the server and the switches report a native VLAN mismatch. (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server
-  10.0.0.10. (3) The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office. Fix all of them without
-  breaking or loosening anything that works today.
+  the server and the switches report a native VLAN mismatch. (2) PC-MV behind ACC-M is isolated: its VLAN 80 stops
+  at switch DIST-M. (3) R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is R1''s). Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-GW (LAN
-  10.1.0.0/24) cannot reach the core server 10.0.0.10. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from
-  head office.
+  SYMPTOM: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-MV behind
+  ACC-M is isolated: its VLAN 80 stops at switch DIST-M. R1 rejects the OSPF packets of BR-AU since the key rotation
+  (the new key is R1''s).
 
 
-  OBJECTIVE: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. PC-GW reaches SRV1
-  through the real router of its LAN. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+  OBJECTIVE: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. VLAN 80 exists along
+  the whole path and PC-MV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU
+  reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,57 +41,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
-- PC-GW reaches SRV1 through the real router of its LAN.
-- R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+- VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+- R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-GW
-  (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. The branch LAN 10.15.0.0/24 behind BR-ST is unreachable
-  from head office.
+initial_state: 'PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-MV
+  behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. R1 rejects the OSPF packets of BR-AU since the key
+  rotation (the new key is R1''s).'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) `show interfaces trunk` on both switches prints
-    the native VLAN of each end. (2) On PC-GW compare `ip route` with the address the router holds on that LAN.
-    (3) Check `show ip route` on R1 and `show ip route static` against the addresses on the link to BR-ST.'
+    the native VLAN of each end. (2) Compare `show vlan brief` on DIST-M with ACC-M. (3) Compare `show running-config`
+    for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) native VLAN mismatch on a trunk: `show interfaces trunk`. (2) PC with the wrong
-    default gateway: `ip route`. (3) static route with the wrong next hop: `show ip route`.'
+  content: 'What shows each one: (1) native VLAN mismatch on a trunk: `show interfaces trunk`. (2) VLAN that was
+    never created on a distribution switch: `show vlan brief`. (3) OSPF authentication key mismatch: `show running-config`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN
-    99. Still to find after that: PC with the wrong default gateway, static route with the wrong next hop.'
+    99. Still to find after that: VLAN that was never created on a distribution switch, OSPF authentication key
+    mismatch.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as
-    VLAN 99. (2) PC-GW''s default route points at an address nobody answers for; the router is 10.1.0.1. (3) R1''s
-    static route names next hop 10.255.15.9, which is not BR-ST (10.255.15.2).'
+    VLAN 99. (2) DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. (3) BR-AU uses key `Br4nchKey`;
+    R1 expects `Br4nchK3y`.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
-    (2) On PC-GW: ip route del default; ip route add default via 10.1.0.1. (3) On R1: configure terminal; no ip
-    route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0 255.255.255.0 10.255.15.2; end.'
-summary: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. PC-GW reaches SRV1 through
-  the real router of its LAN. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+    (2) On DIST-M: configure terminal; vlan 80; name LAN8; end. (3) On BR-AU: configure terminal; interface gi0/0;
+    ip ospf message-digest-key 1 md5 Br4nchK3y; end.'
+summary: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. VLAN 80 exists along
+  the whole path and PC-MV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU
+  reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - bonding
+- harden
 - networking
+- ospf
 - routing
-- static
+- security
 - switching
-- troubleshoot
 - trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - Untagged frames are put into whatever each end calls native, so the two ends must agree.
-- A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
-  it.
-- A static route is only usable if its next hop is a neighbour that actually forwards the traffic.
+- A switch forwards a VLAN only if the VLAN exists in its own database.
+- With MD5 authentication every packet is signed; a different key makes the neighbour invisible.
 environment:
   nodes:
   - role: primary
@@ -104,50 +108,53 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On PC-GW: ip route
-    del default; ip route add default via 10.1.0.1. On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0
-    10.255.15.9; ip route 10.15.0.0 255.255.255.0 10.255.15.2; end.'
+  summary: 'On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On DIST-M: configure
+    terminal; vlan 80; name LAN8; end. On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key
+    1 md5 Br4nchK3y; end.'
   files_changed: []
   commands_run:
   - DIST-N | configure terminal
   - DIST-N | interface gi0/2
   - DIST-N | switchport trunk native vlan 99
   - DIST-N | end
-  - PC-GW | ip route del default
-  - PC-GW | ip route add default via 10.1.0.1
-  - R1 | configure terminal
-  - R1 | no ip route 10.15.0.0 255.255.255.0 10.255.15.9
-  - R1 | ip route 10.15.0.0 255.255.255.0 10.255.15.2
-  - R1 | end
+  - DIST-M | configure terminal
+  - DIST-M | vlan 80
+  - DIST-M | name LAN8
+  - DIST-M | end
+  - BR-AU | configure terminal
+  - BR-AU | interface gi0/0
+  - BR-AU | ip ospf message-digest-key 1 md5 Br4nchK3y
+  - BR-AU | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls
   native, so the two ends must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan
   99; end.
 
-  2. PC with the wrong default gateway: A host sends everything outside its own subnet to the default gateway; a
-  gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add default via 10.1.0.1.
+  2. VLAN that was never created on a distribution switch: A switch forwards a VLAN only if the VLAN exists in its
+  own database. On DIST-M: configure terminal; vlan 80; name LAN8; end.
 
-  3. Static route with the wrong next hop: A static route is only usable if its next hop is a neighbour that actually
-  forwards the traffic. On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
-  255.255.255.0 10.255.15.2; end.'
+  3. OSPF authentication key mismatch: With MD5 authentication every packet is signed; a different key makes the
+  neighbour invisible. On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y;
+  end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Native VLAN mismatch on a trunk, PC with the wrong default gateway and static route with the wrong next
-    hop
-  description: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. PC-GW reaches SRV1
-    through the real router of its LAN. R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
-  background: 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach the server and the switches report
-    a native VLAN mismatch. (2) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. (3) The branch LAN
-    10.15.0.0/24 behind BR-ST is unreachable from head office. Fix all of them without breaking or loosening anything
-    that works today.
+  title: Native VLAN mismatch on a trunk, VLAN that was never created on a distribution switch and OSPF authentication
+    key mismatch
+  description: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. VLAN 80 exists
+    along the whole path and PC-MV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and
+    PC-AU reaches SRV1.
+  background: '3 problems have been reported. (1) PC-NV behind ACC-N cannot reach the server and the switches report
+    a native VLAN mismatch. (2) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. (3) R1 rejects
+    the OSPF packets of BR-AU since the key rotation (the new key is R1''s). Fix all of them without breaking or
+    loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: native VLAN mismatch on a trunk; PC with the wrong default gateway; static route
-      with the wrong next hop.'
+    error_message: 'Not fixed yet: native VLAN mismatch on a trunk; VLAN that was never created on a distribution
+      switch; OSPF authentication key mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -165,18 +172,18 @@ guided_mode:
       task when you are done; the check reads the live state.'
     expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
   - step: 2
-    task: gateway
-    command: '# task:gateway'
+    task: vlan-missing
+    command: '# task:vlan-missing'
     next_on: task_check
-    title: PC-GW reaches SRV1 through the real router of its LAN
-    instruction: On PC-GW compare `ip route` with the address the router holds on that LAN. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: PC-GW reaches SRV1 through the real router of its LAN
+    title: VLAN 80 exists along the whole path and PC-MV reaches SRV1
+    instruction: Compare `show vlan brief` on DIST-M with ACC-M. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: VLAN 80 exists along the whole path and PC-MV reaches SRV1
   - step: 3
-    task: static-nexthop
-    command: '# task:static-nexthop'
+    task: ospf-md5
+    command: '# task:ospf-md5'
     next_on: task_check
-    title: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
-    instruction: Check `show ip route` on R1 and `show ip route static` against the addresses on the link to BR-ST.
-      Press Check this task when you are done; the check reads the live state.
-    expected_output: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
+    title: R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches …
+    instruction: Compare `show running-config` for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1

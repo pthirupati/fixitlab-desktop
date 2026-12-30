@@ -1,5 +1,5 @@
-title: 'Security groups: SSH is open to the internet, a router is administratively down and the batch team has no
-  network'
+title: 'Security groups: the API port is not open, a debugging group was left on a server and a router is administratively
+  down'
 slug: academy-openstack-147-automation-security-groups-15
 technology: openstack
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The partner network is cut off: partner-router
-  is down. The batch project kickoff needs its own network, which does not exist.
+  SYMPTOM: Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port. The
+  partner network is cut off: partner-router is down.
 
 
-  OBJECTIVE: In jump-sg allow SSH from the office range only. Bring partner-router administratively up. Create network
-  batch-net with a subnet batch-subnet 10.30.0.0/24.
+  OBJECTIVE: Allow TCP 8443 from anywhere in the security group api-sg. Remove debug-open-sg from db-01 and keep
+  db-sg. Bring partner-router administratively up.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,62 +34,80 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- In jump-sg allow SSH from the office range only.
+- Allow TCP 8443 from anywhere in the security group api-sg.
+- Remove debug-open-sg from db-01 and keep db-sg.
 - Bring partner-router administratively up.
-- Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
-initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The partner network is cut off:
-  partner-router is down. The batch project kickoff needs its own network, which does not exist.'
+initial_state: 'Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port.
+  The partner network is cut off: partner-router is down.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Security groups > jump-sg. (2) Network > Routers. (3) Network > Networks.
+  content: Where to look. (1) Network > Security groups > api-sg. (2) Compute > Instances > db-01, security groups.
+    (3) Network > Routers.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) partner-router admin state is DOWN. (3)
-    batch-net does not exist.
+  content: What is wrong. (1) api-sg has no ingress rule for 8443. (2) debug-open-sg is attached to db-01. (3) partner-router
+    admin state is DOWN.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) openstack router set
-    --enable (3) openstack network create, then openstack subnet create
+  content: Which control changes it. (1) Use `openstack security group rule create --dst-port`. (2) Use `openstack
+    server remove security group`. (3) Use `openstack router set --enable`.
 - order: 4
   cost: 40
-  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) partner-router admin state UP. (3) batch-net
-    with batch-subnet 10.30.0.0/24.
+  content: Target state. (1) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened. (2) db-01 has db-sg and not debug-open-sg.
+    (3) partner-router admin state UP.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
-
-    2. a router is administratively down: openstack router set --enable partner-router admin state UP.
-
-    3. the batch team has no network: openstack network create, then openstack subnet create batch-net with batch-subnet
-    10.30.0.0/24.'
+  content: "Full walkthrough:\n1. the API port is not open:\n   `openstack security group rule create --protocol\
+    \ tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg`\n   Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.\n\
+    2. a debugging group was left on a server:\n   `openstack server remove security group db-01 debug-open-sg`\n\
+    \   Done when: db-01 has db-sg and not debug-open-sg.\n3. a router is administratively down:\n   `openstack\
+    \ router set --enable partner-router`\n   Done when: partner-router admin state UP."
 solution:
-  summary: 'SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
-    A router is administratively down: openstack router set --enable partner-router admin state UP. The batch team
-    has no network: openstack network create, then openstack subnet create batch-net with batch-subnet 10.30.0.0/24.'
+  summary: 'The API port is not open: openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip
+    0.0.0.0/0 api-sg. A debugging group was left on a server: openstack server remove security group db-01 debug-open-sg.
+    A router is administratively down: openstack router set --enable partner-router.'
   files_changed: []
   commands_run:
-  - delete_security_group_rule(sg='jump-sg', port=22)
-  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
+  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
+  - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
   - set_router(router='partner-router', enable='true')
-  - create_network(name='batch-net')
-  - create_subnet(network='batch-net', name='batch-subnet', cidr='10.30.0.0/24')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0. Delete the wide rule and create a narrow one. tcp/22
-  only from 198.51.100.0/24.
+solution_explanation: '1. api-sg has no ingress rule for 8443.
 
-  2. partner-router admin state is DOWN. openstack router set --enable partner-router admin state UP.
+  ```
 
-  3. batch-net does not exist. openstack network create, then openstack subnet create batch-net with batch-subnet
-  10.30.0.0/24.'
+  openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg
+
+  ```
+
+  Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.
+
+  2. debug-open-sg is attached to db-01.
+
+  ```
+
+  openstack server remove security group db-01 debug-open-sg
+
+  ```
+
+  Done when: db-01 has db-sg and not debug-open-sg.
+
+  3. partner-router admin state is DOWN.
+
+  ```
+
+  openstack router set --enable partner-router
+
+  ```
+
+  Done when: partner-router admin state UP.'
 what_you_will_learn:
-- jump-sg allows tcp/22 from 0.0.0.0/0.
+- api-sg has no ingress rule for 8443.
+- debug-open-sg is attached to db-01.
 - partner-router admin state is DOWN.
-- batch-net does not exist.
-summary: 'Fix 3 problems: SSH is open to the internet; a router is administratively down; the batch team has no
-  network.'
+summary: 'Fix 3 problems: the API port is not open; a debugging group was left on a server; a router is administratively
+  down.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -97,37 +115,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sg_ssh
-    command: '# task:sg_ssh'
+    task: sg_open
+    command: '# task:sg_open'
     next_on: task_check
-    title: In jump-sg allow SSH from the office range only.
-    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: In jump-sg allow SSH from the office range only.
+    title: Allow TCP 8443 from anywhere in the security group api-sg.
+    instruction: Use `openstack security group rule create --dst-port`. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
   - step: 2
+    task: sg_detach
+    command: '# task:sg_detach'
+    next_on: task_check
+    title: Remove debug-open-sg from db-01 and keep db-sg.
+    instruction: Use `openstack server remove security group`. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Remove debug-open-sg from db-01 and keep db-sg.
+  - step: 3
     task: router_up
     command: '# task:router_up'
     next_on: task_check
     title: Bring partner-router administratively up.
-    instruction: openstack router set --enable Press Check this task when you are done; the check reads the live
-      state.
+    instruction: Use `openstack router set --enable`. Press Check this task when you are done; the check reads the
+      live state.
     expected_output: Bring partner-router administratively up.
-  - step: 3
-    task: net_new
-    command: '# task:net_new'
-    next_on: task_check
-    title: Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
-    instruction: openstack network create, then openstack subnet create Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
 tasks:
 - id: task_1
-  title: 'Security groups: SSH is open to the internet, a router is administratively down and the batch team has
-    no network'
-  description: 'Fix 3 problems: SSH is open to the internet; a router is administratively down; the batch team has
-    no network.'
-  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The partner network is cut off:
-    partner-router is down. The batch project kickoff needs its own network, which does not exist.'
+  title: 'Security groups: the API port is not open, a debugging group was left on a server and a router is administratively
+    down'
+  description: 'Fix 3 problems: the API port is not open; a debugging group was left on a server; a router is administratively
+    down.'
+  background: 'Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port.
+    The partner network is cut off: partner-router is down.'
   validation:
     type: custom_script
     script: check.sh

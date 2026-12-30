@@ -1,4 +1,4 @@
-title: Permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts
+title: Permissive SSH logins, unlimited password guessing and a database reachable as root from anywhere
 slug: academy-security-081-learn-ssh-hardening-9
 technology: security
 category: Fix
@@ -11,7 +11,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts.
+description: 'CONTEXT: Permissive SSH logins, unlimited password guessing and a database reachable as root from
+  anywhere.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -19,11 +20,10 @@ description: 'CONTEXT: Permissive SSH logins, kernel protections turned off and 
 
 
   TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
-  root. (2) A memory-corruption exploit worked reliably on this server. (3) The IDS raises an alert for every packet,
-  hiding real JNDI exploitation.
+  root. (2) Online guessing runs for hours with no lockout. (3) Anyone can connect to MySQL as root without a password.
 
 
-  OBJECTIVE: Repair permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts
+  OBJECTIVE: Repair permissive SSH logins, unlimited password guessing and a database reachable as root from anywhere
   in the project files.
 
 
@@ -31,40 +31,38 @@ description: 'CONTEXT: Permissive SSH logins, kernel protections turned off and 
   still work.'
 objectives:
 - SSH allows key logins only, for members of sshusers, never as root
-- Exploit mitigations and network protections are enabled
-- Rule 1000001 detects Log4Shell attempts against the web servers and nothing else
+- Accounts lock temporarily after a few failures and the events are audited
+- The database checks credentials, listens only on its network and requires TLS
 initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-  against root. (2) A memory-corruption exploit worked reliably on this server. (3) The IDS raises an alert for
-  every packet, hiding real JNDI exploitation.
+  against root. (2) Online guessing runs for hours with no lockout. (3) Anyone can connect to MySQL as root without
+  a password.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
-    of password guesses against root. A memory-corruption exploit worked reliably on this server. The IDS raises
-    an alert for every packet, hiding real JNDI exploitation.'
+    of password guesses against root. Online guessing runs for hours with no lockout. Anyone can connect to MySQL
+    as root without a password.'
 - order: 2
   cost: 10
   content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
-    wins). In etc/sysctl.d/99-hardening.conf, check the sysctl values. In etc/snort/local.rules, check the header
-    and options of the rule.
+    wins). In etc/security/faillock.conf, check the lockout thresholds. In etc/my.cnf.d/server.cnf, check the [mysqld]
+    options.
 - order: 3
   cost: 20
-  content: Background. Keys cannot be guessed the way passwords can. ASLR makes memory exploits unreliable. A rule
-    needs a content match to mean anything.
+  content: Background. Keys cannot be guessed the way passwords can. A temporary lock slows guessing without permanent
+    denial. skip-grant-tables is a recovery switch, never a configuration.
 - order: 4
   cost: 35
   content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/sysctl.d/99-hardening.conf: set randomize_va_space 2,
-    kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. For etc/snort/local.rules, apply
-    the same thinking to the header and options of the rule.'
+    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. For etc/my.cnf.d/server.cnf, apply the same thinking to the [mysqld] options.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict
-    2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. etc/snort/local.rules: target $HOME_NET 80, match
-    content ${jndi: with nocase and flow:to_server,established, rev 2. Run `audit` until all three pass, then press
-    Check.'
-summary: Repair permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts
+    no, MaxAuthTries 4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
+    ON. Run `audit` until all three pass, then press Check.'
+summary: Repair permissive SSH logins, unlimited password guessing and a database reachable as root from anywhere
   in the project files.
 estimated_minutes: 15
 xp_reward: 100
@@ -73,13 +71,13 @@ prerequisites:
 tags:
 - security
 - sshd
-- sysctl
-- ids
+- faillock
+- mysql
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - Keys cannot be guessed the way passwords can.
-- ASLR makes memory exploits unreliable.
-- A rule needs a content match to mean anything.
+- A temporary lock slows guessing without permanent denial.
+- skip-grant-tables is a recovery switch, never a configuration.
 environment:
   nodes:
   - role: primary
@@ -91,28 +89,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
-    4 and AllowGroups sshusers. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict 2, tcp_syncookies
-    1, accept_redirects 0 and suid_dumpable 0. etc/snort/local.rules: target $HOME_NET 80, match content ${jndi:
-    with nocase and flow:to_server,established, rev 2.'
+    4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add
+    audit. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
+    ON.'
   files_changed:
   - etc/ssh/sshd_config
-  - etc/sysctl.d/99-hardening.conf
-  - etc/snort/local.rules
+  - etc/security/faillock.conf
+  - etc/my.cnf.d/server.cnf
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
   no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
 
-  2. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects
-  0 and suid_dumpable 0. Why: ASLR makes memory exploits unreliable.
+  2. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. Why: A temporary
+  lock slows guessing without permanent denial.
 
-  3. etc/snort/local.rules: target $HOME_NET 80, match content ${jndi: with nocase and flow:to_server,established,
-  rev 2. Why: A rule needs a content match to mean anything.'
-consoles:
-- secops
+  3. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
+  ON. Why: skip-grant-tables is a recovery switch, never a configuration.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -129,25 +127,24 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Exploit mitigations and network protections are enabled
-    instruction: 'Edit etc/sysctl.d/99-hardening.conf: the sysctl values. Press Check this task when you are done.'
-    expected_output: Exploit mitigations and network protections are enabled
+    title: Accounts lock temporarily after a few failures and the events are audited
+    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
+    expected_output: Accounts lock temporarily after a few failures and the events are audited
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Rule 1000001 detects Log4Shell attempts against the web servers and nothing else
-    instruction: 'Edit etc/snort/local.rules: the header and options of the rule. Press Check this task when you
-      are done.'
-    expected_output: Rule 1000001 detects Log4Shell attempts against the web servers and nothing else
+    title: The database checks credentials, listens only on its network and requires TLS
+    instruction: 'Edit etc/my.cnf.d/server.cnf: the [mysqld] options. Press Check this task when you are done.'
+    expected_output: The database checks credentials, listens only on its network and requires TLS
 tasks:
 - id: task_1
-  title: Permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts
-  description: Repair permissive SSH logins, kernel protections turned off and an intrusion rule that floods analysts
+  title: Permissive SSH logins, unlimited password guessing and a database reachable as root from anywhere
+  description: Repair permissive SSH logins, unlimited password guessing and a database reachable as root from anywhere
     in the project files.
   background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-    against root. (2) A memory-corruption exploit worked reliably on this server. (3) The IDS raises an alert for
-    every packet, hiding real JNDI exploitation.
+    against root. (2) Online guessing runs for hours with no lockout. (3) Anyone can connect to MySQL as root without
+    a password.
   validation:
     type: custom_script
     script: check.sh

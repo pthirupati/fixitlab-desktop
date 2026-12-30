@@ -1,8 +1,9 @@
-title: 'Backup: an application secret is missing, anonymous blob access is allowed and account keys are still accepted'
+title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and the catalogue app uses
+  the wrong API address'
 slug: academy-azure-040-integration-backup-4
 technology: azure
 category: Cross-Technology
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The mailer logs SecretNotFound for smtp-password in kv-mailer. Audit: stfixitscans allows containers
-  to be made public. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  SYMPTOM: The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing host.
 
 
-  OBJECTIVE: Create the secret smtp-password in kv-mailer. Disable anonymous blob access on stfixitscans. Disable
-  shared key access on stfixitvault.
+  OBJECTIVE: Snapshot disk-crm-data as snap-crm-preupgrade. Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+  Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,62 +34,68 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Create the secret smtp-password in kv-mailer.
-- Disable anonymous blob access on stfixitscans.
-- Disable shared key access on stfixitvault.
-initial_state: 'The mailer logs SecretNotFound for smtp-password in kv-mailer. Audit: stfixitscans allows containers
-  to be made public. Security policy requires Microsoft Entra authentication only on stfixitvault.'
+- Snapshot disk-crm-data as snap-crm-preupgrade.
+- Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+  by mistake; only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Key vaults > kv-mailer > Secrets. (2) Storage account stfixitscans > Configuration.
-    (3) Storage account stfixitvault > Configuration.
+  content: Where to look. (1) Snapshots (nothing exists for disk-crm-data). (2) Snapshots > snap-wiki-nightly. (3)
+    App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) kv-mailer has no secret smtp-password. (2) Allow Blob anonymous access is enabled.
-    (3) Allow storage account key access is enabled.
+  content: What is wrong. (1) No snapshot of disk-crm-data exists. (2) The wiki disk no longer exists; snap-wiki-nightly
+    holds its data. (3) PRICING_URL points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the secret (az keyvault secret set). (2) Update the account (az
-    storage account update). (3) Update the account.
+  content: Which control changes it. (1) Create a snapshot (az snapshot create). (2) Create a disk from the snapshot
+    (az disk create --source). (3) Update the app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) An enabled secret named smtp-password. (2) allow-blob-public-access false. (3) allow-shared-key-access
-    false.
+  content: Target state. (1) Snapshot name exactly snap-crm-preupgrade, source disk-crm-data. (2) A disk named disk-wiki-restored
+    sourced from snap-wiki-nightly; keep the snapshot. (3) PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL
+    unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.
+    1. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data.
 
-    2. anonymous blob access is allowed: Update the account (az storage account update). allow-blob-public-access
-    false.
+    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
+    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-    3. account keys are still accepted: Update the account. allow-shared-key-access false.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 cross_technology: true
 solution:
-  summary: 'An application secret is missing: Create the secret (az keyvault secret set). An enabled secret named
-    smtp-password. Anonymous blob access is allowed: Update the account (az storage account update). allow-blob-public-access
-    false. Account keys are still accepted: Update the account. allow-shared-key-access false.'
+  summary: 'The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data. A deleted data disk must be restored: Create a disk from the snapshot (az disk create
+    --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. The catalogue
+    app uses the wrong API address: Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+    LOG_LEVEL unchanged.'
   files_changed: []
   commands_run:
-  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
-  - update_storage(account='stfixitscans', allow_blob_public_access=False)
-  - update_storage(account='stfixitvault', allow_shared_key_access=False)
+  - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
+  - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
-solution_explanation: '1. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An
-  enabled secret named smtp-password.
+solution_explanation: '1. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot
+  name exactly snap-crm-preupgrade, source disk-crm-data.
 
-  2. Allow Blob anonymous access is enabled. Update the account (az storage account update). allow-blob-public-access
-  false.
+  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
+  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-  3. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
-- kv-mailer has no secret smtp-password.
-- Allow Blob anonymous access is enabled.
-- Allow storage account key access is enabled.
-summary: 'Fix 3 problems: an application secret is missing; anonymous blob access is allowed; account keys are still
-  accepted.'
+- No snapshot of disk-crm-data exists.
+- The wiki disk no longer exists; snap-wiki-nightly holds its data.
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; the catalogue
+  app uses the wrong API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -96,36 +103,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: kv_secret
-    command: '# task:kv_secret'
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
     next_on: task_check
-    title: Create the secret smtp-password in kv-mailer.
-    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Create the secret smtp-password in kv-mailer.
+    title: Snapshot disk-crm-data as snap-crm-preupgrade.
+    instruction: Create a snapshot (az snapshot create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
   - step: 2
-    task: sa_public_blob
-    command: '# task:sa_public_blob'
+    task: disk_restore
+    command: '# task:disk_restore'
     next_on: task_check
-    title: Disable anonymous blob access on stfixitscans.
-    instruction: Update the account (az storage account update). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Disable anonymous blob access on stfixitscans.
+    title: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+    instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
   - step: 3
-    task: sa_sharedkey
-    command: '# task:sa_sharedkey'
+    task: app_setting
+    command: '# task:app_setting'
     next_on: task_check
-    title: Disable shared key access on stfixitvault.
-    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
-    expected_output: Disable shared key access on stfixitvault.
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Backup: an application secret is missing, anonymous blob access is allowed and account keys are still
-    accepted'
-  description: 'Fix 3 problems: an application secret is missing; anonymous blob access is allowed; account keys
-    are still accepted.'
-  background: 'The mailer logs SecretNotFound for smtp-password in kv-mailer. Audit: stfixitscans allows containers
-    to be made public. Security policy requires Microsoft Entra authentication only on stfixitvault.'
+  title: 'Backup: the CRM disk has no restore point, a deleted data disk must be restored and the catalogue app
+    uses the wrong API address'
+  description: 'Fix 3 problems: the CRM disk has no restore point; a deleted data disk must be restored; the catalogue
+    app uses the wrong API address.'
+  background: 'The CRM upgrade is tonight and there is no snapshot of its data disk. The wiki data disk was deleted
+    by mistake; only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing
+    host.'
   validation:
     type: custom_script
     script: check.sh

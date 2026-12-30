@@ -1,9 +1,9 @@
-title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and a spare volume is
-  too small for the restore'
+title: 'Quotas: the analytics volume quota is too small, one project can drain the public address pool and a spare
+  volume is too small for the restore'
 slug: academy-openstack-120-integration-quotas-12
 technology: openstack
 category: Cross-Technology
-difficulty: hard
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has a
-  failing DIMM and render-01 still runs on it. Tonight''s restore needs 60 GB and vol-restore-target has 20 GB.
+  SYMPTOM: analytics cannot create volumes: the storage quota is 20 GB. The sandbox-like analytics project may hold
+  50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has 20 GB.
 
 
-  OBJECTIVE: Enable the nova-compute service on compute-02. Disable nova-compute on compute-03 and live migrate
-  render-01 to another host. Extend vol-restore-target to 60 GB.
+  OBJECTIVE: Set the volume storage quota (gigabytes) of project analytics to 500. Limit project analytics to 2
+  floating IPs. Extend vol-restore-target to 60 GB.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +34,81 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Enable the nova-compute service on compute-02.
-- Disable nova-compute on compute-03 and live migrate render-01 to another host.
+- Set the volume storage quota (gigabytes) of project analytics to 500.
+- Limit project analytics to 2 floating IPs.
 - Extend vol-restore-target to 60 GB.
-initial_state: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03
-  has a failing DIMM and render-01 still runs on it. Tonight''s restore needs 60 GB and vol-restore-target has 20
-  GB.'
+initial_state: 'analytics cannot create volumes: the storage quota is 20 GB. The sandbox-like analytics project
+  may hold 50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has 20 GB.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Admin > Compute services (openstack compute service list). (2) Admin > Hypervisors,
-    and render-01's host. (3) Volumes > vol-restore-target.
+  content: Where to look. (1) openstack quota show analytics. (2) openstack quota show analytics. (3) Volumes >
+    vol-restore-target.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nova-compute on compute-02 is disabled. (2) compute-03 is still schedulable and hosts
-    render-01. (3) The volume is 20 GB and detached.
+  content: What is wrong. (1) gigabytes is 20 for analytics. (2) floatingips is 50 for analytics. (3) The volume
+    is 20 GB and detached.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack compute service set --enable (2) Disable the compute service,
-    then openstack server migrate --live-migration (3) openstack volume set --size
+  content: Which control changes it. (1) Use `openstack quota set --gigabytes 500 analytics`. (2) Use `openstack
+    quota set --floating-ips 2 analytics`. (3) Use `openstack volume set --size`.
 - order: 4
   cost: 40
-  content: Target state. (1) compute-02 service status enabled. (2) compute-03 disabled; render-01 ACTIVE on another
-    host. (3) Size 60 GB or more.
+  content: Target state. (1) analytics gigabytes quota 500. (2) analytics floatingips quota 2. (3) Size 60 GB or
+    more.
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. a compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
-
-    2. a host due for repair still runs a server: Disable the compute service, then openstack server migrate --live-migration
-    compute-03 disabled; render-01 ACTIVE on another host.
-
-    3. a spare volume is too small for the restore: openstack volume set --size Size 60 GB or more.'
+  content: "Full walkthrough:\n1. the analytics volume quota is too small:\n   `openstack quota set --gigabytes\
+    \ 500 analytics`\n   Done when: analytics gigabytes quota 500.\n2. one project can drain the public address\
+    \ pool:\n   `openstack quota set --floating-ips 2 analytics`\n   Done when: analytics floatingips quota 2.\n\
+    3. a spare volume is too small for the restore:\n   `openstack volume set --size 60 vol-restore-target`\n  \
+    \ Done when: Size 60 GB or more."
 cross_technology: true
 solution:
-  summary: 'A compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
-    A host due for repair still runs a server: Disable the compute service, then openstack server migrate --live-migration
-    compute-03 disabled; render-01 ACTIVE on another host. A spare volume is too small for the restore: openstack
-    volume set --size Size 60 GB or more.'
+  summary: 'The analytics volume quota is too small: openstack quota set --gigabytes 500 analytics. One project
+    can drain the public address pool: openstack quota set --floating-ips 2 analytics. A spare volume is too small
+    for the restore: openstack volume set --size 60 vol-restore-target.'
   files_changed: []
   commands_run:
-  - set_compute_service(host='compute-02', enable=True)
-  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
-  - live_migrate(instance_id='render-01')
+  - set_quota(project='analytics', gigabytes=500)
+  - set_quota(project='analytics', floatingips=2)
   - extend_volume(volume='vol-restore-target', size_gb=60)
   reference_docs: openstack-fundamentals
-solution_explanation: '1. nova-compute on compute-02 is disabled. openstack compute service set --enable compute-02
-  service status enabled.
+solution_explanation: '1. gigabytes is 20 for analytics.
 
-  2. compute-03 is still schedulable and hosts render-01. Disable the compute service, then openstack server migrate
-  --live-migration compute-03 disabled; render-01 ACTIVE on another host.
+  ```
 
-  3. The volume is 20 GB and detached. openstack volume set --size Size 60 GB or more.'
+  openstack quota set --gigabytes 500 analytics
+
+  ```
+
+  Done when: analytics gigabytes quota 500.
+
+  2. floatingips is 50 for analytics.
+
+  ```
+
+  openstack quota set --floating-ips 2 analytics
+
+  ```
+
+  Done when: analytics floatingips quota 2.
+
+  3. The volume is 20 GB and detached.
+
+  ```
+
+  openstack volume set --size 60 vol-restore-target
+
+  ```
+
+  Done when: Size 60 GB or more.'
 what_you_will_learn:
-- nova-compute on compute-02 is disabled.
-- compute-03 is still schedulable and hosts render-01.
+- gigabytes is 20 for analytics.
+- floatingips is 50 for analytics.
 - The volume is 20 GB and detached.
-summary: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; a spare volume
-  is too small for the restore.'
+summary: 'Fix 3 problems: the analytics volume quota is too small; one project can drain the public address pool;
+  a spare volume is too small for the restore.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -100,37 +116,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: host_enable
-    command: '# task:host_enable'
+    task: quota_volumes
+    command: '# task:quota_volumes'
     next_on: task_check
-    title: Enable the nova-compute service on compute-02.
-    instruction: openstack compute service set --enable Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the nova-compute service on compute-02.
+    title: Set the volume storage quota (gigabytes) of project analytics to 500.
+    instruction: Use `openstack quota set --gigabytes 500 analytics`. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Set the volume storage quota (gigabytes) of project analytics to 500.
   - step: 2
-    task: host_drain
-    command: '# task:host_drain'
+    task: quota_fips
+    command: '# task:quota_fips'
     next_on: task_check
-    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
-    instruction: Disable the compute service, then openstack server migrate --live-migration Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    title: Limit project analytics to 2 floating IPs.
+    instruction: Use `openstack quota set --floating-ips 2 analytics`. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Limit project analytics to 2 floating IPs.
   - step: 3
     task: vol_extend
     command: '# task:vol_extend'
     next_on: task_check
     title: Extend vol-restore-target to 60 GB.
-    instruction: openstack volume set --size Press Check this task when you are done; the check reads the live state.
+    instruction: Use `openstack volume set --size`. Press Check this task when you are done; the check reads the
+      live state.
     expected_output: Extend vol-restore-target to 60 GB.
 tasks:
 - id: task_1
-  title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and a spare volume
-    is too small for the restore'
-  description: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; a spare
-    volume is too small for the restore.'
-  background: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has
-    a failing DIMM and render-01 still runs on it. Tonight''s restore needs 60 GB and vol-restore-target has 20
-    GB.'
+  title: 'Quotas: the analytics volume quota is too small, one project can drain the public address pool and a spare
+    volume is too small for the restore'
+  description: 'Fix 3 problems: the analytics volume quota is too small; one project can drain the public address
+    pool; a spare volume is too small for the restore.'
+  background: 'analytics cannot create volumes: the storage quota is 20 GB. The sandbox-like analytics project may
+    hold 50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has 20 GB.'
   validation:
     type: custom_script
     script: check.sh

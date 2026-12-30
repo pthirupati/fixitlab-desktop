@@ -1,4 +1,5 @@
-title: 'Prometheus: database-down alert watching no job, critical route shadowed and load balancer metrics path'
+title: 'Prometheus: error ratio that is always one, recording rule losing the instance and alert summary without
+  a host'
 slug: academy-prometheus-082-build-promql-9
 technology: prometheus
 category: Build
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  1. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  2. Critical platform alerts only reach chat.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. The haproxy target answers 404 to every scrape.
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
 
-  OBJECTIVE: Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Critical platform
-  alerts page platform-pager while warnings stay in team-slack; lb-1 is scraped successfully.
+  OBJECTIVE: Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+  service; instance:http_requests:rate5m has one series per billing instance; The BrokerBusy summary names the broken
+  instance.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +40,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Test that an alert can actually fire
-- Order a routing tree
-- Fix a metrics_path
-initial_state: '1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+- Compute an error ratio
+- Aggregate without losing labels
+- Write useful alert annotations
+initial_state: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  2. Critical platform alerts only reach chat.
+  2. The per-instance request panel shows a single nameless line for billing.
 
-  3. The haproxy target answers 404 to every scrape.'
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the matcher in DatabaseDown
-    (2) the order of the platform routes (3) the scrape URL of job haproxy
+  content: Treat the 3 reports separately and inspect before changing anything. (1) run both halves of the CheckoutErrors
+    expression (2) query instance:http_requests:rate5m (3) the annotations of BrokerBusy
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the rule selects a job name that does not exist. (2) a broad route stands
-    before the specific one. (3) metrics_path is misspelled.'
+  content: 'What is wrong underneath: (1) without sum() each 5xx series is only divided by itself. (2) sum() without
+    by (instance) removes the label. (3) the template refers to a label that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Compare the job matcher of the rule with the job name on the Targets
-    page. (2) The first matching route wins: put the more specific one first. (3) The load balancer serves the default
-    /metrics path.'
+  content: 'How to approach each repair: (1) Aggregate numerator and denominator before dividing. (2) Keep the instance
+    label in the aggregation. (3) Template with a label the series really has.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) DatabaseDown would fire if pg-1 stopped answering. (2) Critical
-    platform alerts page platform-pager while warnings stay in team-slack. (3) lb-1 is scraped successfully.'
+  content: 'What has to be true when you finish: (1) CheckoutErrors fires above 5 percent errors and is quiet on
+    a healthy service. (2) instance:http_requests:rate5m has one series per billing instance. (3) The BrokerBusy
+    summary names the broken instance.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Match job="payments-db" in DatabaseDown, then reload.
+    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
-summary: 'Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Critical platform alerts
-  page platform-pager while warnings stay in team-slack; lb-1 is scraped successfully.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+summary: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+  service; instance:http_requests:rate5m has one series per billing instance; The BrokerBusy summary names the broken
+  instance.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -85,9 +88,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- label matchers
-- first match wins
-- metrics_path
+- vector matching and aggregation
+- by ()
+- templating $labels
 environment:
   nodes:
   - role: primary
@@ -105,43 +108,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Match job="payments-db" in DatabaseDown, then reload.
+  summary: 'Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
   files_changed: []
   commands_run:
-  - Match job="payments-db" in DatabaseDown, then reload.
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name
-  that does not exist.
+solution_explanation: '1. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause:
+  without sum() each 5xx series is only divided by itself.
 
-  Match job="payments-db" in DatabaseDown, then reload.
-
-
-  2. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
-  before the specific one.
-
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
 
-  3. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
+  2. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without by (instance) removes
+  the label.
 
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
+
+
+  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
+
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database-down alert watching no job, critical route shadowed and load balancer metrics path'
-  description: 'Resolve every reported problem: DatabaseDown would fire if pg-1 stopped answering; Critical platform
-    alerts page platform-pager while warnings stay in team-slack; lb-1 is scraped successfully.'
-  background: '1. A failover drill stopped the database exporter and DatabaseDown stayed silent.
+  title: 'Prometheus: error ratio that is always one, recording rule losing the instance and alert summary without
+    a host'
+  description: 'Resolve every reported problem: CheckoutErrors fires above 5 percent errors and is quiet on a healthy
+    service; instance:http_requests:rate5m has one series per billing instance; The BrokerBusy summary names the
+    broken instance.'
+  background: '1. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-    2. Critical platform alerts only reach chat.
+    2. The per-instance request panel shows a single nameless line for billing.
 
-    3. The haproxy target answers 404 to every scrape.'
+    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
   validation:
     type: custom_script
     script: check.sh

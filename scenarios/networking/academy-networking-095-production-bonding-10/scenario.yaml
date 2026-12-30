@@ -1,5 +1,4 @@
-title: Link bundle that never forms, DHCP pool handing out a wrong gateway and BGP neighbour left administratively
-  down
+title: Link bundle that never forms, duplex mismatch on an uplink and DHCP pool handing out a wrong gateway
 slug: academy-networking-095-production-bonding-10
 technology: networking
 category: Fix
@@ -12,9 +11,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The two uplinks between AGG1
-  and AGG2 should be one LACP bundle but act as separate links. (2) Every client of the 10.31.0.0/24 pool, like
-  PC-PL, gets a gateway that does not exist. (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance
-  and never restored. Fix all of them without breaking or loosening anything that works today.
+  and AGG2 should be one LACP bundle but act as separate links. (2) Transfers over the R1 to ACC-D uplink crawl
+  and the interface counts errors. (3) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does
+  not exist. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Every client
-  of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. The session to provider ISP-C (198.51.25.2)
-  was shut for maintenance and never restored.
+  SYMPTOM: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Transfers
+  over the R1 to ACC-D uplink crawl and the interface counts errors. Every client of the 10.31.0.0/24 pool, like
+  PC-PL, gets a gateway that does not exist.
 
 
-  OBJECTIVE: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The pool on R1 offers 10.31.0.1
-  and PC-PL has renewed its lease and reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+  OBJECTIVE: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The R1 to ACC-D uplink negotiates
+  gigabit with matching duplex. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,39 +39,39 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+- The R1 to ACC-D uplink negotiates gigabit with matching duplex.
 - The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
-- The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
 - Leave everything that already works exactly as it was.
-initial_state: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Every
-  client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. The session to provider ISP-C
-  (198.51.25.2) was shut for maintenance and never restored.
+initial_state: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Transfers
+  over the R1 to ACC-D uplink crawl and the interface counts errors. Every client of the 10.31.0.0/24 pool, like
+  PC-PL, gets a gateway that does not exist.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) `show etherchannel summary` on AGG1 and AGG2 shows
-    the port flags and protocol. (2) `ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. (3)
-    `show ip bgp summary` marks the neighbour `Idle (Admin)`.'
+    the port flags and protocol. (2) `show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed,
+    duplex and error counters. (3) `ip route` on PC-PL, then `show running-config` for the DHCP pool on R1.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) link bundle that never forms: `show etherchannel summary`. (2) DHCP pool handing
-    out a wrong gateway: `show ip dhcp pool`. (3) BGP neighbour left administratively down: `show ip bgp summary`.'
+  content: 'What shows each one: (1) link bundle that never forms: `show etherchannel summary`. (2) duplex mismatch
+    on an uplink: `show interfaces gi0/1`. (3) DHCP pool handing out a wrong gateway: `show ip dhcp pool`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: Both sides use LACP `passive`, so neither one starts negotiating; one side must be
-    `active`. Still to find after that: DHCP pool handing out a wrong gateway, BGP neighbour left administratively
-    down.'
+    `active`. Still to find after that: duplex mismatch on an uplink, DHCP pool handing out a wrong gateway.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) Both sides use LACP `passive`, so neither one starts negotiating; one side must
-    be `active`. (2) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps the old
-    lease until it renews. (3) R1 still has `neighbor 198.51.25.2 shutdown`.'
+    be `active`. (2) ACC-D Gi0/1 is hard-set to 100 Mb/s full duplex while the router autonegotiates and falls back
+    to half. (3) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps the old lease
+    until it renews.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
-    (2) On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.
-    (3) On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
-summary: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The pool on R1 offers 10.31.0.1
-  and PC-PL has renewed its lease and reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+    (2) On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end. (3) On R1: configure terminal;
+    ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
+summary: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The R1 to ACC-D uplink negotiates
+  gigabit with matching duplex. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -80,19 +79,19 @@ prerequisites:
 tags:
 - backup
 - bandwidth
-- bgp
 - bonding
 - dhcp
 - dns
+- interface
 - networking
+- optimize
 - production
 - switching
-- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - LACP needs at least one active end; passive against passive never bundles.
+- A forced side does not take part in autonegotiation, so the other side guesses half duplex.
 - DHCP options only reach a client when it obtains or renews a lease.
-- '`neighbor shutdown` keeps the configuration but stops the session.'
 environment:
   nodes:
   - role: primary
@@ -107,52 +106,51 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On R1: configure
-    terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0. On R1: configure terminal;
-    router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+  summary: 'On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On ACC-D:
+    configure terminal; interface gi0/1; no speed; no duplex; end. On R1: configure terminal; ip dhcp pool LAN31;
+    default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
   files_changed: []
   commands_run:
   - AGG1 | configure terminal
   - AGG1 | interface range gi0/1 - 2
   - AGG1 | channel-group 1 mode active
   - AGG1 | end
+  - ACC-D | configure terminal
+  - ACC-D | interface gi0/1
+  - ACC-D | no speed
+  - ACC-D | no duplex
+  - ACC-D | end
   - R1 | configure terminal
   - R1 | ip dhcp pool LAN31
   - R1 | default-router 10.31.0.1
   - R1 | end
   - PC-PL | dhclient -v eth0
-  - R1 | configure terminal
-  - R1 | router bgp 65001
-  - R1 | no neighbor 198.51.25.2 shutdown
-  - R1 | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. Link bundle that never forms: LACP needs at least one active end; passive against passive
   never bundles. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
 
-  2. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains or renews a lease.
-  On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.
+  2. Duplex mismatch on an uplink: A forced side does not take part in autonegotiation, so the other side guesses
+  half duplex. On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end.
 
-  3. BGP neighbour left administratively down: `neighbor shutdown` keeps the configuration but stops the session.
-  On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+  3. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains or renews a lease.
+  On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Link bundle that never forms, DHCP pool handing out a wrong gateway and BGP neighbour left administratively
-    down
-  description: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The pool on R1 offers 10.31.0.1
-    and PC-PL has renewed its lease and reaches SRV1. The session to 198.51.25.2 is Established and SRV1 reaches
-    203.0.25.1.
+  title: Link bundle that never forms, duplex mismatch on an uplink and DHCP pool handing out a wrong gateway
+  description: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. The R1 to ACC-D uplink negotiates
+    gigabit with matching duplex. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
   background: 3 problems have been reported. (1) The two uplinks between AGG1 and AGG2 should be one LACP bundle
-    but act as separate links. (2) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not
-    exist. (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all
-    of them without breaking or loosening anything that works today.
+    but act as separate links. (2) Transfers over the R1 to ACC-D uplink crawl and the interface counts errors.
+    (3) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. Fix all of them without
+    breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: link bundle that never forms; DHCP pool handing out a wrong gateway; BGP neighbour
-      left administratively down.'
+    error_message: 'Not fixed yet: link bundle that never forms; duplex mismatch on an uplink; DHCP pool handing
+      out a wrong gateway.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -170,6 +168,14 @@ guided_mode:
       task when you are done; the check reads the live state.'
     expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
   - step: 2
+    task: duplex
+    command: '# task:duplex'
+    next_on: task_check
+    title: The R1 to ACC-D uplink negotiates gigabit with matching duplex
+    instruction: '`show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex and error
+      counters. Press Check this task when you are done; the check reads the live state.'
+    expected_output: The R1 to ACC-D uplink negotiates gigabit with matching duplex
+  - step: 3
     task: dhcp-gateway
     command: '# task:dhcp-gateway'
     next_on: task_check
@@ -177,11 +183,3 @@ guided_mode:
     instruction: '`ip route` on PC-PL, then `show running-config` for the DHCP pool on R1. Press Check this task
       when you are done; the check reads the live state.'
     expected_output: The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1
-  - step: 3
-    task: bgp-shutdown
-    command: '# task:bgp-shutdown'
-    next_on: task_check
-    title: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1
-    instruction: '`show ip bgp summary` marks the neighbour `Idle (Admin)`. Press Check this task when you are done;
-      the check reads the live state.'
-    expected_output: The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1

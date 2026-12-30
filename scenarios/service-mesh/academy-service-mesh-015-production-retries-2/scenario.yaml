@@ -1,5 +1,5 @@
-title: 'Service mesh: statements times out, stock is slow because of an injected delay and the shop site returns
-  404 at the gateway'
+title: 'Service mesh: statements times out, quotes fails every other call and a chaos experiment is still failing
+  cart calls'
 slug: academy-service-mesh-015-production-retries-2
 technology: service-mesh
 category: Production
@@ -23,13 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. http://shop.example.com/ returns 404 (namespace `retail`).
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Requests
-  to stock answer in under one second; http://shop.example.com/ answers through the ingress gateway.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+  of quotes see no errors thanks to a bounded retry policy; All requests to cart succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,100 +39,91 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
 - Set a timeout that fits the backend
-- Find the source of added latency
-- Expose a host through a Gateway
+- Configure retries for transient errors
+- Recognise injected faults
 initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. http://shop.example.com/ returns 404 (namespace `retail`).'
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
-    banking -o yaml (2) kubectl get virtualservice stock -n depot -o yaml (3) kubectl get gateway,virtualservice
-    -n retail -o yaml
+    banking -o yaml (2) kubectl get virtualservice quotes -n broker -o yaml (3) kubectl get virtualservice cart
+    -n checkout -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) A fault.delay of 7s was left in place.
-    (3) The Gateway serves shop.example.org, not shop.example.com.'
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) Retries are set to 0 attempts. (3) A fault.abort
+    block injects HTTP 500.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
-    (2) Remove the delay fault from the VirtualService. (3) The Gateway server must list the host the VirtualService
-    uses.'
+    (2) Add retries with attempts 3 and retryOn 5xx. (3) Remove the fault section from the VirtualService.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
-    (2) Requests to stock answer in under one second. (3) http://shop.example.com/ answers through the ingress gateway.'
+    (2) Clients of quotes see no errors thanks to a bounded retry policy. (3) All requests to cart succeed.'
 - order: 5
   cost: 60
   content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
     metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit depot.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace:\
-    \ depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply\
-    \ -f depot.yaml\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n\
-    \  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n\
-    \      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion:\
-    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n\
-    \  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n       \
-    \ host: storefront\nkubectl apply -f retail.yaml"
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n \
+    \ namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n\
+    \    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\
+    Edit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n \
+    \       host: cart\nkubectl apply -f checkout.yaml"
 solution:
   summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
     \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit depot.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n\
-    \  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host: stock\nkubectl apply -f depot.yaml\n\
-    Edit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n\
-    \  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n\
-    \      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
-    \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply\
-    \ -f retail.yaml"
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+    \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+    \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nEdit checkout.yaml so that it\
+    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\n\
+    spec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
   files_changed:
   - banking.yaml
-  - depot.yaml
-  - retail.yaml
+  - broker.yaml
+  - checkout.yaml
   commands_run:
   - kubectl apply -f banking.yaml
-  - kubectl apply -f depot.yaml
-  - kubectl apply -f retail.yaml
+  - kubectl apply -f broker.yaml
+  - kubectl apply -f checkout.yaml
   reference_docs: kubernetes-deep-zero-hero
 solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
   \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
   \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Requests to stock answer in under\
-  \ one second. Cause: A fault.delay of 7s was left in place.\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n\
-  \    - destination:\n        host: stock\nkubectl apply -f depot.yaml\n\n3. http://shop.example.com/ answers through\
-  \ the ingress gateway. Cause: The Gateway serves shop.example.org, not shop.example.com.\nEdit retail.yaml so\
-  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace:\
-  \ retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name:\
-  \ http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind:\
-  \ VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n\
-  \  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n        host: storefront\nkubectl apply -f\
-  \ retail.yaml"
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Clients of quotes see no errors\
+  \ thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+  \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+  \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\n3. All requests to cart succeed.\
+  \ Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  -\
+  \ route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 what_you_will_learn:
 - Route timeouts
-- Delay injection
-- Gateway server hosts
-summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Requests to
-  stock answer in under one second; http://shop.example.com/ answers through the ingress gateway.'
+- retries and retryOn
+- The FI response flag
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients of
+  quotes see no errors thanks to a bounded retry policy; All requests to cart succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: statements times out, stock is slow because of an injected delay and the shop site returns
-    404 at the gateway'
-  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Requests
-    to stock answer in under one second; http://shop.example.com/ answers through the ingress gateway.'
+  title: 'Service mesh: statements times out, quotes fails every other call and a chaos experiment is still failing
+    cart calls'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+    of quotes see no errors thanks to a bounded retry policy; All requests to cart succeed.'
   background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-    2. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+    2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-    3. http://shop.example.com/ returns 404 (namespace `retail`).'
+    3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
   validation:
     type: custom_script
     script: check.sh

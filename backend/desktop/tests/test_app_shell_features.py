@@ -49,7 +49,7 @@ class _Container:
 
 class QuitCleanupTests(_Scratch, TestCase):
     def test_only_this_installations_lab_containers_are_stopped(self):
-        mine = _lab(status="RUNNING", container_id="abc")
+        mine = _lab(status="RUNNING", container_id="abc", metadata={"timed": True})
         ours, theirs = _Container(mine.id), _Container(uuid.uuid4())  # theirs: another FixItLab on this Docker
         client = mock.Mock()
         client.containers.list.return_value = [ours, theirs]

@@ -1,4 +1,4 @@
-title: A registry password in the pipeline file, overlapping production deploys and a backup job that is never verified
+title: Overlapping production deploys, production without an approval gate and a runbook nobody can follow at night
 slug: academy-devops-003-operate-cd-release
 technology: devops
 category: Build
@@ -11,75 +11,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A registry password in the pipeline file, overlapping production deploys and a backup job
-  that is never verified.
+description: 'CONTEXT: Overlapping production deploys, production without an approval gate and a runbook nobody
+  can follow at night.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) An auditor found the registry password committed in
-  the image workflow. (2) Two merges deployed together and left production half on each version. (3) The only dump
-  was a week old and unreadable.
+  TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
+  on each version. (2) Anyone could ship any branch to production. (3) Following the runbook at 3am would delete
+  the database.
 
 
-  OBJECTIVE: Repair a registry password in the pipeline file, overlapping production deploys and a backup job that
-  is never verified in the project files.
+  OBJECTIVE: Repair overlapping production deploys, production without an approval gate and a runbook nobody can
+  follow at night in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The registry password comes from the secret store and is fed to docker login on stdin
 - Production deploys run one at a time and are never cancelled half way
-- The database is dumped daily to the backup volume and the dump is checked
-initial_state: Three problems were reported on this project. (1) An auditor found the registry password committed
-  in the image workflow. (2) Two merges deployed together and left production half on each version. (3) The only
-  dump was a week old and unreadable.
+- Production deploys need a second person's approval and only come from main
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
+  half on each version. (2) Anyone could ship any branch to production. (3) Following the runbook at 3am would delete
+  the database.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: An auditor found the
-    registry password committed in the image workflow. Two merges deployed together and left production half on
-    each version. The only dump was a week old and unreadable.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
+    together and left production half on each version. Anyone could ship any branch to production. Following the
+    runbook at 3am would delete the database.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/image.yml, check the env block and the docker login command. In .github/workflows/prod.yml,
-    check the concurrency settings of the prod job. In ops/backup.cron, check the schedule, destination and follow-up
-    command.
+  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In environments/production.yml,
+    check the reviewers and branch list of the production environment. In runbooks/disk-full.yml, check owner, the
+    order of the steps and escalation.
 - order: 3
   cost: 20
-  content: Background. Workflow files are source code; secrets belong in the secret store and off the process list.
-    A concurrency group queues runs that share a name. An untested backup is a hope, not a backup.
+  content: Background. A concurrency group queues runs that share a name. Environment protection is enforced by
+    the server, not by convention. A runbook diagnoses before it changes and proves the result.
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and
-    pipe it into docker login --password-stdin. Then .github/workflows/prod.yml: add concurrency: {group: production,
-    cancel-in-progress: false}. For ops/backup.cron, apply the same thinking to the schedule, destination and follow-up
-    command.'
+  content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+    Then environments/production.yml: require release-managers, set prevent_self_review: true and allow only main.
+    For runbooks/disk-full.yml, apply the same thinking to owner, the order of the steps and escalation.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }}
-    and pipe it into docker login --password-stdin. .github/workflows/prod.yml: add concurrency: {group: production,
-    cancel-in-progress: false}. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore
-    --list. Run `pipeline` until all three pass, then press Check.'
-summary: Repair a registry password in the pipeline file, overlapping production deploys and a backup job that is
-  never verified in the project files.
+  content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
+    false}. environments/production.yml: require release-managers, set prevent_self_review: true and allow only
+    main. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+    then verify with df; escalate after 15 minutes. Run `pipeline` until all three pass, then press Check.'
+summary: Repair overlapping production deploys, production without an approval gate and a runbook nobody can follow
+  at night in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- secret
 - concurrency
-- backup
+- approval
+- runbook
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Workflow files are source code; secrets belong in the secret store and off the process list.
 - A concurrency group queues runs that share a name.
-- An untested backup is a hope, not a backup.
+- Environment protection is enforced by the server, not by convention.
+- A runbook diagnoses before it changes and proves the result.
 environment:
   nodes:
   - role: primary
@@ -90,29 +89,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into
-    docker login --password-stdin. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
-    false}. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list.'
+  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. environments/production.yml:
+    require release-managers, set prevent_self_review: true and allow only main. runbooks/disk-full.yml: set owner
+    dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify with df;
+    escalate after 15 minutes.'
   files_changed:
-  - .github/workflows/image.yml
   - .github/workflows/prod.yml
-  - ops/backup.cron
+  - environments/production.yml
+  - runbooks/disk-full.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }}
-  and pipe it into docker login --password-stdin. Why: Workflow files are source code; secrets belong in the secret
-  store and off the process list.
+solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
+  Why: A concurrency group queues runs that share a name.
 
-  2. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Why: A concurrency
-  group queues runs that share a name.
+  2. environments/production.yml: require release-managers, set prevent_self_review: true and allow only main. Why:
+  Environment protection is enforced by the server, not by convention.
 
-  3. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. Why: An untested
-  backup is a hope, not a backup.'
-consoles:
-- secops
+  3. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -121,35 +120,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The registry password comes from the secret store and is fed to docker login on stdin
-    instruction: 'Edit .github/workflows/image.yml: the env block and the docker login command. Press Check this
-      task when you are done.'
-    expected_output: The registry password comes from the secret store and is fed to docker login on stdin
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: Production deploys run one at a time and are never cancelled half way
     instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
       when you are done.'
     expected_output: Production deploys run one at a time and are never cancelled half way
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: Production deploys need a second person's approval and only come from main
+    instruction: 'Edit environments/production.yml: the reviewers and branch list of the production environment.
+      Press Check this task when you are done.'
+    expected_output: Production deploys need a second person's approval and only come from main
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The database is dumped daily to the backup volume and the dump is checked
-    instruction: 'Edit ops/backup.cron: the schedule, destination and follow-up command. Press Check this task when
-      you are done.'
-    expected_output: The database is dumped daily to the backup volume and the dump is checked
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
+      when you are done.'
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
 tasks:
 - id: task_1
-  title: A registry password in the pipeline file, overlapping production deploys and a backup job that is never
-    verified
-  description: Repair a registry password in the pipeline file, overlapping production deploys and a backup job
-    that is never verified in the project files.
-  background: Three problems were reported on this project. (1) An auditor found the registry password committed
-    in the image workflow. (2) Two merges deployed together and left production half on each version. (3) The only
-    dump was a week old and unreadable.
+  title: Overlapping production deploys, production without an approval gate and a runbook nobody can follow at
+    night
+  description: Repair overlapping production deploys, production without an approval gate and a runbook nobody can
+    follow at night in the project files.
+  background: Three problems were reported on this project. (1) Two merges deployed together and left production
+    half on each version. (2) Anyone could ship any branch to production. (3) Following the runbook at 3am would
+    delete the database.
   validation:
     type: custom_script
     script: check.sh

@@ -220,6 +220,8 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = False
 MEDIA_ROOT = DATA_DIR / "media"
 STATIC_ROOT = DATA_DIR / "cache" / "staticfiles"
 SERVE_MEDIA = True
+# Practice labs have no time limit here: nothing is being billed, and closing the app must not lose work.
+FIXITLAB_UNTIMED_PRACTICE = True
 SCENARIO_PACKS_DIR = DATA_DIR / "scenario_packs"
 # Bundled scenario source (read by seed_scenarios and the admin sync helpers).
 SCENARIOS_DIR = os.environ.get("FIXITLAB_SCENARIOS_DIR") or str(
@@ -233,6 +235,8 @@ FRONTEND_DIST_DIR = os.environ.get("FIXITLAB_FRONTEND_DIR") or str(
 
 # Signed update manifest (hosted on Vercel / GitHub Pages). Empty disables update checks.
 UPDATE_MANIFEST_URL = os.environ.get("FIXITLAB_UPDATE_URL", "https://fixitlab-desktop.vercel.app/manifest.json")
+# Opt-in only: nothing is sent unless the user says yes (desktop/version_report.py).
+VERSION_REPORT_URL = os.environ.get("FIXITLAB_VERSION_REPORT_URL", "https://fixitlab-desktop.vercel.app/api/version-report")
 
 # --------------------------------------------------
 # Network posture: loopback only, plain HTTP (never exposed beyond the machine)

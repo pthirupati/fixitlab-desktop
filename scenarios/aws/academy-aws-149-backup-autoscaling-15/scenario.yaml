@@ -1,5 +1,5 @@
-title: 'Autoscaling: no restore point before the CRM upgrade, the payroll bucket allows public access and records
-  bucket is not using KMS encryption'
+title: 'Autoscaling: the web group can shrink to one instance, a finished blue group still runs servers and no restore
+  point before the CRM upgrade'
 slug: academy-aws-149-backup-autoscaling-15
 technology: aws
 category: Fix
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The CRM database is upgraded tonight and has no manual snapshot. Block Public Access is off on the bucket
-  holding payroll exports. Compliance requires KMS keys for health records; the bucket uses the S3 managed key.
+  SYMPTOM: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week but
+  blue-asg still keeps 3 instances. The CRM database is upgraded tonight and has no manual snapshot.
 
 
-  OBJECTIVE: Create a manual RDS snapshot named crm-db-pre-upgrade. Turn on all four Block Public Access settings
-  on fixitlab-payroll-exports. Set default encryption of fixitlab-health-records to SSE-KMS.
+  OBJECTIVE: Keep at least 2 instances in web-frontend-asg. Delete blue-asg and keep green-asg. Create a manual
+  RDS snapshot named crm-db-pre-upgrade.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Keep at least 2 instances in web-frontend-asg.
+- Delete blue-asg and keep green-asg.
 - Create a manual RDS snapshot named crm-db-pre-upgrade.
-- Turn on all four Block Public Access settings on fixitlab-payroll-exports.
-- Set default encryption of fixitlab-health-records to SSE-KMS.
-initial_state: The CRM database is upgraded tonight and has no manual snapshot. Block Public Access is off on the
-  bucket holding payroll exports. Compliance requires KMS keys for health records; the bucket uses the S3 managed
-  key.
+initial_state: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week
+  but blue-asg still keeps 3 instances. The CRM database is upgraded tonight and has no manual snapshot.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) RDS > Snapshots. (2) S3 > fixitlab-payroll-exports > Permissions. (3) S3 > fixitlab-health-records
-    > Properties > Default encryption.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > web-frontend-asg. (2) EC2 > Auto Scaling Groups. (3) RDS
+    > Snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) There is no snapshot called crm-db-pre-upgrade. (2) All Block Public Access settings
-    of fixitlab-payroll-exports are off. (3) Default encryption of fixitlab-health-records is SSE-S3.
+  content: What is wrong. (1) Its minimum capacity is 1. (2) blue-asg serves no traffic. (3) There is no snapshot
+    called crm-db-pre-upgrade.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create snapshot under RDS > Snapshots. (2) Edit Block public access. (3)
-    Edit default encryption.
+  content: Which control changes it. (1) Edit the group size. (2) Delete the group. (3) Create snapshot under RDS
+    > Snapshots.
 - order: 4
   cost: 40
-  content: 'Target state. (1) A snapshot named exactly crm-db-pre-upgrade exists. (2) Block all public access: all
-    four settings on. (3) Encryption type SSE-KMS.'
+  content: Target state. (1) Minimum 2 or more, desired at least the minimum. (2) blue-asg gone; green-asg unchanged.
+    (3) A snapshot named exactly crm-db-pre-upgrade exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
-    crm-db-pre-upgrade exists.
+    1. the web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the minimum.
 
-    2. the payroll bucket allows public access: Edit Block public access. Block all public access: all four settings
-    on.
+    2. a finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged.
 
-    3. records bucket is not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
-summary: 'Fix 3 problems: no restore point before the CRM upgrade; the payroll bucket allows public access; records
-  bucket is not using KMS encryption.'
+    3. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
+    crm-db-pre-upgrade exists.'
+summary: 'Fix 3 problems: the web group can shrink to one instance; a finished blue group still runs servers; no
+  restore point before the CRM upgrade.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +79,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- Its minimum capacity is 1.
+- blue-asg serves no traffic.
 - There is no snapshot called crm-db-pre-upgrade.
-- All Block Public Access settings of fixitlab-payroll-exports are off.
-- Default encryption of fixitlab-health-records is SSE-S3.
 environment:
   nodes:
   - role: primary
@@ -101,31 +99,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'No restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
-    crm-db-pre-upgrade exists. The payroll bucket allows public access: Edit Block public access. Block all public
-    access: all four settings on. Records bucket is not using KMS encryption: Edit default encryption. Encryption
-    type SSE-KMS.'
+  summary: 'The web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the
+    minimum. A finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged. No
+    restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly crm-db-pre-upgrade
+    exists.'
   files_changed: []
   commands_run:
+  - scale_asg(name='web-frontend-asg', id='asg-web-frontend-asg', min=2, desired=2, max=4)
+  - delete_asg(name='blue-asg', id='asg-blue-asg')
   - create_rds_snapshot(service='rds', resource='snapshots', name='crm-db-pre-upgrade')
-  - put_public_access_block(bucket='fixitlab-payroll-exports', BlockPublicAcls=True, IgnorePublicAcls=True, BlockPublicPolicy=True,
-    RestrictPublicBuckets=True)
-  - 'update_bucket(name=''fixitlab-health-records'', patch={''encryption'': ''SSE-KMS''})'
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots.
-  A snapshot named exactly crm-db-pre-upgrade exists.
+solution_explanation: '1. Its minimum capacity is 1. Edit the group size. Minimum 2 or more, desired at least the
+  minimum.
 
-  2. All Block Public Access settings of fixitlab-payroll-exports are off. Edit Block public access. Block all public
-  access: all four settings on.
+  2. blue-asg serves no traffic. Delete the group. blue-asg gone; green-asg unchanged.
 
-  3. Default encryption of fixitlab-health-records is SSE-S3. Edit default encryption. Encryption type SSE-KMS.'
+  3. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots. A snapshot named exactly
+  crm-db-pre-upgrade exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: asg_ha
+    command: '# task:asg_ha'
+    next_on: task_check
+    title: Keep at least 2 instances in web-frontend-asg.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Keep at least 2 instances in web-frontend-asg.
+  - step: 2
+    task: asg_stale
+    command: '# task:asg_stale'
+    next_on: task_check
+    title: Delete blue-asg and keep green-asg.
+    instruction: Delete the group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete blue-asg and keep green-asg.
+  - step: 3
     task: rds_snapshot
     command: '# task:rds_snapshot'
     next_on: task_check
@@ -133,29 +144,14 @@ guided_mode:
     instruction: Create snapshot under RDS > Snapshots. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create a manual RDS snapshot named crm-db-pre-upgrade.
-  - step: 2
-    task: s3_pab
-    command: '# task:s3_pab'
-    next_on: task_check
-    title: Turn on all four Block Public Access settings on fixitlab-payroll-exports.
-    instruction: Edit Block public access. Press Check this task when you are done; the check reads the live state.
-    expected_output: Turn on all four Block Public Access settings on fixitlab-payroll-exports.
-  - step: 3
-    task: s3_encryption
-    command: '# task:s3_encryption'
-    next_on: task_check
-    title: Set default encryption of fixitlab-health-records to SSE-KMS.
-    instruction: Edit default encryption. Press Check this task when you are done; the check reads the live state.
-    expected_output: Set default encryption of fixitlab-health-records to SSE-KMS.
 tasks:
 - id: task_1
-  title: 'Autoscaling: no restore point before the CRM upgrade, the payroll bucket allows public access and records
-    bucket is not using KMS encryption'
-  description: 'Fix 3 problems: no restore point before the CRM upgrade; the payroll bucket allows public access;
-    records bucket is not using KMS encryption.'
-  background: The CRM database is upgraded tonight and has no manual snapshot. Block Public Access is off on the
-    bucket holding payroll exports. Compliance requires KMS keys for health records; the bucket uses the S3 managed
-    key.
+  title: 'Autoscaling: the web group can shrink to one instance, a finished blue group still runs servers and no
+    restore point before the CRM upgrade'
+  description: 'Fix 3 problems: the web group can shrink to one instance; a finished blue group still runs servers;
+    no restore point before the CRM upgrade.'
+  background: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week
+    but blue-asg still keeps 3 instances. The CRM database is upgraded tonight and has no manual snapshot.
   validation:
     type: custom_script
     script: check.sh

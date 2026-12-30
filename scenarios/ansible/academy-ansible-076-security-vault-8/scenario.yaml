@@ -1,5 +1,4 @@
-title: A password printed in the job log, a loop that reads the wrong variable and a check task that always reports
-  changed
+title: A password printed in the job log, vaulted files the run cannot decrypt and a package task without privilege
 slug: academy-ansible-076-security-vault-8
 technology: ansible
 category: Harden
@@ -12,8 +11,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A password printed in the job log, a loop that reads the wrong variable and a check task
-  that always reports changed.
+description: 'CONTEXT: A password printed in the job log, vaulted files the run cannot decrypt and a package task
+  without privilege.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -21,49 +20,52 @@ description: 'CONTEXT: A password printed in the job log, a loop that reads the 
 
 
   TICKET: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) The play fails with ''users is undefined''. (3) Every run reports changes and a broken app still passes.
+  text. (2) Production runs stop with ''no vault secrets were found that could decrypt''. (3) The install fails
+  with a permission error and then ''no package matching''.
 
 
-  OBJECTIVE: Repair a password printed in the job log, a loop that reads the wrong variable and a check task that
-  always reports changed in the project files.
+  OBJECTIVE: Repair a password printed in the job log, vaulted files the run cannot decrypt and a package task without
+  privilege in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The database password comes from the vault and never appears in logs or the process list
-- Both operators are created by a loop that keeps their existing groups
-- Reading the version never reports a change and fails when it should
+- Files of both vault ids decrypt from password files, with no password in the repository
+- The web server package installs with privilege, by its real name, idempotently
 initial_state: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) The play fails with 'users is undefined'. (3) Every run reports changes and a broken app still passes.
+  text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The install fails with
+  a permission error and then 'no package matching'.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The job output
-    shows the database password in clear text. The play fails with ''users is undefined''. Every run reports changes
-    and a broken app still passes.'
+    shows the database password in clear text. Production runs stop with ''no vault secrets were found that could
+    decrypt''. The install fails with a permission error and then ''no package matching''.'
 - order: 2
   cost: 10
   content: Where to look. In playbooks/dbuser.yml, check where the password is defined and how it reaches the command.
-    In playbooks/users.yml, check the loop keyword, variable name and group options. In playbooks/health.yml, check
-    change reporting and failure conditions.
+    In config/vault.cfg, check the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+    In playbooks/packages.yml, check become, the package name and state.
 - order: 3
   cost: 20
-  content: Background. no_log hides module arguments; Vault encrypts them at rest. Each loop iteration exposes the
-    element as item. command tasks report changed unless told otherwise.
+  content: Background. no_log hides module arguments; Vault encrypts them at rest. A vault id label selects which
+    password decrypts a file. Package managers need root; latest is not idempotent.
 - order: 4
   cost: 35
   content: 'Start with playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
-    no_log: true. Then playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true.
-    For playbooks/health.yml, apply the same thinking to change reporting and failure conditions.'
+    no_log: true. Then config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. For playbooks/packages.yml, apply the same thinking to become, the package name
+    and state.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and
-    set no_log: true. playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. playbooks/health.yml:
-    register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop ignore_errors. Run `ansible-lint`
-    until all three pass, then press Check.'
-summary: Repair a password printed in the job log, a loop that reads the wrong variable and a check task that always
-  reports changed in the project files.
+    set no_log: true. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. playbooks/packages.yml: add become: true, install apache2 with state: present
+    and update_cache: true. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a password printed in the job log, vaulted files the run cannot decrypt and a package task without
+  privilege in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -71,13 +73,13 @@ prerequisites:
 tags:
 - ansible
 - secretlog
-- loop
-- changed
+- vaultid
+- become
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - no_log hides module arguments; Vault encrypts them at rest.
-- Each loop iteration exposes the element as item.
-- command tasks report changed unless told otherwise.
+- A vault id label selects which password decrypts a file.
+- Package managers need root; latest is not idempotent.
 environment:
   nodes:
   - role: primary
@@ -89,23 +91,23 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set no_log: true.
-    playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. playbooks/health.yml:
-    register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop ignore_errors.'
+    config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+    = True. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true.'
   files_changed:
   - playbooks/dbuser.yml
-  - playbooks/users.yml
-  - playbooks/health.yml
+  - config/vault.cfg
+  - playbooks/packages.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
   no_log: true. Why: no_log hides module arguments; Vault encrypts them at rest.
 
-  2. playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. Why: Each loop iteration
-  exposes the element as item.
+  2. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.
 
-  3. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
-  ignore_errors. Why: command tasks report changed unless told otherwise.'
+  3. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true. Why:
+  Package managers need root; latest is not idempotent.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -126,26 +128,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Both operators are created by a loop that keeps their existing groups
-    instruction: 'Edit playbooks/users.yml: the loop keyword, variable name and group options. Press Check this
-      task when you are done.'
-    expected_output: Both operators are created by a loop that keeps their existing groups
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Reading the version never reports a change and fails when it should
-    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
-      you are done.'
-    expected_output: Reading the version never reports a change and fails when it should
+    title: The web server package installs with privilege, by its real name, idempotently
+    instruction: 'Edit playbooks/packages.yml: become, the package name and state. Press Check this task when you
+      are done.'
+    expected_output: The web server package installs with privilege, by its real name, idempotently
 tasks:
 - id: task_1
-  title: A password printed in the job log, a loop that reads the wrong variable and a check task that always reports
-    changed
-  description: Repair a password printed in the job log, a loop that reads the wrong variable and a check task that
-    always reports changed in the project files.
+  title: A password printed in the job log, vaulted files the run cannot decrypt and a package task without privilege
+  description: Repair a password printed in the job log, vaulted files the run cannot decrypt and a package task
+    without privilege in the project files.
   background: Three problems were reported on this project. (1) The job output shows the database password in clear
-    text. (2) The play fails with 'users is undefined'. (3) Every run reports changes and a broken app still passes.
+    text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The install fails
+    with a permission error and then 'no package matching'.
   validation:
     type: custom_script
     script: check.sh

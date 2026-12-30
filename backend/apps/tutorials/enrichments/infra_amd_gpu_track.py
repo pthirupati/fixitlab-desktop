@@ -85,7 +85,7 @@ $ python3 -c 'print(6*(750-550), "W")'
 1200 W
 ```
 
-Read each card's supported range first with `amd-smi static --limit`, record the current caps, set the new one per card, and confirm with `amd-smi metric -p` under load. Tell the job owners: throughput will fall somewhat and their estimated finish time changes. Set an end time on the change. When the repair is done, run `amd-smi reset --power-cap` on the same cards and verify, so no card stays capped and quietly slows later jobs.""",
+Read each card's supported range first with `amd-smi static --limit`, record the current caps, set the new one per card, and confirm with `amd-smi metric -p` under load. The set syntax depends on the release: since ROCm 7.2 it names the power cap type first, `sudo amd-smi set --power-cap ppt0 550 --gpu 1`, while older releases take only the watts, `--power-cap 550`. Tell the job owners: throughput will fall somewhat and their estimated finish time changes. Set an end time on the change. When the repair is done, run `amd-smi reset --power-cap` on the same cards and verify, so no card stays capped and quietly slows later jobs.""",
         commands="""amd-smi monitor                          # compact rolling view of power, temperature, clocks and use
 amd-smi metric -t -p -c -u -m            # temperature, power, clocks, usage and memory
 amd-smi metric -e                        # ECC totals: correctable and uncorrectable

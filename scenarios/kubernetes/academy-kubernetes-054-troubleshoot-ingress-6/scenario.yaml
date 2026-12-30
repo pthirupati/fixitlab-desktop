@@ -1,5 +1,5 @@
-title: 'Kubernetes: the basket Service forwards to the wrong port, products cannot pull its image and tokens is
-  missing its Secret'
+title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and painter
+  is OOMKilled'
 slug: academy-kubernetes-054-troubleshoot-ingress-6
 technology: kubernetes
 category: Fix
@@ -23,15 +23,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-  do in this lab.
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.
 
 
-  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
-  products in namespace catalog runs 2 ready replicas from an image tag that exists; Secret token-keys (key signing-key)
-  exists and tokens runs 2 ready replicas.
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,33 +41,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   a small contract per image and timings are instant.'
 objectives:
 - Correct a Service target port
-- Diagnose an image pull failure
-- Create the Secret a workload depends on
+- Match a Service selector to pod labels
+- Size memory requests and limits
 initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-  do in this lab.'
+  3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+  512Mi.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
-    -n cart (2) kubectl describe pod -n catalog (Events section) (3) kubectl describe pod -n auth
+    -n cart (2) kubectl get endpoints query -n search; kubectl get pods -n search --show-labels (3) kubectl describe
+    pod -n render (Last State)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The Deployment
-    names tag 1.9, which was never pushed. (3) Secret token-keys was never created.'
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The Service
+    selects app=querry, a label no pod carries. (3) The memory limit of 96Mi is below the working set.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
-    (2) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
-    -n catalog (3) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value>'
+    (2) Make the Service selector match the pod label app=query. (3) kubectl set resources deployment painter -n
+    render --requests=memory=256Mi --limits=memory=384Mi'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
-    Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) Secret token-keys
-    (key signing-key) exists and tokens runs 2 ready replicas.'
+    http://query.search:8080/ answers from inside the cluster. (3) painter runs 2 ready replicas with a memory limit
+    of 200Mi to 512Mi.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -76,12 +76,11 @@ hints:
     kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
     8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
-summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment products
-  in namespace catalog runs 2 ready replicas from an image tag that exists; Secret token-keys (key signing-key)
-  exists and tokens runs 2 ready replicas.'
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -93,8 +92,8 @@ tags:
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
 - port versus targetPort
-- ImagePullBackOff and set image
-- secretKeyRef
+- How Services find pods
+- OOMKilled
 environment:
   nodes:
   - role: primary
@@ -115,15 +114,15 @@ solution:
   summary: 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port":
     8080, "targetPort": 8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+    kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
   files_changed: []
   commands_run:
   - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
     8080}]}}'''
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
-  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
   reference_docs: kubernetes-platform-zero-hero
 solution_explanation: '1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while
   the application listens on 8080.
@@ -132,30 +131,29 @@ solution_explanation: '1. http://basket.cart:8080/ answers from inside the clust
   8080}]}}''
 
 
-  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
-  names tag 1.9, which was never pushed.
+  2. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
+  pod carries.
 
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
 
-  3. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
-  created.
+  3. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
+  the working set.
 
-  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key'
+  kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the basket Service forwards to the wrong port, products cannot pull its image and tokens is
-    missing its Secret'
-  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
-    products in namespace catalog runs 2 ready replicas from an image tag that exists; Secret token-keys (key signing-key)
-    exists and tokens runs 2 ready replicas.'
+  title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and painter
+    is OOMKilled'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+    answers from inside the cluster; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi.'
   background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+    2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-    3. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
-    do in this lab.'
+    3. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
+    512Mi.'
   validation:
     type: custom_script
     script: check.sh

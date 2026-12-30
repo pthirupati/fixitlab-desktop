@@ -1,4 +1,5 @@
-title: A missing resource pool for test workloads, DRS only recommending moves and a service VM left powered off
+title: A missing resource pool for test workloads, an unnecessary full memory reservation and a service VM left
+  powered off
 slug: academy-vmware-069-backup-resource-pools-7
 technology: vmware
 category: Fix
@@ -11,8 +12,8 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Test VMs compete equally with
-  production; policy wants a resource pool named Test-Pool with low CPU shares. (2) Load is never rebalanced: DRS
-  raises recommendations that nobody applies. (3) The report service is down: report-app-01 is powered off. Fix
+  production; policy wants a resource pool named Test-Pool with low CPU shares. (2) cache-node-01 reserves all of
+  its 16 GB and starves HA admission control. (3) The report service is down: report-app-01 is powered off. Fix
   all of them without breaking or loosening anything that works today.
 
 
@@ -21,11 +22,11 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
 
   SYMPTOM: Test VMs compete equally with production; policy wants a resource pool named Test-Pool with low CPU shares.
-  Load is never rebalanced: DRS raises recommendations that nobody applies. The report service is down: report-app-01
+  cache-node-01 reserves all of its 16 GB and starves HA admission control. The report service is down: report-app-01
   is powered off.
 
 
-  OBJECTIVE: A resource pool Test-Pool with low CPU shares exists. DRS is enabled and fully automated. report-app-01
+  OBJECTIVE: A resource pool Test-Pool with low CPU shares exists. cache-node-01 has no memory reservation. report-app-01
   is powered on.
 
 
@@ -38,36 +39,36 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
 - A resource pool Test-Pool with low CPU shares exists.
-- DRS is enabled and fully automated.
+- cache-node-01 has no memory reservation.
 - report-app-01 is powered on.
 - Leave everything that already works exactly as it was.
 initial_state: 'Test VMs compete equally with production; policy wants a resource pool named Test-Pool with low
-  CPU shares. Load is never rebalanced: DRS raises recommendations that nobody applies. The report service is down:
+  CPU shares. cache-node-01 reserves all of its 16 GB and starves HA admission control. The report service is down:
   report-app-01 is powered off.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Look at the resource pools of the cluster. (2)
-    Open the cluster''s vSphere DRS settings. (3) Look at the power state of the virtual machines.'
+    Check the resource settings of cache-node-01. (3) Look at the power state of the virtual machines.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a missing resource pool for test workloads: `the cluster''s resource pools`.
-    (2) DRS only recommending moves: `Cluster > Configure > vSphere DRS`. (3) a service VM left powered off: `the
-    Summary tab of report-app-01`.'
+    (2) an unnecessary full memory reservation: `the resource settings of cache-node-01`. (3) a service VM left
+    powered off: `the Summary tab of report-app-01`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: There is no pool for test VMs. Still to find after that: DRS only recommending moves,
-    a service VM left powered off.'
+  content: 'Cause of fault 1: There is no pool for test VMs. Still to find after that: an unnecessary full memory
+    reservation, a service VM left powered off.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) There is no pool for test VMs. (2) The automation level is Manual. (3) report-app-01
+  content: 'All the causes: (1) There is no pool for test VMs. (2) 16384 MB are reserved for it. (3) report-app-01
     was shut down and never started again.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Create the resource pool Test-Pool with CPU shares Low. (2) Set the DRS automation level
-    to Fully Automated. (3) Power on report-app-01.'
+  content: 'Full fix: (1) Create the resource pool Test-Pool with CPU shares Low. (2) Set the memory reservation
+    of cache-node-01 to 0. (3) Power on report-app-01.'
 vmware_link: true
-summary: A resource pool Test-Pool with low CPU shares exists. DRS is enabled and fully automated. report-app-01
+summary: A resource pool Test-Pool with low CPU shares exists. cache-node-01 has no memory reservation. report-app-01
   is powered on.
 estimated_minutes: 24
 xp_reward: 100
@@ -88,25 +89,25 @@ tags:
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
 - Shares decide who yields when the cluster is contended.
-- Manual DRS only advises; automation is what balances the cluster.
+- Reserved memory is held back from every other VM and from failover capacity.
 - A guest that is off serves nothing, whatever the rest of the platform looks like.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Create the resource pool Test-Pool with CPU shares Low. Set the DRS automation level to Fully Automated.
-    Power on report-app-01.
+  summary: Create the resource pool Test-Pool with CPU shares Low. Set the memory reservation of cache-node-01 to
+    0. Power on report-app-01.
   files_changed: []
   commands_run:
   - new_resource_pool name=Test-Pool, cpu_shares=low
-  - set_drs_config enabled=True, automation=fullyAutomated
+  - set_vm_reservation vm_name=cache-node-01, memory_reservation_mb=0
   - power_on vm_name=report-app-01
   reference_docs: vmware-fundamentals
 hosted_as: vmware
 solution_explanation: '1. A missing resource pool for test workloads: Shares decide who yields when the cluster
   is contended. Create the resource pool Test-Pool with CPU shares Low.
 
-  2. DRS only recommending moves: Manual DRS only advises; automation is what balances the cluster. Set the DRS
-  automation level to Fully Automated.
+  2. An unnecessary full memory reservation: Reserved memory is held back from every other VM and from failover
+  capacity. Set the memory reservation of cache-node-01 to 0.
 
   3. A service VM left powered off: A guest that is off serves nothing, whatever the rest of the platform looks
   like. Power on report-app-01.'
@@ -124,13 +125,13 @@ guided_mode:
       the live state.
     expected_output: A resource pool Test-Pool with low CPU shares exists
   - step: 2
-    task: drs-manual
-    command: '# task:drs-manual'
+    task: mem-reservation
+    command: '# task:mem-reservation'
     next_on: task_check
-    title: DRS is enabled and fully automated
-    instruction: Open the cluster's vSphere DRS settings. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: DRS is enabled and fully automated
+    title: cache-node-01 has no memory reservation
+    instruction: Check the resource settings of cache-node-01. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: cache-node-01 has no memory reservation
   - step: 3
     task: vm-off
     command: '# task:vm-off'
@@ -141,18 +142,19 @@ guided_mode:
     expected_output: report-app-01 is powered on
 tasks:
 - id: task_1
-  title: A missing resource pool for test workloads, DRS only recommending moves and a service VM left powered off
-  description: A resource pool Test-Pool with low CPU shares exists. DRS is enabled and fully automated. report-app-01
+  title: A missing resource pool for test workloads, an unnecessary full memory reservation and a service VM left
+    powered off
+  description: A resource pool Test-Pool with low CPU shares exists. cache-node-01 has no memory reservation. report-app-01
     is powered on.
   background: '3 problems have been reported. (1) Test VMs compete equally with production; policy wants a resource
-    pool named Test-Pool with low CPU shares. (2) Load is never rebalanced: DRS raises recommendations that nobody
-    applies. (3) The report service is down: report-app-01 is powered off. Fix all of them without breaking or loosening
+    pool named Test-Pool with low CPU shares. (2) cache-node-01 reserves all of its 16 GB and starves HA admission
+    control. (3) The report service is down: report-app-01 is powered off. Fix all of them without breaking or loosening
     anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a missing resource pool for test workloads; DRS only recommending moves; a service
-      VM left powered off.'
+    error_message: 'Not fixed yet: a missing resource pool for test workloads; an unnecessary full memory reservation;
+      a service VM left powered off.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

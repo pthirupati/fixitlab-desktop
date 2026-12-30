@@ -1,4 +1,4 @@
-title: 'Prometheus: kubelet rejected by sample_limit, disk threshold in the wrong unit and alert on a raw counter'
+title: 'Prometheus: JVM targets dropped by relabeling, gateway alert without severity and critical route shadowed'
 slug: academy-prometheus-089-backup-labels-9
 technology: prometheus
 category: Fix
@@ -20,16 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The kubelet target is DOWN with ''sample limit exceeded''.
+  1. The jmx job shows zero targets although one is configured.
 
-  2. disk-1 has 3 percent free and no disk alert fired.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. LoginFailures has been firing for weeks although logins work.
+  3. Critical platform alerts only reach chat.
 
 
-  OBJECTIVE: Resolve every reported problem: kubelet is scraped and still has a sample limit; DiskAlmostFull fires
-  below 10 percent free and stays quiet on a half empty disk; LoginFailures alerts on the current error rate, not
-  the lifetime total.
+  OBJECTIVE: Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+  severity=critical; Critical platform alerts page platform-pager while warnings stay in team-slack.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +38,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Keep a sample limit that fits the target
-- Choose thresholds in the right unit
-- Alert on rates
-initial_state: '1. The kubelet target is DOWN with ''sample limit exceeded''.
+- Debug dropped targets
+- Label alerts for routing
+- Order a routing tree
+initial_state: '1. The jmx job shows zero targets although one is configured.
 
-  2. disk-1 has 3 percent free and no disk alert fired.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. LoginFailures has been firing for weeks although logins work.'
+  3. Critical platform alerts only reach chat.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) sample_limit of job kubelet
-    (2) the threshold of DiskAlmostFull (3) the LoginFailures expression
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) Service Discovery: dropped
+    targets of job jmx (2) the labels of GatewaySaturated (3) the order of the platform routes'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the limit is far below what the exporter returns. (2) the threshold is
-    a hundred times too small. (3) it compares the ever-growing counter with a fixed number.'
+  content: 'What is wrong underneath: (1) a keep rule matches a host prefix that does not exist. (2) the rule has
+    no severity label, so no route matches it. (3) a broad route stands before the specific one.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Raise the limit to fit the exporter (under 1000); do not remove it.
-    (2) The expression is a ratio between 0 and 1. (3) Counters only ever grow: alert on rate(), here more than
-    1 error per second.'
+  content: 'How to approach each repair: (1) Compare the keep regex with the target address; see Status > Service
+    Discovery. (2) Routing decides by labels; give the rule a severity label. (3) The first matching route wins:
+    put the more specific one first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) kubelet is scraped and still has a sample limit. (2) DiskAlmostFull
-    fires below 10 percent free and stays quiet on a half empty disk. (3) LoginFailures alerts on the current error
-    rate, not the lifetime total.'
+  content: 'What has to be true when you finish: (1) jmx-1 is kept by relabeling and scraped. (2) GatewaySaturated
+    is labelled severity=critical. (3) Critical platform alerts page platform-pager while warnings stay in team-slack.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
-summary: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; DiskAlmostFull fires
-  below 10 percent free and stays quiet on a half empty disk; LoginFailures alerts on the current error rate, not
-  the lifetime total.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+  severity=critical; Critical platform alerts page platform-pager while warnings stay in team-slack.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- sample_limit
-- ratios versus percentages
-- rate() on counters
+- relabel_configs keep
+- alert labels
+- first match wins
 environment:
   nodes:
   - role: primary
@@ -108,45 +105,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set `sample_limit: 500` on job kubelet, then reload.
+  summary: 'Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
-  - Compare the DiskAlmostFull ratio with 0.10, then reload.
-  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the
-  exporter returns.
+solution_explanation: '1. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that
+  does not exist.
 
-  Set `sample_limit: 500` on job kubelet, then reload.
-
-
-  2. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
-  hundred times too small.
-
-  Compare the DiskAlmostFull ratio with 0.10, then reload.
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
 
 
-  3. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
-  counter with a fixed number.
+  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+
+  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
+  before the specific one.
+
+  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: kubelet rejected by sample_limit, disk threshold in the wrong unit and alert on a raw counter'
-  description: 'Resolve every reported problem: kubelet is scraped and still has a sample limit; DiskAlmostFull
-    fires below 10 percent free and stays quiet on a half empty disk; LoginFailures alerts on the current error
-    rate, not the lifetime total.'
-  background: '1. The kubelet target is DOWN with ''sample limit exceeded''.
+  title: 'Prometheus: JVM targets dropped by relabeling, gateway alert without severity and critical route shadowed'
+  description: 'Resolve every reported problem: jmx-1 is kept by relabeling and scraped; GatewaySaturated is labelled
+    severity=critical; Critical platform alerts page platform-pager while warnings stay in team-slack.'
+  background: '1. The jmx job shows zero targets although one is configured.
 
-    2. disk-1 has 3 percent free and no disk alert fired.
+    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-    3. LoginFailures has been firing for weeks although logins work.'
+    3. Critical platform alerts only reach chat.'
   validation:
     type: custom_script
     script: check.sh

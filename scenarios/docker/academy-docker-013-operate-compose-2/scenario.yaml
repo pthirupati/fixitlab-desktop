@@ -1,4 +1,4 @@
-title: 'Docker: the compose front end is on the wrong port, portal cannot resolve its cache and finished CI containers
+title: 'Docker: the compose front end is on the wrong port, billing exits for missing settings and finished CI containers
   pile up'
 slug: academy-docker-013-operate-compose-2
 technology: docker
@@ -23,15 +23,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
   3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
   but must be kept as audit evidence.
 
 
-  OBJECTIVE: Resolve every reported problem: `docker compose` serves the front service on port 9490; `portal` reaches
-  `ledger-cache` by name and answers on port 9390; All stopped containers labelled purpose=ci-job are removed; the
-  audit container stays.
+  OBJECTIVE: Resolve every reported problem: `docker compose` serves the front service on port 9490; `billing` runs
+  with the settings from billing.env and answers on port 9330; All stopped containers labelled purpose=ci-job are
+  removed; the audit container stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,12 +43,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Change a compose service and apply it
-- Use a user-defined network for name resolution
+- Pass configuration to a container with an env file
 - Prune by label without collateral damage
 initial_state: '1. The compose stack in the project publishes its front end on the wrong port: the agreed address
   is http://localhost:9490.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
   3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
   but must be kept as audit evidence.'
@@ -55,30 +57,30 @@ hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
-    (2) docker logs portal; docker network ls (3) docker ps -a --filter label=purpose=ci-job
+    (2) docker logs billing; then read billing.env in the Files tab (3) docker ps -a --filter label=purpose=ci-job
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) docker-compose.yml publishes 9491 instead of 9490. (2) Both containers
-    are on the default bridge, which has no DNS for container names. (3) CI jobs were run without --rm.'
+  content: 'What is wrong underneath: (1) docker-compose.yml publishes 9491 instead of 9490. (2) `billing` was run
+    without its environment settings. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) Change the published port in docker-compose.yml to 9490:80 and run
-    docker compose up -d. (2) Create a user-defined network, connect ledger-cache to it, and recreate portal with
-    --network. (3) docker container prune -f --filter label=purpose=ci-job'
+    docker compose up -d. (2) Remove the dead container and run it again with --env-file billing.env. (3) docker
+    container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `docker compose` serves the front service on port 9490. (2)
-    `portal` reaches `ledger-cache` by name and answers on port 9390. (3) All stopped containers labelled purpose=ci-job
-    are removed; the audit container stays.'
+    `billing` runs with the settings from billing.env and answers on port 9330. (3) All stopped containers labelled
+    purpose=ci-job are removed; the audit container stays.'
 - order: 5
   cost: 60
   content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
-    \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\ndocker network create\
-    \ finance\ndocker network connect finance ledger-cache\ndocker rm portal\ndocker run -d --name portal --network\
-    \ finance -p 9390:9390 acme/portal:1.0\ndocker container prune -f --filter label=purpose=ci-job"
-summary: 'Resolve every reported problem: `docker compose` serves the front service on port 9490; `portal` reaches
-  `ledger-cache` by name and answers on port 9390; All stopped containers labelled purpose=ci-job are removed; the
-  audit container stays.'
+    \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\ndocker rm billing\n\
+    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0\ndocker container prune -f\
+    \ --filter label=purpose=ci-job"
+summary: 'Resolve every reported problem: `docker compose` serves the front service on port 9490; `billing` runs
+  with the settings from billing.env and answers on port 9330; All stopped containers labelled purpose=ci-job are
+  removed; the audit container stays.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,7 +92,7 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - compose up recreates only what changed
-- Embedded DNS on user-defined networks
+- Reading a startup error and supplying the environment
 - Filtered prune
 environment:
   nodes:
@@ -109,41 +111,39 @@ environment:
     password: lab123
 solution:
   summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n\
-    \    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\ndocker network create finance\n\
-    docker network connect finance ledger-cache\ndocker rm portal\ndocker run -d --name portal --network finance\
-    \ -p 9390:9390 acme/portal:1.0\ndocker container prune -f --filter label=purpose=ci-job"
+    \    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\ndocker rm billing\ndocker run\
+    \ -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0\ndocker container prune -f --filter\
+    \ label=purpose=ci-job"
   files_changed:
   - docker-compose.yml
   commands_run:
   - docker compose up -d
-  - docker network create finance
-  - docker network connect finance ledger-cache
-  - docker rm portal
-  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
   - docker container prune -f --filter label=purpose=ci-job
   reference_docs: docker-containers-zero-hero
 solution_explanation: "1. `docker compose` serves the front service on port 9490. Cause: docker-compose.yml publishes\
   \ 9491 instead of 9490.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
-  \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\n\n2. `portal` reaches\
-  \ `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default bridge, which has\
-  \ no DNS for container names.\ndocker network create finance\ndocker network connect finance ledger-cache\ndocker\
-  \ rm portal\ndocker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0\n\n3. All stopped containers\
-  \ labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were run without --rm.\ndocker\
-  \ container prune -f --filter label=purpose=ci-job"
+  \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d\n\n2. `billing` runs with\
+  \ the settings from billing.env and answers on port 9330. Cause: `billing` was run without its environment settings.\n\
+  docker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0\n\n3. All\
+  \ stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were run without\
+  \ --rm.\ndocker container prune -f --filter label=purpose=ci-job"
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the compose front end is on the wrong port, portal cannot resolve its cache and finished CI containers
-    pile up'
-  description: 'Resolve every reported problem: `docker compose` serves the front service on port 9490; `portal`
-    reaches `ledger-cache` by name and answers on port 9390; All stopped containers labelled purpose=ci-job are
-    removed; the audit container stays.'
+  title: 'Docker: the compose front end is on the wrong port, billing exits for missing settings and finished CI
+    containers pile up'
+  description: 'Resolve every reported problem: `docker compose` serves the front service on port 9490; `billing`
+    runs with the settings from billing.env and answers on port 9330; All stopped containers labelled purpose=ci-job
+    are removed; the audit container stays.'
   background: '1. The compose stack in the project publishes its front end on the wrong port: the agreed address
     is http://localhost:9490.
 
-    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+    2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.
 
     3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
     but must be kept as audit evidence.'

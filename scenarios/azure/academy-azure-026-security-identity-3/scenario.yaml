@@ -1,8 +1,8 @@
-title: 'Identity: SSH is open to the internet, hub and spoke cannot talk and a route black-holes outbound traffic'
+title: 'Identity: an auditor holds Owner, account keys are still accepted and a web app serves plain HTTP'
 slug: academy-azure-026-security-identity-3
 technology: azure
 category: Security
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Defender reports SSH on the admin subnet reachable from anywhere. Workloads in the spoke cannot reach
-  the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+  SYMPTOM: Access review: the external auditor has Owner on the production resource group. Security policy requires
+  Microsoft Entra authentication only on stfixitvault. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Limit SSH on nsg-admin to the office range. Complete the peering between vnet-hub and vnet-spoke. Remove
-  the route that drops internet traffic in rt-app.
+  OBJECTIVE: Leave the auditor with Reader only on rg-fixitlab-prod. Disable shared key access on stfixitvault.
+  Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,63 +33,61 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Limit SSH on nsg-admin to the office range.
-- Complete the peering between vnet-hub and vnet-spoke.
-- Remove the route that drops internet traffic in rt-app.
-initial_state: Defender reports SSH on the admin subnet reachable from anywhere. Workloads in the spoke cannot reach
-  the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+- Leave the auditor with Reader only on rg-fixitlab-prod.
+- Disable shared key access on stfixitvault.
+- Turn on HTTPS only for app-booking.
+initial_state: 'Access review: the external auditor has Owner on the production resource group. Security policy
+  requires Microsoft Entra authentication only on stfixitvault. The booking app accepts unencrypted requests.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network security groups > nsg-admin, Inbound rules. (2) Virtual networks > vnet-hub
-    and vnet-spoke > Peerings. (3) Route tables > rt-app, Routes.
+  content: Where to look. (1) Resource group > Access control (IAM). (2) Storage account stfixitvault > Configuration.
+    (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The rule allow-ssh-any on nsg-admin allows 22 from any source. (2) Only vnet-hub peers
-    to vnet-spoke; the state stays Initiated. (3) The route drop-internet sends 0.0.0.0/0 to next hop None.
+  content: What is wrong. (1) auditor@fixitlab.onmicrosoft.com has the Owner role. (2) Allow storage account key
+    access is enabled. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit allow-ssh-any (az network nsg rule update). (2) Create the peering
-    from vnet-spoke back to vnet-hub. (3) Delete that route.
+  content: Which control changes it. (1) Remove the Owner assignment and add Reader. (2) Update the account. (3)
+    Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Source of allow-ssh-any is 198.51.100.0/24. (2) Both peerings Connected. (3) rt-app
-    has no 0.0.0.0/0 route to None; keep the on-premises route.
+  content: Target state. (1) auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
+    (2) allow-shared-key-access false. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any is
-    198.51.100.0/24.
+    1. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
+    Reader on the resource group and no Owner or Contributor.
 
-    2. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    2. account keys are still accepted: Update the account. allow-shared-key-access false.
 
-    3. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'SSH is open to the internet: Edit allow-ssh-any (az network nsg rule update). Source of allow-ssh-any
-    is 198.51.100.0/24. Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings
-    Connected. A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep
-    the on-premises route.'
+  summary: 'An auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
+    has Reader on the resource group and no Owner or Contributor. Account keys are still accepted: Update the account.
+    allow-shared-key-access false. A web app serves plain HTTP: Update the web app (az webapp update). HTTPS only
+    true; the app stays running.'
   files_changed: []
   commands_run:
-  - update_nsg_rule(nsg_name='nsg-admin', name='allow-ssh-any', source='198.51.100.0/24')
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - delete_route(route_table='rt-app', name='drop-internet')
+  - remove_role_assignment(id='ra-auditor')
+  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
+  - update_storage(account='stfixitvault', allow_shared_key_access=False)
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. The rule allow-ssh-any on nsg-admin allows 22 from any source. Edit allow-ssh-any (az
-  network nsg rule update). Source of allow-ssh-any is 198.51.100.0/24.
+solution_explanation: '1. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add
+  Reader. auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
 
-  2. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from vnet-spoke back to vnet-hub.
-  Both peerings Connected.
+  2. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.
 
-  3. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- The rule allow-ssh-any on nsg-admin allows 22 from any source.
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-summary: 'Fix 3 problems: SSH is open to the internet; hub and spoke cannot talk; a route black-holes outbound traffic.'
+- auditor@fixitlab.onmicrosoft.com has the Owner role.
+- Allow storage account key access is enabled.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: an auditor holds Owner; account keys are still accepted; a web app serves plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -97,35 +95,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_ssh
-    command: '# task:nsg_ssh'
+    task: role_excess
+    command: '# task:role_excess'
     next_on: task_check
-    title: Limit SSH on nsg-admin to the office range.
-    instruction: Edit allow-ssh-any (az network nsg rule update). Press Check this task when you are done; the check
+    title: Leave the auditor with Reader only on rg-fixitlab-prod.
+    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Limit SSH on nsg-admin to the office range.
+    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
   - step: 2
-    task: peering
-    command: '# task:peering'
+    task: sa_sharedkey
+    command: '# task:sa_sharedkey'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Disable shared key access on stfixitvault.
+    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
+    expected_output: Disable shared key access on stfixitvault.
   - step: 3
-    task: route_blackhole
-    command: '# task:route_blackhole'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Identity: SSH is open to the internet, hub and spoke cannot talk and a route black-holes outbound traffic'
-  description: 'Fix 3 problems: SSH is open to the internet; hub and spoke cannot talk; a route black-holes outbound
-    traffic.'
-  background: Defender reports SSH on the admin subnet reachable from anywhere. Workloads in the spoke cannot reach
-    the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+  title: 'Identity: an auditor holds Owner, account keys are still accepted and a web app serves plain HTTP'
+  description: 'Fix 3 problems: an auditor holds Owner; account keys are still accepted; a web app serves plain
+    HTTP.'
+  background: 'Access review: the external auditor has Owner on the production resource group. Security policy requires
+    Microsoft Entra authentication only on stfixitvault. The booking app accepts unencrypted requests.'
   validation:
     type: custom_script
     script: check.sh

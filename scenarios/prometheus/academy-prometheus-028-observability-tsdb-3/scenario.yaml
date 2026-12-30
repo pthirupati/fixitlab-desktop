@@ -1,4 +1,5 @@
-title: 'Prometheus: cart targets missing env, error ratio that is always one and alert on a raw counter'
+title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and database alerts going
+  to chat'
 slug: academy-prometheus-028-observability-tsdb-3
 technology: prometheus
 category: Optimize
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The cart service is missing from every dashboard filtered on env="prod".
+  1. Series count jumped: the search service exports one series per user id.
 
-  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. LoginFailures has been firing for weeks although logins work.
+  3. A critical database alert showed up in chat instead of paging the database on-call.
 
 
-  OBJECTIVE: Resolve every reported problem: The cart series carry env=prod; CheckoutErrors fires above 5 percent
-  errors and is quiet on a healthy service; LoginFailures alerts on the current error rate, not the lifetime total.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; kubelet is scraped and still has a sample limit; team=db alerts are delivered to db-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,44 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Attach target labels
-- Compute an error ratio
-- Alert on rates
-initial_state: '1. The cart service is missing from every dashboard filtered on env="prod".
+- Control label cardinality
+- Keep a sample limit that fits the target
+- Route alerts to the owning team
+initial_state: '1. Series count jumped: the search service exports one series per user id.
 
-  2. CheckoutErrors fires all the time, even when almost every request succeeds.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. LoginFailures has been firing for weeks although logins work.'
+  3. A critical database alert showed up in chat instead of paging the database on-call.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of job cart (2) run
-    both halves of the CheckoutErrors expression (3) the LoginFailures expression
+  content: Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) sample_limit of job kubelet (3) the team="db" route in alertmanager.yml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the target group has no env label. (2) without sum() each 5xx series is
-    only divided by itself. (3) it compares the ever-growing counter with a fixed number.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the limit is far
+    below what the exporter returns. (3) the route names the wrong receiver.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add labels under the static_configs entry, as the other jobs do. (2)
-    Aggregate numerator and denominator before dividing. (3) Counters only ever grow: alert on rate(), here more
-    than 1 error per second.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Raise
+    the limit to fit the exporter (under 1000); do not remove it. (3) Check the receiver of the team="db" route.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The cart series carry env=prod. (2) CheckoutErrors fires above
-    5 percent errors and is quiet on a healthy service. (3) LoginFailures alerts on the current error rate, not
-    the lifetime total.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) kubelet is scraped and still has a sample limit. (3) team=db alerts are delivered to
+    db-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
-summary: 'Resolve every reported problem: The cart series carry env=prod; CheckoutErrors fires above 5 percent errors
-  and is quiet on a healthy service; LoginFailures alerts on the current error rate, not the lifetime total.'
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; kubelet is scraped and still has a sample limit; team=db alerts are delivered to db-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- static labels
-- vector matching and aggregation
-- rate() on counters
+- dropping series at ingestion
+- sample_limit
+- routes and receivers
 environment:
   nodes:
   - role: primary
@@ -106,43 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+    Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
-  - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
-  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The cart series carry env=prod. Cause: the target group has no env label.
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  Add `labels: {env: prod}` to the static_configs of job cart, then reload.
-
-
-  2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
-  series is only divided by itself.
-
-  Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
-  3. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares the ever-growing
-  counter with a fixed number.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
+
+  Set the receiver of the team="db" route to db-pager and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: cart targets missing env, error ratio that is always one and alert on a raw counter'
-  description: 'Resolve every reported problem: The cart series carry env=prod; CheckoutErrors fires above 5 percent
-    errors and is quiet on a healthy service; LoginFailures alerts on the current error rate, not the lifetime total.'
-  background: '1. The cart service is missing from every dashboard filtered on env="prod".
+  title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and database alerts going
+    to chat'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; kubelet is scraped and still has a sample limit; team=db alerts are delivered to db-pager.'
+  background: '1. Series count jumped: the search service exports one series per user id.
 
-    2. CheckoutErrors fires all the time, even when almost every request succeeds.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. LoginFailures has been firing for weeks although logins work.'
+    3. A critical database alert showed up in chat instead of paging the database on-call.'
   validation:
     type: custom_script
     script: check.sh

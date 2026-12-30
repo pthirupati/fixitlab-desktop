@@ -1,5 +1,5 @@
-title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and exporter crash
-  loops on a bad command'
+title: 'Kubernetes: the journal volume claim stays Pending, products cannot pull its image and exporter crash loops
+  on a bad command'
 slug: academy-kubernetes-087-automation-storage-9
 technology: kubernetes
 category: Optimize
@@ -21,17 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
-  still exists.
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. `loader` pods in namespace `etl` stay Pending.
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
   3. `exporter` in namespace `reports` never starts; its pods restart over and over.
 
 
-  OBJECTIVE: Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
-  2 ready replicas with a CPU request of 1 core or less; Deployment exporter in namespace reports is running (2
-  ready replicas).
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; Deployment
+  products in namespace catalog runs 2 ready replicas from an image tag that exists; Deployment exporter in namespace
+  reports is running (2 ready replicas).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,46 +40,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Resume a suspended CronJob
-- Make a workload schedulable
+- Bind a volume claim
+- Diagnose an image pull failure
 - Fix a container command
-initial_state: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
-  02:00 daily) still exists.
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. `loader` pods in namespace `etl` stay Pending.
+  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
   3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get cronjob -n archive
-    (2) kubectl describe pod -n etl (3) kubectl describe pod -n reports
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n catalog (Events section) (3) kubectl describe
+    pod -n reports
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The CronJob is suspended. (2) Each pod requests 16 CPUs; the nodes have
-    4. (3) The command override points at /app/serv, which is not in the image.'
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) The Deployment
+    names tag 1.9, which was never pushed. (3) The command override points at /app/serv, which is not in the image.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
-    (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) The image already has
-    the right entrypoint: remove the command override from the Deployment.'
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) The released tag is 1.1: kubectl set image deployment/products
+    app=registry.fixitlab.local/app/catalog:1.1 -n catalog (3) The image already has the right entrypoint: remove
+    the command override from the Deployment.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) CronJob nightly-dump runs again on its original schedule. (2)
-    loader runs 2 ready replicas with a CPU request of 1 core or less. (3) Deployment exporter in namespace reports
-    is running (2 ready replicas).'
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) Deployment
+    exporter in namespace reports is running (2 ready replicas).'
 - order: 5
   cost: 60
-  content: 'Full solution:
-
-    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
-summary: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
-  2 ready replicas with a CPU request of 1 core or less; Deployment exporter in namespace reports is running (2
-  ready replicas).'
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set image deployment/products\
+    \ app=registry.fixitlab.local/app/catalog:1.1 -n catalog\nkubectl patch deployment exporter -n reports --type=json\
+    \ -p='[{\"op\": \"remove\", \"path\": \"/spec/template/spec/containers/0/command\"}]'"
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; Deployment
+  products in namespace catalog runs 2 ready replicas from an image tag that exists; Deployment exporter in namespace
+  reports is running (2 ready replicas).'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,8 +89,8 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- spec.suspend
-- Requests drive scheduling
+- StorageClasses
+- ImagePullBackOff and set image
 - command versus the image entrypoint
 environment:
   nodes:
@@ -111,44 +109,40 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1\
+    \ -n catalog\nkubectl patch deployment exporter -n reports --type=json -p='[{\"op\": \"remove\", \"path\": \"\
+    /spec/template/spec/containers/0/command\"}]'"
   files_changed: []
   commands_run:
-  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
-  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
   - 'kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
-
-  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-
-  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
-  have 4.
-
-  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-
-  3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override points
-  at /app/serv, which is not in the image.
-
-  kubectl patch deployment exporter -n reports --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/containers/0/command"}]'''
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. Deployment products\
+  \ in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment names tag 1.9,\
+  \ which was never pushed.\nkubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n\
+  \ catalog\n\n3. Deployment exporter in namespace reports is running (2 ready replicas). Cause: The command override\
+  \ points at /app/serv, which is not in the image.\nkubectl patch deployment exporter -n reports --type=json -p='[{\"\
+  op\": \"remove\", \"path\": \"/spec/template/spec/containers/0/command\"}]'"
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and exporter
-    crash loops on a bad command'
-  description: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader
-    runs 2 ready replicas with a CPU request of 1 core or less; Deployment exporter in namespace reports is running
-    (2 ready replicas).'
-  background: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
-    02:00 daily) still exists.
+  title: 'Kubernetes: the journal volume claim stays Pending, products cannot pull its image and exporter crash
+    loops on a bad command'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists; Deployment exporter
+    in namespace reports is running (2 ready replicas).'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-    2. `loader` pods in namespace `etl` stay Pending.
+    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
     3. `exporter` in namespace `reports` never starts; its pods restart over and over.'
   validation:

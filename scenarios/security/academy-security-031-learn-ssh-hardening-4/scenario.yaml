@@ -1,4 +1,4 @@
-title: Permissive SSH logins, a firewall that accepts everything and kernel protections turned off
+title: Permissive SSH logins, unlimited password guessing and database credentials readable by everyone
 slug: academy-security-031-learn-ssh-hardening-4
 technology: security
 category: Fix
@@ -11,7 +11,7 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Permissive SSH logins, a firewall that accepts everything and kernel protections turned off.
+description: 'CONTEXT: Permissive SSH logins, unlimited password guessing and database credentials readable by everyone.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -19,11 +19,11 @@ description: 'CONTEXT: Permissive SSH logins, a firewall that accepts everything
 
 
   TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
-  root. (2) A port scan shows the database reachable from anywhere. (3) A memory-corruption exploit worked reliably
-  on this server.
+  root. (2) Online guessing runs for hours with no lockout. (3) Any local user can read the production database
+  password.
 
 
-  OBJECTIVE: Repair permissive SSH logins, a firewall that accepts everything and kernel protections turned off
+  OBJECTIVE: Repair permissive SSH logins, unlimited password guessing and database credentials readable by everyone
   in the project files.
 
 
@@ -31,41 +31,40 @@ description: 'CONTEXT: Permissive SSH logins, a firewall that accepts everything
   still work.'
 objectives:
 - SSH allows key logins only, for members of sshusers, never as root
-- Inbound traffic is denied by default except the needed, source-limited services
-- Exploit mitigations and network protections are enabled
+- Accounts lock temporarily after a few failures and the events are audited
+- The service reads its database password from a secret file and never logs it
 initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-  against root. (2) A port scan shows the database reachable from anywhere. (3) A memory-corruption exploit worked
-  reliably on this server.
+  against root. (2) Online guessing runs for hours with no lockout. (3) Any local user can read the production database
+  password.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
-    of password guesses against root. A port scan shows the database reachable from anywhere. A memory-corruption
-    exploit worked reliably on this server.'
+    of password guesses against root. Online guessing runs for hours with no lockout. Any local user can read the
+    production database password.'
 - order: 2
   cost: 10
   content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
-    wins). In etc/iptables/rules.v4, check default policies and the order of allow rules. In etc/sysctl.d/99-hardening.conf,
-    check the sysctl values.
+    wins). In etc/security/faillock.conf, check the lockout thresholds. In app/service.yml, check where the password
+    is, the file mode and what gets logged.
 - order: 3
   cost: 20
-  content: Background. Keys cannot be guessed the way passwords can. Default deny makes forgotten services unreachable.
-    ASLR makes memory exploits unreliable.
+  content: Background. Keys cannot be guessed the way passwords can. A temporary lock slows guessing without permanent
+    denial. Secrets belong in a secret store, not in config or logs.
 - order: 4
   cost: 35
   content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow
-    lo, established, SSH from 10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. For etc/sysctl.d/99-hardening.conf,
-    apply the same thinking to the sysctl values.'
+    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. For app/service.yml, apply the same thinking to where the password is, the file mode and
+    what gets logged.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow
-    lo, established, SSH from 10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. etc/sysctl.d/99-hardening.conf:
-    set randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. Run `audit`
-    until all three pass, then press Check.'
-summary: Repair permissive SSH logins, a firewall that accepts everything and kernel protections turned off in the
-  project files.
+    no, MaxAuthTries 4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval
+    900 and add audit. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode
+    ''0600'' and log_env false. Run `audit` until all three pass, then press Check.'
+summary: Repair permissive SSH logins, unlimited password guessing and database credentials readable by everyone
+  in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -73,13 +72,13 @@ prerequisites:
 tags:
 - security
 - sshd
-- iptables
-- sysctl
+- faillock
+- envsecret
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - Keys cannot be guessed the way passwords can.
-- Default deny makes forgotten services unreachable.
-- ASLR makes memory exploits unreliable.
+- A temporary lock slows guessing without permanent denial.
+- Secrets belong in a secret store, not in config or logs.
 environment:
   nodes:
   - role: primary
@@ -91,28 +90,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
-    4 and AllowGroups sshusers. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established,
-    SSH from 10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. etc/sysctl.d/99-hardening.conf: set randomize_va_space
-    2, kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0.'
+    4 and AllowGroups sshusers. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add
+    audit. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false.'
   files_changed:
   - etc/ssh/sshd_config
-  - etc/iptables/rules.v4
-  - etc/sysctl.d/99-hardening.conf
+  - etc/security/faillock.conf
+  - app/service.yml
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
   no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
 
-  2. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from 10.0.0.0/24, 443,
-  and 3306 only from 10.0.5.0/24. Why: Default deny makes forgotten services unreachable.
+  2. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. Why: A temporary
+  lock slows guessing without permanent denial.
 
-  3. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects
-  0 and suid_dumpable 0. Why: ASLR makes memory exploits unreliable.'
-consoles:
-- secops
+  3. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -129,25 +128,25 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Inbound traffic is denied by default except the needed, source-limited services
-    instruction: 'Edit etc/iptables/rules.v4: default policies and the order of allow rules. Press Check this task
-      when you are done.'
-    expected_output: Inbound traffic is denied by default except the needed, source-limited services
+    title: Accounts lock temporarily after a few failures and the events are audited
+    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
+    expected_output: Accounts lock temporarily after a few failures and the events are audited
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Exploit mitigations and network protections are enabled
-    instruction: 'Edit etc/sysctl.d/99-hardening.conf: the sysctl values. Press Check this task when you are done.'
-    expected_output: Exploit mitigations and network protections are enabled
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
 tasks:
 - id: task_1
-  title: Permissive SSH logins, a firewall that accepts everything and kernel protections turned off
-  description: Repair permissive SSH logins, a firewall that accepts everything and kernel protections turned off
+  title: Permissive SSH logins, unlimited password guessing and database credentials readable by everyone
+  description: Repair permissive SSH logins, unlimited password guessing and database credentials readable by everyone
     in the project files.
   background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-    against root. (2) A port scan shows the database reachable from anywhere. (3) A memory-corruption exploit worked
-    reliably on this server.
+    against root. (2) Online guessing runs for hours with no lockout. (3) Any local user can read the production
+    database password.
   validation:
     type: custom_script
     script: check.sh
