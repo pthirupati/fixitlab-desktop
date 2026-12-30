@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .rest_delivery_kit import L, SQLITE, after, defined, every, index_on, refuses, rows, sqlite, step, task
 
-_DB = (("sqlite", "delivery-fleet"),)
+_DB = (("delivery-fleet", "delivery-fleet"),)
 _Q = sqlite
 
 SORTING = L(

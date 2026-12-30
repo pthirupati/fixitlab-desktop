@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .rest_delivery_kit import (L, SQLITE, after, behaves, defined, every, refuses, rows, sqlite, step, task)
 
-_DB = (("sqlite", "delivery-library"),)
+_DB = (("delivery-library", "delivery-library"),)
 _Q = sqlite
 
 NULLS = L(

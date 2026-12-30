@@ -10,7 +10,7 @@ from .rest_delivery_kit import L, every, step
 from .util import text_of
 
 _F = "/srv/fleet"
-_ARGO = (("argocd", "delivery-argo"),)
+_ARGO = (("delivery-argo", "delivery-argo"),)
 _AT = {"cwd": _F, "consoles": _ARGO}
 
 

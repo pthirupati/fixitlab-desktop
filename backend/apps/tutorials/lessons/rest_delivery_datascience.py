@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .rest_delivery_kit import L, SQLITE, after, defined, every, rows, sqlite, step, task
 
-_DB = (("sqlite", "delivery-telemetry"),)
+_DB = (("delivery-telemetry", "delivery-telemetry"),)
 _Q = sqlite
 
 
