@@ -253,6 +253,92 @@ def iam_detach_user_policy(c):
     c.act("detach_user_policy", {"name": name, "policy": arn.rsplit("/", 1)[-1]}, "NoSuchEntity")
 
 
+def iam_delete_login_profile(c):
+    c.act("delete_login_profile", {"name": c.one("user-name", True)}, "NoSuchEntity")
+
+
+def _entity_policy(action, kind):
+    def run(c):
+        arn = c.one("policy-arn", True)
+        c.act(action, {"name": c.one(f"{kind}-name", True), "policy": arn.rsplit("/", 1)[-1]}, "NoSuchEntity")
+    return run
+
+
+def iam_delete_role(c):
+    c.act("delete_iam_role", {"name": c.one("role-name", True)}, "NoSuchEntity")
+
+
+def iam_delete_group(c):
+    c.act("delete_iam_group", {"name": c.one("group-name", True)}, "NoSuchEntity")
+
+
+def iam_delete_policy(c):
+    c.act("delete_iam_policy", {"name": _policy_by_arn(c)["name"], "api": True}, "NoSuchEntity")
+
+
+def elb_delete_balancer(c):
+    arn = c.one("load-balancer-arn", True)
+    if any(arn in (b.get("id"), b.get("name")) for b in c.state.get("loadBalancers") or []):
+        c.act("delete_load_balancer", {"id": arn})
+
+
+def elb_delete_target_group(c):
+    arn = c.one("target-group-arn", True)
+    row = next((t for t in c.state.get("targetGroups") or [] if arn in (t.get("id"), t.get("name"))), None)
+    if row is None:
+        raise _api_error("TargetGroupNotFound", c.operation, "One or more target groups not found")
+    c.act("delete_target_group", {"id": row["id"]})
+
+
+def asg_delete(c):
+    name = c.one("auto-scaling-group-name", True)
+    if not any(a.get("name") == name for a in c.state.get("autoScalingGroups") or []):
+        raise _api_error("ValidationError", c.operation, "AutoScalingGroup name not found - null")
+    c.act("delete_asg", {"name": name, "api": True, "force": "force-delete" in c.params})
+
+
+def _db(c):
+    name = c.one("db-instance-identifier", True)
+    row = next((d for d in c.generic("rds", "databases") if d.get("name") == name), None)
+    if row is None:
+        raise _api_error("DBInstanceNotFound", c.operation, f"DBInstance {name} not found.")
+    return row
+
+
+def rds_modify(c):
+    row = _db(c)
+    patch = {}
+    if "deletion-protection" in c.params:
+        patch["deletionProtection"] = True
+    if "no-deletion-protection" in c.params:
+        patch["deletionProtection"] = False
+    if c.one("db-instance-class"):
+        patch["class"] = c.one("db-instance-class")
+    if c.one("allocated-storage"):
+        patch["storage"] = int(c.one("allocated-storage"))
+    extra = set(c.params) - {"db-instance-identifier", "deletion-protection", "no-deletion-protection",
+                             "db-instance-class", "allocated-storage", "apply-immediately"}
+    if extra:
+        raise CliError(f"\n--{sorted(extra)[0]} is not modelled in this lab", 252)
+    c.act("modify_rds", {"name": row["name"], "patch": patch})
+    return {"DBInstance": {"DBInstanceIdentifier": row["name"], "DeletionProtection": bool(_db(c).get("deletionProtection"))}}
+
+
+def rds_delete(c):
+    row = _db(c)
+    snapshot = c.one("final-db-snapshot-identifier")
+    if "skip-final-snapshot" in c.params and snapshot:
+        raise _api_error("InvalidParameterCombination", c.operation,
+                         "FinalDBSnapshotIdentifier can not be specified when SkipFinalSnapshot is enabled.")
+    if "skip-final-snapshot" not in c.params:
+        if snapshot:
+            raise CliError("\nFinal DB snapshots are not modelled in this lab: use --skip-final-snapshot", 252)
+        raise _api_error("InvalidParameterCombination", c.operation,
+                         "FinalDBSnapshotIdentifier is required unless SkipFinalSnapshot is specified.")
+    c.act("delete_generic_resource", {"service": "rds", "resource": "databases", "id": row["id"]})
+    return {"DBInstance": {"DBInstanceIdentifier": row["name"], "DBInstanceStatus": "deleting"}}
+
+
 def iam_delete_user_policy(c):
     c.act("delete_user_policy", {"name": c.one("user-name", True), "policy_name": c.one("policy-name", True)}, "NoSuchEntity")
 
@@ -976,6 +1062,18 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("iam", "add-user-to-group"): iam_add_user_to_group, ("iam", "remove-user-from-group"): iam_remove_user_from_group,
     ("iam", "list-groups-for-user"): iam_list_groups_for_user,
     ("iam", "delete-user-policy"): iam_delete_user_policy,
+    ("iam", "delete-login-profile"): iam_delete_login_profile,
+    ("iam", "delete-role"): iam_delete_role, ("iam", "delete-group"): iam_delete_group,
+    ("iam", "delete-policy"): iam_delete_policy,
+    ("iam", "attach-role-policy"): _entity_policy("attach_role_policy", "role"),
+    ("iam", "detach-role-policy"): _entity_policy("detach_role_policy", "role"),
+    ("iam", "attach-group-policy"): _entity_policy("attach_group_policy", "group"),
+    ("iam", "detach-group-policy"): _entity_policy("detach_group_policy", "group"),
+    ("iam", "list-attached-group-policies"): lambda c: {"AttachedPolicies": _attached(
+        c, _find(c, "iamGroups", c.one("group-name", True), "group").get("policies") or [])},
+    ("elbv2", "delete-load-balancer"): elb_delete_balancer, ("elbv2", "delete-target-group"): elb_delete_target_group,
+    ("autoscaling", "delete-auto-scaling-group"): asg_delete,
+    ("rds", "modify-db-instance"): rds_modify, ("rds", "delete-db-instance"): rds_delete,
     ("iam", "list-attached-user-policies"): lambda c: {"AttachedPolicies": _attached(
         c, _find(c, "iamUsers", c.one("user-name", True), "user").get("policies") or [])},
     ("iam", "list-attached-role-policies"): lambda c: {"AttachedPolicies": _attached(
@@ -1006,7 +1104,7 @@ OPERATIONS: dict[tuple[str, str], object] = {
         "name": c.one("group-name", True), "description": c.one("description", True), "vpc_id": c.one("vpc-id")}, None, "GroupId"),
     ("ec2", "delete-security-group"): _simple("delete_security_group", lambda c: {"group_id": c.one("group-id") or c.one("group-name", True)}, "DependencyViolation"),
     ("ec2", "create-vpc"): _create("create_vpc", "vpcs", lambda c: {"cidr": c.one("cidr-block", True), "name": _tag_args(c).get("Name")}, "Vpc", "VpcId"),
-    ("ec2", "delete-vpc"): _simple("delete_vpc", lambda c: {"vpc_id": c.one("vpc-id", True)}, "DependencyViolation"),
+    ("ec2", "delete-vpc"): _simple("delete_vpc", lambda c: {"vpc_id": c.one("vpc-id", True), "api": True}, "DependencyViolation"),
     ("ec2", "create-subnet"): _create("create_subnet", "subnets", lambda c: {"vpc_id": c.one("vpc-id", True), "cidr": c.one("cidr-block", True), "az": c.one("availability-zone")}, "Subnet", "SubnetId"),
     ("ec2", "delete-subnet"): _simple("delete_subnet", lambda c: {"subnet_id": c.one("subnet-id", True)}, "DependencyViolation"),
     ("ec2", "create-volume"): _create("create_volume", "volumes", lambda c: {"az": c.one("availability-zone", True), "size": c.one("size", default="" if c.one("snapshot-id") else "8"), "volume_type": c.one("volume-type"), "encrypted": "encrypted" in c.params, "snapshot_id": c.one("snapshot-id")}, None, "VolumeId"),
@@ -1021,7 +1119,7 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("ec2", "release-address"): _simple("release_eip", lambda c: {"allocation_id": c.one("allocation-id", True)}),
     ("ec2", "create-internet-gateway"): _create("create_internet_gateway", "internetGateways", lambda c: {"name": _tag_args(c).get("Name")}, "InternetGateway", "InternetGatewayId"),
     ("ec2", "attach-internet-gateway"): _simple("attach_internet_gateway", lambda c: {"igw_id": c.one("internet-gateway-id", True), "vpc_id": c.one("vpc-id", True)}),
-    ("ec2", "detach-internet-gateway"): _simple("detach_internet_gateway", lambda c: {"igw_id": c.one("internet-gateway-id", True)}),
+    ("ec2", "detach-internet-gateway"): _simple("detach_internet_gateway", lambda c: {"igw_id": c.one("internet-gateway-id", True), "vpc_id": c.one("vpc-id", True)}),
     ("ec2", "delete-internet-gateway"): _simple("delete_internet_gateway", lambda c: {"igw_id": c.one("internet-gateway-id", True)}, "DependencyViolation"),
     ("ec2", "create-route-table"): _create("create_route_table", "routeTables", lambda c: {"vpc_id": c.one("vpc-id", True)}, "RouteTable", "RouteTableId"),
     ("ec2", "create-route"): ec2_create_route,
