@@ -1,7 +1,8 @@
 """Set up local AI for real, as a new install would: run on a clean CI machine, never on a learner's.
 
 Downloads Ollama's server build into a temporary data folder, is killed part way, starts again and carries on by
-itself, checks the signature, starts the server, pulls the smallest supported model and generates one answer.
+itself, checks the signature, starts the server and pulls the smallest supported model; is closed part way through
+that too, carries on again, and generates one answer.
 No account or key is configured anywhere.
 
     python tools/local_ai_smoke.py
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,19 +57,53 @@ def interrupted_start() -> None:
     raise SystemExit(f"setup ended before it could be interrupted: {job.state} {job.error or job.message}")
 
 
-def finish() -> None:
-    from desktop import config_store, jobs, ollama, ollama_server
+def pulled_mb(message: str) -> int:
+    """The megabytes of the model that have arrived, from a progress message ("pulling x (12 / 940 MB)")."""
+    found = re.search(r"pulling \w+.*\((\d+) / (\d+) MB\)", message)
+    return int(found[1]) if found and int(found[2]) > 500 else 0
+
+
+def resumed_job():
+    from desktop import jobs, ollama
+
+    assert ollama.resume_setup()
+    while jobs.latest("ai-setup") is None:
+        time.sleep(0.02)
+    return jobs.latest("ai-setup")
+
+
+def interrupted_model() -> None:
+    """Start again (the server download carries on), then close the app in the middle of the model."""
+    from desktop import config_store, ollama, ollama_server
 
     part = ollama_server.part_path()
     have = part.stat().st_size
     assert config_store.load()["ai_setup"] == "pending" and have > 0, "nothing to resume"
     assert ollama.find_binary() is None, "this machine already has an Ollama: the test needs one without"
     print(f"resuming from {have} of {ollama_server.build().size} bytes", flush=True)
-    assert ollama.resume_setup()
-    while jobs.latest("ai-setup") is None:
-        time.sleep(0.1)
+    job = resumed_job()
+    while job.state == "running":
+        if pulled_mb(job.message) >= 400:
+            print(f"closed at: {job.message}", flush=True)
+            ollama.stop_server_we_started()
+            os._exit(0)
+        time.sleep(0.05)
+    raise SystemExit(f"setup ended before the model could be interrupted: {job.state} {job.error or job.message}")
+
+
+def finish() -> None:
+    from desktop import config_store, ollama, ollama_server
+
+    assert config_store.load()["ai_setup"] == "pending", "nothing to resume"
+    job = resumed_job()
     try:
-        wait(jobs.latest("ai-setup"))
+        first = 0
+        while job.state == "running" and not first:
+            first = pulled_mb(job.message)
+            time.sleep(0.01)
+        print(f"model carried on from: {job.message}", flush=True)
+        assert first >= 200, "the model download started again from nothing"
+        wait(job)
         program = ollama_server.binary()
         assert program and program.startswith(os.environ["FIXITLAB_DATA_DIR"]), program
         ollama_server.verify_signature(ollama_server.installed()[ollama_server.VERSION])
@@ -99,12 +135,12 @@ def finish() -> None:
 def main() -> None:
     if len(sys.argv) > 1:
         setup_django()
-        {"start": interrupted_start, "finish": finish}[sys.argv[1]]()
+        {"start": interrupted_start, "model": interrupted_model, "finish": finish}[sys.argv[1]]()
         return
     with tempfile.TemporaryDirectory(prefix="fxl-ai-", ignore_cleanup_errors=True) as tmp:
         env = {**os.environ, "FIXITLAB_DATA_DIR": str(Path(tmp) / "data"), "OLLAMA_MODELS": str(Path(tmp) / "models"),
                "PYTHONUTF8": "1"}
-        for phase in ("start", "finish"):
+        for phase in ("start", "model", "finish"):
             subprocess.run([sys.executable, __file__, phase], env=env, check=True, timeout=2400)
 
 
