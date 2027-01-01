@@ -323,4 +323,4 @@ class HwLabTests(SimpleTestCase):
     def test_console_runs_the_live_scrape_in_graded_labs(self):
         # RAID rebuilds and thermal recovery advance on live_tick; it must not depend on visiting the NOC panel.
         sim = (FRONTEND / "components" / "datacenter" / "DatacenterSimulator.jsx").read_text()
-        self.assertRegex(sim, r"gradedLab[\s\S]{0,200}setInterval\(onLiveTick")
+        self.assertRegex(sim, r"gradedLab[\s\S]{0,300}setInterval\([\s\S]{0,80}onLiveTick\(\)")
