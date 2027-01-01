@@ -249,8 +249,8 @@ def _env_resolver_errors(data: dict, path: Path) -> list[str]:
                     f"simulation_type={sim!r} conflicts with hosted_as={hosted!r}"
                 )
 
-    # Ansible labs should expose AWX companion when consoles declared
-    if tech_dir in ("ansible",) or "ansible" in tech_field:
+    # Controller labs should expose the AWX console; project-file labs (graded in the workbench) have no controller.
+    if (tech_dir in ("ansible",) or "ansible" in tech_field) and sim in ("ansible", "ansible-awx", ""):
         if not data.get("awx_link") and "awx" not in consoles and "ansible" not in consoles:
             if slug.startswith("academy-") or consoles:
                 errs.append("ansible lab missing `awx_link: true` or consoles including `awx`")
