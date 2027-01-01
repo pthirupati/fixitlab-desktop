@@ -32,7 +32,7 @@ STUB = """#!/usr/bin/env bash
 exit 0
 """
 from apps.vmware_sim.windows_labs import ENVIRONMENT as ENV, LIMITS as LIM  # noqa: E402  (after sys.path setup above)
-FAMILIES = ("windows_specs", "windows_specs_ops")
+FAMILIES = ("windows_specs", "windows_specs_ops", "windows_specs_product")
 
 
 def guided_steps(tasks: list[dict]) -> list[dict]:
