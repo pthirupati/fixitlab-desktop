@@ -8,7 +8,7 @@ from .common import lab
 from .kit import command, fail, install, ok, read
 from .product_kit import OWN, full_hints
 
-LIMITS = ["`terraform`, `terragrunt`, `sentinel` and `opa` are modelled for the files of this lab only: they read what the files say and no "
+LIMITS = ["The terraform, terragrunt, sentinel and opa tools are modelled for the files of this lab only: they read what the files say and no "
           "provider, cloud account or state backend is contacted."]
 ROOT = "/opt/tf"
 
