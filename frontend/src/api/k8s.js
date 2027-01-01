@@ -74,6 +74,67 @@ export const k8sApi = {
   rolloutUndo(sessionId, name, namespace, revision) {
     return k8sApi.action(sessionId, 'rollout_undo', { name, namespace, ...(revision ? { revision } : {}) })
   },
+  // The company cluster's one-click forms (graded labs refuse them).
+  createDeployment(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_deployment', spec)
+  },
+  createService(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_service', spec)
+  },
+  createIngress(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_ingress', spec)
+  },
+  createNetworkPolicy(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_network_policy', spec)
+  },
+  applyConfigMap(sessionId, name, data, namespace = 'production') {
+    return k8sApi.action(sessionId, 'apply_configmap', { name, data, namespace })
+  },
+  applySecret(sessionId, name, keys, namespace = 'production') {
+    return k8sApi.action(sessionId, 'apply_secret', { name, keys, namespace })
+  },
+  patchResource(sessionId, kind, name, patch, namespace = '') {
+    return k8sApi.action(sessionId, 'patch_resource', { kind, name, patch, namespace })
+  },
+  createNamespace(sessionId, name) {
+    return k8sApi.action(sessionId, 'create_namespace', { name })
+  },
+  deleteNamespace(sessionId, name) {
+    return k8sApi.action(sessionId, 'delete_namespace', { name })
+  },
+  createPvc(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_pvc', spec)
+  },
+  bindPvc(sessionId, name, namespace = 'production') {
+    return k8sApi.action(sessionId, 'bind_pvc', { pvc_name: name, namespace })
+  },
+  createHpa(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_hpa', spec)
+  },
+  createRoleBinding(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_role_binding', spec)
+  },
+  helmInstall(sessionId, spec) {
+    return k8sApi.action(sessionId, 'helm_install', spec)
+  },
+  helmUpgrade(sessionId, name, namespace = 'default') {
+    return k8sApi.action(sessionId, 'helm_upgrade', { name, namespace })
+  },
+  helmRollback(sessionId, name, namespace = 'default') {
+    return k8sApi.action(sessionId, 'helm_rollback', { name, namespace })
+  },
+  helmUninstall(sessionId, name, namespace = 'default') {
+    return k8sApi.action(sessionId, 'helm_uninstall', { name, namespace })
+  },
+  createOpenShiftProject(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_openshift_project', spec)
+  },
+  createOpenShiftRoute(sessionId, spec) {
+    return k8sApi.action(sessionId, 'create_openshift_route', spec)
+  },
+  startOpenShiftBuild(sessionId, spec) {
+    return k8sApi.action(sessionId, 'start_openshift_build', spec)
+  },
   deleteResource(sessionId, kind, name, namespace = '') {
     return k8sApi.action(sessionId, 'delete_resource', { kind, name, namespace })
   },

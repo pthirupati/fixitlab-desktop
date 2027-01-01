@@ -6,11 +6,13 @@ carries that server's GPU record and a fault raised on the floor shows on the no
 """
 from __future__ import annotations
 
+import re
+
 import yaml
 
 from . import gpu_model as GM
 from . import k8s_ctl as C
-from . import k8s_gpu, k8s_world
+from . import k8s_gpu, k8s_openshift, k8s_world
 from . import k8s_model as M
 
 NAME = "fixitlab-prod"
@@ -65,6 +67,28 @@ def _docs() -> list[dict]:
                     {"host": host, "http": {"paths": [{"path": "/", "pathType": "Prefix",
                                                        "backend": {"service": {"name": svc, "port": {"number": port}}}}]}}
                     for host, svc, port in (("app.fixitlab.io", "frontend", 3000), ("api.fixitlab.io", "api", 8080))]}})
+    rbac = "rbac.authorization.k8s.io"
+    for name, group, resources, verbs in (("pod-reader", "", ["pods"], ["get", "list", "watch"]),
+                                          ("deployment-manager", "apps", ["deployments", "replicasets"], ["get", "list", "watch", "create", "update", "patch", "delete"]),
+                                          ("secret-reader", "", ["secrets"], ["get", "list"])):
+        out.append({"apiVersion": f"{rbac}/v1", "kind": "Role", "metadata": {"name": name, "namespace": "production"},
+                    "rules": [{"apiGroups": [group], "resources": resources, "verbs": verbs}]})
+    for role, subject in (("pod-reader", {"kind": "ServiceAccount", "name": "monitoring-sa", "namespace": "monitoring"}),
+                          ("deployment-manager", {"kind": "User", "name": "deploy-bot", "apiGroup": rbac})):
+        out.append({"apiVersion": f"{rbac}/v1", "kind": "RoleBinding", "metadata": {"name": f"{role}-binding", "namespace": "production"},
+                    "roleRef": {"apiGroup": rbac, "kind": "Role", "name": role}, "subjects": [subject]})
+    # Only the application tier reaches the database.
+    out.append({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": "allow-app-to-db", "namespace": "production"},
+                "spec": {"podSelector": {"matchLabels": {"app": "db"}}, "policyTypes": ["Ingress"],
+                         "ingress": [{"from": [{"podSelector": {"matchLabels": {"app": a}}} for a in ("api", "worker")],
+                                      "ports": [{"port": 5432}]}]}})
+    out.append({"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "metadata": {"name": "api", "namespace": "production"},
+                "spec": {"scaleTargetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"}, "minReplicas": 3, "maxReplicas": 8,
+                         "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": {"type": "Utilization", "averageUtilization": 70}}}]}})
+    # One claim the default class serves, and one on a class without a provisioner, waiting for a volume.
+    for name, storage_class, size in (("db-data", "standard", "50Gi"), ("worker-logs", "manual", "10Gi")):
+        out.append({"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": {"name": name, "namespace": "production"},
+                    "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": storage_class, "resources": {"requests": {"storage": size}}}})
     return out
 
 
@@ -91,6 +115,34 @@ def new_world(seed: str) -> dict:
         image_for(state, image, port, name)
     k8s_world.apply_yaml(state, "---\n".join(yaml.safe_dump(d, sort_keys=False) for d in _docs() + _gpu_daemons()))
     k8s_world.finish_setup(state)
+    state["company"] = True  # the console offers its one-click forms here (k8s_company_actions)
     C.reconcile(state)
+    _releases(state)
     k8s_world.project(state)
     return state
+
+
+def _releases(state: dict) -> None:
+    """The releases the team installed in staging, as `helm install` leaves them."""
+    from . import k8s_helm, k8s_kubectl
+    state.setdefault("helm", {"repos": {}})["repos"]["fixitlab"] = k8s_helm.REPO_URL
+    for chart in ("fixitlab/webapp", "fixitlab/cache"):
+        values = k8s_helm.CHARTS[chart]["values"]
+        image_for(state, f'{values["image"]["repository"]}:{values["image"]["tag"]}', values["service"]["port"], chart.split("/")[1])
+    k8s_kubectl.run_line(state, "helm install storefront fixitlab/webapp -n staging && helm install session-cache fixitlab/cache -n staging")
+
+
+def wants_openshift(slug: str) -> bool:
+    return bool(re.search(r"openshift|ocp|okd", (slug or "").lower()))
+
+
+def add_openshift(state: dict) -> None:
+    """An OpenShift course looks at the company cluster as OpenShift: Routes, SCCs and `oc`."""
+    k8s_openshift.install(state)
+    # The company's own workloads were admitted before SCCs were switched on; their service accounts keep `anyuid`.
+    state.setdefault("scc_grants", {})["anyuid"] = [f"{ns}/default" for ns in ("production", "staging", "monitoring")]
+    k8s_world.apply_yaml(state, yaml.safe_dump(k8s_openshift.route(state, "api-route", "production", "api", "api.apps.fixitlab.local",
+                                                                  "", "8080", "edge")))
+    state.setdefault("openshift_build_log", []).append(
+        {"name": "api-1", "namespace": "production", "from": "Dockerfile", "status": "Complete", "duration": 94})
+    C.reconcile(state)

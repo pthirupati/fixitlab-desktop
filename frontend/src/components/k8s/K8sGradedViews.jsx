@@ -2,8 +2,9 @@ import { Ban, ArrowDownToLine, Unlock, RotateCw, Trash2, Undo2, FileText, Scroll
 import { SimDataTable, SimStatusBadge } from '../sim/shared'
 import { k8sApi } from '../../api/k8s'
 
-/** Views for a graded lab. Every button here is a real kubectl operation (same semantics as the terminal); one-click
- *  "create" and "bind" shortcuts are not offered because the lab is graded on the cluster state. */
+/** The cluster's tables. Every button here is a real kubectl operation (same semantics as the terminal). A graded lab
+ *  offers no one-click "create" or "bind" shortcuts, because it is graded on the cluster state; the company cluster
+ *  (`company`) adds them (see K8sCompanyPanels). */
 
 function tone(status) {
   if (['Running', 'Ready', 'Bound', 'Active', 'Available', 'Completed', 'Complete', 'Succeeded'].includes(status)) return 'success'
@@ -17,7 +18,7 @@ const asResult = (r) => ({ ok: (r?.exit_code ?? 0) === 0, message: r?.output, er
 
 const ghost = 'k8s-btn-ghost'
 
-export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget }) {
+export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget, company = false }) {
   const nodes = cluster.nodes || []
   const pods = cluster.pods || []
   const deployments = cluster.deployments || []
@@ -283,15 +284,17 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
     )
   }
 
-  const simple = (cols, rows, kind, keys = ['name', 'namespace']) => (
+  const simple = (cols, rows, kind, keys = ['name', 'namespace'], extra, expandRow) => (
     <SimDataTable
       searchKeys={keys}
+      expandRow={expandRow}
       columns={[...cols, {
         key: 'actions', label: 'Actions',
         render: (r) => (
           <div className="flex gap-1">
             <button type="button" className={ghost} onClick={stop(() => describe(kind, r.name, r.namespace))}><Eye size={12} className="inline mr-0.5" />Describe</button>
             <button type="button" className={ghost} onClick={stop(() => yaml(kind, r.name, r.namespace))}><FileText size={12} className="inline mr-0.5" />YAML</button>
+            {extra?.(r)}
           </div>
         ),
       }]}
@@ -317,7 +320,12 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
     return simple([
       { key: 'name', label: 'Name', sortable: true }, { key: 'namespace', label: 'Namespace' },
       { key: 'data', label: 'Keys', render: (r) => Object.keys(r.data || {}).join(', ') },
-    ], (cluster.configmaps || []).filter((c) => c.namespace !== 'kube-system'), 'configmap')
+    ], (cluster.configmaps || []).filter((c) => c.namespace !== 'kube-system'), 'configmap', ['name', 'namespace'],
+    company ? (r) => (
+      <button type="button" className={ghost} disabled={busy}
+        onClick={stop(() => run(() => k8sApi.patchResource(sessionId, 'configmap', r.name, { data: { 'lab.patched': 'true' } }, r.namespace), 'ConfigMap patched'))}>Patch</button>
+    ) : undefined,
+    company ? (r) => <pre className="text-xs p-2 bg-slate-50 overflow-auto">{JSON.stringify(r.data || {}, null, 2)}</pre> : undefined)
   }
   if (nav === 'secrets') {
     return simple([
@@ -349,7 +357,12 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
   if (nav === 'namespaces') {
     return (
       <SimDataTable searchKeys={['name']} columns={[{ key: 'name', label: 'Name', sortable: true }, { key: 'status', label: 'Status' },
-        { key: 'labels', label: 'Labels', render: (r) => Object.entries(r.labels || {}).map(([k, v]) => `${k}=${v}`).join(', ') }]} rows={cluster.namespaces || []} />
+        { key: 'labels', label: 'Labels', render: (r) => Object.entries(r.labels || {}).map(([k, v]) => `${k}=${v}`).join(', ') },
+        ...(company ? [{ key: 'actions', label: 'Actions', render: (r) => (['default', 'kube-system', 'kube-public', 'kube-node-lease'].includes(r.name) ? null : (
+          <button type="button" className={ghost} disabled={busy} onClick={stop(() => run(() => k8sApi.deleteNamespace(sessionId, r.name), 'Namespace deleted'))}>
+            <Trash2 size={12} className="inline mr-0.5" />Delete
+          </button>
+        )) }] : [])]} rows={cluster.namespaces || []} />
     )
   }
   if (nav === 'storage') {
@@ -370,6 +383,9 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
                   <div className="flex gap-1">
                     <button type="button" className={ghost} onClick={stop(() => describe('pvc', r.name, r.namespace))}><Eye size={12} className="inline mr-0.5" />Describe</button>
                     <button type="button" className={ghost} onClick={stop(() => yaml('pvc', r.name, r.namespace))}><FileText size={12} className="inline mr-0.5" />YAML</button>
+                    {company && r.status === 'Pending' && (
+                      <button type="button" className={ghost} disabled={busy} onClick={stop(() => run(() => k8sApi.bindPvc(sessionId, r.name, r.namespace), 'PVC bound'))}>Bind</button>
+                    )}
                     <button type="button" className={ghost} disabled={busy} onClick={stop(() => run(() => k8sApi.deleteResource(sessionId, 'pvc', r.name, r.namespace), 'Claim deleted'))}>
                       <Trash2 size={12} className="inline mr-0.5" />Delete
                     </button>

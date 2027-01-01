@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { k8sApi, WORKSPACE_ID } from '../../api/k8s'
 import LabChromeBar from '../lab/LabChromeBar'
 import {
-  LogIn, Layers, Server, Box, Network, FolderTree, HardDrive, Activity, Unlock, KeyRound, FileCode, Shield, Gauge, Package, Route, SlidersHorizontal, Globe,
+  LogIn, Layers, Server, Box, Network, FolderTree, HardDrive, Activity, Unlock, KeyRound, FileCode, Shield, Gauge, Package, Route, SlidersHorizontal, Globe, FolderKanban, Hammer,
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import { SimSidebar, SimBreadcrumbs, SimDataTable, SimModal, useSimSession, SimLoginGateCard } from '../sim/shared'
 import { renderGradedPage } from './K8sGradedViews'
+import { CompanyToolbar, renderCompanyPage } from './K8sCompanyPanels'
 import { K8sKubectlTerminal, K8sManifestEditor } from './K8sWorkbench'
 import K8sCodeEditor from './K8sCodeEditor'
 import K8sClusterBar from './K8sClusterBar'
@@ -46,8 +47,14 @@ const SIDEBAR_BASE = [
   { key: 'events', label: 'Events', icon: Activity },
 ]
 
-/** No Helm page: releases are listed with `helm` in the terminal. */
+/** A graded lab has no Helm page: releases are listed with `helm` in the terminal. The company cluster has one. */
 const HIDDEN = new Set(['helm'])
+
+const SIDEBAR_OPENSHIFT = [
+  { key: 'projects', label: 'Projects', icon: FolderKanban },
+  { key: 'routes', label: 'Routes', icon: Route },
+  { key: 'builds', label: 'Builds', icon: Hammer },
+]
 
 export default function K8sConsole({
   sessionId, scenario, onExit, onStop, onHints, onCheck, onExtend,
@@ -62,12 +69,15 @@ export default function K8sConsole({
   const graded = !!state?.graded
   const own = sessionId === WORKSPACE_ID
   const workspace = state?.workspace
+  // The company's own cluster (not a lab, not the learner's): it has the one-click forms.
+  const company = !!state?.cluster?.company
   // The learner's own cluster, and labs where an application is built and deployed, have the Lab Browser.
   const hasBrowser = own || !!state?.lab_browser
   // Only the object-model cluster has files the backend saves, so it gets the editor.
   const SIDEBAR = [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
     ...(state?.cluster?.cloud ? [{ key: 'cloud', label: state.cluster.cloud.title, icon: Server }] : []),
-    ...SIDEBAR_BASE.filter((i) => !HIDDEN.has(i.key))]
+    ...SIDEBAR_BASE.slice(0, 5), ...(company && state.cluster.openshift ? SIDEBAR_OPENSHIFT : []),
+    ...SIDEBAR_BASE.slice(5).filter((i) => company || !HIDDEN.has(i.key))]
   const [nav, setNav] = useState('overview')
   const [dock, setDock] = useState('terminal')
   const [dockOpen, setDockOpen] = useState(true)
@@ -96,6 +106,7 @@ export default function K8sConsole({
       secrets: inNs(rawCluster.secrets), roles: inNs(rawCluster.roles), role_bindings: inNs(rawCluster.role_bindings), pvcs: inNs(rawCluster.pvcs),
       statefulsets: inNs(rawCluster.statefulsets), daemonsets: inNs(rawCluster.daemonsets), jobs: inNs(rawCluster.jobs), cronjobs: inNs(rawCluster.cronjobs),
       hpas: inNs(rawCluster.hpas), quotas: inNs(rawCluster.quotas), limitranges: inNs(rawCluster.limitranges), ray_clusters: inNs(rawCluster.ray_clusters),
+      helm_releases: inNs(rawCluster.helm_releases), openshift_routes: inNs(rawCluster.openshift_routes), openshift_builds: inNs(rawCluster.openshift_builds),
       events: (rawCluster.events || []).filter((e) => !e.namespace || e.namespace === activeNs),
     }
   })()
@@ -189,8 +200,12 @@ export default function K8sConsole({
 
   const renderContent = () => {
     if (graded) {
-      const g = renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget })
-      if (g) return g
+      if (company) {
+        const own_page = renderCompanyPage({ nav, cluster, sessionId, busy, run })
+        if (own_page) return own_page
+      }
+      const g = renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget, company })
+      if (g) return company ? <><CompanyToolbar nav={nav} sessionId={sessionId} busy={busy} run={run} />{g}</> : g
     }
     if (nav === 'overview') {
       return (

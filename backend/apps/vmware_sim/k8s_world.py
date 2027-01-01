@@ -529,8 +529,12 @@ def project(state: dict) -> None:
                                    for p in s["spec"].get("ports") or []],
                          "selector": s["spec"].get("selector") or {}, "creationTimestamp": s["metadata"].get("creationTimestamp")})
     configmaps = [{"name": M.name_of(o), "namespace": M.ns_of(o), "data": o.get("data") or {}, "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "ConfigMap")]
+    encodings, sources = st.get("secret_encodings") or {}, st.get("secret_sources") or {}  # k8s_company_actions
     secrets = [{"name": M.name_of(o), "namespace": M.ns_of(o), "type": o.get("type", "Opaque"), "dataKeys": sorted((o.get("data") or {}).keys()),
-                "storageEncoding": "base64", "source": "manifest", "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "Secret")]
+                "storageEncoding": encodings.get(o["metadata"].get("uid"), "base64"),
+                "source": "external-secret" if o["metadata"].get("uid") in sources else "manifest",
+                **({"externalStore": sources[o["metadata"]["uid"]]} if o["metadata"].get("uid") in sources else {}),
+                "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "Secret")]
     pvcs = [{"name": M.name_of(o), "namespace": M.ns_of(o), "status": "Terminating" if o["metadata"].get("deletionTimestamp") else (o.get("status") or {}).get("phase", "Pending"),
              "capacity": ((o.get("status") or {}).get("capacity") or {}).get("storage") or o["spec"]["resources"]["requests"].get("storage", ""),
              "accessModes": o["spec"].get("accessModes") or [], "storageClass": o["spec"].get("storageClassName") or "", "volumeName": o["spec"].get("volumeName", ""),
@@ -597,8 +601,31 @@ def project(state: dict) -> None:
     namespaces = [{"name": M.name_of(o), "status": "Active", "labels": M.labels_of(o)} for o in M.listing(st, "Namespace")]
     st.update({"nodes": nodes, "pods": pods, "deployments": deployments, "services": services, "configmaps": configmaps, "secrets": secrets, "pvcs": pvcs,
                "pvs": pvs, "roles": roles, "role_bindings": role_bindings, "ingresses": ingresses, "network_policies": netpols, "events": events,
-               "namespaces": namespaces, "helm_releases": [], "hpas": hpas, "statefulsets": statefulsets, "daemonsets": daemonsets, "jobs": jobs,
-               "cronjobs": cronjobs, "quotas": quotas, "limitranges": limitranges, "openshift_projects": [], "openshift_routes": [], "openshift_builds": [], "sccs": []})
+               "namespaces": namespaces, "helm_releases": _releases(st), "hpas": hpas, "statefulsets": statefulsets, "daemonsets": daemonsets, "jobs": jobs,
+               "cronjobs": cronjobs, "quotas": quotas, "limitranges": limitranges, **_openshift_rows(st, namespaces)})
+
+
+def _releases(state: dict) -> list[dict]:
+    from . import k8s_helm
+    return [{"name": r["name"], "namespace": r["namespace"], "chart": r["chart"]["name"], "version": r["chart"]["version"],
+             "status": r["status"], "revision": r["version"]} for r in k8s_helm.all_releases(state, None)]
+
+
+def _openshift_rows(state: dict, namespaces: list[dict]) -> dict:
+    if not state.get("openshift"):
+        return {"openshift_projects": [], "openshift_routes": [], "openshift_builds": [], "sccs": []}
+    objs = state.get("objs") or {}
+    routes = [{"name": M.name_of(o), "namespace": M.ns_of(o), "host": o["spec"].get("host", ""), "service": o["spec"]["to"]["name"],
+               "port": (o["spec"].get("port") or {}).get("targetPort", ""), "tls": (o["spec"].get("tls") or {}).get("termination", ""),
+               "status": "Admitted"} for o in (objs.get("Route") or {}).values()]
+    grants = state.get("scc_grants") or {}
+    sccs = [{"name": M.name_of(o), "priority": o.get("_priority", ""),
+             "users": [f"system:serviceaccount:{g.replace('/', ':')}" for g in grants.get(M.name_of(o), [])]
+             + (["system:authenticated"] if M.name_of(o) == "restricted-v2" else [])}
+            for o in (objs.get("SecurityContextConstraints") or {}).values()]
+    return {"openshift_projects": [{"name": n["name"], "displayName": n["name"], "status": n["status"]} for n in namespaces
+                                   if not n["name"].startswith(("kube-", "openshift-"))],
+            "openshift_routes": routes, "openshift_builds": list(state.get("openshift_build_log") or []), "sccs": sccs}
 
 
 def public_view(state: dict) -> dict:

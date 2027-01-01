@@ -51,6 +51,10 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state,
                  "created_at": _now_iso()}
         _save_session(key, entry)
+    # The company cluster may have been looked at (terminal, resource index) before an OpenShift console opened it.
+    if entry["state"].get("company") and k8s_company.wants_openshift(scenario_slug) and not entry["state"].get("openshift"):
+        k8s_company.add_openshift(entry["state"])
+        _save_session(key, entry)
     return entry
 
 
@@ -476,6 +480,10 @@ def _object_action(state: dict, action: str, payload: dict, *, run, save) -> dic
         nsflag = f" -n {payload['namespace']}" if payload.get("namespace") else ""
         res = run(f"kubectl apply -f -{nsflag} <<__FIXITLAB_EOF__\n{text}\n__FIXITLAB_EOF__")
         return {"ok": res["exit_code"] == 0, "message": res["output"], "output": res["output"], "error": "" if res["exit_code"] == 0 else res["output"]}
+    from . import k8s_company_actions
+    form = k8s_company_actions.handle(state, action, payload, save=save)
+    if form is not None:
+        return form
     line = _line_for(action, payload)
     if line is not None:
         res = run(line)
