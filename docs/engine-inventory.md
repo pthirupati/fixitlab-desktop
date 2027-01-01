@@ -133,16 +133,12 @@ Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/s
 | aws | 462 | aws 462 |
 | azure | 178 | azure 178 |
 | baremetal | 179 | gpu 127, baremetal 48, rhel 4 |
-| ci | 4 | rhel 4 |
-| cilium | 3 | rhel 3 |
-| cluster-addons | 4 | rhel 4 |
 | commvault | 180 | commvault 180 |
 | cybersecurity | 30 | secops 30 |
 | data-science | 150 | python 147, data-dashboard 3 |
 | database | 173 | database 121, python 51, none 1 |
 | datacenter | 210 | datacenter 207, rhel 3 |
 | dellemc | 183 | dellemc 183 |
-| detection | 4 | rhel 4 |
 | devops | 184 | secops 146, devops 32, kubernetes 6 |
 | devsecops-supplychain | 175 | secops 175 |
 | docker | 187 | docker 187 |
@@ -152,24 +148,22 @@ Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/s
 | gitops | 172 | secops 144, devops 28 |
 | gpu | 199 | gpu 192, kubernetes 6, none 1 |
 | grafana | 176 | grafana 176 |
-| hpc | 4 | rhel 4 |
+| hpc-storage | 8 | rhel 8 |
 | html | 150 | html 148, secops 2 |
-| identity | 4 | rhel 4 |
 | java | 150 | java 100, secops 50 |
 | javascript | 150 | javascript 100, python 50 |
+| k8s-platform | 11 | rhel 11 |
 | kubernetes | 232 | kubernetes 232 |
 | linux | 251 | rhel 230, generic 20, gpu 1 |
-| messaging | 4 | rhel 4 |
 | mysql | 174 | database 159, python 15 |
 | netapp | 190 | netapp 190 |
 | networking | 205 | networking 198, rhel 6, kubernetes 1 |
 | nmap | 164 | nmap 164 |
 | nodejs | 150 | nodejs 145, python 5 |
-| openshift | 4 | rhel 4 |
 | openstack | 179 | openstack 179 |
 | opentelemetry | 165 | generic 165 |
 | peoplesoft | 175 | peoplesoft 175 |
-| policy | 4 | rhel 4 |
+| platform-ops | 8 | rhel 8 |
 | postgresql | 174 | database 159, python 15 |
 | prometheus | 186 | prometheus 177, rhel 7, kubernetes 2 |
 | prompt-engineering | 157 | generic 150, python 7 |
@@ -177,14 +171,14 @@ Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/s
 | react | 150 | react 145, python 5 |
 | redis | 8 | rhel 8 |
 | rhel-linux | 161 | rhel 149, generic 12 |
+| sec-engineering | 8 | rhel 8 |
 | security | 179 | secops 179 |
 | service-mesh | 164 | generic 164 |
 | shell-script | 180 | rhel 180 |
 | soc | 174 | secops 144, soc 30 |
 | sqlite | 168 | database 153, python 15 |
-| storage-open | 4 | rhel 4 |
 | terraform | 145 | terraform 143, secops 1, rhel 1 |
 | vmware | 155 | vmware 151, rhel 4 |
-| web-tls | 4 | rhel 4 |
+| web-identity | 8 | rhel 8 |
 | windows | 181 | windows 181 |
 | wireshark | 155 | wireshark 155 |
