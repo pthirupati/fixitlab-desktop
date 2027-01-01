@@ -221,6 +221,18 @@ def thanos_query(state, args):
     return ok("\n".join("up{" + ",".join(f'{k}="{v}"' for k, v in s.items()) + "} 1" for s in got) or "no series")
 
 
+dlab("prometheus", "prom-thanos-dedup-replicas", "medium", "The Global View Shows Every Target Twice or Not at All",
+     ticket="Two Prometheus replicas scrape the same targets; Thanos Query must show each once and survive losing either.",
+     symptom="Query only reads one sidecar and does not know which label marks a replica.",
+     files={"prometheus-labels.txt": "prometheus-a external_labels: {cluster: dc1, replica: a}  sidecar-a:10901\nprometheus-b external_labels: {cluster: dc1, replica: b}  sidecar-b:10901\n", "thanos.yaml": _Q_BAD},
+     editable=("thanos.yaml",), tools={"thanos-query": thanos_query},
+     tasks=[("Query reads both replicas", lambda s: check(len((load(s, "thanos.yaml").get("query") or {}).get("stores") or []) == 2 and {"sidecar-a:10901", "sidecar-b:10901"} <= set(load(s, "thanos.yaml")["query"]["stores"]), "one sidecar is not a store")),
+            ("Each series appears once", lambda s: check(len(_thanos(s)["series"]) == 1 and "replica" not in _thanos(s)["series"][0], "the replica label is not deduplicated"))],
+     fix=[wr("thanos.yaml", _Q_GOOD), "thanos-query up"],
+     partial=[["sed -i 's/stores: \\[sidecar-a:10901\\]/stores: [sidecar-a:10901, sidecar-b:10901]/' /root/work/thanos.yaml"]],
+     hints=["`thanos-query up` shows what the global view returns.", "Each replica adds the external label replica.",
+            "Query needs every sidecar as a store and the replica label name.", "stores: both sidecars; replica_labels: [replica]."],
+     learn=["Thanos Query stores and deduplication"], limits="Thanos Query is modelled for store selection and replica deduplication only.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: Mimir
 
@@ -254,6 +266,18 @@ def _shared_default(state):
     return check(_push(state) == "200 OK" and (cfg.get("limits") or {}).get("max_global_series_per_user") == 150000, "raise the limit for the payments tenant only")
 
 
+dlab("prometheus", "prom-mimir-tenant-limits", "hard", "Payments Metrics Are Rejected by Mimir",
+     ticket="The payments Prometheus sends 320000 series to the shared Mimir; nothing arrives. Other tenants keep the default limit.",
+     symptom="Remote write carries no tenant id, and the default series limit is below what payments sends.",
+     files={"series.txt": "payments: 320000 active series\n", "prometheus.yml": _RW_BAD, "mimir.yaml": _MIMIR_BAD},
+     editable=("prometheus.yml", "mimir.yaml"), tools={"remote-write-test": mimir_push},
+     tasks=[("Samples are sent as tenant payments", lambda s: check(_push(s) == "200 OK" or _push(s).startswith("400"), "no X-Scope-OrgID: payments header")),
+            ("Mimir accepts them, with the higher limit for this tenant only", _shared_default)],
+     fix=[wr("prometheus.yml", _RW_GOOD), wr("mimir.yaml", _MIMIR_GOOD), "remote-write-test"],
+     partial=[[wr("prometheus.yml", _RW_GOOD)]],
+     hints=["`remote-write-test` returns the status Mimir gives.", "Mimir is multi-tenant: the tenant travels in the X-Scope-OrgID header.",
+            "Per-tenant limits go under overrides, by tenant id.", "Add the header payments and overrides.payments.max_global_series_per_user: 400000."],
+     learn=["Mimir tenants and per-tenant limits"], limits="Mimir is modelled for the tenant header and the series limit only.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: kube-state-metrics
 
@@ -280,6 +304,18 @@ def ksm_rules(state, args):
     return ok("DeploymentUnavailable would fire for: " + (", ".join(fired) or "nothing"))
 
 
+dlab("prometheus", "prom-kube-state-deployment-alert", "medium", "Checkout Had No Ready Pods and Nothing Alerted",
+     ticket="All three checkout pods were crash looping for an hour without an alert.",
+     symptom="The rule compares wanted replicas with replicas that merely exist, and would page during every rollout.",
+     files={"metrics.txt": 'kube_deployment_spec_replicas{deployment="checkout"} 3\nkube_deployment_status_replicas{deployment="checkout"} 3\nkube_deployment_status_replicas_available{deployment="checkout"} 0\n', "rules.yml": _RULE_BAD},
+     editable=("rules.yml",), tools={"rules-test": ksm_rules},
+     tasks=[("The alert is based on available replicas", lambda s: check(_ksm(s).get("available"), "the expression still counts pods that are not ready")),
+            ("A short rolling update does not page", lambda s: check(_ksm(s).get("available") and _ksm(s).get("hold"), "hold the condition between 5 and 19 minutes with `for`"))],
+     fix=[wr("rules.yml", _RULE_GOOD), "rules-test"],
+     partial=[["sed -i 's/status_replicas$/status_replicas_available/' /root/work/rules.yml"]],
+     hints=["Read metrics.txt: which series shows the outage?", "kube-state-metrics exports replicas that exist and replicas that are available.",
+            "Compare spec with available and require it to last.", "expr spec_replicas != status_replicas_available, for: 10m."],
+     learn=["kube-state-metrics deployment series", "The for clause"], limits="rules-test recognises the usual forms of this expression; it is not a PromQL engine.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: native histograms
 
@@ -307,6 +343,19 @@ def promtool(state, args):
     return ok("{} 0.412")
 
 
+dlab("prometheus", "prom-native-histograms", "medium", "The Latency Panel Is Empty After the API Switched to Native Histograms",
+     ticket="The API team now exposes only a native histogram for request duration; the p99 panel went blank.",
+     symptom="Prometheus neither scrapes native histograms nor queries them in their new shape.",
+     files={"target.txt": "api-prod-01 exposes http_request_duration_seconds as a native histogram (no _bucket series). Prometheus 2.x with the feature off.\n",
+            "prometheus.yml": _SCRAPE_BAD, "p99.promql": _QUERY_BAD},
+     editable=("prometheus.yml", "p99.promql"), tools={"query-test": promtool},
+     tasks=[("Native histograms are enabled and scraped over protobuf", lambda s: check(_native(s), "the feature flag and PrometheusProto scrape protocol are needed")),
+            ("The p99 query reads the native histogram", lambda s: check(_native(s) and _native_query(s), "the query still uses _bucket and le"))],
+     fix=[wr("prometheus.yml", _SCRAPE_GOOD), wr("p99.promql", _QUERY_GOOD), "query-test"],
+     partial=[[wr("p99.promql", _QUERY_GOOD)]],
+     hints=["`query-test` runs p99.promql.", "Native histograms are behind a feature flag in Prometheus 2.x and travel in protobuf.",
+            "The query takes the histogram series itself: no _bucket and no le.", "feature_flags: [native-histograms], scrape_protocols PrometheusProto first, rate(http_request_duration_seconds[5m])."],
+     learn=["Native histograms and their queries"], limits="The flag is written in the file here (a real server takes --enable-feature); only this query shape is evaluated.")
 
 # ------------------------------------------------------------------------------------------------ PeopleSoft
 
