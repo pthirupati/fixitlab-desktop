@@ -3,8 +3,10 @@ import { useMemo, useState } from 'react'
 // Lightweight offline SVG time-series chart (CloudWatch-style). Generates a
 // deterministic-ish 168-point (7d x 24h) series with a hover tooltip. Avoids
 // pulling a chart lib so the sim stays 100% offline.
-export default function MetricChart({ title, unit = '%', color = '#0073bb', base = 20, variance = 40, points = 168, threshold = null }) {
+export default function MetricChart({ title, unit = '%', color = '#0073bb', base = 20, variance = 40, points = 168, threshold = null, current = null }) {
   const data = useMemo(() => {
+    // A figure the console really holds is drawn as it is: there is no history to invent.
+    if (current != null) return Array(points).fill(current)
     const arr = []
     let v = base
     for (let i = 0; i < points; i += 1) {
@@ -16,13 +18,13 @@ export default function MetricChart({ title, unit = '%', color = '#0073bb', base
       arr.push(Math.max(0, v + bump))
     }
     return arr
-  }, [base, variance, points])
+  }, [base, variance, points, current])
 
   const [hover, setHover] = useState(null)
   const W = 320
   const H = 120
   const pad = 24
-  const max = Math.max(...data, base + variance, threshold != null ? threshold : 0) * 1.1
+  const max = Math.max(...data, current != null ? 1 : base + variance, threshold != null ? threshold : 0) * 1.1
   const thresholdY = threshold != null && max > 0 ? H - pad - (threshold / max) * (H - pad * 2) : null
   const stepX = (W - pad * 2) / (data.length - 1)
   const path = data.map((d, i) => `${i === 0 ? 'M' : 'L'} ${pad + i * stepX} ${H - pad - (d / max) * (H - pad * 2)}`).join(' ')
@@ -30,7 +32,7 @@ export default function MetricChart({ title, unit = '%', color = '#0073bb', base
   return (
     <div className="aws-card" style={{ padding: 12 }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{title}</div>
-      <div style={{ fontSize: 11, color: 'var(--aws-text-secondary)', marginBottom: 4 }}>Sample data, not measured from your resources</div>
+      <div style={{ fontSize: 11, color: 'var(--aws-text-secondary)', marginBottom: 4 }}>{current != null ? 'Current value in this simulation; no history is kept' : 'Sample data, not measured from your resources'}</div>
       <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ overflow: 'visible' }}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect()

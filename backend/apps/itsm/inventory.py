@@ -522,7 +522,7 @@ def _built() -> tuple[list[dict], list[dict]]:
     by_id = {i["id"]: i for i in out}
     for item in out:
         host = by_id.get(item["hosted_on"])
-        if host and item["hosted_on"] not in item["depends_on"] and item["kind"] == "vm":
+        if host and item["hosted_on"] not in item["depends_on"] and item["kind"] in ("vm", "k8s_node"):
             item["depends_on"].append(item["hosted_on"])
     return out, conflicts
 

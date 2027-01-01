@@ -31,6 +31,7 @@ _POWER_KINDS = tuple(k for k in MACHINE_KINDS if k not in ("k8s_node", "backup_c
 PLACEMENT = {
     "node1": "db-prod-01", "node2": "app-prod-01", "node3": "gpu-node-01",
     "cp-1": "db-prod-01", "worker-1": "app-prod-01", "worker-2": "gpu-node-01", "gpu-worker-1": "gpu-node-01",
+    "gpu-worker-2": "gpu-h100-02",  # racked when the environment's cluster has that node
 }
 
 
@@ -50,11 +51,11 @@ def _ledger(env_id) -> dict:
     return sim_store.load(str(env_id), LEDGER) or {}
 
 
-def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, dict]) -> None:
+def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, dict]) -> bool:
     """Record machines of ``engine`` that went down or were removed while up, and forget those that came back.
     ``old`` and ``new`` are {resource id: row} before and after one save."""
     if engine not in POWER_ENGINES:
-        return
+        return False
     old, new = _by_machine(old), _by_machine(new)
     _note_machine_events(env_id, engine, old, new)
     ledger = _ledger(env_id)
@@ -69,11 +70,13 @@ def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, 
                      and (was["attrs"] or {}).get("link") is not False and (now["attrs"] or {}).get("link") is False)
         if went or unplugged:
             ledger[ident] = {"engine": engine, "name": row["name"], "ip": str((was["attrs"] or {}).get("ip") or ""),
-                             "removed": now is None, **({"link": True} if unplugged else {})}
+                             "removed": now is None, "at": (before.get(ident) or {}).get("at") or time.time(),
+                             **({"link": True} if unplugged else {})}
         elif now is not None and now["status"] != "down" and (now["attrs"] or {}).get("link") is not False:
             ledger.pop(ident, None)
     if ledger != before:
         sim_store.save(env_id, LEDGER, ledger)
+    return ledger != before
 
 
 def _by_machine(rows: dict[str, dict]) -> dict[str, dict]:
@@ -157,10 +160,16 @@ def forget_engine(env_id, engine: str) -> None:
     kept = {k: v for k, v in ledger.items() if v.get("engine") != engine}
     if kept != ledger:
         sim_store.save(str(env_id), LEDGER, kept)
+    from . import event_bus
+
+    event_bus.forget_source(env_id, engine)
 
 
 def outages(env_id) -> list[dict]:
-    return list(_ledger(env_id).values()) if env_id else []
+    """Machines that went down here: by a platform, by the terminal or by an injected fault."""
+    from . import event_bus
+
+    return [*_ledger(env_id).values(), *event_bus.power_outages(env_id)] if env_id else []
 
 
 def outage(env_id, ref: str) -> dict | None:

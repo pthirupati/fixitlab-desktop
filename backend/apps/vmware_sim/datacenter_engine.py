@@ -849,6 +849,35 @@ def _apply_preset(state: dict, slug: str) -> None:
             "objective": f"Close the breaker on {pdu['id']} and bring rack {pdu['rack']} back online.",
         }
         state["broken"] = {"server": None, "component": "pdu", "target": pdu["id"]}
+    elif slug and not any(part in slug for part in ("datacenter", "dc-", "dc2", "ai-infra")):
+        # Opened from a lab of another technology: the floor has no exercise of its own, so every host is up and
+        # agrees with vCenter.
+        spare = next((s for s in servers if s["id"] == "srv-r01-u14"), None)
+        if spare:
+            spare["components"]["power"] = "healthy"
+            spare["power_state"] = spare["bmc"]["power"] = "on"
+        _recompute_facility(state)
+        state["goal"] = {"title": "Datacenter floor", "objective": "Every server is in service."}
+        state["broken"] = {"server": None, "component": None}
+
+
+def _rack_cluster_hosts(session_id: str, state: dict) -> bool:
+    """A second GPU worker of this environment's cluster gets the floor server it runs on. Only such an environment
+    gets it, so the floor's power and capacity exercises are as they were."""
+    cluster = (sim_store.load(str(session_id), "kubernetes") or {}).get("state") or {}
+    servers = state.get("servers") or []
+    if not cluster.get("graded") or any(s.get("hostname") == "gpu-h100-02" for s in servers):
+        return False
+    from . import k8s_model
+
+    if "gpu-worker-2" not in (k8s_model.name_of(n) for n in k8s_model.listing(cluster, "Node")):
+        return False
+    server = _server("srv-r07-u12", "R07", 12, "gpu-h100-02", role="gpu_node", vendor="Supermicro")  # an empty rack: a second GPU server would trip a shared breaker
+    servers.append(server)
+    for rack in state.get("racks") or []:
+        if rack["id"] == server["rack"]:
+            rack["servers"].append(server["id"])
+    return True
 
 
 @sim_store.locked
@@ -863,10 +892,13 @@ def _ensure(session_id: str, slug: str = "") -> dict:
         else:
             _apply_preset(state, slug)
         entry = {"session_id": str(session_id), "scenario_slug": slug, "state": state}
+        _rack_cluster_hosts(session_id, state)
         hw_follow.floor(session_id, state)
         _save(session_id, entry)
-    elif hw_follow.floor(session_id, entry["state"]):  # repaired or raised from another console
-        _save(session_id, entry)
+    else:
+        racked = _rack_cluster_hosts(session_id, entry["state"])
+        if hw_follow.floor(session_id, entry["state"]) or racked:  # repaired or raised from another console
+            _save(session_id, entry)
     return entry
 
 

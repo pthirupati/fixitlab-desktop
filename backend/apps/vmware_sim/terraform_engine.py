@@ -9,7 +9,7 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from .terraform_v2_facades import apply_v2_action, ensure_v2
 
@@ -2172,4 +2172,5 @@ def validate_terraform_lab(session_id: str, scenario_slug: str = "") -> tuple[bo
     return True, "Terraform lab objectives met"
 
 
-sim_store.register("terraform", prefix="terraform_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("terraform", prefix="terraform_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.terraform)

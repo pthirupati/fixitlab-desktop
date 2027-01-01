@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 
-from . import company_env, sim_store
+from . import company_env, event_bus, sim_store
 from .sim_graph import short_name
 
 ENGINE = "hwfault"
@@ -95,6 +95,10 @@ def ensure_seed(env_id, slug: str) -> None:
         for host, kind, gpu, age in seed["faults"]:
             _append(state, host, kind, gpu, seed["vendor"], now() - age, "lab")
         _save(env_id, state)
+    from apps.itsm import hardware_incidents
+
+    for fault in state["faults"]:  # a hardware lab starts with its incident already on the queue
+        hardware_incidents.open_for(env_id, fault["host"], fault)
 
 
 def _append(state: dict, host: str, kind: str, gpu, vendor: str, raised_at: float, source: str) -> dict:
@@ -131,6 +135,8 @@ def raise_fault(env_id, host: str, kind: str, *, gpu=None, vendor: str = "", sou
             return False, f"{host} already has an open {KINDS[kind]['title'].lower()} fault", None
         fault = _append(state, host, kind, gpu, vendor or state["vendors"].get(host, ""), now(), source)
         _save(env_id, state)
+    event_bus.emit(env_id, host, "degraded", source=ENGINE, kind="hardware",
+                   reason=f"{KINDS[kind]['title']} on {host}: {KINDS[kind]['sel']}")
     return True, f"{fault['id']}: {KINDS[kind]['title']} on {host}", fault
 
 
@@ -276,6 +282,8 @@ def _progress(env_id, host: str, wanted, flag: str) -> list[str]:
             done.append(fault["id"])
         if done:
             _save(env_id, state)
+    if done and not any(f["host"] == host and not f["cleared_at"] for f in state["faults"]):
+        event_bus.emit(env_id, host, "up", source=ENGINE)
     return done
 
 

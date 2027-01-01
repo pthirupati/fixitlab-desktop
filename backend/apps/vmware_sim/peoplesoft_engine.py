@@ -45,7 +45,7 @@ import copy
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import peoplesoft_labs, peoplesoft_ops
 from .peoplesoft_v2_facades import apply_v2_action, ensure_v2
@@ -1818,4 +1818,5 @@ def validate_peoplesoft_task(session_id: str, scenario_slug: str, task_id: str) 
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
 
 
-sim_store.register("peoplesoft", prefix="peoplesoft_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("peoplesoft", prefix="peoplesoft_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.peoplesoft)

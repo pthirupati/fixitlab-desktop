@@ -24,6 +24,7 @@ import ResizeHandle from '../components/layout/ResizeHandle'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { inPanel, openReplayPanel, openVmwarePanel, openVmwarePanelFromHref } from '../store/sidePanelStore'
 import ItsmTicketPanel from '../components/itsm/ItsmTicketPanel'
+import ChangeBar from '../components/itsm/ChangeBar'
 import { itsmApi } from '../api/itsm'
 import { scenarioApi } from '../api/scenarios'
 import JiraTicketLink from '../components/JiraTicketLink'
@@ -2563,6 +2564,7 @@ export default function LabRunner() {
       style={{ '--lab-panel-left': !isMobile && sidebarOpen && !terminalFullscreen ? `calc(min(${panelWidth}px, 45vw) + 6px)` : '0px' }}
     >
       {/* Full-screen consoles cover the top bar, so keep the label on top of them too. */}
+      {isSimulationLab && !isPracticeLab && <ChangeBar sessionId={sessionId} />}
       {simOverlayOpen && <RuntimeBadge kind={labRuntime({ session, scenario })} className="fixed bottom-7 left-1 z-[95] pointer-events-none" />}
       {/* Mobile top bar */}
       <div className="sm:hidden flex items-center justify-between px-3 py-2 bg-surface-900 border-b border-surface-700/50 shrink-0">

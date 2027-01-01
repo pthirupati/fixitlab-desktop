@@ -46,6 +46,16 @@ export default function CompanyGrafana() {
           {items.length - down}/{items.length} up
         </span>
       </div>
+      {data.alerts?.length > 0 && (
+        <div className="mon-card mb-3" data-testid="company-alerts">
+          <div className="text-sm">Firing alerts ({data.alerts.length}, simulated)</div>
+          {data.alerts.slice(0, 20).map((a) => (
+            <div key={a.ci} className="mon-panel-sub">
+              <span className={colour(a.status)}>{a.severity}</span> {a.name}: {a.summary}{a.incident ? ` (${a.incident})` : ''}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {items.map((ci) => (
           <div key={ci.id} className="mon-card">

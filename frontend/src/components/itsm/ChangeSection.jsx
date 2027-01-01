@@ -1,9 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { itsmApi } from '../../api/itsm'
 
-const ACTION_LABELS = { reboot: 'Reboot', poweroff: 'Power off', patch: 'Patch', deploy: 'Deploy', rollback: 'Rollback', delete: 'Delete' }
+const ACTION_LABELS = {
+  reboot: 'Reboot', poweroff: 'Power off', patch: 'Patch', deploy: 'Deploy', rollback: 'Rollback', delete: 'Delete',
+  firewall: 'Firewall', network: 'Network', access: 'Access', database: 'Database', storage: 'Storage',
+  restart: 'Restart a service', capacity: 'Add capacity', account: 'Account unlock or reset',
+}
 const STAGE_LABELS = {
   rejected: 'Rejected by CAB',
+  authorize: 'Waiting for approval',
   scheduled: 'Approved, waiting to start',
   implement: 'Implementing',
   closed: 'Closed',
@@ -32,7 +37,12 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
   )
   return (
     <form
-      onSubmit={(e) => { e.preventDefault(); onSubmit(form) }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        // The picker gives local time; send it with its offset so the change window means the same on the server.
+        const at = (v) => (v ? new Date(v).toISOString() : '')
+        onSubmit({ ...form, planned_start: at(form.planned_start), planned_end: at(form.planned_end) })
+      }}
       className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2"
     >
       <div className="flex flex-wrap gap-3 text-[11px] text-surface-300">
@@ -75,11 +85,17 @@ export default function ChangeSection({ ticket, onUpdated }) {
   const [error, setError] = useState('')
   const [review, setReview] = useState('')
   const required = ticket.change_required || []
-  if (!required.length) return null
 
   const changes = (ticket.children || []).filter((c) => c.ticket_type === 'change')
   const current = changes.find((c) => !['closed', 'cancelled'].includes(c.change?.stage))
   const stage = current?.change?.stage
+  const ticketId = ticket.id
+  useEffect(() => {
+    if (stage !== 'authorize') return undefined
+    const timer = setInterval(() => itsmApi.getTicket(ticketId).then((r) => onUpdated(r.data)).catch(() => {}), 2000)
+    return () => clearInterval(timer)
+  }, [stage, ticketId, onUpdated])
+  if (!required.length) return null
 
   const run = async (call) => {
     setBusy(true)
@@ -100,6 +116,11 @@ export default function ChangeSection({ ticket, onUpdated }) {
       <p className="text-[10px] uppercase tracking-wide text-surface-500">
         Change control: {required.map((a) => ACTION_LABELS[a] || a).join(', ')} needs an approved change
       </p>
+      {stage === 'authorize' && (
+        <ul className="text-[11px] text-surface-400">
+          {(current.change.approvals || []).map((a) => <li key={a.role}>{a.role}: {a.name} (simulated) · {a.decision}</li>)}
+        </ul>
+      )}
       {current && (
         <p className="text-xs text-surface-200">
           <span className="font-mono text-accent-cyan">{current.number}</span> {STAGE_LABELS[stage] || stage}

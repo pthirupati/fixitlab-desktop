@@ -68,9 +68,9 @@ def split_cmd(line: str) -> list[str]:
 
 # ---------------------------------------------------------------------------------------------- session storage
 
-def register(prefix: str) -> None:
+def register(prefix: str, resources=None) -> None:
     """Keep this engine's sessions in the durable store, under the name `prefix`."""
-    sim_store.register(prefix, prefix=f"{prefix}_session", ttl=SESSION_TTL)
+    sim_store.register(prefix, prefix=f"{prefix}_session", ttl=SESSION_TTL, resources=resources)
 
 
 def load_session(prefix: str, sid: str) -> dict | None:

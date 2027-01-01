@@ -13,12 +13,16 @@ TYPE_INCIDENT = "incident"
 TYPE_REQUEST = "request"          # sc_req_item / Service Request
 TYPE_CHANGE = "change"            # change_request
 TYPE_PROBLEM = "problem"
+TYPE_RELEASE = "release"
+TYPE_IMPROVEMENT = "improvement"
 
 TICKET_TYPES = [
     (TYPE_INCIDENT, "Incident"),
     (TYPE_REQUEST, "Service Request"),
     (TYPE_CHANGE, "Change"),
     (TYPE_PROBLEM, "Problem"),
+    (TYPE_RELEASE, "Release"),
+    (TYPE_IMPROVEMENT, "Improvement"),
 ]
 
 # Per-type record number prefix (ServiceNow: INC0001234, RITM..., CHG..., PRB...).
@@ -27,6 +31,8 @@ TYPE_PREFIX = {
     TYPE_REQUEST: "RITM",
     TYPE_CHANGE: "CHG",
     TYPE_PROBLEM: "PRB",
+    TYPE_RELEASE: "REL",
+    TYPE_IMPROVEMENT: "CSI",
 }
 
 # ── States (ServiceNow incident state model) ──────────────────────────────────

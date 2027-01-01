@@ -26,7 +26,7 @@ import shlex
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import nmap_ext
 from . import nmap_model as nm
@@ -505,4 +505,5 @@ def validate_nmap_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, s
     return False, "No validation goal configured for this scenario"
 
 
-sim_store.register("nmap", prefix="nmap_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("nmap", prefix="nmap_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.nmap)

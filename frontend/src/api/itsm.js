@@ -9,6 +9,15 @@ export const itsmApi = {
 
   // The company inventory, with the user's running labs laid over it.
   getCompany: () => api.get('/itsm/company/', { silentError: true }),
+  // Service operations: alerts, incidents, service levels, assets, releases and improvements.
+  getOperations: () => api.get('/itsm/company/operations/', { silentError: true }),
+  drill: (ci, status) => api.post('/itsm/company/drills/', { ci, status }),
+  setAssetLifecycle: (ci, lifecycle, note) => api.post('/itsm/company/assets/', { ci, lifecycle, note }),
+  createRelease: (payload) => api.post('/itsm/company/releases/', payload),
+  stepRelease: (id, payload) => api.post(`/itsm/company/releases/${id}/`, payload),
+  createImprovement: (payload) => api.post('/itsm/company/improvements/', payload),
+  stepImprovement: (id, op, notes) => api.post(`/itsm/company/improvements/${id}/`, { op, notes }),
+
   // Incidents raised from a company item that is down or degraded.
   raiseCompanyIncident: (ci) => api.post('/itsm/company/incidents/', { ci }),
   resolveCompanyIncident: (ticketId, notes) => api.post(`/itsm/company/incidents/${ticketId}/resolve/`, { notes }),
@@ -23,6 +32,12 @@ export const itsmApi = {
   // Change control: raise (or resubmit) a change on an incident, then start / complete / cancel it.
   submitChange: (ticketId, payload) => api.post(`/itsm/tickets/${ticketId}/changes/`, payload),
   changeStep: (changeId, op, notes = '') => api.post(`/itsm/changes/${changeId}/`, { op, notes }),
+
+  // The lab's change control, from any console: state and approvals, and raising a prefilled change in one step.
+  getSessionChange: (sessionId) => api.get(`/itsm/sessions/${sessionId}/change/`, { silentError: true }),
+  raiseSessionChange: (sessionId, payload) => api.post(`/itsm/sessions/${sessionId}/change/`, payload),
+  getCalendar: () => api.get('/itsm/calendar/', { silentError: true }),
+  getKnowledge: () => api.get('/itsm/knowledge/', { silentError: true }),
 
   // Problem management: open the root-cause record of an incident, then investigate and resolve it.
   raiseProblem: (ticketId) => api.post(`/itsm/tickets/${ticketId}/problems/`, {}),

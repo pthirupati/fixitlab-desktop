@@ -11,7 +11,7 @@ import shlex
 import time
 from typing import Callable
 
-from . import company_env, guest_platform
+from . import company_env, event_bus, guest_platform, hw_faults, hw_shell
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -266,6 +266,7 @@ class RHELShell:
     def run(self, line: str) -> str:
         """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
         self._depth = getattr(self, "_depth", 0) + 1
+        on, before = self.state, {}
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
@@ -277,6 +278,8 @@ class RHELShell:
                 self._run_line_hooks()
                 svc_runtime.baseline(self.state)
                 svc_runtime.sync(self.state)
+                on = self.state
+                before = event_bus.terminal_services(on)
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
@@ -293,9 +296,51 @@ class RHELShell:
             if self._depth == 1:
                 self._run_line_hooks()
                 svc_runtime.sync(self.state)
+                self._report_services(on, before)
             self._depth -= 1
 
+    @staticmethod
+    def _report_services(state, before: dict) -> None:
+        """Services of a company machine this line stopped or started, onto the event bus."""
+        try:
+            event_bus.observe_services(state, before)
+        except Exception:  # the company view must never break the terminal
+            logger.warning("could not report service changes", exc_info=True)
+
+    @staticmethod
+    def _report_power(state, on: bool) -> None:
+        try:
+            event_bus.terminal_power(state, on)
+            if on and getattr(state, "session_id", None):  # a reboot resets what waits for one after a repair
+                hw_faults.reset_done(state.session_id, getattr(state, "hostname", ""))
+        except Exception:
+            logger.warning("could not report a power change", exc_info=True)
+
+    def _hardware(self, line: str) -> str | None:
+        """A hardware command on a machine with an open fault prints what the BMC, the cluster node and the data
+        center console print for it. None when this terminal's machine has no fault record."""
+        sid = getattr(self.state, "session_id", None)
+        words = line.split()
+        name = (words[1:2] if words[:1] == ["sudo"] else words[:1]) or [""]
+        if (not sid or name[0] == "reboot" or name[0] not in (*hw_shell.COMMANDS, "journalctl")
+                or any(c in line for c in ";&<>`$")):
+            return None
+        try:
+            if not hw_faults.active(sid, getattr(self.state, "hostname", "")):
+                return None
+            answer = hw_shell.run(sid, self.state.hostname, shlex.split(line))
+        except Exception:  # noqa: BLE001 - the ordinary command still answers
+            logger.warning("no hardware answer for %s", name[0], exc_info=True)
+            return None
+        if answer is None:
+            return None
+        self.state.last_exit_code = answer[1]
+        return answer[0]
+
     def _run_line(self, line: str) -> str:
+        hardware = self._hardware(line)
+        if hardware is not None:
+            return hardware
         # Heredoc support: `cat > file <<EOF\n...body...\nEOF` (and `<<-`,
         # quoted delimiters). The terminal submits the whole block as one line
         # with embedded newlines, so handle it before the usual strip/parse.
@@ -7568,6 +7613,7 @@ class RHELShell:
             record_guest_power(sid, action)
         except Exception:
             pass
+        self._report_power(self.state, action != "poweroff")
         if action != "poweroff":
             return
         try:

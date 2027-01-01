@@ -6,7 +6,7 @@ import copy
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import company_env, sim_store
+from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_store
 
 from . import awx_ops
 from .awx_labs import LABS
@@ -2076,4 +2076,5 @@ def validate_awx_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
 
 
-sim_store.register("awx", prefix="awx_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("awx", prefix="awx_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.awx)

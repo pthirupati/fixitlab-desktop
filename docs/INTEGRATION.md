@@ -4,11 +4,48 @@ One environment is one lab session. Each console saves its own state through `si
 crosses from one technology to another, and what does not. A link is listed only where code makes a change in one
 change the behaviour of another. A page that only lists another module's data is marked as a view.
 
+## One event bus, one dependency graph
+
+`labs/provisioner/simulation/event_bus.py` is the one path a change takes out of the place where it happened.
+
+| Source | How it reaches the bus |
+|---|---|
+| Any console | `sim_store` compares the resource rows on every save; a row that goes from healthy to degraded, down or gone is recorded, and dropped when it is healthy again |
+| Terminal | `shutdown`, `poweroff`, `reboot`, and watched services of a company machine stopping or starting |
+| Injected fault, drill, or anything that changes no resource | `event_bus.emit(env_id, name, "down"\|"degraded"\|"up", source=..., reason=..., kind=..., unit=...)` |
+
+`itsm/company.py` lays those faults on the CMDB and propagates them along `depends_on` (a cluster degrades with a lost
+node and is down when all are). `itsm/operations.py` derives alerts from that view and keeps one incident per cause:
+priority from the business services lost, SLA clock, affected items, recovery order and runbook. A symptom gets no
+incident of its own. When every affected item is healthy the incident is resolved, unless someone has taken it up.
+A fault a lab was seeded with raises no incident (hardware labs excepted, below). Failure drills are kept in the user's company environment and never
+touch a lab. Everything is simulated.
+
+## Hardware faults
+
+A physical machine is the floor's server (`esxi-01`, `esxi-02`, `gpu-node-01`, and `gpu-h100-02` once the
+environment's cluster has `gpu-worker-2`). The Kubernetes node, the ESXi host, the CMDB record and the monitoring
+target on it are the same hardware, so a fault is kept once, in `simulation/hw_faults.py`, and each of them reads it.
+
+| Where | What it shows |
+|---|---|
+| Data center floor | failed part, BMC sensors and event log; the part cannot be replaced until the machine is drained and a change is approved |
+| vCenter, Kubernetes | host alarm and HA restart; `GpuHealthy` condition, event and fewer GPUs |
+| Lab terminal, `ssh` to the node, BMC console | the same `nvidia-smi`, `amd-smi`, `dmesg`, `ipmitool`, `esxcli` output (`simulation/hw_shell.py`) |
+| Monitoring | a firing `hardware` alert rule until the repair |
+| ITSM | an incident on the machine's configuration item, both for a fault raised on the floor and for one a hardware lab (`xt-hw-*`) starts with; it can be resolved only after the repair |
+
+A floor opened from a lab of another technology has every server in service, as vCenter shows it. The data center
+labs' own seeded faults stay in their lab.
+
+The Git and Redis technologies and the platform commands added with them run in the lab terminal; they publish no
+rows and take part through their host, like other terminal labs.
+
 ## The shared mechanism
 
 | Part | What it does | Where |
 |---|---|---|
-| Resource index | Engines that have an adapter turn their saved state into rows (server, VM, disk, database, workload, ...) with status: vSphere, AWS, Azure, GCP, OpenStack, Kubernetes, Docker, NetApp, Dell EMC, Commvault, data center, GPU hall, GPU server, bare metal, SOC, monitoring, netlab, CI/CD and mesh. AI/ML, data science, AWX, Terraform, Windows, PeopleSoft, SecOps, nmap, Wireshark, OpenTelemetry and VyOS publish no rows | `sim_store.py`, `sim_adapters.py` |
+| Resource index | Engines that have an adapter turn their saved state into rows (server, VM, disk, database, workload, ...) with status: vSphere, AWS, Azure, GCP, OpenStack, Kubernetes, Docker, NetApp, Dell EMC, Commvault, data center, GPU hall, GPU server, bare metal, SOC, monitoring, netlab, CI/CD and mesh. AI/ML, data science, AWX, Terraform, Windows, PeopleSoft, SecOps, nmap, Wireshark, OpenTelemetry and VyOS publish rows for their applications, jobs and captures, which reach the event feed; only the Windows host is a machine in the company view. nmap lists only hosts a scan has found | `sim_store.py`, `sim_adapters.py` |
 | Server registry | Host names, addresses and power of the lab's servers; the session's primary server is the terminal's | `server_identity.py` |
 | Environment directory | Machines that went down, platform-to-guest machine events, directory users, DNS names, cloud firewall verdicts | `company_env.py` |
 | Machine record | One name, address and state per company machine for consoles and terminals; `web01`, `db01` and `app01` are aliases, so graded labs keep their names | `company_machines.py` |
@@ -37,10 +74,10 @@ terminal use one session id (`tutorials/lesson_consoles_projects.py`), so the li
 | Hosting | PeopleSoft, CI/CD, service mesh and the SecOps labs run on a company machine (PeopleSoft on `db-prod-01`, the others on `app-prod-01`; OpenTelemetry, nmap and Wireshark on `monitor-prod-01`). While it is down they refuse actions; what is done in them is on the event feed | `company_gate.HOSTED` |
 | Discovery | A machine made in a cloud or vSphere console becomes a Prometheus scrape target, and goes when deleted | `monitoring_engine._discover` |
 | GPU figures | Each GPU server of the environment (GPU labs and the GPU hall) has a `dcgm-exporter` target; `DCGM_FI_DEV_GPU_TEMP`, `_POWER_USAGE`, `_GPU_UTIL`, `_FB_USED` and `_ECC_DBE_VOL_TOTAL` answer PromQL queries, instant and range (utilisation and memory only where that model has them) | `monitoring_engine._merge_hardware`, `_merge_dcgm` |
-| Deployments | After the learner acts in CI/CD or the service mesh, their healthy Deployments are listed in the environment's Kubernetes console and follow their health. A graded cluster is never changed | `vmware_sim/fabric_k8s.py` |
-| Docker host | The Docker console's daemon runs on `app-prod-01`: while that machine is down the console refuses actions | `company_gate.DAEMONS` |
+| Deployments | After the learner acts in CI/CD or the service mesh, their healthy Deployments are listed in the environment's Kubernetes console and follow their health. Scaling or re-imaging one there is written back to the console that deployed it. A graded cluster is never changed | `vmware_sim/fabric_k8s.py` |
+| Docker host | The Docker console's daemon runs on `app-prod-01`: while that machine is down the console refuses actions and its containers are stopped; afterwards those with restart policy `always` or `unless-stopped` run again. A pull of a tag the environment's CI/CD registry does not hold fails | `company_gate.DAEMONS` |
 | Ticket team actions | A disk or NIC added by a ticket is on the lab server's VM in vCenter and in the guest; a port is opened in the cloud rules or NSX firewall in front of the server; a file restore with no live terminal is kept and laid down at the next rescan or reboot | `itsm/engine.py`, `itsm/firewall.py` |
-| Change control | In scenarios that require it: terminal reboot, power off and updates; vSphere power and delete; cloud reboot, stop and delete; data center BMC off, reset and cycle (in the console), power cycle and RAID delete; Terraform destroy; CI/CD and AWX deploys. Bare metal (MAAS), Kubernetes, NetApp, Dell EMC and Commvault actions are not gated | `itsm/gate.py`, `itsm/change.py` |
+| Change control | Every console action route and terminal classifies what is asked (reboot, power off, delete, firewall, network, access, storage, deploy and so on) and applies the change policy, MAAS, Kubernetes, NetApp, Dell EMC and Commvault included. Which environments are governed and what is pre-approved is in `docs/ITIL.md` | `itsm/policy.py`, `vmware_sim/company_gate.py`, `itsm/change.py` |
 | Cloud backup | Commvault (Protect, Cloud) keeps and restores cloud instances, disks, volumes, buckets and databases, with the guest's data for instances and data disks, under policies with a schedule and retention | `vmware_sim/cloud_protect.py` |
 | Company names | The catalogue's host names resolve in every terminal | `company_env.dns_lookup` |
 
@@ -122,13 +159,16 @@ changes only if a patched one was waiting.
 - **Engines on their own.** AI/ML, data science, nmap, Wireshark, netlab, VyOS and the GPU server console use nothing
   another console changes (beyond the account and host checks of the company gate where listed above), apart from what
   monitoring reads of the GPU server.
-- **Service mesh, OpenTelemetry and CI/CD** keep cluster models of their own. Deployments of CI/CD and the mesh are
-  listed in the Kubernetes console; the reverse direction is not: a change there does not reach them, and
-  OpenTelemetry's services are not listed. CI/CD does not deploy containers to the Docker console.
-- **Docker** containers are not stopped or restarted when their host goes down or reboots; only the console is refused.
-  `docker` typed in the lab terminal is not affected.
-- **Resource index.** The engines named under "Resource index" as publishing no rows are absent from the company view
-  and event feed.
+- **Service mesh, OpenTelemetry and CI/CD** keep cluster models of their own. Scale and image changes made in the
+  Kubernetes console to their Deployments reach them; deleting one there does not (it is applied again, as a GitOps
+  controller would). OpenTelemetry's services are not listed in the cluster. CI/CD does not start containers on the
+  Docker console; they share only the image registry.
+- **Docker** restarts containers after a platform start of its host; a `reboot` typed in a terminal does not restart
+  them. `docker` typed in the lab terminal is not affected.
+- **Application rows.** The rows of the application consoles do not raise company alerts or incidents: their names are
+  not configuration items.
+- **db-prod-01** is both a physical server on the data center floor and a virtual machine in vCenter. A power change
+  on either is carried by name to terminals and monitoring, but the other console does not show it.
 - **Arrays.** Datastores are array-backed only in the lab series named above, and bare metal (MAAS) uses no array.
 - **Names.** Consoles still seed machines of their own besides the company catalogue; only the catalogue names and
   their aliases are one record.

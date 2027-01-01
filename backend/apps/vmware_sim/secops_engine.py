@@ -16,7 +16,7 @@ from __future__ import annotations
 import shlex
 import time
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import graded_labs, secops_shell
 from .secops_labs import LABS, META
@@ -253,4 +253,5 @@ __all__ = ["get_state", "apply_action", "drop_session", "lab_task_results", "val
            "run_command", "event", "graded_labs"]
 
 
-sim_store.register("secops", prefix="secops_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("secops", prefix="secops_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.secops)

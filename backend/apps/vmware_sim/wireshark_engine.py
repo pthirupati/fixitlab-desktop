@@ -34,7 +34,7 @@ import re
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import wireshark_dfilter as dfl
 from . import wireshark_labs as wlabs
@@ -1324,4 +1324,5 @@ def validate_wireshark_task(session_id: str, scenario_slug: str, task_id: str) -
     return False, f"Unknown task '{task_id}'"
 
 
-sim_store.register("wireshark", prefix="wireshark_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("wireshark", prefix="wireshark_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.wireshark)

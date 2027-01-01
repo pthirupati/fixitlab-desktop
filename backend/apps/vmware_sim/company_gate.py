@@ -15,6 +15,7 @@ import re
 
 from django.http import JsonResponse
 
+from apps.itsm import policy
 from apps.labs.provisioner.simulation import company_env, sim_store
 
 from . import company_net, company_roles, fabric_k8s
@@ -26,9 +27,6 @@ LOGINS = "console_logins"
 HOSTED = {app: host for app, (host, _, _) in company_net.APPS.items() if app != "prompt"}
 # Consoles that manage a daemon on a company machine: only that machine being down stops them (no name or HTTP service).
 DAEMONS = {"docker": "app-prod-01"}
-# The data center's BMC power control: what each mode does to the server. Gated at the console's route only: a lesson
-# that fails a floor server calls the engine, and a hardware failure is not a change anyone approves.
-BMC_CHANGES = {"off": "poweroff", "reset": "reboot", "cycle": "reboot"}
 _READS = re.compile(r"^(login|logout|sign_?in|sign_?out|select|view|list|get|show|describe|refresh|search|filter|inspect)")
 
 sim_store.register(LOGINS, prefix=LOGINS, ttl=4 * 3600)
@@ -119,11 +117,12 @@ def guard(view, console: str):
         refusal = account_refusal(env_id, user, action, console, payload) if user else ""
         if refusal:
             return _refuse(refusal)
-        word = BMC_CHANGES.get(str(payload.get("mode") or "").lower()) if (console, action) == ("datacenter", "bmc_power") else None
-        if word:
-            from apps.itsm.change import blocked
+        kinds = policy.classify_action(console or "vmware", action, payload)
+        if kinds:
+            from apps.itsm.change import require
 
-            held = blocked(env_id, word)
+            target = next((str(payload[k]) for k in ("vm_name", "name", "host", "hostname", "node", "ci") if payload.get(k)), "")
+            held = require(env_id, kinds, target)
             if held:
                 return _refuse(held, 400)
         host = HOSTED.get(console)
@@ -153,6 +152,8 @@ def guard(view, console: str):
         if console in fabric_k8s.SOURCES and not signing_in and response.status_code == 200 and not _READS.match(action):
             fabric_k8s.note_deploy(env_id, console)
             _mirror(env_id)
+        if console == "k8s" and not signing_in and response.status_code == 200 and not _READS.match(action):
+            _mirror(env_id)  # writes a change to a CI/CD or mesh Deployment back to the console that owns it
         return response
 
     return gated

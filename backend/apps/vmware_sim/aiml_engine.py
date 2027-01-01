@@ -53,7 +53,7 @@ import re
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from .aiml_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -2039,4 +2039,5 @@ def validate_aiml_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, s
     return _grade(entry["state"])
 
 
-sim_store.register("aiml", prefix="aiml_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("aiml", prefix="aiml_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.aiml)
