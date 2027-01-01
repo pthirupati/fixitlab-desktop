@@ -258,6 +258,26 @@ SPECS = {
     },
 }
 
+SPECS["k8s-crd-schema-rejects-policy"] = {
+    "title": "The API Refuses the Orders Backup Policy",
+    "difficulty": "medium", "minutes": 25, "xp": 210, "priority": "High",
+    "tags": ["fix", "hands-on", "kubernetes", "kubectl", "troubleshooting", "crd", "api-extensions"],
+    "environment": "FixitLab's Kubernetes lab cluster (v1.30). The platform team owns the BackupPolicy custom resource definition; namespace payments "
+                   "declares its backups with it. kubectl works in the lab terminal.",
+    "summary": "Evolve a CustomResourceDefinition safely so a team's backup policy is accepted, without loosening the schema or losing existing resources.",
+    "symptom": "Applying the orders-db BackupPolicy fails with a strict decoding error for spec.encryption and a retentionDays value above the maximum.",
+    "objectives": ["Read the definition's schema", "Allow 35 days and a boolean encryption field while keeping the schema strict",
+                   "Show the retention in kubectl get", "Create the orders-db policy and leave the others alone"],
+    "hints": [(0, "The API server validates a custom resource against the schema in its definition. Read that definition before changing anything."),
+              (10, "kubectl describe crd backuppolicies.ops.fixitlab.local shows version v1, its properties and the retentionDays bounds."),
+              (25, "Edit the definition in place. Deleting a CustomResourceDefinition deletes every resource of that kind with it."),
+              (40, "kubectl patch crd backuppolicies.ops.fixitlab.local --type=json with replace on .../retentionDays/maximum and add on .../encryption and /spec/versions/0/additionalPrinterColumns."),
+              (60, "Set maximum to 90, add encryption {type: boolean}, add a column {name: Retention, type: integer, jsonPath: .spec.retentionDays}, then kubectl apply the BackupPolicy in namespace payments.")],
+    "solution": "kubectl describe crd backuppolicies.ops.fixitlab.local; kubectl patch crd ... (retentionDays maximum 90, encryption boolean, Retention column); kubectl apply the orders-db BackupPolicy; kubectl get bp -n payments.",
+    "fail": "The schema still refuses the request or no longer validates, the column is missing, orders-db is missing or differs, or the definition or ledger-db was deleted or changed.",
+    "learn": ["Structural schemas and strict decoding of custom resources", "Changing a CRD without deleting it", "Printer columns"],
+}
+
 from k8s_specs_w2 import SPECS_W2  # noqa: E402  (operations labs: autoscaling, quota, StatefulSet, Jobs, DNS, TLS, ...)
 
 SPECS.update(SPECS_W2)

@@ -182,8 +182,9 @@ def reconcile(user) -> None:
     view = company.snapshot(user, series=False)
     items = {i["id"]: i for i in view["items"]}
     upstream = upstream_map(view["items"])
+    # A product lab's own fault already has the lab's incident (product_labs): it is not a cause to open another for.
     eventful = {i["id"] for i in view["items"]
-                if i["faults"] and i.get("environment") in PRODUCTION}
+                if any(f["source"] != "lab" for f in i["faults"]) and i.get("environment") in PRODUCTION}
     roots = [i for i in eventful if not upstream[i] & eventful]
 
     for root_id in sorted(roots):
