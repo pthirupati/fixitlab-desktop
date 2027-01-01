@@ -558,6 +558,7 @@ def components(app: App, report: dict) -> None:
     """Download every optional component inside the packaged app and use it (needs the internet)."""
     app.start()
     app.watch()
+    app.first_run()
     failed = []
     for name in ("go", "typescript", "postgres", "linux"):
         status, job = app.api("/api/desktop/components/", {"id": name})
@@ -578,8 +579,12 @@ def components(app: App, report: dict) -> None:
         if not result.get("ok") or wanted not in json.dumps(result):
             failed.append(slug)
     app.goto("/real-linux")
-    app.page.pump(2)
-    app.page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Start Linux').click()")
+    start = "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start Linux' && !b.disabled)"
+    for _ in range(60):  # the page is loaded on demand and enables the button once it knows the component is there
+        app.page.pump(1)
+        if app.page.js(f"Boolean({start})"):
+            break
+    app.page.js(f"{start}?.click()")
     booted = False
     for _ in range(240):
         app.page.pump(1)
