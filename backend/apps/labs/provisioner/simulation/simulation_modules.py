@@ -2023,8 +2023,10 @@ def _is_graded_k8s_lab(slug: str) -> bool:
 
 
 def _is_general_lab_terminal(engine: "UnifiedSimulationEngine") -> bool:
-    """A provisioned lab on the general-purpose terminal. A tutorial's machine (no lab session) keeps its own cluster."""
-    return engine.simulation_type == "generic" and bool(getattr(engine, "lab_session_id", None))
+    """A provisioned lab whose kubectl reads the lab's cluster (see `k8s_terminal.follows_lab`)."""
+    from apps.vmware_sim import k8s_terminal
+
+    return k8s_terminal.follows_lab(engine)
 
 
 def _general_kubectl(engine: "UnifiedSimulationEngine", shell: RHELShell, parts: list[str], line: str):

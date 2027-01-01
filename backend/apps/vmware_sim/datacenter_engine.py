@@ -861,6 +861,44 @@ def _apply_preset(state: dict, slug: str) -> None:
         state["broken"] = {"server": None, "component": None}
 
 
+def _rack_lab_node(session_id: str, state: dict) -> bool:
+    """The GPU server of a GPU lab is racked on that environment's floor (see ``hw_follow``)."""
+    node = (sim_store.load(str(session_id), "gpu") or {}).get("state") or {}
+    host = (node.get("host") or {}).get("name")
+    servers = state.get("servers") or []
+    if not host or any(s.get("hostname") == host for s in servers):
+        return False
+    server = _server("srv-r07-u20", "R07", 20, host, role="gpu_node", vendor="Supermicro")
+    server["lab_node"] = True
+    # The floor lists the cards the node has, not the stock inventory of the server model.
+    if node.get("fleet"):
+        from apps.vmware_sim.gpu_fleet.amd import node as amd_node
+        models = [amd_node.sku(node["fleet"])["name"]] * len(node["fleet"]["gpus"])
+    else:
+        from apps.vmware_sim import gpu_model
+        models = [gpu_model.sku_of(g)["name"] for g in node.get("gpus") or []]
+    hardware = server.setdefault("hardware", {})
+    hardware["gpus"] = [{"id": f"GPU{i}", "slot": f"SXM{i}", "model": m, "status": "healthy"} for i, m in enumerate(models)]
+    for part in hardware.get("pcie") or []:
+        if str(part.get("device")).upper() == "GPU" and models:
+            part["model"] = models[0]
+    servers.append(server)
+    for rack in state.get("racks") or []:
+        if rack["id"] == server["rack"]:
+            rack["servers"].append(server["id"])
+    return True
+
+
+def _lab_node_command(session_id: str, line: str) -> dict:
+    """The server console of a GPU lab's machine is that machine's own shell."""
+    from apps.vmware_sim import gpu_engine
+
+    res = gpu_engine.apply_action(session_id, "cli", {"line": line})
+    if res.get("editor"):
+        return {"ok": True, "message": "", "exit_code": 1, "output": "This console has no editor: edit the file in the lab's Files tab."}
+    return {"ok": res["ok"], "message": line.split()[0], "output": res.get("output", res.get("error", "")), "exit_code": res.get("exit", 1)}
+
+
 def _rack_cluster_hosts(session_id: str, state: dict) -> bool:
     """A second GPU worker of this environment's cluster gets the floor server it runs on. Only such an environment
     gets it, so the floor's power and capacity exercises are as they were."""
@@ -893,10 +931,12 @@ def _ensure(session_id: str, slug: str = "") -> dict:
             _apply_preset(state, slug)
         entry = {"session_id": str(session_id), "scenario_slug": slug, "state": state}
         _rack_cluster_hosts(session_id, state)
+        _rack_lab_node(session_id, state)
         hw_follow.floor(session_id, state)
         _save(session_id, entry)
     else:
         racked = _rack_cluster_hosts(session_id, entry["state"])
+        racked = _rack_lab_node(session_id, entry["state"]) or racked
         if hw_follow.floor(session_id, entry["state"]) or racked:  # repaired or raised from another console
             _save(session_id, entry)
     return entry
@@ -1262,6 +1302,11 @@ def _hardware_action(session_id: str, entry: dict, action: str, payload: dict) -
         return {"ok": False, "error": "Type a command"}
     if srv.get("power_state") != "on" and words[0] != "ipmitool":
         return {"ok": False, "error": f"{host} is powered off: only its BMC (ipmitool) answers"}
+    if srv.get("lab_node"):
+        res = _lab_node_command(session_id, str(payload.get("command") or "").strip()[:800])
+        hw_follow.floor(session_id, state)
+        _save(session_id, entry)
+        return res
     answer = hw_shell.run(session_id, host, words, floor_slug=entry.get("scenario_slug") or "")
     if answer is None:
         answer = (f"bash: {words[0]}: command not found (this console runs: {', '.join(hw_shell.COMMANDS)})", 127)
@@ -1432,6 +1477,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _recompute_facility(state)
         _event(state, f"BMC {mode} issued for {srv['id']}", "info")
         hw_follow.after_power(session_id, srv, mode in ("reset", "cycle"))
+        if srv.get("lab_node") and mode in ("reset", "cycle"):
+            srv["power_state"] = srv["bmc"]["power"] = "on"  # a failed card does not keep the server off
+            _lab_node_command(session_id, "ipmitool chassis power cycle")
         hw_follow.floor(session_id, state)
         _save(session_id, entry)
         _sync_identity(session_id, state)
@@ -1447,6 +1495,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         hw_follow.after_power(session_id, srv, True)
+        if srv.get("lab_node"):
+            srv["power_state"] = srv["bmc"]["power"] = "on"
+            _lab_node_command(session_id, "ipmitool chassis power cycle")
         hw_follow.floor(session_id, state)
         _recompute_facility(state)
         tripped = datacenter_parts.on_power_on(srv) if srv["power_state"] == "on" else ""
@@ -1463,6 +1514,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not srv:
             return {"ok": False, "error": f"Asset {asset_id} not found"}
         refusal = hw_faults.repair_refusal(session_id, srv.get("hostname"), component, state)
+        if not refusal and component == "gpu" and srv.get("lab_node") and srv["components"].get("gpu") == "failed" \
+                and not any(f["component"] == "gpu" for f in hw_faults.active(session_id, srv.get("hostname"))):
+            refusal = (f"{srv.get('hostname')} has no failed part on record: the node itself lost the GPU. Drain the node, "
+                       "then power cycle it.")
         if refusal:
             return {"ok": False, "error": refusal}
         from apps.vmware_sim import datacenter_units as units

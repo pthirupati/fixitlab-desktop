@@ -5,9 +5,10 @@ Every function does nothing, and returns False, for an environment with no recor
 """
 from __future__ import annotations
 
+import re
 import time
 
-from apps.labs.provisioner.simulation import company_env, hw_faults, hw_shell
+from apps.labs.provisioner.simulation import company_env, hw_faults, hw_shell, sim_store
 from apps.labs.provisioner.simulation.sim_graph import short_name
 
 _CRITICAL = ("motherboard", "cpu")
@@ -35,7 +36,7 @@ def floor(session_id: str, state: dict) -> bool:
     """Mark the failed parts, sensors and BMC event log of the floor's servers, and clear what was repaired."""
     ledger = hw_faults.load(session_id)
     if ledger is None:
-        return False
+        return _lab_node_floor(session_id, state)
     applied = state.setdefault("hw_applied", {})
     faults = {f["id"]: f for f in hw_faults.active(session_id)}
     servers = {s.get("hostname"): s for s in state.get("servers") or []}
@@ -76,7 +77,106 @@ def floor(session_id: str, state: dict) -> bool:
         {k: f.get(k) for k in ("id", "host", "kind", "title", "severity", "stage", "gpu", "temp_c", "vendor", "xid",
                               "component", "replaced", "reset", "next")}
         for f in faults.values()]
-    return before != (applied, state["hardware_faults"])
+    return _lab_node_floor(session_id, state) or before != (applied, state["hardware_faults"])
+
+
+# ── the GPU server of a GPU lab ──────────────────────────────────────────
+# Its own node model is what its shell and its single-node Kubernetes read (``gpu_stack``). The floor racks that server
+# (``datacenter_engine._rack_cluster_hosts``), so a fault recorded for it reaches the node, and what the node reports,
+# including a fault the lab planted, shows on the floor.
+
+def _amd_cards(node: dict) -> list[dict]:
+    return (node.get("fleet") or {}).get("gpus") or []
+
+
+def lost_gpus(node: dict) -> list[int]:
+    """The GPUs the node itself no longer reaches."""
+    if node.get("fleet"):
+        return [i for i, g in enumerate(_amd_cards(node)) if not g.get("present", True)]
+    return [g["idx"] for g in node.get("gpus") or [] if g["off_bus"]]
+
+
+def gpu_node(session_id: str, node: dict) -> bool:
+    """Put the recorded hardware faults of this server into the node model, and take out the ones that were repaired."""
+    if hw_faults.load(session_id) is None:
+        return False
+    host = (node.get("host") or {}).get("name") or ""
+    faults = hw_faults.active(session_id, host)
+    lost = {f["gpu"] for f in faults if f.get("off_bus")}
+    hot = {f["gpu"]: f["temp_c"] for f in faults if f["kind"] == "gpu_overheat" and not f["replaced"]}
+    amd = bool(node.get("fleet"))
+    changed = False
+    for index, card in enumerate(_amd_cards(node) if amd else node.get("gpus") or []):
+        if index in lost and "floor_failed" not in card:
+            if amd:
+                card["floor_failed"], card["present"] = card.get("present", True), False
+            else:  # sticky: a warm reboot does not bring a failed card back
+                card["floor_failed"] = [card["off_bus"], card.get("sticky_off_bus", False)]
+                card["off_bus"] = card["sticky_off_bus"] = True
+            changed = True
+        elif index in lost:
+            if not amd and not card["off_bus"]:  # a power cycle re-enumerated it, but the part is still bad
+                card["off_bus"] = changed = True
+        elif "floor_failed" in card:
+            if amd:
+                card["present"] = card.pop("floor_failed")
+            else:
+                card["off_bus"], card["sticky_off_bus"] = card.pop("floor_failed")
+            changed = True
+        temp = hot.get(index)
+        if temp != card.get("floor_temp"):
+            if temp is None:
+                card.pop("floor_temp", None)
+            else:
+                card["floor_temp"] = temp
+            if amd:
+                card["hot"] = temp is not None and temp >= hw_faults.THROTTLE_C
+            changed = True
+    logged = node.setdefault("floor_logged", [])
+    for line in hw_shell.kernel_lines(session_id, host):
+        key = re.sub(r"^\[[^\]]*\] |\d+ C\b", "", line)
+        if key not in logged:
+            logged.append(key)
+            node.setdefault("kernlog", []).append(line)
+            changed = True
+    for fault in faults:
+        if fault["id"] not in logged:
+            logged.append(fault["id"])
+            rows = node.setdefault("sel", [])
+            stamp = time.strftime("%m/%d/%Y | %H:%M:%S", time.gmtime(fault["raised_at"]))
+            rows.append(f"{len(rows) + 1} | {stamp} | {hw_faults.KINDS[fault['kind']]['sel']} | Asserted")
+            changed = True
+    return changed
+
+
+def _lab_node_floor(session_id: str, state: dict) -> bool:
+    """The floor server of a GPU lab shows what the lab's node reports."""
+    server = next((s for s in state.get("servers") or [] if s.get("lab_node")), None)
+    entry = sim_store.load(str(session_id), "gpu") if server else None
+    if not entry:
+        return False
+    node = entry["state"]
+    if gpu_node(session_id, node):
+        sim_store.save(str(session_id), "gpu", entry)
+    from . import gpu_model
+
+    lost = lost_gpus(node)
+    temps = [c.get("floor_temp") or (104 if c.get("hot") else 48) for i, c in enumerate(_amd_cards(node)) if i not in lost] \
+        if node.get("fleet") else [gpu_model.view(node, g)["temp"] for g in node["gpus"] if not g["off_bus"]]
+    units = _units(server, "gpu")
+    before = ([u.get("status") for u in units], server["components"].get("gpu"), server.get("bmc", {}).get("sensors", {}).get("gpu_c"))
+    for index, unit in enumerate(units):
+        unit["status"] = "failed" if index in lost else "healthy"
+    server["components"]["gpu"] = "failed" if lost else "healthy"
+    sensors = server.setdefault("bmc", {}).setdefault("sensors", {})
+    if temps:
+        sensors["gpu_c"] = max(temps)
+    sel = server["bmc"].setdefault("sel", [])
+    for index in lost:
+        message = f"Slot GPU{index}: PCI bus error, device not responding"
+        if not any(e.get("message") == message for e in sel):
+            sel.insert(0, {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "severity": "critical", "message": message})
+    return before != ([u.get("status") for u in units], server["components"]["gpu"], sensors.get("gpu_c"))
 
 
 def after_power(session_id: str, server: dict, cycled: bool) -> None:

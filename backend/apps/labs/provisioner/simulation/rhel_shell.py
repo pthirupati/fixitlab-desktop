@@ -4923,11 +4923,12 @@ class RHELShell:
         from .k8s_cluster import K8sCluster
 
         engine = getattr(self, "_engine", None)
-        if getattr(engine, "simulation_type", "") == "generic" and getattr(engine, "lab_session_id", None):
+        if getattr(engine, "lab_session_id", None):
             from apps.vmware_sim import k8s_terminal
 
-            if k8s_terminal.own_engine(engine.scenario_slug) != "mesh":
-                return k8s_terminal.CompanyMesh(str(engine.lab_session_id), engine.scenario_slug)
+            view = k8s_terminal.cluster_view(engine)
+            if view is not None:
+                return view
         if getattr(engine, "cluster", None) is not None:
             return engine.cluster
         if not hasattr(self, "_k8s_cluster"):
@@ -4961,7 +4962,6 @@ class RHELShell:
         sid = getattr(engine, "lab_session_id", "") or getattr(self.state, "session_id", "") or ""
         if sid and getattr(engine, "simulation_type", "") in ("baremetal", "datacenter", "vmware"):
             return self._company_kubectl(str(sid), p)
-        cluster = self.k8s_cluster()
         # `kubectl -n ns get pods`: global flags may come before the subcommand.
         lead, rest = [], list(p[1:])
         while rest and rest[0].startswith("-"):
@@ -4971,6 +4971,16 @@ class RHELShell:
                 lead.append(rest.pop(0))
         if rest:
             p = [p[0], *rest, *lead]
+        if getattr(engine, "lab_session_id", None):
+            from apps.vmware_sim import k8s_terminal
+
+            if k8s_terminal.follows_lab(engine):
+                from .simulation_modules import _general_kubectl
+
+                out = _general_kubectl(engine, self, p, shlex.join(p))
+                self.state.last_exit_code = out.code
+                return out
+        cluster = self.k8s_cluster()
         line = " ".join(p)
         out = _handle_kubectl(cluster, p, line, self)
         if out is None:

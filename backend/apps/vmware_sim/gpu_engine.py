@@ -11,9 +11,10 @@ from __future__ import annotations
 import copy
 
 from apps.labs.editor_core import console_request, descriptor
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import hw_faults, sim_store
 
 from . import gpu_model as M
+from . import hw_follow
 from .ai_platform import objects as aiplat
 from . import gpu_ops as ops
 from . import gpu_shell as sh
@@ -62,7 +63,27 @@ def _ensure(session_id, slug: str = "") -> dict:
         gpu_world.clean_trace(S)
         entry = {"session_id": sid, "scenario_slug": slug, "state": S}
         _save(sid, entry)
+    _follow(sid, entry)
     return entry
+
+
+def _follow(sid: str, entry: dict) -> None:
+    """Take up the hardware faults and repairs recorded for this server by the environment."""
+    if hw_follow.gpu_node(sid, entry["state"]):
+        _save(sid, entry)
+
+
+def _repairs(sid: str, S: dict, boots: int, evidence: int) -> None:
+    """A reboot or a GPU reset typed on the node is the reset that a recorded hardware fault waits for."""
+    if hw_faults.load(sid) is None:
+        return
+    host = S["host"]["name"]
+    if S["boots"] > boots:
+        hw_faults.reset_done(sid, host)
+    for e in S["evidence"][evidence:]:
+        if e["kind"] == "smi-reset":
+            for index in filter(str.isdigit, e["target"].split(",")):
+                hw_faults.reset_done(sid, host, int(index))
 
 
 def amd_summary(S: dict, node: dict) -> dict:
@@ -160,13 +181,21 @@ def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
     entry = _load(str(session_id))
     if not entry:
         return {"ok": False, "error": "GPU lab session not found"}
+    _follow(str(session_id), entry)
     S = entry["state"]
     if action == "cli":
         line = str(payload.get("line") or "")[:800]
         request = console_request(line)
         if request:
             return _editor(S, request)
+        # The evidence list is capped, so mark the last entry rather than rely on its length.
+        boots, seen = S["boots"], len(S["evidence"])
+        mark = S["evidence"][-1] if S["evidence"] else None
         res = sh.run_line(S, line)
+        if mark is not None:
+            seen = next((i + 1 for i in range(len(S["evidence"]) - 1, -1, -1) if S["evidence"][i] is mark), 0)
+        _repairs(str(session_id), S, boots, seen)
+        hw_follow.gpu_node(str(session_id), S)
         _save(str(session_id), entry)
         return {"ok": True, "exit": res["exit"], "output": res["out"], "message": ""}
     if action == "editor_save":
@@ -203,6 +232,7 @@ def validate_gpu_lab(session_id, scenario_slug: str = "") -> tuple[bool, str]:
     from .gpu_labs import LABS
     try:
         entry = _load(str(session_id)) or _ensure(session_id, scenario_slug)
+        _follow(str(session_id), entry)
     except KeyError:
         return False, "NO_VALIDATION_SCRIPT"
     res = LABS.validate(entry["state"], entry["state"].get("lab_slug", scenario_slug))

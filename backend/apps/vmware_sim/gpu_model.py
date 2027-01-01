@@ -170,7 +170,7 @@ def view(S: dict, g: dict) -> dict:
     pl = g["pl"]
     capped = demand > pl + 0.5
     draw = min(demand, pl)
-    temp = round(33 + g["k"] * draw)
+    temp = max(round(33 + g["k"] * draw), g.get("floor_temp", 0))  # a recorded cooling fault (hw_faults) runs hotter
     slow = g["gtt"] or s["slow_temp"]
     thermal = temp >= slow
     clock = s["boost"] if util else 210
