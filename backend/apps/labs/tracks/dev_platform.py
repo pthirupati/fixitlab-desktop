@@ -551,6 +551,21 @@ def _quote_intact(state):
     return 'http.get("/quote/" + sku)' in src and "class QuoteClient" in src
 
 
+dlab("java", "java-virtual-thread-pinning", "hard", "Virtual Threads Made the Quote Service Slower",
+     ticket="quote-service on api-prod-01 runs Java 21. It must handle 2000 concurrent requests; each calls a 200 ms backend.",
+     symptom="With platform threads the pool is exhausted; the first try with virtual threads stalled on eight carriers.",
+     files={"QuoteClient.java": _JAVA_BAD, "application.properties": _PROPS, "runtime.txt": "openjdk 21.0.4, 8 CPUs\n"},
+     editable=("QuoteClient.java", "application.properties"), tools={"load-test": java_load, "jcmd": java_jcmd},
+     tasks=[("Requests are served by virtual threads", lambda s: check(_virtual(s), "spring.threads.virtual.enabled is not true")),
+            ("No virtual thread is pinned while it blocks", lambda s: check(_quote_intact(s) and not _pinned(s), "quote() still blocks inside a monitor")),
+            ("The load test holds the latency target", lambda s: check(_virtual(s) and not _pinned(s) and _quote_intact(s), "run load-test and check the figures"))],
+     fix=["sed -i 's/virtual.enabled=false/virtual.enabled=true/' /root/work/application.properties", "jcmd 4121 JFR.dump",
+          "sed -i 's/public synchronized String/public String/' /root/work/QuoteClient.java", "load-test"],
+     partial=[["sed -i 's/virtual.enabled=false/virtual.enabled=true/' /root/work/application.properties"]],
+     hints=["Enable virtual threads, run `load-test`, then `jcmd 4121 JFR.dump`.", "A virtual thread that blocks inside synchronized cannot leave its carrier in Java 21.",
+            "The method guards nothing shared: HttpCalls is thread safe.", "Set spring.threads.virtual.enabled=true and remove synchronized from quote()."],
+     learn=["Virtual threads and carrier threads", "Finding pinning in a recording"],
+     limits="No JVM runs: load-test and jcmd report what Java 21 would do for these two settings of this class.")
 
 # ------------------------------------------------------------------------------------------------ OpenTelemetry: k8sattributes
 
