@@ -115,6 +115,20 @@ def molecule(state, args):
     return ok("\n".join(out + ["idempotence: ok", "verify: ok", "INFO  Molecule scenario passed"]))
 
 
+dlab("ansible", "ansible-molecule-idempotence", "medium", "Molecule Fails the Agent Role on Its Second Run",
+     ticket="The monitoring agent role for web-prod-01 cannot be merged: `molecule test` fails in CI.",
+     symptom="The role reports changes on every run and would append a duplicate server line each time.",
+     files={"roles/agent/tasks/main.yml": _MOL_BAD, "roles/agent/molecule/default/verify.yml": _MOL_VERIFY},
+     editable=("roles/agent/tasks/main.yml",), tools={"molecule": molecule},
+     tasks=[("The second converge reports no change", _idempotent), ("The verify step passes: agent enabled, one server line", _verified)],
+     fix=[wr("roles/agent/tasks/main.yml", _MOL_GOOD), "molecule test"],
+     partial=[["sed -i 's/>>/>/' /root/work/roles/agent/tasks/main.yml"]],
+     hints=["Run `molecule test` and read which step fails.",
+            "`command` and `shell` report changed every time they run.",
+            "Modules such as unarchive and lineinfile describe a state and change nothing when it already holds.",
+            "Use ansible.builtin.unarchive, ansible.builtin.lineinfile, and set enabled: true on the service."],
+     learn=["What Molecule's idempotence step proves", "Replacing shell steps with modules"],
+     limits="Molecule is modelled: it evaluates the task list of this role (module choice, creates, service settings); no containers are started.")
 
 # ------------------------------------------------------------------------------------------------ Ansible: inventory plugin
 
@@ -167,6 +181,22 @@ def _scope(state):
                  "the inventory must hold exactly the in-service production hosts of the CMDB export")
 
 
+dlab("ansible", "ansible-dynamic-inventory-groups", "medium", "The CMDB Inventory Targets Staging and Retired Hosts",
+     ticket="A patch play against the CMDB-driven inventory reached web-stg-01 and tried a retired server.",
+     symptom="The inventory plugin imports every CMDB record, builds no role groups and connects by name.",
+     files={"cmdb.json": _CMDB, "inventory/cmdb.yml": _INV_BAD}, editable=("inventory/cmdb.yml",),
+     tools={"ansible-inventory": ansible_inventory},
+     tasks=[("Only in-service production hosts are listed", _scope),
+            ("role_web holds web-prod-01 and web-prod-02", lambda s: check(_inventory(s).get("groups", {}).get("role_web") == ["web-prod-01", "web-prod-02"], "group role_web is missing or wrong")),
+            ("ansible_host is the CMDB address", lambda s: check(_inventory(s).get("hosts", {}).get("db-prod-01") == "10.20.2.21", "ansible_host is not the ip field"))],
+     fix=[wr("inventory/cmdb.yml", _INV_GOOD), "ansible-inventory -i inventory/cmdb.yml --graph"],
+     partial=[["sed -i 's/ansible_host: name/ansible_host: ip/' /root/work/inventory/cmdb.yml"]],
+     hints=["`ansible-inventory --graph` shows what the plugin builds today.",
+            "Look at the fields of cmdb.json: env, role, status, ip.",
+            "`filters` keeps records, `keyed_groups` makes groups, `compose` sets host variables.",
+            "Filter env: production and status: in_service, key the groups on role with prefix role, compose ansible_host: ip."],
+     learn=["How an inventory plugin builds hosts and groups", "Keeping retired systems out of plays"],
+     limits="The company.cmdb inventory plugin is invented for this lab and reads the CMDB export file; filters, keyed_groups and compose follow the Ansible plugin options.")
 
 # ------------------------------------------------------------------------------------------------ Ansible: filter plugin
 
@@ -216,6 +246,21 @@ def ansible_playbook(state, args):
     return ok("TASK [debug] ok: [localhost]\nserver web-prod-01:8080 max_fails=3;\nserver web-prod-02:8080 max_fails=3;")
 
 
+dlab("ansible", "ansible-custom-filter-plugin", "hard", "The upstream_block Filter Is Not Found by the Load Balancer Play",
+     ticket="lb-prod-01 config cannot be rendered: the play fails with an unknown filter.",
+     symptom="The filter plugin does not register its filter, and its output would include retired and repeated hosts.",
+     files={"site.yml": _PLAY, "filter_plugins/netfilters.py": _FILTER_BAD}, editable=("filter_plugins/netfilters.py",),
+     tools={"ansible-playbook": ansible_playbook},
+     tasks=[("FilterModule registers upstream_block", lambda s: check(_filter_tests(s, "registered").all_passed, "filters() does not return upstream_block")),
+            ("The block lists each in-service host once, sorted, with max_fails=3", lambda s: check(_filter_tests(s, "output").all_passed, "the rendered block is not what the ticket asks for"))],
+     fix=[wr("filter_plugins/netfilters.py", _FILTER_GOOD), "ansible-playbook site.yml"],
+     partial=[["sed -i 's/return {}/return {\"upstream_block\": upstream_block}/' /root/work/filter_plugins/netfilters.py"]],
+     hints=["Run `ansible-playbook site.yml` and read the error.",
+            "Ansible asks FilterModule().filters() for a name-to-function dictionary.",
+            "Each host is a dictionary with name and status; only in_service ones belong in the block.",
+            "Return {'upstream_block': upstream_block}; build sorted unique names of in_service hosts; each line is `server NAME:PORT max_fails=3;`."],
+     learn=["Writing an Ansible filter plugin", "Testing a filter on real data"],
+     limits="Your Python filter really runs, in the code sandbox, on the lab's host list; the rest of Ansible's templating is not run.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: canary
 
