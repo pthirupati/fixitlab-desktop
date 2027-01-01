@@ -3,14 +3,388 @@ from dev_coding_common import add
 
 # ------------------------------------------------------------------------------------------------ Python
 
+add("python", "py-decorator-retry", "medium", "Write a Retry Decorator for the Inventory Client",
+    ticket="Calls from the inventory job to api-prod-01 fail now and then; one failure ends the whole job.",
+    task="Write retry(times, on): a decorator that calls the function again while it raises `on`, at most `times` calls in all, then lets the last error out. Keep the wrapped function's name and docstring. Other errors are not retried.",
+    starter="""
+    def retry(times, on=Exception):
+        def decorate(fn):
+            return fn
+        return decorate
+    """,
+    solution="""
+    import functools
 
+    def retry(times, on=Exception):
+        def decorate(fn):
+            @functools.wraps(fn)
+            def wrapper(*args, **kwargs):
+                for attempt in range(1, times + 1):
+                    try:
+                        return fn(*args, **kwargs)
+                    except on:
+                        if attempt == times:
+                            raise
+            return wrapper
+        return decorate
+    """,
+    visible=[("succeeds on the third call", """
+    calls = []
+    @retry(3, ConnectionError)
+    def f():
+        calls.append(1)
+        if len(calls) < 3:
+            raise ConnectionError()
+        return 'ok'
+    assert f() == 'ok' and len(calls) == 3
+    """)],
+    hidden=[("gives up after times calls", """
+    calls = []
+    @retry(2, ConnectionError)
+    def f():
+        calls.append(1)
+        raise ConnectionError('down')
+    try:
+        f()
+    except ConnectionError:
+        pass
+    else:
+        raise AssertionError('the last error must come out')
+    assert len(calls) == 2
+    """), ("other errors are not retried", """
+    calls = []
+    @retry(3, ConnectionError)
+    def f():
+        calls.append(1)
+        raise KeyError('x')
+    try:
+        f()
+    except KeyError:
+        pass
+    assert len(calls) == 1
+    """), ("metadata and arguments", """
+    @retry(2)
+    def stock(sku, n=1):
+        'Stock level.'
+        return (sku, n)
+    assert stock.__name__ == 'stock' and stock.__doc__ == 'Stock level.' and stock('a', n=4) == ('a', 4)
+    """)],
+    hints=["A decorator with arguments is a function that returns a decorator that returns a wrapper.", "Loop over the attempts inside the wrapper and return on success.",
+           "Catch only `on`, and re-raise on the last attempt.", "functools.wraps(fn) keeps the name and docstring."],
+    learn=["Decorators with arguments", "functools.wraps"])
 
+add("python", "py-context-manager-lock", "medium", "Always Release the Deployment Lock",
+    ticket="A failed deployment left the lock for web-prod-01 held; every later deployment was refused.",
+    task="Write the context manager deploy_lock(locks, host): it raises RuntimeError if host is already in the set `locks`, otherwise adds it for the block and removes it afterwards, also when the block raises. The error from the block must still come out.",
+    starter="""
+    from contextlib import contextmanager
 
+    @contextmanager
+    def deploy_lock(locks, host):
+        locks.add(host)
+        yield host
+        locks.remove(host)
+    """,
+    solution="""
+    from contextlib import contextmanager
 
+    @contextmanager
+    def deploy_lock(locks, host):
+        if host in locks:
+            raise RuntimeError(f"{host} is locked")
+        locks.add(host)
+        try:
+            yield host
+        finally:
+            locks.remove(host)
+    """,
+    visible=[("released after the block", """
+    locks = set()
+    with deploy_lock(locks, 'web-prod-01'):
+        assert locks == {'web-prod-01'}
+    assert locks == set()
+    """)],
+    hidden=[("released when the block fails", """
+    locks = set()
+    try:
+        with deploy_lock(locks, 'a'):
+            raise ValueError('boom')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('the error was swallowed')
+    assert locks == set()
+    """), ("a held lock is refused and kept", """
+    locks = {'a'}
+    try:
+        with deploy_lock(locks, 'a'):
+            raise AssertionError('entered a held lock')
+    except RuntimeError:
+        pass
+    assert locks == {'a'}
+    """)],
+    hints=["What runs after `yield` when the block raises?", "With contextmanager the exception is raised at the yield.", "Wrap the yield in try/finally.",
+           "Check membership before adding, and remove in `finally`."],
+    learn=["Context managers", "try/finally around yield"])
 
+add("python", "py-dataclass-host-record", "easy", "Make the Host Record Safe to Share",
+    ticket="Two hosts in the inventory report show each other's tags, and a script changed a hostname in passing.",
+    task="Make Host a frozen dataclass with name: str, env: str = 'prod' and tags: list that is a new empty list for every instance. Equal fields mean equal hosts.",
+    starter="""
+    class Host:
+        tags = []
 
+        def __init__(self, name, env="prod"):
+            self.name = name
+            self.env = env
+    """,
+    solution="""
+    from dataclasses import dataclass, field
 
+    @dataclass(frozen=True)
+    class Host:
+        name: str
+        env: str = "prod"
+        tags: list = field(default_factory=list)
+    """,
+    visible=[("equality", "assert Host('a') == Host('a') and Host('a') != Host('b')")],
+    hidden=[("tags are not shared", """
+    a, b = Host('a'), Host('b')
+    a.tags.append('web')
+    assert b.tags == []
+    """), ("frozen", """
+    h = Host('a', env='dev')
+    try:
+        h.name = 'z'
+    except Exception:
+        pass
+    assert h.name == 'a' and h.env == 'dev'
+    """)],
+    hints=["A list on the class is one list for all instances.", "dataclasses builds __init__ and __eq__ for you.", "field(default_factory=list) makes a new list each time.",
+           "@dataclass(frozen=True) with name, env and tags."],
+    learn=["dataclass", "default_factory", "frozen instances"])
 
+add("python", "py-pytest-style-boundary-tests", "medium", "Write Tests That Catch the Discount Bugs",
+    ticket="The discount function shipped with an off-by-one twice; the existing test checks one happy value.",
+    task="The rule: discount(total) is 0 below 100, 5 from 100 up to 499, and 10 from 500. Write test_discount(discount) with plain asserts so that it passes for a correct function and fails for any version that gets a boundary or a band wrong.",
+    starter="""
+    def test_discount(discount):
+        assert discount(200) == 5
+    """,
+    solution="""
+    def test_discount(discount):
+        for total, want in ((0, 0), (99, 0), (100, 5), (499, 5), (500, 10), (10000, 10)):
+            assert discount(total) == want, total
+    """,
+    prelude="""
+    def right(t):
+        return 10 if t >= 500 else 5 if t >= 100 else 0
+    def catches(fn):
+        try:
+            test_discount(fn)
+        except AssertionError:
+            return True
+        return False
+    """,
+    visible=[("passes on a correct function", "try:\n    test_discount(right)\nexcept AssertionError:\n    raise AssertionError('your test rejects the correct function')")],
+    hidden=[("catches > instead of >= at 100", "test_discount(right)\nassert catches(lambda t: 10 if t >= 500 else 5 if t > 100 else 0)"),
+            ("catches > instead of >= at 500", "assert catches(lambda t: 10 if t > 500 else 5 if t >= 100 else 0)"),
+            ("catches a boundary one too low", "assert catches(lambda t: 10 if t >= 500 else 5 if t >= 99 else 0)\nassert catches(lambda t: 10 if t >= 499 else 5 if t >= 100 else 0)"),
+            ("catches a wrong band", "assert catches(lambda t: 5 if t >= 100 else 0)\nassert catches(lambda t: 10 if t >= 500 else 5)")],
+    hints=["Which inputs sit right on a boundary?", "Test the value on each side: 99 and 100, 499 and 500.", "Also one value inside each band.",
+           "Loop over (total, expected) pairs, as parametrize would."],
+    learn=["Boundary value tests", "Testing tests with mutants"], limits="pytest itself is not installed; write a plain test function that a pytest file would hold.")
+
+add("python", "py-multiprocessing-chunked-sum", "medium", "Split the Log Count Across Worker Processes",
+    ticket="Counting errors in the nightly logs takes an hour on one core.",
+    task="Write count_chunk(lines) as a top-level function returning how many lines contain 'ERROR', and count_errors(lines, workers, pool_map) that splits the lines into at most `workers` chunks of nearly equal size and returns the sum of pool_map(count_chunk, chunks). pool_map stands for Pool.map: it refuses lambdas and nested functions, as pickling does.",
+    starter="""
+    def count_errors(lines, workers, pool_map):
+        return sum(pool_map(lambda line: "ERROR" in line, lines))
+    """,
+    solution="""
+    def count_chunk(lines):
+        return sum("ERROR" in line for line in lines)
+
+    def count_errors(lines, workers, pool_map):
+        size = -(-len(lines) // workers) or 1
+        chunks = [lines[i:i + size] for i in range(0, len(lines), size)]
+        return sum(pool_map(count_chunk, chunks))
+    """,
+    prelude="""
+    seen = []
+    def pool_map(fn, items):
+        if fn.__name__ == '<lambda>' or '<locals>' in fn.__qualname__:
+            raise TypeError('cannot pickle a local function')
+        seen.extend(items)
+        return [fn(x) for x in items]
+    log = ['ok', 'ERROR a', 'ok', 'ERROR b', 'ok', 'ok', 'ERROR c']
+    """,
+    visible=[("counts", "assert count_errors(log, 3, pool_map) == 3")],
+    hidden=[("work is sent in chunks", "count_errors(log * 10, 4, pool_map)\nassert len(seen) == 4 and sum(len(c) for c in seen) == 70 and max(len(c) for c in seen) <= 18"),
+            ("more workers than lines", "assert count_errors(['ERROR'], 8, pool_map) == 1 and count_errors([], 2, pool_map) == 0")],
+    hints=["Workers receive the function by name, so it must live at module level.", "One task per line spends more time sending than counting.", "Chunk size is the ceiling of len/workers.",
+           "Define count_chunk at top level and map it over slices."],
+    learn=["Picklable workers", "Chunking work"], limits="No processes are started: pool_map stands in for multiprocessing.Pool.map, including its pickling rule.")
+
+add("python", "py-pyproject-metadata", "easy", "Fix the Package Metadata So the Build Starts",
+    ticket="The internal package opstools will not build on ci-runner-01.",
+    task="Make project_problems(data) return a sorted list of what is wrong with a parsed pyproject.toml dict: 'build-system' when build-system.requires or build-backend is missing, 'name' when project.name is missing, 'version' when there is neither project.version nor 'version' in project.dynamic, and 'dependencies' when project.dependencies is not a list of strings (it may be absent).",
+    starter="""
+    def project_problems(data):
+        return [] if "project" in data else ["name"]
+    """,
+    solution="""
+    def project_problems(data):
+        out = []
+        build, project = data.get("build-system", {}), data.get("project", {})
+        if not build.get("requires") or not build.get("build-backend"):
+            out.append("build-system")
+        if not project.get("name"):
+            out.append("name")
+        if not project.get("version") and "version" not in project.get("dynamic", []):
+            out.append("version")
+        deps = project.get("dependencies", [])
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            out.append("dependencies")
+        return sorted(out)
+    """,
+    prelude="""
+    good = {'build-system': {'requires': ['hatchling'], 'build-backend': 'hatchling.build'}, 'project': {'name': 'opstools', 'version': '1.0', 'dependencies': ['requests>=2']}}
+    """,
+    visible=[("a good file", "assert project_problems(good) == []")],
+    hidden=[("empty file", "assert project_problems({}) == ['build-system', 'name', 'version']"),
+            ("dynamic version", "assert project_problems({**good, 'project': {'name': 'x', 'dynamic': ['version']}}) == []"),
+            ("poetry style dependencies", "assert project_problems({**good, 'project': {'name': 'x', 'version': '1', 'dependencies': {'requests': '^2'}}}) == ['dependencies']")],
+    hints=["pyproject.toml has a build-system table and a project table.", "A version may be declared dynamic.", "project.dependencies is a list of requirement strings, not a table.",
+           "Check each rule and return sorted(problems)."],
+    learn=["pyproject.toml tables"])
+
+add("python", "py-fastapi-route-validation", "medium", "Validate the Order Route Like FastAPI Does",
+    ticket="GET /orders/abc returns 500 from the order API; bad input must give 422 and unknown orders 404.",
+    task="Write get_order(path_id, query, orders) returning (status, body). path_id must be a positive whole number string and query['limit'] (default '10') a number from 1 to 100, else 422 with body {'detail': [{'loc': ['path', 'order_id']}]} or {'detail': [{'loc': ['query', 'limit']}]} (list every bad field, path first). Unknown id: 404 {'detail': 'Not Found'}. Else 200 with {'id': id, 'lines': the first limit lines}.",
+    starter="""
+    def get_order(path_id, query, orders):
+        order_id = int(path_id)
+        return 200, {"id": order_id, "lines": orders[order_id]}
+    """,
+    solution="""
+    def _whole(text):
+        return int(text) if str(text).isdigit() else None
+
+    def get_order(path_id, query, orders):
+        order_id, limit = _whole(path_id), _whole(query.get("limit", "10"))
+        errors = []
+        if not order_id:
+            errors.append({"loc": ["path", "order_id"]})
+        if limit is None or not 1 <= limit <= 100:
+            errors.append({"loc": ["query", "limit"]})
+        if errors:
+            return 422, {"detail": errors}
+        if order_id not in orders:
+            return 404, {"detail": "Not Found"}
+        return 200, {"id": order_id, "lines": orders[order_id][:limit]}
+    """,
+    prelude="db = {7: list(range(30))}",
+    visible=[("a good request", "assert get_order('7', {'limit': '2'}, db) == (200, {'id': 7, 'lines': [0, 1]})")],
+    hidden=[("default limit", "assert len(get_order('7', {}, db)[1]['lines']) == 10"),
+            ("bad path", "assert get_order('abc', {}, db) == (422, {'detail': [{'loc': ['path', 'order_id']}]})\nassert get_order('0', {}, db)[0] == 422"),
+            ("both bad", "assert get_order('-1', {'limit': '500'}, db)[1]['detail'] == [{'loc': ['path', 'order_id']}, {'loc': ['query', 'limit']}]"),
+            ("missing order", "assert get_order('9', {}, db) == (404, {'detail': 'Not Found'})")],
+    hints=["Validate before converting.", "FastAPI answers 422 with a list of the fields that failed.", "Collect every error, then decide between 422, 404 and 200.",
+           "str.isdigit rejects signs and letters; 0 is not a positive id."],
+    learn=["Path and query validation", "422 versus 404"], limits="FastAPI is not installed; you write the function behind the route, following its status codes and error shape.")
+
+add("python", "py-sqlalchemy-unit-of-work", "hard", "Commit the Order and Its Lines Together",
+    ticket="The order service leaves orders with no lines in the database when one line is invalid.",
+    task="Write save_order(conn, customer, lines) for an sqlite3 connection: insert one row in orders(id, customer) and a row per (sku, qty) in order_lines(order_id, sku, qty) in one transaction, with bound parameters, and return the order id. If anything fails, nothing is kept and the error comes out.",
+    starter="""
+    def save_order(conn, customer, lines):
+        order_id = conn.execute(f"INSERT INTO orders (customer) VALUES ('{customer}')").lastrowid
+        conn.commit()
+        for sku, qty in lines:
+            conn.execute("INSERT INTO order_lines VALUES (?, ?, ?)", (order_id, sku, qty))
+        conn.commit()
+        return order_id
+    """,
+    solution="""
+    def save_order(conn, customer, lines):
+        with conn:
+            order_id = conn.execute("INSERT INTO orders (customer) VALUES (?)", (customer,)).lastrowid
+            conn.executemany("INSERT INTO order_lines VALUES (?, ?, ?)", [(order_id, sku, qty) for sku, qty in lines])
+        return order_id
+    """,
+    prelude="""
+    import sqlite3
+    conn = sqlite3.connect(':memory:')
+    conn.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT)')
+    conn.execute('CREATE TABLE order_lines (order_id INTEGER, sku TEXT, qty INTEGER CHECK (qty > 0))')
+    conn.commit()
+    def count(t):
+        return conn.execute('SELECT COUNT(*) FROM ' + t).fetchone()[0]
+    """,
+    visible=[("saves", "oid = save_order(conn, 'acme', [('a', 1), ('b', 2)])\nassert count('orders') == 1 and count('order_lines') == 2 and oid == 1")],
+    hidden=[("a bad line keeps nothing", """
+    try:
+        save_order(conn, 'acme', [('a', 1), ('b', 0)])
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError('the error was swallowed')
+    assert count('orders') == 0 and count('order_lines') == 0
+    """), ("a quote in the name", "save_order(conn, \"O'Brien\", [])\nassert conn.execute('SELECT customer FROM orders').fetchone()[0] == \"O'Brien\"")],
+    hints=["What is already saved when the second line fails?", "One commit at the end, and rollback on error.", "`with conn:` commits or rolls back for you.", "Use ? parameters for the customer too."],
+    learn=["Unit of work", "Bound parameters"], limits="SQLAlchemy is not installed; this is the same unit of work written with sqlite3.")
+
+add("python", "py-pydantic-model-validation", "medium", "Reject Bad Server Requests at the Door",
+    ticket="A provisioning request with cpus='lots' reached the worker and crashed it.",
+    task="Write the dataclass ServerRequest(name, cpus, env='dev') that validates in __post_init__: name matches [a-z][a-z0-9-]{2,30}; cpus is an int from 1 to 64 (a digit string is converted, a bool or float is refused); env is 'dev' or 'prod'. Raise ValueError whose message lists every bad field name.",
+    starter="""
+    from dataclasses import dataclass
+
+    @dataclass
+    class ServerRequest:
+        name: str
+        cpus: int
+        env: str = "dev"
+    """,
+    solution="""
+    import re
+    from dataclasses import dataclass
+
+    @dataclass
+    class ServerRequest:
+        name: str
+        cpus: int
+        env: str = "dev"
+
+        def __post_init__(self):
+            bad = []
+            if not isinstance(self.name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{2,30}", self.name):
+                bad.append("name")
+            if isinstance(self.cpus, str) and self.cpus.isdigit():
+                self.cpus = int(self.cpus)
+            if type(self.cpus) is not int or not 1 <= self.cpus <= 64:
+                bad.append("cpus")
+            if self.env not in ("dev", "prod"):
+                bad.append("env")
+            if bad:
+                raise ValueError("invalid: " + ", ".join(bad))
+    """,
+    prelude="""
+    def errors(**kw):
+        try:
+            ServerRequest(**kw)
+        except ValueError as e:
+            return str(e)
+        return ''
+    """,
+    visible=[("converts digits", "assert ServerRequest('web-01', '4').cpus == 4")],
+    hidden=[("lists every bad field", "m = errors(name='X', cpus='lots', env='qa')\nassert 'name' in m and 'cpus' in m and 'env' in m"),
+            ("strict types", "assert errors(name='web-01', cpus=True) and errors(name='web-01', cpus=2.5) and errors(name='web-01', cpus=65)"),
+            ("a good one", "assert errors(name='db-prod', cpus=64, env='prod') == ''")],
+    hints=["__post_init__ runs after the generated __init__.", "Collect the bad fields, raise once.", "bool is a subclass of int: compare type().", "Convert digit strings first, then check range."],
+    learn=["Model validation as Pydantic does it"], limits="Pydantic is not installed; the rules are written by hand on a dataclass.")
 
 # ------------------------------------------------------------------------------------------------ Data science (what pandas and matplotlib do, by hand)
 
