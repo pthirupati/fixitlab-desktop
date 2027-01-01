@@ -78,7 +78,7 @@ class ProductIncidentTests(SimStoreTestCase):
         from apps.question_bank.models import Scenario, Technology
 
         tech, _ = Technology.objects.get_or_create(slug="vmware", defaults={"name": "VMware"})
-        scenario = Scenario.objects.create(slug=self.SLUG, title="Fault Tolerance", technology=tech,
+        scenario = Scenario.objects.create(slug=self.SLUG, title="Fault Tolerance", technology=tech, is_active=True,
                                            description="db-prod-01 must fail over with no reboot.")
         return LabSession.objects.create(user=self.user, scenario=scenario, status="RUNNING", provider="simulation")
 
