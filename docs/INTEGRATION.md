@@ -18,8 +18,10 @@ change the behaviour of another. A page that only lists another module's data is
 node and is down when all are). `itsm/operations.py` derives alerts from that view and keeps one incident per cause:
 priority from the business services lost, SLA clock, affected items, recovery order and runbook. A symptom gets no
 incident of its own. When every affected item is healthy the incident is resolved, unless someone has taken it up.
-A fault a lab was seeded with raises no incident (hardware labs excepted, below). Failure drills are kept in the user's company environment and never
-touch a lab. Everything is simulated.
+A scored lab opens its incident when it starts, so a seeded fault is on record; it is not an event on the bus, so it
+raises no company alert (hardware labs excepted, below). Failure drills need a company change (`docs/ITIL.md`); they
+are kept in the user's company environment and also reach running environments that are not scored. Everything is
+simulated.
 
 ## Hardware faults
 
@@ -107,12 +109,12 @@ Notes used below:
 | ansible (ansible-awx) | AWX inventory in the registry | - | - | - | - | - | G (awx) | AWX: down machines are unreachable |
 | ansible (rhel), other rhel labs of technology folders | as linux | T | T | T | floor and platform state | - | T | T |
 | devops, gitops (devops: CI/CD) | host | DNS, firewall | directory | - | host; deploys listed in Kubernetes | stays in the lab | G, actions, R | unusable while its host is down |
-| ai-ml (ai-agent), data-science (data-dashboard) | - | - | - | - | - | - | - | - (the console is on its own) |
+| ai-ml (ai-agent), data-science (data-dashboard) | host | DNS, firewall | directory | - | host | - | actions | unusable while `app-prod-01` is down |
 | aws | R, registry | security groups gate `ssh`; DNS names resolve | directory; IAM users stay in AWS | EBS, S3 and RDS protection in the company view | R | - | G, R | power, reboot, size, terminate reach the guest and clusters |
 | azure | R, registry | NSG rules gate `ssh`; DNS names resolve | directory; Entra users stay in Azure | disks reach the guest; disk protection view and Commvault | R | - | G, R | as AWS |
 | gcp | R, registry | deny rules gate `ssh`; DNS names resolve | directory; IAM users stay in GCP | disks reach the guest; disk, bucket, SQL protection view and Commvault | R | - | G, R | as AWS |
 | openstack | R, registry | security groups gate `ssh` | directory; Keystone users stay | volumes reach the guest; Commvault | R | - | G, R | as AWS |
-| vmware | R, registry | DNS names resolve | directory | datastores backed by NetApp arrays (`na-*`, `ontap-*` labs) or Dell arrays (`dellemc-vmware-*` labs), standalone otherwise; Commvault discovers, backs up and restores the VMs; disks and NICs reach the guest | R | - | G, R | power, reset, snapshot revert, size, delete reach the guest; Kubernetes in cross-technology labs |
+| vmware | R, registry | DNS names resolve | directory | datastores backed by NetApp arrays (`na-*`, `ontap-*` labs) or Dell arrays (`dellemc-vmware-*` labs), standalone otherwise, except that in an unscored environment with both consoles `ds-01` and `ds-02` name the company array and are linked by that; Commvault discovers, backs up and restores the VMs; disks and NICs reach the guest | R | - | G, R | power, reset, snapshot revert, size, delete reach the guest; Kubernetes in cross-technology labs |
 | datacenter | R, registry, serials | - | - | - | floor servers are scrape targets; GPU hall through DCGM | - | G, R | server down reaches the terminal, Kubernetes, AWX, Commvault |
 | baremetal, ai-infra (baremetal) | R, registry | - | - | - | R | - | R | power reaches the guest |
 | gpu, amd, ai-infra (gpu), baremetal (gpu) | R | - | - | - | `dcgm-exporter` target and `DCGM_FI_*` figures | - | R | a GPU off the bus stops reporting; a hall server that goes down takes its targets down |
@@ -123,9 +125,9 @@ Notes used below:
 | windows | host in the registry | DNS zones resolve in terminals | AD users and groups honoured in terminals | disks from vSphere (cross-technology labs) | - | - | - | - |
 | prometheus, grafana (monitoring) | reads R | - | - | - | it is the monitor | - | alerts stay | targets follow down machines |
 | soc (soc type) | assets | - | - | - | - | findings in the company view | R | quarantine shows as maintenance |
-| networking (netlab) | devices in R, always `up` (a view only) | own topology | directory | - | - | - | - | - |
-| networking (vyos) | - | own topology | - | - | - | - | - | - |
-| nmap, wireshark | host | DNS, firewall; own captures and targets | directory | - | host | findings stay in the lab | actions | unusable while their host is down |
+| networking (netlab) | devices in R, always `up` (a view only) | own topology; DNS, firewall to its host | directory | - | host | - | actions | unusable while `monitor-prod-01` is down |
+| networking (vyos) | host | own topology; DNS, firewall to its host | directory | - | host | - | actions | unusable while `monitor-prod-01` is down |
+| nmap, wireshark | host | DNS, firewall; own captures and targets, and the company machines as they are now (unscored) | directory | - | host | findings stay in the lab | actions | unusable while their host is down |
 | terraform | servers in the registry | - | - | runs against the AWS engine | - | - | G | - |
 | peoplesoft | host | DNS, firewall | directory | - | host | - | actions | unusable while `db-prod-01` is down |
 
@@ -156,20 +158,17 @@ changes only if a patched one was waiting.
 
 ## What is still not connected
 
-- **Engines on their own.** AI/ML, data science, nmap, Wireshark, netlab, VyOS and the GPU server console use nothing
-  another console changes (beyond the account and host checks of the company gate where listed above), apart from what
-  monitoring reads of the GPU server.
+- **Engines with their own models.** AI/ML, data science, netlab, VyOS and the GPU server console run on company
+  machines (refused while the host is down, probed by monitoring) but keep their own data; nothing else changes it.
 - **Service mesh, OpenTelemetry and CI/CD** keep cluster models of their own. Scale and image changes made in the
   Kubernetes console to their Deployments reach them; deleting one there does not (it is applied again, as a GitOps
-  controller would). OpenTelemetry's services are not listed in the cluster. CI/CD does not start containers on the
-  Docker console; they share only the image registry.
-- **Docker** restarts containers after a platform start of its host; a `reboot` typed in a terminal does not restart
-  them. `docker` typed in the lab terminal is not affected.
+  controller would). OpenTelemetry's services are not listed in the cluster. Outside scored labs CI/CD's Deployments
+  also run as containers on the Docker console.
+- **Docker** restarts containers after a platform start of its host or a `reboot` typed on it, for restart policy
+  `always` or `unless-stopped`. `docker` typed in the lab terminal is not affected.
 - **Application rows.** The rows of the application consoles do not raise company alerts or incidents: their names are
   not configuration items.
-- **db-prod-01** is both a physical server on the data center floor and a virtual machine in vCenter. A power change
-  on either is carried by name to terminals and monitoring, but the other console does not show it.
-- **Arrays.** Datastores are array-backed only in the lab series named above, and bare metal (MAAS) uses no array.
+- **Bare metal (MAAS)** uses no array.
 - **Names.** Consoles still seed machines of their own besides the company catalogue; only the catalogue names and
   their aliases are one record.
 - **Roles** are a command level (read, operate, administer), not IAM policy documents or Kubernetes RBAC objects. The

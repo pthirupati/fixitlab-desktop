@@ -43,13 +43,13 @@ class ServiceImpactTests(SimpleTestCase):
 
     def test_a_single_instance_service_goes_down_with_its_server(self):
         state = dc._base_state()
-        db = next(s for s in state["servers"] if s["hostname"] == "db-prod-01")
+        db = next(s for s in state["servers"] if s["hostname"] == "db-bm-01")
         db["power_state"] = "off"
         self.assertEqual(_by_id(si.view(state))["orders-db"]["status"], "down")
 
     def test_failed_member_disk_degrades_and_rebuild_is_reported(self):
         state = dc._base_state()
-        db = next(s for s in state["servers"] if s["hostname"] == "db-prod-01")
+        db = next(s for s in state["servers"] if s["hostname"] == "db-bm-01")
         db["raid"]["physical_disks"][2]["status"] = "failed"
         status, why = si.server_health(db)
         self.assertEqual(status, "degraded")
@@ -65,7 +65,7 @@ class ServiceImpactTests(SimpleTestCase):
 
     def test_downtime_is_booked_on_the_accelerated_clock_capped_and_stops_when_repaired(self):
         state = dc._base_state()
-        db = next(s for s in state["servers"] if s["hostname"] == "db-prod-01")
+        db = next(s for s in state["servers"] if s["hostname"] == "db-bm-01")
         db["power_state"] = "off"
         si.tick(state, now=1000.0)            # first tick only sets the clock
         si.tick(state, now=1010.0)            # 10 real s -> 10 simulated minutes
@@ -79,7 +79,7 @@ class ServiceImpactTests(SimpleTestCase):
 
     def test_the_sla_budget_is_a_thirty_day_allowance_and_breaches_when_spent(self):
         state = dc._base_state()
-        db = next(s for s in state["servers"] if s["hostname"] == "db-prod-01")
+        db = next(s for s in state["servers"] if s["hostname"] == "db-bm-01")
         db["power_state"] = "off"
         svc = _by_id(si.view(state))["orders-db"]
         self.assertAlmostEqual(svc["budget_minutes"], 4.3, places=1)  # 99.99% of 30 days

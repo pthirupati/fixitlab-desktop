@@ -150,16 +150,16 @@ class TerminalTests(_Case):
 class HardwareAndSeedTests(_Case):
     def test_a_failed_part_reported_by_a_console_save_raises_an_alert(self):
         sid = str(self._session().id)
-        floor = {"servers": [{"id": "s1", "hostname": "db-prod-01", "power_state": "on", "components": {}}]}
+        floor = {"servers": [{"id": "s1", "hostname": "db-bm-01", "power_state": "on", "components": {}}]}
         sim_store.save(sid, "datacenter", {"state": floor}, user=self.user)
         floor["servers"][0]["components"] = {"psu": "failed"}
         sim_store.save(sid, "datacenter", {"state": floor})
-        self.assertIn(("db-prod-01", "degraded"), {(f["name"], f["status"]) for f in event_bus.faults(sid)})
-        self.assertTrue([a for a in company.snapshot(self.user)["alerts"] if a["ci"] == "db-prod-01"])
+        self.assertIn(("db-bm-01", "degraded"), {(f["name"], f["status"]) for f in event_bus.faults(sid)})
+        self.assertTrue([a for a in company.snapshot(self.user)["alerts"] if a["ci"] == "db-bm-01"])
 
     def test_a_machine_a_lab_starts_broken_opens_no_incident(self):
         sid = str(self._session().id)
-        floor = {"servers": [{"id": "s1", "hostname": "db-prod-01", "power_state": "off", "components": {}}]}
+        floor = {"servers": [{"id": "s1", "hostname": "db-bm-01", "power_state": "off", "components": {}}]}
         sim_store.save(sid, "datacenter", {"state": floor}, user=self.user)
         operations.reconcile(self.user)
         self.assertEqual(self.incidents(), [])
