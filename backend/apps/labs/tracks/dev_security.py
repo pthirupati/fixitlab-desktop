@@ -388,6 +388,12 @@ def _spray_lab(slug, title, style, tool, path, bad, good, language, extra_hint):
          learn=[f"Aggregating sign-ins with {language}"], limits=f"A small subset of {language} is evaluated: a filter, one distinct count by a field and a threshold.")
 
 
+_spray_lab("soc-splunk-spl-password-spray", "The Splunk Hunt Misses a Password Spray", "spl", "splunk", "hunt.spl",
+           "index=auth result=failure\n| stats dc(ip) as users by user\n| where users > 5\n",
+           "index=auth result=failure\n| stats dc(user) as users by ip\n| where users > 5", "SPL", "`stats dc(field) as name by field` counts distinct values.")
+_spray_lab("soc-sentinel-kql-password-spray", "The Sentinel KQL Rule Never Raises an Incident", "kql", "sentinel", "hunt.kql",
+           "SigninLogs\n| where result == \"failure\"\n| summarize users = dcount(ip) by user\n| where users > 5\n",
+           "SigninLogs\n| where result == \"failure\"\n| summarize users = dcount(user) by ip\n| where users > 5", "KQL", "`summarize name = dcount(field) by field` counts distinct values.")
 
 # ------------------------------------------------------------------------------------------------ SOC: YARA
 
@@ -431,6 +437,17 @@ def yara_cli(state, args):
 
 
 _BAD_SAMPLES = {"samples/invoice.js", "samples/update.cmd"}
+dlab("soc", "soc-yara-loader-rule", "medium", "The YARA Rule Flags Every Admin Script",
+     ticket="The loader rule quarantined the nightly backup script. It must still catch the two collected loaders.",
+     symptom="One common word is the whole rule.",
+     files={**_SAMPLES, "loader.yar": _YARA_BAD}, editable=("loader.yar",), tools={"yara": yara_cli},
+     tasks=[("Both loader samples match", lambda s: check(_BAD_SAMPLES <= _yara(s) and "samples/backup.ps1" not in _yara(s), "the loaders must match and the backup script must not")),
+            ("No harmless file matches", lambda s: check(_yara(s) == _BAD_SAMPLES, "matches: " + ", ".join(sorted(_yara(s)))))],
+     fix=[wr("loader.yar", _YARA_GOOD), "yara loader.yar samples/"],
+     partial=[["sed -i 's/\\$a = \"powershell\"/$a = \"DownloadString\"/' /root/work/loader.yar"]],
+     hints=["`yara loader.yar samples/` lists the matches.", "Read the two bad samples: what do they do that the backup does not?",
+            "Add a download and an encoded-command string and combine them.", "$a and ($b or $c) with DownloadString and -EncodedCommand."],
+     learn=["YARA strings and conditions"], limits="Only literal strings with and, or, not and any/all of them are evaluated; the samples are harmless text files.")
 
 # ------------------------------------------------------------------------------------------------ SOC: SOAR
 
@@ -462,6 +479,18 @@ def _pb(*need):
     return lambda s: check(all(n in _playbook(s) for n in need), "the run does not get through: " + ", ".join(need))
 
 
+dlab("soc", "soc-soar-phishing-playbook", "medium", "The Phishing Playbook Deletes Mail Before Anyone Looks",
+     ticket="The SOAR playbook fails half way. Deleting mail and blocking senders need an analyst's approval after enrichment.",
+     symptom="Steps run in the wrong order, and several are missing.",
+     files={"requirements.txt": "".join(f"{k} needs {', '.join(v)}\n" for k, v in _NEEDS.items()), "playbook.yaml": _PB_BAD}, editable=("playbook.yaml",), tools={"soar-run": soar_run},
+     tasks=[("Indicators are extracted and enriched before any decision", _pb("extract_indicators", "enrich_indicators")),
+            ("Containment runs only after analyst approval", _pb("analyst_approval", "block_sender", "purge_mail")),
+            ("Users are told and the case closes last", lambda s: check(_playbook(s)[-2:] == ["notify_users", "close_case"], "notify, then close"))],
+     fix=[wr("playbook.yaml", _PB_GOOD), "soar-run playbook.yaml"],
+     partial=[[wr("playbook.yaml", "name: phishing-triage\nsteps:\n  - extract_indicators\n  - enrich_indicators\n  - analyst_approval\n  - purge_mail")]],
+     hints=["`soar-run playbook.yaml` stops at the first step that cannot run.", "requirements.txt lists what each step needs.", "Order: extract, enrich, approve, contain, notify, close.",
+            "extract_indicators, enrich_indicators, analyst_approval, block_sender, purge_mail, notify_users, close_case."],
+     learn=["Ordering a SOAR playbook with an approval gate"], limits="The SOAR engine is modelled: each step only checks that the steps it needs have run.")
 
 # ------------------------------------------------------------------------------------------------ SOC: memory forensics
 
@@ -480,6 +509,19 @@ def _finding(key, want, why):
     return lambda s: check(re.search(rf"(?m)^{key}\s*[:=]\s*{re.escape(want)}\s*$", text(s, "findings.txt")), why)
 
 
+dlab("soc", "soc-memory-forensics-injected-process", "hard", "Find the Injected Process in a Memory Image",
+     ticket="EDR isolated the finance laptop. From its memory image, record pid=, parent= (image name) and c2= (address) in findings.txt.",
+     symptom="One process on the host is not what its name says.",
+     files={"pslist.txt": _PSLIST, "netscan.txt": _NETSCAN, "malfind.txt": _MALFIND, "findings.txt": ""}, editable=("findings.txt",), tools={"vol": _vol},
+     tasks=[("The injected process id is recorded", _finding("pid", "4188", "pid= is not the injected process")),
+            ("The parent that gives it away is recorded", _finding("parent", "WINWORD.EXE", "parent= should be the image name of its parent")),
+            ("The remote address is recorded", _finding("c2", "203.0.113.77", "c2= is not the address it talks to"))],
+     fix=["cd /root/work", "vol -f mem.raw windows.malfind", "vol -f mem.raw windows.pslist", "vol -f mem.raw windows.netscan",
+          "echo 'pid=4188' > findings.txt", "echo 'parent=WINWORD.EXE' >> findings.txt", "echo 'c2=203.0.113.77' >> findings.txt"],
+     partial=[["echo 'pid=4188' > /root/work/findings.txt"]],
+     hints=["Start with `vol -f mem.raw windows.malfind`.", "A genuine svchost.exe is started by services.exe.", "netscan links connections to process ids.",
+            "pid=4188, its parent from pslist, and the foreign address of that pid."],
+     learn=["pslist, netscan and malfind together"], limits="vol prints prepared results of three plugins; no memory image is parsed.")
 
 # ------------------------------------------------------------------------------------------------ Wireshark: tshark on prepared captures
 
