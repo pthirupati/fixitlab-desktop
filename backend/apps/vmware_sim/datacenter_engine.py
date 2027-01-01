@@ -849,6 +849,16 @@ def _apply_preset(state: dict, slug: str) -> None:
             "objective": f"Close the breaker on {pdu['id']} and bring rack {pdu['rack']} back online.",
         }
         state["broken"] = {"server": None, "component": "pdu", "target": pdu["id"]}
+    elif slug and not any(part in slug for part in ("datacenter", "dc-", "dc2", "ai-infra")):
+        # Opened from a lab of another technology: the floor has no exercise of its own, so every host is up and
+        # agrees with vCenter.
+        spare = next((s for s in servers if s["id"] == "srv-r01-u14"), None)
+        if spare:
+            spare["components"]["power"] = "healthy"
+            spare["power_state"] = spare["bmc"]["power"] = "on"
+        _recompute_facility(state)
+        state["goal"] = {"title": "Datacenter floor", "objective": "Every server is in service."}
+        state["broken"] = {"server": None, "component": None}
 
 
 @sim_store.locked
