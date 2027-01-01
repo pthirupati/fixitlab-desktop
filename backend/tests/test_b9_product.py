@@ -1,6 +1,8 @@
 """Interview wording and matching fixes, learner insights, search, exam review and desktop settings."""
 
 import importlib
+from types import SimpleNamespace
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -61,6 +63,26 @@ class DesktopSettingsTests(SimpleTestCase):
         rest = importlib.import_module("config.settings_desktop").REST_FRAMEWORK
         self.assertEqual(rest["DEFAULT_THROTTLE_CLASSES"], [])
         self.assertEqual(set(rest["DEFAULT_THROTTLE_RATES"].values()), {None})
+
+    def test_no_view_throttle_writes_any_history(self):
+        from rest_framework.throttling import SimpleRateThrottle
+
+        from common import throttles
+        from common.testing import real_throttling
+
+        rates = importlib.import_module("config.settings_desktop").REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
+        classes = [c for c in vars(throttles).values() if isinstance(c, type) and issubclass(c, SimpleRateThrottle)
+                   and c.__module__ == throttles.__name__ and not c.__name__.startswith("_")]
+        request = SimpleNamespace(method="POST", META={"REMOTE_ADDR": "127.0.0.1"}, data={"email": "a@b.c"},
+                                  user=SimpleNamespace(is_authenticated=True, is_staff=False, is_superuser=False, pk=1))
+        view = SimpleNamespace(kwargs={})
+        with real_throttling(**rates), mock.patch("django.core.cache.cache.set") as cache_set:
+            for cls in classes:
+                throttle = cls()
+                self.assertTrue(throttle.allow_request(request, view), cls.__name__)
+                getattr(throttle, "record_failure", lambda *a: None)(request, view)
+        self.assertGreaterEqual(len(classes), 15)
+        cache_set.assert_not_called()
 
 
 class ProductApiTests(TestCase):
