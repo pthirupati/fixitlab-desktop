@@ -5,6 +5,7 @@ import { ACCOUNT, useAwsStore, scoped } from '../../store/awsStore'
 import { arn } from '../../lib/ids'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, Modal, SectionLabel, Tabs } from '../../ui/primitives'
 import MetricChart from '../../ui/MetricChart'
+import { isUp, sinceOf } from '../../ui/metrics'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig } from '../generic/serviceConfigs'
 import { pressable } from '../../../../utils/a11y'
@@ -391,7 +392,7 @@ export function RdsDetail() {
           {tab === 'monitoring' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
               {(cfg.metrics || []).map((m) => (
-                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} base={m.base} variance={m.variance} />
+                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} level={isUp(db) ? m.base : 0} variance={isUp(db) ? m.variance : 0} since={sinceOf([db])} />
               ))}
             </div>
           )}

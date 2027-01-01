@@ -251,11 +251,11 @@ ${terraformImport}`}</pre>
               )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
                 {/* When not running, base/variance collapse to 0 so the chart is flat (no data). */}
-                <MetricChart key={`cpu-${monKey}`} title="CPU Utilization (%)" unit="%" color="#0073bb" base={isActive ? 8 : 0} variance={isActive ? 20 : 0} />
-                <MetricChart key={`ni-${monKey}`} title="Network In (Bytes)" unit="" color="#1d8102" base={isActive ? 50000 : 0} variance={isActive ? 400000 : 0} />
-                <MetricChart key={`no-${monKey}`} title="Network Out (Bytes)" unit="" color="#9d5025" base={isActive ? 40000 : 0} variance={isActive ? 300000 : 0} />
-                <MetricChart key={`dr-${monKey}`} title="Disk Read Ops (Count)" unit="" color="#d13212" base={isActive ? 5 : 0} variance={isActive ? 40 : 0} />
-                <MetricChart key={`dw-${monKey}`} title="Disk Write Ops (Count)" unit="" color="#7d3ac1" base={isActive ? 10 : 0} variance={isActive ? 60 : 0} />
+                <MetricChart key={`cpu-${monKey}`} title="CPU Utilization (%)" unit="%" color="#0073bb" level={isActive ? 18 : 0} variance={20} since={Date.parse(instance.launchTime) || 0} />
+                <MetricChart key={`ni-${monKey}`} title="Network In (Bytes)" unit="" color="#1d8102" level={isActive ? 250000 : 0} variance={400000} since={Date.parse(instance.launchTime) || 0} />
+                <MetricChart key={`no-${monKey}`} title="Network Out (Bytes)" unit="" color="#9d5025" level={isActive ? 190000 : 0} variance={300000} since={Date.parse(instance.launchTime) || 0} />
+                <MetricChart key={`dr-${monKey}`} title="Disk Read Ops (Count)" unit="" color="#d13212" level={isActive ? 25 : 0} variance={40} since={Date.parse(instance.launchTime) || 0} />
+                <MetricChart key={`dw-${monKey}`} title="Disk Write Ops (Count)" unit="" color="#7d3ac1" level={isActive ? 40 : 0} variance={60} since={Date.parse(instance.launchTime) || 0} />
                 <MetricChart key={`scf-${monKey}`} title="Status Check Failed (Count)" unit="" color="#545b64" base={0} variance={isActive ? 1 : 0} />
               </div>
             </>
