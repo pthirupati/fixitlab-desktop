@@ -17,6 +17,8 @@ import sys
 
 import yaml
 
+from lab_environment import ensure_environment
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCEN = ROOT / "scenarios" / "gcp"
 TEMPLATE_SLUG = "gcp-attach-persistent-disk"
@@ -115,7 +117,7 @@ def main(only: set[str] | None = None) -> int:
         else:
             path, old = by_slug[slug]
         tasks = [{"id": t[0], "text": t[1], "do": t[2]} for t in gl.LABS.labs[slug]["tasks"]]
-        path.write_text(yaml.safe_dump(build(slug, spec, old, tasks), sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+        path.write_text(yaml.safe_dump(ensure_environment(build(slug, spec, old, tasks)), sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
         (path.parent / "check.sh").write_text(STUB, encoding="utf-8")
         (path.parent / "check.sh").chmod(0o755)
         wrote += 1

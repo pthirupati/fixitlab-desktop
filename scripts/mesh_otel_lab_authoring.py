@@ -18,6 +18,8 @@ import sys
 
 import yaml
 
+from lab_environment import ensure_environment
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -121,7 +123,7 @@ def main(only: set[str] | None = None) -> int:
                 old = dict(by_slug[TECHS[tech]["template"]][1], slug=slug)
                 path = new_dir / "scenario.yaml"
             tasks = [{"id": t[0], "text": t[1], "do": t[2]} for t in lab["tasks"]]
-            path.write_text(yaml.safe_dump(build(tech, slug, spec, old, lab, tasks, lab["limitations"]), sort_keys=False, allow_unicode=True, width=110),
+            path.write_text(yaml.safe_dump(ensure_environment(build(tech, slug, spec, old, lab, tasks, lab["limitations"])), sort_keys=False, allow_unicode=True, width=110),
                             encoding="utf-8")
             (path.parent / "check.sh").write_text("#!/usr/bin/env bash\n" + TECHS[tech]["stub"], encoding="utf-8")
             (path.parent / "check.sh").chmod(0o755)

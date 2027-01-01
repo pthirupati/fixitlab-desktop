@@ -16,6 +16,8 @@ import sys
 
 import yaml
 
+from lab_environment import ensure_environment
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCEN = ROOT / "scenarios" / "ansible"
 sys.path.insert(0, str(ROOT / "backend"))
@@ -92,7 +94,7 @@ def main(only: set[str] | None = None) -> int:
         out = SCEN / slug
         out.mkdir(exist_ok=True)
         (out / "scenario.yaml").write_text(
-            yaml.safe_dump(build(slug, spec, tpl, tasks, LABS.labs[slug]["limitations"]), sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+            yaml.safe_dump(ensure_environment(build(slug, spec, tpl, tasks, LABS.labs[slug]["limitations"])), sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
         (out / "check.sh").write_text(STUB, encoding="utf-8")
         (out / "check.sh").chmod(0o755)
         wrote += 1
