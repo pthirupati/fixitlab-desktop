@@ -19,6 +19,7 @@ from . import k8s_ctl as C
 from . import k8s_describe as D
 from . import k8s_files
 from . import k8s_hostboot
+from . import k8s_kustomize
 from . import k8s_model as M
 from . import k8s_net as N
 from . import k8s_kubectl_ext as KX
@@ -51,7 +52,6 @@ NOT_AVAILABLE = {"edit": "kubectl edit needs an interactive editor, which this l
                                  "`kubectl exec <pod> -- curl ...` instead.",
                  "proxy": "kubectl proxy is not available in this lab terminal.",
                  "attach": "kubectl attach is not available in this lab terminal; use `kubectl logs` and `kubectl exec`.",
-                 "kustomize": "kustomize is not available in this lab terminal.",
                  "certificate": "kubectl certificate is not available in this lab terminal.",
                  "completion": "kubectl completion is not available in this lab terminal."}
 
@@ -585,6 +585,11 @@ def _lab_path(name: str) -> str:
 def _read_manifest(ctx: Ctx, a: Args, flag_values: list[str]) -> list[tuple[str, dict]]:
     docs: list[tuple[str, dict]] = []
     files = ctx.state.setdefault("files", {})
+    overlay = a.get("-k", "--kustomize")
+    if overlay:
+        if flag_values:
+            raise K8sError("error: only one of -f or -k can be specified")
+        docs = [(overlay, d) for d in k8s_kustomize.build(files, _lab_path(overlay))]
     for f in flag_values:
         if f == "-":
             if not ctx.stdin.strip():
@@ -616,15 +621,19 @@ def _read_manifest(ctx: Ctx, a: Args, flag_values: list[str]) -> list[tuple[str,
     return docs
 
 
+def cmd_kustomize(ctx: Ctx, a: Args) -> None:
+    directory = a.pos[0] if a.pos else "."
+    docs = k8s_kustomize.build(ctx.state.setdefault("files", {}), _lab_path(directory))
+    ctx.out.say("---\n".join(M.dump_yaml(d) for d in docs).rstrip("\n"))
+
+
 def _verb_line(kind: str, name: str, verb: str) -> str:
     return f"{_ref(kind, name)} {verb}"
 
 
 def cmd_apply(ctx: Ctx, a: Args, mode: str = "apply") -> None:
     files = a.all("-f", "--filename")
-    if a.get("-k", "--kustomize"):
-        raise K8sError("error: kustomize is not available in this lab terminal (there is no kustomization tooling): apply the rendered manifests with -f")
-    if not files:
+    if not files and not a.get("-k", "--kustomize"):
         raise K8sError("error: must specify one of -f and -k")
     docs = _read_manifest(ctx, a, files)
     ns = _ns(ctx, a)
@@ -873,7 +882,7 @@ def cmd_delete(ctx: Ctx, a: Args) -> None:
         gp = 1
     files = a.all("-f", "--filename")
     todo: list[tuple[str, str, str]] = []
-    if files:
+    if files or a.get("-k", "--kustomize"):
         for _, doc in _read_manifest(ctx, a, files):
             kind = doc.get("kind")
             if kind not in M.KINDS:
@@ -2041,7 +2050,7 @@ def _hoist_globals(tokens: list[str]) -> list[str]:
 def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
     if len(tokens) < 2:
         ctx.out.say("kubectl controls the Kubernetes cluster manager.\n\n Basic Commands: get, describe, logs, exec, apply, create, delete, patch, "
-                    "scale, set, rollout, label, annotate, taint, cordon, uncordon, drain, expose, autoscale, run, wait, top, diff, explain, auth can-i, config")
+                    "kustomize, scale, set, rollout, label, annotate, taint, cordon, uncordon, drain, expose, autoscale, run, wait, top, diff, explain, auth can-i, config")
         return
     tokens = _hoist_globals(tokens)
     cmd, rest = tokens[1], tokens[2:]
@@ -2080,7 +2089,8 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
               "auth": cmd_auth, "wait": cmd_wait, "exec": cmd_exec, "config": cmd_config, "taint": cmd_taint, "drain": cmd_drain,
               "api-resources": cmd_api_resources, "events": cmd_events, "top": KX.cmd_top, "explain": KX.cmd_explain,
               "autoscale": lambda c, aa: KX.cmd_autoscale(c, aa, _create_one, _join_target),
-              "diff": lambda c, aa: KX.cmd_diff(c, aa, _read_manifest)}
+              "diff": lambda c, aa: KX.cmd_diff(c, aa, _read_manifest),
+              "kustomize": cmd_kustomize}
     if ctx.state.get("workspace"):
         table_["port-forward"] = cmd_port_forward
     try:
@@ -2101,7 +2111,7 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
         elif cmd == "cp":
             KD.cmd_cp(ctx, a)
         else:
-            near = [c for c in ("get", "describe", "logs", "apply", "create", "delete", "patch", "scale", "set", "rollout", "expose", "run", "exec", "config", "top", "taint", "drain", "label", "annotate", "wait", "auth", "events", "autoscale", "diff", "explain", "cordon", "uncordon", "replace")
+            near = [c for c in ("get", "describe", "logs", "apply", "create", "delete", "patch", "scale", "set", "rollout", "expose", "run", "exec", "config", "top", "taint", "drain", "label", "annotate", "wait", "auth", "events", "autoscale", "diff", "explain", "cordon", "uncordon", "replace", "kustomize")
                     if c.startswith(cmd[:2]) or cmd.startswith(c[:3])]
             ctx.out.fail(f'error: unknown command "{cmd}" for "kubectl"' + (("\n\nDid you mean this?\n\t" + "\n\t".join(near[:3])) if near else ""))
     except K8sError as exc:

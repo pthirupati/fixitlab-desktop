@@ -712,9 +712,18 @@ def _pvc_binding(state: dict) -> None:
         sc = _class_for(state, pvc)
         req = M.parse_mem(((spec.get("resources") or {}).get("requests") or {}).get("storage"))
         modes = set(spec.get("accessModes") or [])
+        source = spec.get("dataSource") or spec.get("dataSourceRef")
+        content = None
+        if source:
+            content, why = _restore_source(state, pvc, source, sc, req)
+            if content is None:
+                st["phase"] = "Pending"
+                A.record_event(state, pvc, "Warning", "ProvisioningFailed",
+                               f'failed to provision volume with StorageClass "{M.name_of(sc) if sc else sc_name or ""}": {why}')
+                continue
         # a PV that is free, same class, big enough and offering every access mode the claim asks for
         candidate = None
-        for pv in M.listing(state, "PersistentVolume"):
+        for pv in [] if source else M.listing(state, "PersistentVolume"):  # a restore is always a new volume
             if (pv.get("status") or {}).get("phase") != "Available":
                 continue
             claim_ref = pv["spec"].get("claimRef")
@@ -770,10 +779,93 @@ def _pvc_binding(state: dict) -> None:
                        "accessModes": list(spec.get("accessModes") or []), "persistentVolumeReclaimPolicy": sc.get("reclaimPolicy", "Delete"),
                        "storageClassName": M.name_of(sc), "volumeMode": "Filesystem"},
               "status": {"phase": "Available"}}
+        if content is not None:
+            pv["_files"] = copy.deepcopy(content.get("_files") or {})
         A._new_meta(state, pv)
         M.objs(state, "PersistentVolume")[M.key("PersistentVolume", "", pv_name)] = pv
         _bind(state, pvc, pv)
         A.record_event(state, pvc, "Normal", "ProvisioningSucceeded", f'Successfully provisioned volume {pv_name} using {sc.get("provisioner")}')
+
+
+def _restore_source(state: dict, pvc: dict, source: dict, sc: dict | None, requested: int) -> tuple[dict | None, str]:
+    """The VolumeSnapshotContent a claim with a dataSource restores from, or why it cannot be provisioned."""
+    kind, name = source.get("kind"), source.get("name", "")
+    if kind != "VolumeSnapshot" or source.get("apiGroup") != "snapshot.storage.k8s.io":
+        return None, (f"data source {kind or '<none>'} in API group {source.get('apiGroup') or '<none>'} is not supported (only VolumeSnapshot "
+                      "in snapshot.storage.k8s.io is available in this cluster)")
+    snap = M.get(state, "VolumeSnapshot", M.ns_of(pvc), name)
+    if snap is None:
+        return None, (f"error getting handle for DataSource Type VolumeSnapshot by Name {name}: error getting snapshot {name} from api server: "
+                      f'volumesnapshots.snapshot.storage.k8s.io "{name}" not found')
+    status = snap.get("status") or {}
+    content = M.get(state, "VolumeSnapshotContent", "", status.get("boundVolumeSnapshotContentName") or "")
+    if not status.get("readyToUse") or content is None:
+        return None, f"error getting handle for DataSource Type VolumeSnapshot by Name {name}: snapshot {name} is not Ready"
+    if sc is None or sc.get("provisioner") != content["spec"].get("driver"):
+        return None, (f"snapshot {name} was taken by driver {content['spec'].get('driver')}, which StorageClass "
+                      f"{M.name_of(sc) if sc else '<none>'} does not use")
+    if requested < M.parse_mem(status.get("restoreSize")):
+        return None, (f"requested volume size {requested} is less than the size {M.parse_mem(status.get('restoreSize'))} for the source "
+                      f"snapshot {name}")
+    return content, ""
+
+
+def _snapshots(state: dict) -> None:
+    """The snapshot controller and the CSI snapshotter: cut a VolumeSnapshotContent for each new VolumeSnapshot."""
+    classes = M.listing(state, "VolumeSnapshotClass")
+    default = next((c for c in classes if (c["metadata"].get("annotations") or {}).get("snapshot.storage.kubernetes.io/is-default-class") == "true"), None)
+    for snap in M.listing(state, "VolumeSnapshot"):
+        status = snap.get("status") or {}
+        if snap["metadata"].get("deletionTimestamp") or status.get("boundVolumeSnapshotContentName"):
+            continue
+
+        def fail(message: str) -> None:
+            if (status.get("error") or {}).get("message") != message:
+                snap["status"] = {"readyToUse": False, "error": {"message": message, "time": A.iso(int(state.get("clock", 0)))}}
+                A.record_event(state, snap, "Warning", "SnapshotContentCreationFailed", message)
+
+        wanted = snap["spec"].get("volumeSnapshotClassName")
+        cls = M.get(state, "VolumeSnapshotClass", "", wanted) if wanted else default
+        if cls is None:
+            fail(f'Failed to get snapshot class with error volumesnapshotclass.snapshot.storage.k8s.io "{wanted}" not found' if wanted
+                 else "Failed to set default snapshot class with error cannot find default snapshot class")
+            continue
+        claim = (snap["spec"].get("source") or {}).get("persistentVolumeClaimName")
+        if not claim:
+            fail("Failed to bind a pre-provisioned VolumeSnapshotContent: only snapshots of a PersistentVolumeClaim are available in this cluster")
+            continue
+        pvc = M.get(state, "PersistentVolumeClaim", M.ns_of(snap), claim)
+        if pvc is None:
+            fail(f'Failed to create snapshot content: cannot get claim from snapshot: persistentvolumeclaim "{claim}" not found')
+            continue
+        pv = M.get(state, "PersistentVolume", "", pvc["spec"].get("volumeName") or "")
+        if (pvc.get("status") or {}).get("phase") != "Bound" or pv is None:
+            fail(f"Failed to create snapshot content: the PVC {claim} is not yet bound to a PV, will not attempt to take a snapshot")
+            continue
+        sc = M.get(state, "StorageClass", "", pv["spec"].get("storageClassName") or "")
+        if sc is None or sc.get("provisioner") != cls.get("driver"):
+            fail(f'Failed to check and update snapshot content: failed to take snapshot of the volume {M.name_of(pv)}: "rpc error: code = '
+                 f'NotFound desc = driver {cls.get("driver")} has no volume {M.name_of(pv)}"')
+            continue
+        name = f"snapcontent-{snap['metadata']['uid']}"
+        size = (pv["spec"].get("capacity") or {}).get("storage")
+        content = {"apiVersion": "snapshot.storage.k8s.io/v1", "kind": "VolumeSnapshotContent", "metadata": {"name": name},
+                   "spec": {"deletionPolicy": cls["deletionPolicy"], "driver": cls["driver"], "source": {"volumeHandle": M.name_of(pv)},
+                            "volumeSnapshotClassName": M.name_of(cls),
+                            "volumeSnapshotRef": {"kind": "VolumeSnapshot", "namespace": M.ns_of(snap), "name": M.name_of(snap),
+                                                  "uid": snap["metadata"]["uid"]}},
+                   "status": {"readyToUse": True, "restoreSize": M.parse_mem(size), "snapshotHandle": f"snap-{M.det_hash(name, 10)}"},
+                   "_files": copy.deepcopy(pv.get("_files") or {})}
+        A._new_meta(state, content)
+        M.objs(state, "VolumeSnapshotContent")[M.key("VolumeSnapshotContent", "", name)] = content
+        snap["status"] = {"readyToUse": True, "boundVolumeSnapshotContentName": name, "restoreSize": size,
+                          "creationTime": A.iso(int(state.get("clock", 0)))}
+        A.record_event(state, snap, "Normal", "SnapshotReady", f"Snapshot {M.ns_of(snap)}/{M.name_of(snap)} is ready to use.")
+    alive = {s["metadata"]["uid"] for s in M.objs(state, "VolumeSnapshot").values()}
+    for key, content in list(M.objs(state, "VolumeSnapshotContent").items()):
+        spec = content.get("spec") or {}
+        if spec.get("deletionPolicy") == "Delete" and (spec.get("volumeSnapshotRef") or {}).get("uid") not in alive:
+            del M.objs(state, "VolumeSnapshotContent")[key]
 
 
 def _bind(state: dict, pvc: dict, pv: dict) -> None:
@@ -960,6 +1052,18 @@ def mounted_files(state: dict, pod: dict, c: dict) -> dict[str, str]:
             if sec:
                 for k, val in (sec.get("data") or {}).items():
                     out[f"{mp}/{k}"] = M.unb64(val)
+        elif "persistentVolumeClaim" in v:
+            pvc = M.get(state, "PersistentVolumeClaim", ns, v["persistentVolumeClaim"].get("claimName", ""))
+            pv = M.get(state, "PersistentVolume", "", (pvc or {}).get("spec", {}).get("volumeName") or "")
+            data = (pv or {}).get("_files") or {}
+            sub = (vm.get("subPath") or "").strip("/")
+            for k, val in data.items():
+                if not sub:
+                    out[f"{mp}/{k}"] = val
+                elif k == sub:
+                    out[mp] = val
+                elif k.startswith(sub + "/"):
+                    out[f"{mp}/{k[len(sub) + 1:]}"] = val
         elif "emptyDir" in v:
             out[mp + "/"] = ""
     return out
@@ -1649,6 +1753,7 @@ def _sig(state: dict) -> str:
     for r in M.objs(state, "ReplicaSet").values():
         parts.append((M.name_of(r), r["spec"].get("replicas")))
     parts.append(len(M.objs(state, "PersistentVolume")))
+    parts.append([(M.name_of(s), (s.get("status") or {}).get("readyToUse")) for s in M.objs(state, "VolumeSnapshot").values()])
     from . import k8s_ctl_ext as X
     parts.append(X.signature(state))
     parts.append(json.dumps([(M.name_of(c), (c.get("status") or {}).get("phase")) for c in M.objs(state, "PersistentVolumeClaim").values()]))
@@ -1688,6 +1793,7 @@ def reconcile(state: dict) -> None:
         if scheduler_up:
             _schedule(state)
         _pvc_binding(state)
+        _snapshots(state)
         _kubelet(state)
         _statuses(state)
         X.statuses(state)

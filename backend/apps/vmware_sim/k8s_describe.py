@@ -276,6 +276,23 @@ def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: b
                 phase = st.get("phase", "Pending")
             R.append([M.name_of(o), phase, o["spec"].get("volumeName", ""), (st.get("capacity") or {}).get("storage", ""), modes,
                       sc if sc is not None else "<unset>", "<unset>", ag(o)])
+    elif kind == "VolumeSnapshot":
+        H = ["NAME", "READYTOUSE", "SOURCEPVC", "SOURCESNAPSHOTCONTENT", "RESTORESIZE", "SNAPSHOTCLASS", "SNAPSHOTCONTENT", "CREATIONTIME", "AGE"]
+        for o in items:
+            st, source = o.get("status") or {}, o["spec"].get("source") or {}
+            R.append([M.name_of(o), str(st["readyToUse"]).lower() if "readyToUse" in st else "", source.get("persistentVolumeClaimName", ""),
+                      source.get("volumeSnapshotContentName", ""), st.get("restoreSize", ""), o["spec"].get("volumeSnapshotClassName", ""),
+                      st.get("boundVolumeSnapshotContentName", ""), ag(o) if st.get("creationTime") else "", ag(o)])
+    elif kind == "VolumeSnapshotClass":
+        H = ["NAME", "DRIVER", "DELETIONPOLICY", "AGE"]
+        R = [[M.name_of(o), o.get("driver", ""), o.get("deletionPolicy", ""), ag(o)] for o in items]
+    elif kind == "VolumeSnapshotContent":
+        H = ["NAME", "READYTOUSE", "RESTORESIZE", "DELETIONPOLICY", "DRIVER", "VOLUMESNAPSHOTCLASS", "VOLUMESNAPSHOT", "VOLUMESNAPSHOTNAMESPACE", "AGE"]
+        for o in items:
+            st, spec = o.get("status") or {}, o.get("spec") or {}
+            ref = spec.get("volumeSnapshotRef") or {}
+            R.append([M.name_of(o), str(bool(st.get("readyToUse"))).lower(), str(st.get("restoreSize", "")), spec.get("deletionPolicy", ""),
+                      spec.get("driver", ""), spec.get("volumeSnapshotClassName", ""), ref.get("name", ""), ref.get("namespace", ""), ag(o)])
     elif kind == "PersistentVolume":
         H = ["NAME", "CAPACITY", "ACCESS MODES", "RECLAIM POLICY", "STATUS", "CLAIM", "STORAGECLASS", "VOLUMEATTRIBUTESCLASS", "REASON", "AGE"]
         for o in items:
@@ -779,6 +796,9 @@ def describe_pvc(state: dict, o: dict) -> str:
          _kv("Status", "Terminating" if o["metadata"].get("deletionTimestamp") else st.get("phase", "Pending")), _kv("Volume", o["spec"].get("volumeName", "")),
          _kv("Labels", _labels(o)), _kv("Annotations", _annotations(o)), _kv("Finalizers", "[kubernetes.io/pvc-protection]"),
          _kv("Capacity", (st.get("capacity") or {}).get("storage", "")), _kv("Access Modes", ",".join(st.get("accessModes") or []))]
+    source = o["spec"].get("dataSource") or o["spec"].get("dataSourceRef")
+    if source:
+        L += ["DataSource:", f"  APIGroup:  {source.get('apiGroup', '')}", f"  Kind:      {source.get('kind', '')}", f"  Name:      {source.get('name', '')}"]
     users = []
     for p in M.objs(state, "Pod").values():
         if M.ns_of(p) == M.ns_of(o):
@@ -1052,6 +1072,18 @@ def describe_generic(state: dict, o: dict) -> str:
                   f"    Storage:  {str(bool(v.get('storage'))).lower()}"]
         L.append("Conditions:")
         L += [f"  {c['type'].ljust(20)}{c['status']}  {c['reason']}" for c in (o.get("status") or {}).get("conditions") or []]
+    elif kind == "VolumeSnapshot":
+        st, source = o.get("status") or {}, o["spec"].get("source") or {}
+        L += ["Spec:", "  Source:", f"    Persistent Volume Claim Name:  {source.get('persistentVolumeClaimName', '')}",
+              f"  Volume Snapshot Class Name:      {o['spec'].get('volumeSnapshotClassName', '')}", "Status:",
+              f"  Bound Volume Snapshot Content Name:  {st.get('boundVolumeSnapshotContentName', '')}",
+              f"  Creation Time:                       {st.get('creationTime', '')}",
+              f"  Ready To Use:                        {str(bool(st.get('readyToUse'))).lower()}",
+              f"  Restore Size:                        {st.get('restoreSize', '')}"]
+        if st.get("error"):
+            L.append(f"  Error:\n    Message:  {st['error']['message']}")
+    elif kind in ("VolumeSnapshotClass", "VolumeSnapshotContent"):
+        L.append(M.dump_yaml({k: v for k, v in o.items() if k not in ("metadata", "apiVersion", "kind")}).rstrip("\n"))
     elif kind == "RuntimeClass":
         L.append(_kv("Handler", o.get("handler", "")))
         for key, value in (((o.get("overhead") or {}).get("podFixed")) or {}).items():

@@ -64,6 +64,8 @@ def _source(reason: str) -> str:
         return "deployment-controller"
     if reason in ("ProvisioningFailed", "FailedBinding", "WaitForFirstConsumer", "ProvisioningSucceeded"):
         return "persistentvolume-controller"
+    if reason in ("SnapshotReady", "SnapshotContentCreationFailed"):
+        return "snapshot-controller"
     if reason in ("NodeNotReady", "NodeNotSchedulable", "NodeSchedulable"):
         return "node-controller"
     return "kubelet"
@@ -124,7 +126,7 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
     o.setdefault("spec", {}) if kind not in ("ConfigMap", "Secret", "ServiceAccount", "Role", "ClusterRole",
                                               "RoleBinding", "ClusterRoleBinding", "StorageClass",
                                               "ValidatingWebhookConfiguration", "PriorityClass",
-                                              "RuntimeClass") else None
+                                              "RuntimeClass", "VolumeSnapshotClass") else None
     spec = o.get("spec") or {}
     if kind == "Deployment":
         spec.setdefault("replicas", 1)
@@ -336,6 +338,17 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
             raise inv("spec.resources[storage]", "Required value")
         if not spec.get("accessModes"):
             raise inv("spec.accessModes", "Required value: at least 1 access mode is required")
+    elif kind == "VolumeSnapshot":
+        source = spec.get("source") or {}
+        if old is not None and source != (old.get("spec") or {}).get("source"):
+            raise inv("spec.source", "Forbidden: field is immutable")
+        if len([k for k in ("persistentVolumeClaimName", "volumeSnapshotContentName") if source.get(k)]) != 1:
+            raise inv("spec.source", "Invalid value: exactly one of persistentVolumeClaimName or volumeSnapshotContentName is required")
+    elif kind == "VolumeSnapshotClass":
+        if not o.get("driver"):
+            raise inv("driver", "Required value")
+        if o.get("deletionPolicy") not in ("Delete", "Retain"):
+            raise inv("deletionPolicy", f'Unsupported value: "{o.get("deletionPolicy", "")}": supported values: "Delete", "Retain"')
     elif kind == "Ingress":
         for ri, rule in enumerate(spec.get("rules") or []):
             for pi, path in enumerate(((rule.get("http") or {}).get("paths")) or []):

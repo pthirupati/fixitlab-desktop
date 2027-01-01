@@ -68,6 +68,9 @@ KINDS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "PriorityClass": ("priorityclasses", "scheduling.k8s.io/v1", False, ("pc",)),
     "RuntimeClass": ("runtimeclasses", "node.k8s.io/v1", False, ()),
     "CustomResourceDefinition": ("customresourcedefinitions", "apiextensions.k8s.io/v1", False, ("crd", "crds")),
+    "VolumeSnapshot": ("volumesnapshots", "snapshot.storage.k8s.io/v1", True, ("vs",)),
+    "VolumeSnapshotClass": ("volumesnapshotclasses", "snapshot.storage.k8s.io/v1", False, ("vsclass", "vsclasses")),
+    "VolumeSnapshotContent": ("volumesnapshotcontents", "snapshot.storage.k8s.io/v1", False, ("vsc", "vscs")),
 }
 
 # --------------------------------------------------------------------------- kinds added by CustomResourceDefinitions
