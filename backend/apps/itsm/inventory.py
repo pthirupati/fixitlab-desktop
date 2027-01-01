@@ -421,8 +421,67 @@ def _gpu_console(reg) -> None:
             role="GPU training node", vendor="NVIDIA", gpu="A100")
 
 
+def _product_labs(reg) -> None:
+    """The hosts and objects of the product labs. A host another source holds is that record; each lab's fault lands on
+    one object of its own (``lab_subject_of``), which depends on the company hosts the lab names."""
+    from apps.labs.tracks import product_company as pc
+
+    from .company import CATALOGUE
+
+    hosts = ("server", "vm", "hypervisor", "storage", "k8s_cluster", "k8s_node", "gpu_server", "backup")
+    core = {ci["id"] for ci in CATALOGUE} | {ci["name"].split(".")[0] for ci in CATALOGUE}
+
+    def held(name: str, tech: str) -> str:
+        low = name.lower()
+        key = reg.names.get(_ALIASES.get(low, low))
+        return key or (f"{tech}/{low}" if f"{tech}/{low}" in reg.records else "")
+
+    for slug, decl in sorted(pc.declarations().items()):
+        tech = decl["tech"]
+        owner = pc.OWNERS.get(tech, "Platform")
+        named = set()
+        for word in pc.words(decl):
+            key = reg.names.get(_ALIASES.get(word, word)) or reg.names.get(word.split(".")[0])
+            record = reg.records.get(key or "")
+            if record and record["kind"] in hosts and (re.search(r"[-\d]", word) or word in core):
+                named.add(key)
+        own: list[tuple[str, str]] = []  # (key, object name)
+        for kind, name, _obj in pc.objects(decl):
+            host = pc.machine(tech, kind, name)
+            if host:
+                key = held(name, tech)
+                if key:
+                    named.add(key)
+                    continue
+                vendor = {"vendor": "Dell", "model": "PowerEdge R750"} if tech == "dellemc" else {}
+                key = reg.add(name, host[0], "productlab", owner=owner, physical=host[1], environment="production",
+                              site="dc1", role=f"{tech} {kind}", **vendor)
+                own.append((key, name))
+            elif kind in pc.ASSETS:
+                if held(name, tech):
+                    named.add(held(name, tech))
+                    continue
+                key = reg.add(f"{kind} {name}", pc.ASSETS[kind], "productlab", scope=tech, owner=owner,
+                              environment="production", role=f"{tech} {kind}")
+                own.append((key, name))
+        if not own:
+            # Only settings: the first one the solution names stands for what is affected.
+            settings = [(k, n) for k, n, _o in pc.objects(decl) if not pc.machine(tech, k, n)] or [
+                (k, n) for k, n, _o in pc.objects(decl)]
+            kind, name = next((o for o in settings if any(o[1] in str(c) for c in decl["fix"])), settings[0] if settings else ("service", slug))
+            own.append((reg.add(f"{kind} {name}", "service", "productlab", scope=tech, owner=owner,
+                                environment="production", role=f"{tech} {kind}"), name))
+        subject = next((k for k, n in own if any(n in str(c) for c in decl["fix"])), own[0][0])
+        record = reg.records[subject]
+        record.setdefault("lab_subject_of", []).append(slug)
+        wanted = named | {k for k, _n in own if k != subject}
+        record["depends_on"] = list(dict.fromkeys([*(record.get("depends_on") or []), *sorted(wanted - {subject})]))
+        for key in {k for k, _n in own} | named:
+            reg.records[key].setdefault("labs", []).append(slug)
+
+
 SOURCES = (_catalogue, _datacenter, _vmware, _secrange, _soc, _awx, _commvault, _windows, _baremetal, _storage,
-           _monitoring, _kubernetes, _ai_hall, _gpu_hall, _clouds, _practice_networks, _gpu_console)
+           _monitoring, _kubernetes, _ai_hall, _gpu_hall, _clouds, _practice_networks, _gpu_console, _product_labs)
 
 
 # What a machine is taken to be where no console states it.
@@ -525,6 +584,11 @@ def _built() -> tuple[list[dict], list[dict]]:
         if host and item["hosted_on"] not in item["depends_on"] and item["kind"] in ("vm", "k8s_node"):
             item["depends_on"].append(item["hosted_on"])
     return out, conflicts
+
+
+def lab_subject(slug: str) -> dict | None:
+    """The configuration item a product lab's fault is on."""
+    return next((copy.deepcopy(i) for i in _built()[0] if slug in i.get("lab_subject_of", ())), None)
 
 
 def records() -> list[dict]:

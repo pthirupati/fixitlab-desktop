@@ -1,0 +1,152 @@
+"""Product labs in the company: alert, incident and change control for a lab declared with ``product_kit``.
+
+The lab's incident (raised when it starts, like any scored lab's) names the configuration item the fault is on, and the
+event bus holds that item degraded until the lab's own tasks and constraint are all true.  The fault stays in the lab's
+environment: it is on an object of the lab's own, so no other lab or company machine is changed by it.
+"""
+from __future__ import annotations
+
+import logging
+
+from apps.labs.provisioner.simulation import event_bus
+from apps.labs.tracks import product_company, product_kit
+
+from . import constants as C
+from . import inventory, policy
+from .models import ItsmTicket, ItsmWorkNote
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "lab"  # the bus source: these faults open no second incident (operations.reconcile)
+_AUTO = "Monitoring saw every task of the lab true again."
+
+
+def _world(state) -> dict | None:
+    from apps.labs.provisioner.simulation.lw_core import lx
+
+    return lx(state).get("track", {}).get(product_kit.KEY) if state is not None else None
+
+
+# ── change control ───────────────────────────────────────────────────────
+
+def terminal_classes(state, line: str) -> list[str]:
+    """The classes of the product subcommands in a typed line that the change policy does not name itself."""
+    data = _world(state)
+    if not data:
+        return []
+    verbs = sorted(product_kit.SPECS[data["slug"]]["verbs"], key=lambda v: -len(v[1].split()))
+    found: list[str] = []
+    for segment in policy._segments(line):
+        for command in policy._normalise(segment, 0):
+            typed = command.split()
+            if "--help" in typed or "-h" in typed or policy.classify_command(command):
+                continue
+            verb = next((v for v in verbs if typed[:len(v[1].split())] == v[1].split()), None)
+            kind = product_company.change_class(verb) if verb else None
+            if kind and kind not in found:
+                found.append(kind)
+    return found
+
+
+def cmdlet_classes(line: str) -> list[str]:
+    """The same for the product cmdlets typed in the Windows console (their names belong to one family each)."""
+    from apps.vmware_sim.windows_product import WLABS
+
+    typed = {word.lower() for segment in policy._segments(line) for word in segment[:1]}
+    found = (product_company.change_class(v) for d in WLABS.values() for v in d["verbs"] if v[1].lower() in typed)
+    return list(dict.fromkeys(k for k in found if k and not policy.classify_command(line)))
+
+
+# ── alert and incident ───────────────────────────────────────────────────
+
+def _emit(ticket: ItsmTicket, status: str) -> None:
+    params = ticket.action_params or {}
+    item = inventory.lab_subject(params.get("lab_slug", ""))
+    if item:
+        symptom = product_company.declarations()[params["lab_slug"]]["symptom"]
+        event_bus.emit(ticket.session_id, item["name"], status, source=SOURCE, ci=item["id"],
+                       reason=f"{item['name']}: {symptom}", user=ticket.user)
+
+
+def opened(ticket: ItsmTicket) -> None:
+    """Called when a scored lab has its incident: tie it to the lab's configuration item and raise the alert."""
+    from . import change
+    from .company_incidents import team_for
+
+    slug = getattr(ticket.scenario, "slug", "")
+    item = inventory.lab_subject(slug)
+    if item is None:
+        return
+    if ticket.state != C.STATE_NEW:  # an earlier run of this lab left it worked or resolved
+        ticket.state = C.STATE_NEW
+        ticket.resolved_at = ticket.closed_at = None
+        ticket.close_code = ""
+        ItsmWorkNote.objects.create(ticket=ticket, kind=ItsmWorkNote.KIND_STATE, author="System",
+                                    body="Reopened for a new lab run.")
+        change.cancel_stale(ticket)
+    ticket.action_params = {**(ticket.action_params or {}), "ci": item["id"], "lab_slug": slug, "auto_resolved": False}
+    ticket.assignment_group = team_for(item)
+    ticket.save(update_fields=["state", "resolved_at", "closed_at", "close_code", "action_params",
+                               "assignment_group", "updated_at"])
+    _emit(ticket, "degraded")
+
+
+def _note_once(ticket: ItsmTicket, body: str) -> None:
+    if not ticket.notes.filter(body=body).exists():
+        ItsmWorkNote.objects.create(ticket=ticket, kind=ItsmWorkNote.KIND_SYSTEM, author="Monitoring", body=body)
+
+
+def sync(session_id, slug: str, fixed: bool) -> None:
+    """Make the alert and the incident follow what the lab's own checks now say."""
+    from .services import transition_ticket
+
+    if not session_id:
+        return
+    ticket = ItsmTicket.objects.filter(session_id=session_id, parent__isnull=True, scenario__slug=slug).first()
+    if ticket is None or (ticket.action_params or {}).get("lab_slug") != slug:
+        return
+    params = dict(ticket.action_params)
+    if not fixed:
+        _emit(ticket, "degraded")
+        if params.get("auto_resolved") and ticket.state == C.STATE_RESOLVED:
+            ticket.action_params = {**params, "auto_resolved": False}
+            ticket.state, ticket.resolved_at, ticket.close_code = C.STATE_NEW, None, ""
+            ticket.save(update_fields=["action_params", "state", "resolved_at", "close_code", "updated_at"])
+            _note_once(ticket, "The fault is back: reopened.")
+        return
+    _emit(ticket, "up")
+    if ticket.state not in C.ACTIVE_STATES:
+        return
+    if ticket.state != C.STATE_NEW or ticket.children.filter(state__in=list(C.ACTIVE_STATES)).exists():
+        _note_once(ticket, "All clear: the alert has cleared. Close any open change, then resolve the incident.")
+        return
+    transition_ticket(ticket, C.STATE_IN_PROGRESS)
+    transition_ticket(ticket, C.STATE_RESOLVED, close_code="solved_remote", close_notes=_AUTO)
+    ticket.action_params = {**(ticket.action_params or {}), "auto_resolved": True}
+    ticket.save(update_fields=["action_params", "updated_at"])
+
+
+def observe(state, *, force: bool = False) -> None:
+    """After a terminal line: sync when a product command changed something. Never breaks the terminal."""
+    from apps.labs.provisioner.simulation.linux_labs import lab_task_results
+
+    try:
+        data = _world(state)
+        if data and (data.pop("dirty", False) or force):
+            results = lab_task_results(state, data["slug"]) or []
+            sync(getattr(state, "session_id", None), data["slug"], bool(results) and all(r["done"] for r in results))
+    except Exception:  # noqa: BLE001 - the company view follows the lab; it is not a condition of it
+        logger.warning("could not follow a product lab", exc_info=True)
+
+
+def observe_windows(session_id, data: dict | None) -> None:
+    """The same for a product lab in the Windows console (``data`` is its ``win["product"]``)."""
+    from apps.vmware_sim.windows_product import WLABS
+
+    try:
+        lab = WLABS.get((data or {}).get("slug", ""))
+        if lab:
+            checks = [cond for _text, _do, cond in lab["tasks"]] + [lab["keep"][1]]
+            sync(session_id, data["slug"], all(product_kit.holds(data["w"], c) for c in checks))
+    except Exception:  # noqa: BLE001
+        logger.warning("could not follow a Windows product lab", exc_info=True)

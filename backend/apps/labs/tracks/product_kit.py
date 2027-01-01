@@ -197,6 +197,8 @@ def _dispatch(state, data: dict, name: str, args: list):
         except ValueError as exc:
             return fail(f"{name}: error: {exc}\n{_usage(verbs, name)}", 2)
         good, out = apply(data["w"], verb, opts, positional)
+        if good and verb[0] not in ("list", "show", "run"):
+            data["dirty"] = True  # the company view re-reads the lab after this line (apps.itsm.product_labs)
         if isinstance(out, dict):
             out = table(out) if verb[0] == "list" else "\n".join(render(n, o) for n, o in out.items())
         return ok(out) if good else fail(out if verb[0] == "run" else f"{name}: error: {out}")
@@ -229,7 +231,7 @@ def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symp
          tasks: list, keep: tuple, fix: list, damage: list, hints: list, learn: list, partial: list | None = None, limits: tuple = (),
          disks: tuple = ()):
     """`tasks` is [(text, condition)], `keep` is (text, condition), `hints` three strings from a nudge to the object to change."""
-    SPECS[slug] = {"tech": tech, "verbs": verbs, "world": world}
+    SPECS[slug] = {"tech": tech, "verbs": verbs, "world": world, "symptom": symptom, "text": " ".join((ticket, symptom, goal)), "fix": fix}
     OWN.add(slug)
     commands = list(dict.fromkeys(v[1].split()[0] for v in verbs))
     for name in commands:

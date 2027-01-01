@@ -118,6 +118,10 @@ def guard(view, console: str):
         if refusal:
             return _refuse(refusal)
         kinds = policy.classify_action(console or "vmware", action, payload)
+        if console == "windows" and action == "powershell":
+            from apps.itsm.product_labs import cmdlet_classes
+
+            kinds += [k for k in cmdlet_classes(str(payload.get("command") or "")) if k not in kinds]
         if kinds:
             from apps.itsm.change import require
 
