@@ -16,10 +16,12 @@ Each registers with `sim_store`, which keeps one `SimDocument` row per environme
 | azure | `backend/apps/vmware_sim/azure_engine.py` |
 | azure_bridge | `backend/apps/labs/provisioner/simulation/azure_bridge.py` |
 | baremetal | `backend/apps/vmware_sim/baremetal_engine.py` |
+| bus_faults | `backend/apps/labs/provisioner/simulation/event_bus.py` |
 | chaos | `backend/apps/labs/provisioner/simulation/chaos_engine.py` |
 | cicd | `backend/apps/vmware_sim/cicd_engine.py` |
 | commvault | `backend/apps/vmware_sim/commvault_engine.py` |
 | commvault_bridge | `backend/apps/labs/provisioner/simulation/commvault_bridge.py` |
+| company_assets | `backend/apps/itsm/assets.py` |
 | console_logins | `backend/apps/vmware_sim/company_gate.py` |
 | datacenter | `backend/apps/vmware_sim/datacenter_engine.py` |
 | datacenter_bridge | `backend/apps/labs/provisioner/simulation/datacenter_bridge.py` |
@@ -95,7 +97,7 @@ The learner's own Kubernetes cluster: `/api/vmware/k8s/workspace/`.
 
 Routes of the hosted product that the desktop app does not serve are listed in `backend/config/urls_desktop.py`.
 
-Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/status/`, `ollama/setup/`, `ollama/start/`, `ollama/pull/`, `downloads/`, `jobs/<str:job_id>/`, `jobs/<str:job_id>/cancel/`, `updates/`, `updates/install-pack/`, `connectivity/`, `updates/download-app/`, `updates/open-installer/`, `diagnostics/`, `backup/`, `backups/`, `catalog/`, `erase/`, `shutdown/`, `ui-state/`, `workspaces/`, `workspaces/<str:ws_id>/`, `workspaces/<str:ws_id>/open/`, `workspaces/<str:ws_id>/export-lab/`
+Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/status/`, `ollama/setup/`, `ollama/start/`, `ollama/pull/`, `downloads/`, `components/`, `components/<slug:component_id>/files/<str:name>`, `storage/`, `question-packs/`, `question-packs/<str:pack_id>/`, `question-packs/<str:pack_id>/quiz/`, `jobs/<str:job_id>/`, `jobs/<str:job_id>/cancel/`, `updates/`, `updates/install-pack/`, `connectivity/`, `updates/download-app/`, `updates/open-installer/`, `diagnostics/`, `backup/`, `backups/`, `catalog/`, `erase/`, `shutdown/`, `ui-state/`, `workspaces/`, `workspaces/<str:ws_id>/`, `workspaces/<str:ws_id>/open/`, `workspaces/<str:ws_id>/export-lab/`
 
 ## Data models
 
@@ -126,59 +128,59 @@ Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/s
 
 | Folder under `scenarios/` | Labs | `simulation_type` |
 |---|---|---|
-| ai-infra | 208 | gpu 150, baremetal 41, ansible-awx 13, datacenter 4 |
-| ai-ml | 182 | python 177, ai-agent 5 |
-| amd | 27 | gpu 21, kubernetes 5, rhel 1 |
-| ansible | 189 | secops 150, ansible-awx 32, rhel 7 |
-| aws | 462 | aws 462 |
-| azure | 178 | azure 178 |
-| baremetal | 179 | gpu 127, baremetal 48, rhel 4 |
-| commvault | 180 | commvault 180 |
+| ai-infra | 212 | gpu 150, baremetal 41, ansible-awx 13, datacenter 4, rhel 4 |
+| ai-ml | 186 | python 177, ai-agent 5, rhel 4 |
+| amd | 29 | gpu 21, kubernetes 5, rhel 3 |
+| ansible | 192 | secops 150, ansible-awx 32, rhel 10 |
+| aws | 475 | aws 462, rhel 13 |
+| azure | 191 | azure 178, rhel 13 |
+| baremetal | 182 | gpu 127, baremetal 48, rhel 7 |
+| commvault | 190 | commvault 180, rhel 10 |
 | cybersecurity | 30 | secops 30 |
-| data-science | 150 | python 147, data-dashboard 3 |
+| data-science | 156 | python 153, data-dashboard 3 |
 | database | 173 | database 121, python 51, none 1 |
 | datacenter | 210 | datacenter 207, rhel 3 |
-| dellemc | 183 | dellemc 183 |
-| devops | 184 | secops 146, devops 32, kubernetes 6 |
-| devsecops-supplychain | 175 | secops 175 |
-| docker | 187 | docker 187 |
+| dellemc | 192 | dellemc 183, rhel 9 |
+| devops | 188 | secops 146, devops 32, kubernetes 6, rhel 4 |
+| devsecops-supplychain | 176 | secops 175, rhel 1 |
+| docker | 194 | docker 187, rhel 7 |
 | fde | 30 | python 22, database 6, rhel 2 |
-| gcp | 184 | gcp 184 |
+| gcp | 193 | gcp 184, rhel 9 |
 | git | 8 | rhel 8 |
-| gitops | 172 | secops 144, devops 28 |
-| gpu | 199 | gpu 192, kubernetes 6, none 1 |
-| grafana | 176 | grafana 176 |
+| gitops | 173 | secops 144, devops 28, rhel 1 |
+| gpu | 202 | gpu 192, kubernetes 6, rhel 3, none 1 |
+| grafana | 178 | grafana 176, rhel 2 |
 | hpc-storage | 8 | rhel 8 |
 | html | 150 | html 148, secops 2 |
-| java | 150 | java 100, secops 50 |
-| javascript | 150 | javascript 100, python 50 |
+| java | 151 | java 100, secops 50, rhel 1 |
+| javascript | 152 | javascript 102, python 50 |
 | k8s-platform | 11 | rhel 11 |
-| kubernetes | 232 | kubernetes 232 |
-| linux | 251 | rhel 230, generic 20, gpu 1 |
-| mysql | 174 | database 159, python 15 |
-| netapp | 190 | netapp 190 |
-| networking | 205 | networking 198, rhel 6, kubernetes 1 |
-| nmap | 164 | nmap 164 |
-| nodejs | 150 | nodejs 145, python 5 |
-| openstack | 179 | openstack 179 |
-| opentelemetry | 165 | generic 165 |
-| peoplesoft | 175 | peoplesoft 175 |
+| kubernetes | 233 | kubernetes 233 |
+| linux | 254 | rhel 233, generic 20, gpu 1 |
+| mysql | 176 | database 159, python 15, rhel 2 |
+| netapp | 197 | netapp 190, rhel 7 |
+| networking | 216 | networking 198, rhel 17, kubernetes 1 |
+| nmap | 166 | nmap 164, rhel 2 |
+| nodejs | 153 | nodejs 148, python 5 |
+| openstack | 191 | openstack 179, rhel 12 |
+| opentelemetry | 166 | generic 165, rhel 1 |
+| peoplesoft | 180 | peoplesoft 175, rhel 5 |
 | platform-ops | 8 | rhel 8 |
-| postgresql | 174 | database 159, python 15 |
-| prometheus | 186 | prometheus 177, rhel 7, kubernetes 2 |
+| postgresql | 176 | database 159, python 15, rhel 2 |
+| prometheus | 190 | prometheus 177, rhel 11, kubernetes 2 |
 | prompt-engineering | 157 | generic 150, python 7 |
-| python | 150 | python 149, none 1 |
-| react | 150 | react 145, python 5 |
+| python | 159 | python 158, none 1 |
+| react | 152 | react 147, python 5 |
 | redis | 8 | rhel 8 |
-| rhel-linux | 161 | rhel 149, generic 12 |
+| rhel-linux | 170 | rhel 158, generic 12 |
 | sec-engineering | 8 | rhel 8 |
-| security | 179 | secops 179 |
-| service-mesh | 164 | generic 164 |
-| shell-script | 180 | rhel 180 |
-| soc | 174 | secops 144, soc 30 |
+| security | 187 | secops 179, rhel 8 |
+| service-mesh | 167 | generic 164, rhel 3 |
+| shell-script | 183 | rhel 183 |
+| soc | 179 | secops 144, soc 30, rhel 5 |
 | sqlite | 168 | database 153, python 15 |
-| terraform | 145 | terraform 143, secops 1, rhel 1 |
-| vmware | 155 | vmware 151, rhel 4 |
+| terraform | 151 | terraform 143, rhel 7, secops 1 |
+| vmware | 166 | vmware 151, rhel 15 |
 | web-identity | 8 | rhel 8 |
-| windows | 181 | windows 181 |
-| wireshark | 155 | wireshark 155 |
+| windows | 188 | windows 188 |
+| wireshark | 165 | wireshark 155, rhel 10 |
