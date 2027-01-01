@@ -12,8 +12,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery, self_update,
-    ui_state, updater, version_report, workspaces,
+    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery,
+    self_update, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
@@ -369,10 +369,12 @@ class BackupsView(_LoopbackOnly):
 
 
 class ShutdownView(_LoopbackOnly):
-    """POST: the app is about to quit; stop what must not outlive it."""
+    """POST: the app is about to quit; stop what must not outlive it, then the engine itself."""
 
     def post(self, request):
-        return Response({"stopped_labs": lifecycle.shutdown_cleanup()})
+        stopped = lifecycle.shutdown_cleanup()
+        lifecycle.stop_engine_soon()
+        return Response({"stopped_labs": stopped})
 
 
 class UiStateView(_LoopbackOnly):

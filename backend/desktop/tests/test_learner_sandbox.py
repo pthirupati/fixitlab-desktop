@@ -27,20 +27,37 @@ class SandboxTests(SimpleTestCase):
             "pathlib.Path('a.txt').write_text('ok'); print(pathlib.Path('a.txt').read_text())")
         self.assertEqual((rc, out), (0, "ok\n"), err)
 
-    def test_it_can_reach_local_services_but_cannot_listen(self):
-        # Seatbelt cannot limit listening to the loopback interface, so listening is refused altogether:
-        # a listener on 0.0.0.0 would be reachable from the local network.
+    def test_it_can_neither_connect_to_this_machine_nor_listen(self):
         import socket
 
         with socket.create_server(("127.0.0.1", 0)) as server:
             port = server.getsockname()[1]
             rc, out, err, _ = self._run(
                 f"import socket; socket.create_connection(('127.0.0.1', {port}), 5); print('connected')")
-        self.assertEqual((rc, out), (0, "connected\n"), err)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("PermissionError", err)
         for address in ("0.0.0.0", "127.0.0.1"):
             rc, out, err, _ = self._run(f"import socket; s = socket.socket(); s.bind(({address!r}, 0)); s.listen()")
             self.assertNotEqual(rc, 0, address)
             self.assertIn("PermissionError", err, address)
+
+    def test_temporary_files_work_but_other_applications_files_are_closed(self):
+        with tempfile.NamedTemporaryFile(prefix="other-app-", mode="w") as other:  # the user's temporary folder
+            other.write("s3cret")
+            other.flush()
+            for code in (f"print(open({other.name!r}).read())", f"open({other.name!r}, 'a').write('x')"):
+                rc, out, err, _ = self._run(code)
+                self.assertNotEqual(rc, 0, code)
+                self.assertNotIn("s3cret", out)
+        rc, out, err, _ = self._run(
+            "import tempfile\n"
+            "with tempfile.NamedTemporaryFile('w+') as f:\n    f.write('ok'); f.seek(0); print(f.read())")
+        self.assertEqual((rc, out), (0, "ok\n"), err)
+        rc, out, err, _ = self._sh(
+            'f=$(mktemp) && d=$(mktemp -d) && echo ok > "$f" && cp "$f" "$d/x" && cat "$d/x" && rm -r "$d" "$f"\n'
+            'cat <<EOF\nheredoc\nEOF\n'
+            'echo tmp > /tmp/fxl-$$ && cat /tmp/fxl-$$ && rm /tmp/fxl-$$')
+        self.assertEqual((rc, out), (0, "ok\nheredoc\ntmp\n"), err)
 
     def test_background_jobs_in_their_own_process_group_are_killed(self):
         rc, out, err, _ = self._sh("set -m; (sleep 30) >/dev/null 2>&1 & echo $!")

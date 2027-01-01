@@ -66,6 +66,7 @@ def http_probe(S: dict, host: str, port: int, path: str, method: str = "GET", bo
 def c_curl(S, args, stdin, env):
     silent = fail_http = False
     method, body, url = "GET", "", ""
+    headers = []
     i = 0
     show_code = None
     while i < len(args):
@@ -74,7 +75,10 @@ def c_curl(S, args, stdin, env):
             method, i = args[i + 1].upper(), i + 1
         elif a in ("-d", "--data", "--data-raw") and i + 1 < len(args):
             body, method, i = args[i + 1], "POST" if method == "GET" else method, i + 1
-        elif a in ("-H", "--header", "-o", "--connect-timeout", "-m", "--max-time") and i + 1 < len(args):
+        elif a in ("-H", "--header") and i + 1 < len(args):
+            headers.append(args[i + 1])
+            i += 1
+        elif a in ("-o", "--connect-timeout", "-m", "--max-time") and i + 1 < len(args):
             i += 1
         elif a == "-w" and i + 1 < len(args):
             show_code, i = args[i + 1], i + 1
@@ -90,7 +94,9 @@ def c_curl(S, args, stdin, env):
     if not m:
         return fail("curl: no URL specified!", 2)
     host, port, path = m.group(1), int(m.group(2) or 80), m.group(3) or "/"
+    S["_req_headers"] = headers  # for listeners that authenticate
     res, st, text = http_probe(S, host, port, path, method, body)
+    S.pop("_req_headers", None)
     M.note(S, "curl", f"{host}:{port}{path.split('?')[0]}")
     if res == "dns":
         return fail(f"curl: (6) Could not resolve host: {host}", 6)

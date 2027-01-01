@@ -1,0 +1,163 @@
+title: Tidewater is paged for noise and slept through the outage
+slug: fde-error-budget-tidewater
+technology: fde
+category: Production readiness
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Tidewater Utilities engagement. Stage: Production
+  readiness. The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The pilot''s alert fires on any five minutes above 1% errors, so it paged twelve times
+  for blips and missed a slow failure that used up the month. Alert on burn rate.
+
+
+  OBJECTIVE: Page on error budget burn over two windows instead of a fixed error percentage.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Windows are computed from a list; a real system queries a time series database.
+
+  '
+objectives:
+- Compute burn rate against the objective
+- Page only when a long and a short window both burn fast
+- Open a ticket for a slow burn
+initial_state: The pilot's alert fires on any five minutes above 1% errors, so it paged twelve times for blips and
+  missed a slow failure that used up the month. Alert on burn rate.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py looks at one minute. Sum requests and errors over a window first, then divide.
+- order: 2
+  cost: 10
+  content: minutes[-60:] is the last hour; it also works when there are fewer rows.
+- order: 3
+  cost: 25
+  content: With a 99.9% objective the budget is 0.001, so 1.44% errors is a burn of 14.4.
+- order: 4
+  cost: 40
+  content: 'Do not average per minute ratios: a quiet minute would weigh as much as a busy one.'
+- order: 5
+  cost: 60
+  content: 'def burn(n): r = sum(x[0] for x in minutes[-n:]); return 0 if not r else sum(x[1] for x in minutes[-n:])
+    / r / (1 - SLO).'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Tidewater Utilities: Production readiness.
+
+    Ticket: The pilot''s alert fires on any five minutes above 1% errors, so it paged twelve times for blips and
+    missed a slow failure that used up the month. Alert on burn rate.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "SLO = 0.999\n\n\ndef decide(minutes):\n    \"\"\"minutes: list of (requests, errors), oldest first,\
+      \ one per minute. Return \"page\", \"ticket\" or \"ok\".\n\n    burn(window) = (errors / requests over the\
+      \ last `window` minutes) / (1 - SLO); 0 when there were no requests.\n    page   : burn(60) >= 14.4 and burn(5)\
+      \ >= 14.4\n    ticket : otherwise, burn(360) >= 6 and burn(30) >= 6\n    \"\"\"\n    requests, errors = minutes[-1]\n\
+      \    return \"page\" if errors > 0.01 * requests else \"ok\"\n"
+    readonly: false
+  visible_tests:
+  - name: a healthy service is quiet
+    code: 'assert decide([(1000, 0)] * 400) == "ok"
+
+      '
+  hidden_tests:
+  - name: a blip does not page
+    code: 'assert decide([(1000, 0)] * 399 + [(1000, 100)]) == "ok"
+
+      '
+  - name: a real outage pages
+    code: 'assert decide([(1000, 0)] * 340 + [(1000, 200)] * 60) == "page"
+
+      '
+  - name: a recovered outage does not page
+    code: 'out = decide([(1000, 0)] * 340 + [(1000, 200)] * 50 + [(1000, 0)] * 10)
+
+      assert out != "page", out
+
+      '
+  - name: a slow burn opens a ticket
+    code: 'assert decide([(1000, 8)] * 360) == "ticket"
+
+      '
+  - name: quiet minutes are weighted by traffic
+    code: 'assert decide([(0, 0)] * 10) == "ok"
+
+      assert decide([(100000, 0)] * 359 + [(10, 10)]) == "ok"
+
+      '
+  timeout: 12
+summary: Page on error budget burn over two windows instead of a fixed error percentage.
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- tidewater
+- production-readiness
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Error budgets
+- Multi window burn rate alerts
+- Traffic weighted ratios
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tidewater is paged for noise and slept through the outage
+  description: Page on error budget burn over two windows instead of a fixed error percentage.
+  background: The pilot's alert fires on any five minutes above 1% errors, so it paged twelve times for blips and
+    missed a slow failure that used up the month. Alert on burn rate.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Burn rate alerts page on what threatens the objective; the short window stops the alert once\
+  \ the problem is over.\n\nOne correct solution.py (others pass too):\n\nSLO = 0.999\n\n\ndef decide(minutes):\n\
+  \    def burn(window):\n        part = minutes[-window:]\n        requests = sum(r for r, _ in part)\n       \
+  \ return sum(e for _, e in part) / requests / (1 - SLO) if requests else 0\n\n    if burn(60) >= 14.4 and burn(5)\
+  \ >= 14.4:\n        return \"page\"\n    if burn(360) >= 6 and burn(30) >= 6:\n        return \"ticket\"\n   \
+  \ return \"ok\"\n"
+solution:
+  summary: Burn rate alerts page on what threatens the objective; the short window stops the alert once the problem
+    is over. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

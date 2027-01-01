@@ -150,7 +150,9 @@ def _quota_missing(state: dict, ns: str, pod: dict) -> str | None:
 
 def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
     """Pod Security, LimitRange defaulting and validation, then ResourceQuota. Returns the API error text or None."""
-    refused = k8s_admission.admit(state, ns, pod)
+    from . import k8s_openshift
+    refused = (k8s_openshift.admit(state, ns, pod) or k8s_admission.admit(state, ns, pod)
+               or k8s_sched.admit_runtime(state, pod))
     if refused:
         return refused
     apply_vpa(state, ns, pod)
@@ -1119,7 +1121,9 @@ def placement_reason(state: dict, pod: dict, node: dict) -> str | None:
                 d = _domain(state, q["spec"]["nodeName"], key)
                 if d in counts:
                     counts[d] += 1
-        if counts.get(mine, 0) + 1 - min(counts.values()) > int(tsc.get("maxSkew", 1)):
+        # with fewer eligible domains than minDomains, the global minimum counts as 0
+        lowest = 0 if len(counts) < int(tsc.get("minDomains") or 1) else min(counts.values(), default=0)
+        if counts.get(mine, 0) + 1 - lowest > int(tsc.get("maxSkew", 1)):
             return "node(s) didn't match pod topology spread constraints"
     return None
 

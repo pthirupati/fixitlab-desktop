@@ -1134,6 +1134,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     state["hardware_catalog"]["cable_catalog"] = CABLE_CATALOG
     from apps.vmware_sim import datacenter_ai_hall as ai_hall
     _sync_plant_to_hall(state, ai_hall.ensure(state))
+    if not state.get("support_graded"):
+        from apps.vmware_sim.gpu_fleet import events as gpu_events
+        gpu_events.sync_sel(state)
     _save(session_id, entry)
     _sync_identity(session_id, state)
     state_copy = copy.deepcopy(state)
@@ -1240,6 +1243,21 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             _sync_identity(session_id, state)
         return result
 
+    from apps.vmware_sim import datacenter_parts
+    if action in datacenter_parts.ACTIONS:
+        srv = _find_server(state, payload.get("asset_id") or state.get("selected_asset") or "")
+        if not srv:
+            return {"ok": False, "error": f"Asset {payload.get('asset_id')} not found"}
+        result = datacenter_parts.apply(state, srv, action, payload)
+        if result.get("ok"):
+            if action != "part_inventory":
+                _event(state, f"{result['message']} on {srv['id']}", "info")
+                if broken.get("server") == srv["id"] and srv["components"].get(broken.get("component")) == "healthy":
+                    broken.clear()
+            _save(session_id, entry)
+            _sync_identity(session_id, state)
+        return result
+
     if action == "login":
         state["session"] = {"logged_in": True, "user": payload.get("user") or "tech"}
         _event(state, "Signed in to DCIM console", "info")
@@ -1329,13 +1347,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         srv["bmc"].setdefault("sel", []).insert(0, {"time": _now_iso(), "message": f"Power {mode} issued via Redfish"})
+        tripped = datacenter_parts.on_power_on(srv) if mode != "off" and srv["power_state"] == "on" else ""
         # Rack draw is derived from powered-on servers, so power ops move kW.
         _recompute_facility(state)
         _event(state, f"BMC {mode} issued for {srv['id']}", "info")
         _save(session_id, entry)
         _sync_identity(session_id, state)
         _sync_power(session_id, srv["id"], srv["power_state"])
-        return {"ok": True, "message": f"BMC {mode} issued", "power_state": srv["power_state"], "bmc": srv["bmc"]}
+        return {"ok": True, "message": f"BMC {mode} issued" + (f"; {tripped}" if tripped else ""), "power_state": srv["power_state"], "bmc": srv["bmc"]}
 
     if action == "power_cycle":
         asset_id = payload.get("asset_id") or state.get("selected_asset") or broken.get("server") or ""
@@ -1346,11 +1365,12 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         _recompute_facility(state)
+        tripped = datacenter_parts.on_power_on(srv) if srv["power_state"] == "on" else ""
         _event(state, f"Power cycled {srv['id']}", "info")
         _save(session_id, entry)
         _sync_identity(session_id, state)
         _sync_power(session_id, srv["id"], srv["power_state"])
-        return {"ok": True, "message": "Power cycle issued", "power_state": srv["power_state"]}
+        return {"ok": True, "message": "Power cycle issued" + (f"; {tripped}" if tripped else ""), "power_state": srv["power_state"]}
 
     if action in _REPLACE_ACTIONS:
         component = _REPLACE_ACTIONS[action]
@@ -2394,6 +2414,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         elif op == "install_heatsink":
             sock = payload.get("socket_id") or "CPU1"
             sm["heatsink_removed"] = [x for x in sm.get("heatsink_removed", []) if x != sock]
+            for c in mb.get("cpu_sockets") or []:
+                if c.get("id") == sock:
+                    c["heatsink"] = "aluminum finstack + heatpipes"
         elif op == "replace_cmos":
             sm["cmos_battery_ok"] = True
             for chip in mb.get("chips") or []:
@@ -2557,7 +2580,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         bios = srv.setdefault("bios", {})
         bios["post_state"] = "posting"
         bios["post_log"] = [
-            "POST: CPU OK", "POST: Memory OK", "POST: PCI devices enumerated",
+            *datacenter_parts.post_lines(srv), "POST: Memory OK", "POST: PCI devices enumerated",
             "POST: Storage controllers OK", "POST: Booting UEFI...",
         ]
         failed = [k for k, v in (srv.get("components") or {}).items() if v != "healthy"]

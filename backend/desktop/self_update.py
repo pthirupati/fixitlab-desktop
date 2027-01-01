@@ -178,6 +178,14 @@ def _stage_linux(image: Path, target: Path, version: str) -> Path:
     return staged
 
 
+# Run by the new version's own engine from the helper (macOS): exchange two paths in one step, so that a
+# power cut during the swap cannot leave nothing at the app's path, as it can between two renames.
+_SWAP_CODE = ("import ctypes, sys; "
+              "f = ctypes.CDLL(None, use_errno=True).renamex_np; "
+              "f.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint); "
+              "sys.exit(0 if f(sys.argv[1].encode(), sys.argv[2].encode(), 2) == 0 else 1)")  # 2 = RENAME_SWAP
+
+
 # --------------------------------------------------------------------------- #
 # Helper scripts (arguments are passed as parameters, never pasted into the text)
 # --------------------------------------------------------------------------- #
@@ -185,8 +193,8 @@ _POSIX_HELPER = r"""#!/bin/sh
 # FixItLab self-update helper.
 kind=$1 pid=$2 target=$3 staged=$4 marker=$5 version=$6 db=$7 dbcopy=$8 failed=$9
 shift 9
-wait_health=$1 datadir=$2
-shift 2
+wait_health=$1 datadir=$2 swapcode=$3
+shift 3
 old="$target.previous"
 trial="$$"  # marks the processes of the version on trial (Linux keeps it in /proc)
 
@@ -228,6 +236,12 @@ stop_new() {
   return 1
 }
 say() { echo "$(date '+%H:%M:%S') $*"; }
+# Exchange two app bundles atomically, using the engine inside the first. False where that is not possible
+# (another file system, an engine that cannot run); the caller then renames one after the other.
+swap() {
+  swapper="$1/Contents/Resources/backend/fixitlab-backend"
+  [ "$kind" = mac ] && [ -x "$swapper" ] && "$swapper" -I -B -c "$swapcode" "$1" "$2"
+}
 
 n=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -241,6 +255,10 @@ if [ "$kind" = linux ]; then
   # Copy the old file aside and rename over it: there is never a moment without an app at its path.
   if ! cp -p "$target" "$old"; then say "cannot copy the old app"; rm -rf "$staged" "$old"; launch "$@"; exit 1; fi
   if ! mv -f "$staged" "$target"; then say "cannot move the new app"; rm -rf "$staged" "$old"; launch "$@"; exit 1; fi
+elif swap "$staged" "$target"; then
+  # The new version is in place and the old one is where the new one was staged. Should this rename not
+  # happen, the app still runs; only the way back is missing.
+  mv "$staged" "$old" || say "cannot keep the previous version"
 else
   if ! mv "$target" "$old"; then say "cannot move the old app"; rm -rf "$staged"; launch "$@"; exit 1; fi
   if ! mv "$staged" "$target"; then say "cannot move the new app"; mv "$old" "$target"; launch "$@"; exit 1; fi
@@ -340,7 +358,7 @@ def _start_helper(kind: str, target: Path, staged: Path, version: str) -> None:
     script.write_text(_POSIX_HELPER)
     argv = ["/bin/sh", str(script), kind, pid, str(target), str(staged), str(paths["marker"]), version,
             str(paths["db"]), str(paths["dbcopy"]), str(paths["failed"]), str(HEALTH_WAIT_SECONDS),
-            os.environ.get("FIXITLAB_APP_DATA_OVERRIDE", ""), *_app_args()]
+            os.environ.get("FIXITLAB_APP_DATA_OVERRIDE", ""), _SWAP_CODE, *_app_args()]
     with open(paths["log"], "ab") as log:
         subprocess.Popen(argv, env=_clean_env(), start_new_session=True,  # noqa: S603
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd="/")
@@ -385,6 +403,18 @@ exit 1
 def _powershell() -> str:
     return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0"
                / "powershell.exe")
+
+
+def _trust_installer(installer: Path) -> None:
+    """Drop the "downloaded from the internet" mark, so the silent install is not stopped by a SmartScreen
+    prompt nobody asked for. Only for a file verified_download() has just matched to the signed checksum
+    (macOS does the same with its quarantine mark in _stage_mac)."""
+    try:
+        os.remove(f"{installer}:Zone.Identifier")  # an NTFS alternate data stream of the file
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.warning("could not remove the download mark; Windows may ask before installing", exc_info=True)
 
 
 def _start_windows_installer(installer: Path, app: Path, version: str, wait: float = 20.0) -> None:
@@ -454,6 +484,7 @@ def apply_update() -> dict | None:
         paths = _paths()
         if kind == "nsis":
             _copy_database(paths["db"], paths["dbcopy"])
+            _trust_installer(installer)
             _start_windows_installer(installer, target, version)
         else:
             try:

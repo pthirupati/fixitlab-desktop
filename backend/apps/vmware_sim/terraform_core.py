@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import terraform_provider as prov
+from . import terraform_provisioners as provisioners
 from .terraform_lang import (
     UNKNOWN, Attr, Block, EvalCtx, ResObj, TFError, TFSet, convert, evaluate, has_unknown, is_unknown, parse_body, parse_type,
     traversals, type_name, value_type_name,
@@ -61,6 +62,8 @@ class RBlock:
     line: int
     conds: list = field(default_factory=list)   # (kind, cond Attr, message Attr | None) for pre/postconditions
     provider: str = ""   # alias named by the `provider = aws.<alias>` meta-argument
+    provisioners: list = field(default_factory=list)   # `provisioner` blocks, in order
+    connection: Block | None = None
 
     @property
     def context(self) -> str:
@@ -263,6 +266,8 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
         life: dict = {}
         conds: list = []
         nested: list[Block] = []
+        provs: list[Block] = []
+        connection = None
         for sub in body.blocks:
             if sub.type == "lifecycle":
                 for k, a in sub.body.attrs.items():
@@ -277,6 +282,13 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
                         missing = "condition" if cond is None else "error_message"
                         raise TFError("Missing required argument", f'The argument "{missing}" is required, but no definition was found.', fname, cb.line)
                     conds.append((cb.type, cond, msg))
+            elif sub.type in ("provisioner", "connection") and mode == "managed":
+                if sub.type == "provisioner":
+                    provs.append(sub)
+                elif connection is None:
+                    connection = sub
+                else:
+                    raise TFError("Duplicate connection block", "Each resource may have only one connection block.", fname, sub.line)
             else:
                 nested.append(sub)
         attrs, alias = dict(body.attrs), ""
@@ -288,7 +300,7 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
             elif not (e[0] == "trav" and e[1] == labels[0].split("_")[0] and (len(e) < 3 or not e[2])):
                 raise TFError("Invalid provider reference", "The provider argument must be a reference such as aws or aws.<alias>.", fname, ref.line, ref.col)
         store[key] = RBlock(key, mode, labels[0], labels[1], bl, attrs, nested, life,
-                            body.attrs.get("count"), body.attrs.get("for_each"), fname, bl.line, conds, alias)
+                            body.attrs.get("count"), body.attrs.get("for_each"), fname, bl.line, conds, alias, provs, connection)
         return
     if t == "module":
         if len(labels) != 1:
@@ -505,8 +517,6 @@ def _validate_rblock(cfg: Config, mc: ModuleCfg, rb: RBlock, out: list[TFError],
         spec = schema.get("blocks", {}).get(blk.type)
         if spec is None:
             msg = f'Blocks of type "{blk.type}" are not expected here.'
-            if blk.type in ("provisioner", "connection"):
-                msg += f' The "{blk.type}" block is valid Terraform but is not supported by this simulator.'
             out.append(_err("Unsupported block type", msg, rb.file, blk.line, ctx))
             continue
         counts[blk.type] = counts.get(blk.type, 0) + 1
@@ -523,6 +533,17 @@ def _validate_rblock(cfg: Config, mc: ModuleCfg, rb: RBlock, out: list[TFError],
             out.append(_err(f"Too many {bname} blocks", f'No more than {spec["max"]} "{bname}" blocks are allowed', rb.file, rb.line, ctx))
     scope = _iter_scope(rb)
     scope["iters"] = _iterator_names(rb.nested)
+    out.extend(provisioners.validate(rb, lambda summary, detail, line: _err(summary, detail, rb.file, line, ctx)))
+    for blk in rb.provisioners + ([rb.connection] if rb.connection else []):
+        blocks = [blk] + [b for b in blk.body.blocks if b.type == "connection"]
+        for a in [a for b in blocks for name, a in b.body.attrs.items() if name not in provisioners.COMMON and name != "type"]:
+            if blk.type == "provisioner" and provisioners.when_of(blk) == "destroy":
+                if any(t[0] not in ("self", "count", "each", "path", "terraform") for t in traversals(a.expr)):
+                    out.append(_err("Invalid reference from destroy provisioner",
+                                    "Destroy-time provisioners and their connection configurations may only reference attributes of the related resource, via 'self', 'count.index', or 'each.key'.",
+                                    rb.file, a.line, ctx))
+                continue
+            _validate_refs(cfg, mc, a.expr, rb.file, a.line, ctx, out, where, {**scope, "self": True})
     for a in _walk_attr_exprs(rb.attrs, rb.nested, rb.lifecycle):
         _validate_refs(cfg, mc, a.expr, rb.file, a.line, ctx, out, where, scope)
     for kind, cond, msg in rb.conds:
@@ -819,6 +840,7 @@ class Planner:
         self.move_origin: dict = {}
         self.block_modes: dict = {}
         self.pending_deletes: list = []     # (rtype, old_id, Change) of create_before_destroy replacements, removed after dependents moved
+        self.provision_log: dict = {}       # address -> lines the provisioners printed
 
     # -- context ---------------------------------------------------------------
     def ctx(self, mi: ModInst, file: str, context: str, scope: dict | None = None) -> EvalCtx:
@@ -1415,6 +1437,8 @@ class Planner:
                 ch.new_id = rid
                 self.seq += 1
                 self.res[addr] = _entry(rtype, rb.name, mi.address, ch.key, full, ch.sens, self.seq)
+                if not self._provision(ch, mi, rb):
+                    return False
             elif ch.action == "update":
                 ch.stage = "update"
                 attrs = self._final_attrs(ch, sc, keep=ch.before)
@@ -1431,6 +1455,7 @@ class Planner:
                     self.pending_deletes.append((rtype, old_id, ch))
                 else:
                     ch.stage = "delete"
+                    self.run_destroy_provisioners(mi, rb, addr, self.res[addr])
                     self.cloud.delete(rtype, old_id)
                     self.res.pop(addr, None)
                     ch.stage = "create"
@@ -1439,6 +1464,8 @@ class Planner:
                 self.seq += 1
                 self.res[addr] = _entry(rtype, rb.name, mi.address, ch.key, full, ch.sens, self.seq)
                 self.replaced_ids.append((rtype, old_id))
+                if not self._provision(ch, mi, rb):
+                    return False
             elif ch.importing and ch.action == "no-op":
                 self.res[addr]["sens"] = sorted(ch.sens)
             self.touched_addrs.add(addr)
@@ -1446,6 +1473,58 @@ class Planner:
         except ValueError as exc:
             self.apply_errors.append((TFError(str(exc), "", ch.file, ch.line, 0, rb.context), ch))
             return False
+
+    def _self_ctx(self, mi: ModInst, rb: RBlock, key: Any, entry: dict):
+        scope = {"self": _res_obj(entry["attrs"], entry.get("sens") or [])}
+        if isinstance(key, int):
+            scope["count"] = {"index": key}
+        elif key is not None:
+            value = key
+            if rb.for_each is not None:
+                coll = evaluate(rb.for_each.expr, self.ctx(mi, rb.file, rb.context))
+                value = coll.get(key, key) if isinstance(coll, dict) else key
+            scope["each"] = {"key": key, "value": value}
+        return lambda: self.ctx(mi, rb.file, rb.context, scope)
+
+    def _provision(self, ch: Change, mi: ModInst, rb: RBlock) -> bool:
+        """Creation-time provisioners. A failure leaves the object created and tainted, so the next plan replaces it."""
+        if not rb.provisioners:
+            return True
+        entry = self.res[ch.addr]
+        try:
+            provisioners.run(rb, self._self_ctx(mi, rb, ch.key, entry), ch.addr, self.cfg.files,
+                             self.provision_log.setdefault(ch.addr, []))
+        except provisioners.ProvisionError as exc:
+            entry["tainted"] = True
+            ch.stage = "provision"
+            self.apply_errors.append((TFError(f"{exc.kind} provisioner error", exc.detail, rb.file, rb.line, 0, rb.context), ch))
+            return False
+        return True
+
+    def run_destroy_provisioners(self, mi: ModInst, rb: RBlock, addr: str, entry: dict) -> None:
+        """`when = destroy`. A failure raises ValueError, so the object is kept. Tainted objects are not provisioned."""
+        if not rb.provisioners or entry.get("tainted"):
+            return
+        try:
+            provisioners.run(rb, self._self_ctx(mi, rb, entry.get("key"), entry), addr, self.cfg.files,
+                             self.provision_log.setdefault(addr, []), "destroy")
+        except provisioners.ProvisionError as exc:
+            raise ValueError(f"{exc.kind} provisioner error: {exc.detail}")
+
+    def destroy_provisioners_for(self, addr: str, entry: dict) -> None:
+        """For an object being destroyed outside a block's own walk (`destroy`, or removed instances)."""
+        mi = self.root
+        for name, key in re.findall(r"module\.([\w-]+)(?:\[([^\]]*)\])?", entry.get("module") or ""):
+            call = mi.cfg.modules.get(name)
+            child = self.cfg.modules.get(resolve_source(mi.cfg.path, call.source) or "") if call else None
+            if child is None:
+                return
+            index = int(key) if key.isdigit() else (key.strip('"') or None)
+            scope = {} if index is None else ({"count": {"index": index}} if isinstance(index, int) else {"each": {"key": index, "value": index}})
+            mi = ModInst(self, child, f"{mi.address}.module.{name}".lstrip("."), mi, call, scope)
+        rb = mi.cfg.resources.get(f"{entry['type']}.{entry['name']}")
+        if rb is not None:
+            self.run_destroy_provisioners(mi, rb, addr, entry)
 
     def _final_attrs(self, ch: Change, sc: dict, keep: dict | None = None) -> dict:
         out: dict = dict(keep or {}) if keep else {}

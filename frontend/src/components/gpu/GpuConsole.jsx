@@ -1,6 +1,6 @@
 import { useCommandEditor } from '../editor/useCommandEditor'
 import { useRef, useState } from 'react'
-import { Terminal, Cpu, FileText, AlertTriangle, ChevronRight } from 'lucide-react'
+import { Terminal, Cpu, FileText, Layers, AlertTriangle, ChevronRight } from 'lucide-react'
 import { gpuApi } from '../../api/gpu'
 import LabChromeBar from '../lab/LabChromeBar'
 import { simPanelRoot } from '../../utils/simLayout'
@@ -8,6 +8,7 @@ import { SimSidebar, useSimSession } from '../sim/shared'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import DockerTerminal from '../docker/DockerTerminal'
 import GpuFiles from './GpuFiles'
+import PlatformView from './PlatformView'
 import { capLines } from '../../utils/capLines'
 
 const ACCENT = '#76b900'
@@ -16,12 +17,14 @@ const NAV = [
   { key: 'node', label: 'Node', icon: Cpu },
   { key: 'files', label: 'Files', icon: FileText },
 ]
+const PLATFORM_NAV = { key: 'platform', label: 'AI platform', icon: Layers }
 const BANNER = [
   'GPU node terminal with real command grammar: nvidia-smi (-L, -q -d, --query-gpu, dmon, mig, nvlink, topo -m),',
   'systemctl, journalctl, docker, nvidia-ctk, kubectl, curl, vllm, ipmitool, dmesg, ps, kill, sed ...',
   'Edit config files in the Files tab or with sed -i. Commands this lab does not model say so.',
   'No GPU is behind this lab: every figure is modelled, not measured.',
 ]
+const PLATFORM_HINT = 'This node also runs the lab\'s AI platform: type aiplat --help (datasets, training, registry, serving, gateway).'
 
 const AMD_BANNER = [
   'AMD GPU node terminal with real command grammar: amd-smi, rocm-smi, rocminfo, amdgpu-install, dkms, apt,',
@@ -136,6 +139,7 @@ export default function GpuConsole({
   const lab = state?.lab || null
   const node = state?.node || {}
   const files = state?.files || {}
+  const sections = state?.platform ? [...NAV, PLATFORM_NAV] : NAV
 
   // Typed lines run strictly in order, so a fast typist never loses a command.
   const runCli = (line) => {
@@ -167,6 +171,7 @@ export default function GpuConsole({
 
   const content = () => {
     if (loading && !state) return <p className="text-sm text-slate-500">Loading the node…</p>
+    if (nav === 'platform' && state?.platform) return <PlatformView platform={state.platform} />
     if (nav === 'node') return <NodeView node={node} limitations={state?.limitations} />
     if (nav === 'files') {
       return (
@@ -178,7 +183,7 @@ export default function GpuConsole({
     }
     return (
       <div className="mt-2" style={{ height: 'max(420px, calc(100vh - 190px))' }}>
-        <DockerTerminal lines={termLines} onRun={runCli} busy={false} banner={node.vendor === 'amd' ? AMD_BANNER : BANNER} prompt={`root@${node.hostname || 'gpu-node'}:~# `}
+        <DockerTerminal lines={termLines} onRun={runCli} busy={false} banner={node.vendor === 'amd' ? AMD_BANNER : state?.platform ? [...BANNER, PLATFORM_HINT] : BANNER} prompt={`root@${node.hostname || 'gpu-node'}:~# `}
           testPrefix="gpu" placeholder={node.vendor === 'amd' ? 'amd-smi' : 'nvidia-smi'} />
       </div>
     )
@@ -189,12 +194,12 @@ export default function GpuConsole({
       {editor.overlay}
       <LabChromeBar title={consoleTitle(scenario)} subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
       <div className="flex flex-1 min-h-0">
-        <SimSidebar sections={NAV} activeKey={nav} onSelect={setNav} accent={ACCENT} className="!w-[200px] !bg-[#1a2118] text-white" />
+        <SimSidebar sections={sections} activeKey={nav} onSelect={setNav} accent={ACCENT} className="!w-[200px] !bg-[#1a2118] text-white" />
         <main className="flex-1 overflow-auto p-5 bg-[#f0f4f0]">
           <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs mb-2 text-slate-500" data-testid="gpu-breadcrumb">
             <button type="button" className="text-emerald-800 hover:underline" onClick={() => setNav('terminal')}>{node.hostname || 'GPU node'}</button>
             <ChevronRight size={12} aria-hidden="true" />
-            <span className="font-medium text-slate-900">{NAV.find((n) => n.key === nav)?.label || nav}</span>
+            <span className="font-medium text-slate-900">{sections.find((n) => n.key === nav)?.label || nav}</span>
           </nav>
           {lab && !labOpen && (
             <button type="button" className="mb-3 text-xs px-3 py-1 rounded border border-slate-300 bg-white" onClick={() => setLabOpen(true)} data-testid="gpu-lab-tasks-open">

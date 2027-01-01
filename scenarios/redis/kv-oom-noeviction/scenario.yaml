@@ -1,0 +1,154 @@
+title: The Cache Rejects Writes With OOM
+slug: kv-oom-noeviction
+technology: redis
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: Every write to Redis fails with ''OOM command not allowed''. This instance is a cache with
+  a 2mb budget that must not grow. Make it evict old entries, make that survive a restart, and set the key feature:checkout
+  to on for the pending release.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: (error) OOM command not allowed when used memory > ''maxmemory''.
+
+
+  OBJECTIVE: Give a full cache an eviction policy that lets new writes in, without raising the memory limit.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- An eviction policy that works for keys without expiry
+- The policy survives a restart
+- feature:checkout is on
+initial_state: (error) OOM command not allowed when used memory > 'maxmemory'.
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli info memory` compares used_memory with maxmemory and names the policy.'
+- order: 2
+  cost: 10
+  content: noeviction refuses writes when full. These cached keys have no expiry, so volatile-* policies would find
+    nothing to evict.
+- order: 3
+  cost: 25
+  content: '`redis-cli config set maxmemory-policy allkeys-lru` changes the running server.'
+- order: 4
+  cost: 40
+  content: '`redis-cli config rewrite` writes the running settings into redis.conf.'
+- order: 5
+  cost: 60
+  content: redis-cli config set maxmemory-policy allkeys-lru; redis-cli config rewrite; redis-cli set feature:checkout
+    on.
+summary: Give a full cache an eviction policy that lets new writes in, without raising the memory limit.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- memory
+- eviction
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- used_memory and maxmemory
+- Why volatile-* needs expiries
+- CONFIG REWRITE
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Cache Rejects Writes With OOM
+  description: Give a full cache an eviction policy that lets new writes in, without raising the memory limit.
+  background: (error) OOM command not allowed when used memory > 'maxmemory'.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Set the policy to allkeys-lru, rewrite the configuration and write the key.
+  files_changed: []
+  commands_run:
+  - redis-cli info memory
+  - redis-cli config set maxmemory-policy allkeys-lru
+  - redis-cli config rewrite
+  - redis-cli set feature:checkout on
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The running server evicts across all keys
+    instruction: The running server evicts across all keys. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: The running server evicts across all keys
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The policy is in redis.conf
+    instruction: The policy is in redis.conf. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: The policy is in redis.conf
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: feature:checkout is set to on
+    instruction: feature:checkout is set to on. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: feature:checkout is set to on
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.
+solution_explanation: 'Set the policy to allkeys-lru, rewrite the configuration and write the key.
+
+
+  Commands:
+
+  redis-cli info memory
+
+  redis-cli config set maxmemory-policy allkeys-lru
+
+  redis-cli config rewrite
+
+  redis-cli set feature:checkout on'

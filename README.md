@@ -64,6 +64,10 @@ sandbox programs start and run more slowly, above all shell scripts (a small emu
 several seconds). There, Python and JavaScript have no threads or child processes, only part of the Node.js API is
 available, `hashlib.scrypt` is missing, and code has no network access.
 
+**Linux: the AppImage needs FUSE 2.** If it does not start and mentions `libfuse.so.2`, install `libfuse2`
+(Ubuntu 24.04 and later: `sudo apt install libfuse2t64`; Fedora: `sudo dnf install fuse-libs`; Arch:
+`sudo pacman -S fuse2`). Without it, `./FixItLab-*.AppImage --appimage-extract-and-run` also works.
+
 **Linux: bubblewrap makes code labs faster** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
 The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; to
 let the app use it, allow them for `bwrap` alone, then restart the app:
@@ -108,6 +112,9 @@ the release. After it is published (installer checksums are read from its `SHA25
 python3 tools/release/add_release.py 1.5.0 --notes "What is new"   # sets "app", keeps the previous one in "versions"
 make site-manifest
 ```
+To start the numbering again (1.0.0 after 1.4.0), first delete the earlier GitHub releases and their tags, then add
+`--restart-numbering`: the new release becomes the only one listed. Copies already installed with a higher number are
+not offered it; their owners download and run the installer.
 `app` is the latest release; old apps only read that. `versions` lists the earlier ones, which the update screen offers
 to anyone older than them. Do not edit `app.version` by hand: the test suite fails when a release in the changelog is
 missing from the list. To withdraw a release, remove it from the list and from that test's expectation.
@@ -116,7 +123,7 @@ missing from the list. To withdraw a release, remove it from the list and from t
 
 User data lives in `~/Library/Application Support/FixItLab` (macOS) or `%APPDATA%\FixItLab` (Windows); deleting
 it resets the app. The network traffic is the connection and update checks, downloads you ask for (app and content
-updates, voices, the local AI server and model offered at first setup, Docker images) and, only if you say yes, a version report.
+updates, voices, the local AI server and model offered at first setup) and, only if you say yes, a version report.
 
 **Version report (off unless you say yes).** The app sends `{"version": "1.5.0", "os": "macos"}`, once per version per
 calendar month (UTC), trying at most once a day. The first report after an update also carries `"from": "1.4.0"`, the
@@ -131,5 +138,5 @@ upgrades. The download figures beside them are GitHub's request counts, not peop
 ## Known limits
 
 - Windows and macOS x64 builds are produced by CI only; validate each release on real machines.
-- Docker-backed labs need Docker Desktop; without it everything runs in the built-in simulator.
+- Labs run in the built-in simulator; Docker is not used.
 - The Team and Admin areas of the server product are hidden in the desktop build.

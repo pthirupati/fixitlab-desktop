@@ -6,7 +6,7 @@ import {
   LogIn, Cloud, Server, Network, Shield, HardDrive, Plus, AlertTriangle,
   Terminal, Play, Square, RotateCw, Settings2, Link2, Unlink,
   Container, Radio, Boxes, Zap, Database, KeyRound, ShieldAlert, Globe2, Table2, Scale, RefreshCw,
-  Activity, FileText, Router, Radar,
+  Activity, FileText, Router, Radar, Cpu,
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import {
@@ -24,6 +24,8 @@ import {
 import {
   SqlOps, SecretOps, RunOps, FunctionOps, PubsubOps, GkeOps, ArmorOps, LogsRouter, PeeringSection, SubnetAccessSection, SnapshotRestore,
 } from './GcpOpsPanels'
+import CloudServicePage from '../sim/shared/CloudServicePage'
+import { GCP_SERVICE_NAV, gcpServicePage } from './gcpServicePages'
 import '../../styles/sim-products.css'
 import './gcp.css'
 import MachineNetworkActions from '../sim/MachineNetworkActions'
@@ -67,6 +69,7 @@ const SIDEBAR = [
   { key: 'monitoring', label: 'Monitoring', icon: Activity },
   { key: 'logging', label: 'Logging', icon: FileText },
   { key: 'operations', label: 'Operations', icon: Settings2 },
+  ...GCP_SERVICE_NAV.map(([key, label]) => ({ key, label, icon: Cpu })),
 ]
 
 const MACHINE_TYPE_OPTIONS = [
@@ -149,6 +152,7 @@ export default function GcpConsole({
   const [instanceDetail, setInstanceDetail] = useState(null)
   const [resizeTo, setResizeTo] = useState('')
   const [editTags, setEditTags] = useState('')
+  const [editProtect, setEditProtect] = useState(false)
   const [ruleModal, setRuleModal] = useState(null) // null | { rule?: existing rule }
   const [sshTarget, setSshTarget] = useState(null)
   const [configTarget, setConfigTarget] = useState(null)
@@ -447,6 +451,7 @@ export default function GcpConsole({
                 setInstanceDetail(r)
                 setResizeTo(r.machine_type)
                 setEditTags((r.tags || []).join(' '))
+                setEditProtect(!!r.deletion_protection)
               }}>
               <Settings2 size={11} /> Edit
             </button>
@@ -684,6 +689,8 @@ export default function GcpConsole({
     if (nav === 'storage') return renderStorage()
     if (nav === 'iam') return renderIam()
     if (nav === 'operations') return renderOperations()
+    const service = gcpServicePage(nav, st)
+    if (service) return <CloudServicePage key={nav} page={service} tool="gcloud" api={gcpApi} sessionId={sessionId} busy={busy} run={run} />
     return renderOverview()
   }
 
@@ -763,6 +770,10 @@ export default function GcpConsole({
             const tags = editTags.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean)
             const name = instanceDetail.name
             run(async () => {
+              if (editProtect !== !!instanceDetail.deletion_protection) {
+                const guarded = await gcpApi.action(sessionId, 'set_deletion_protection', { instance_name: name, enabled: editProtect })
+                if (guarded?.ok === false) return guarded
+              }
               if (resizeTo && resizeTo !== instanceDetail.machine_type) {
                 const resized = await gcpApi.setMachineType(sessionId, name, resizeTo)
                 if (resized?.ok === false) return resized
@@ -784,6 +795,10 @@ export default function GcpConsole({
         <label className="block text-sm mt-3">Network tags <span className="text-slate-500">(space/comma)</span>
           <input className="w-full mt-1 border rounded px-2 py-1.5 font-mono text-xs" value={editTags}
             onChange={(e) => setEditTags(e.target.value)} placeholder="web http-server" />
+        </label>
+        <label className="flex items-center gap-2 text-sm mt-3">
+          <input type="checkbox" checked={editProtect} onChange={(e) => setEditProtect(e.target.checked)} />
+          Enable deletion protection
         </label>
       </SimModal>
 

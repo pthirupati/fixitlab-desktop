@@ -2,7 +2,7 @@
 
 *A strong senior engineer answering every question well.*
 
-Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interviewer turns, finished at 26% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
+Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interviewer turns, finished at 25% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
 
 ### Stage: opening
 
@@ -86,7 +86,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: 1 team had to wait a quarter; Explained why and gave them an interim workaround*</sub>
 
-**Interviewer:** I picked up on 1 team had to wait a quarter. Tell me about a technical decision you owned. What options did you weigh, and why did you choose the one you did?
+**Interviewer:** Okay, that helps. I'd like to hear about something else. Tell me about a technical decision you owned. What options did you weigh, and why did you choose the one you did?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
@@ -102,7 +102,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: Make reversible decisions quickly and irreversible ones slowly*</sub>
 
-**Interviewer:** 1 team had to wait a quarter stood out to me. What does a great team look like to you, and what do you contribute to making that happen?
+**Interviewer:** Sure, I follow. Alright, now another area. What does a great team look like to you, and what do you contribute to making that happen?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
@@ -124,7 +124,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: Like clear goals with autonomy, regular one to ones and direct feedback*</sub>
 
-**Interviewer:** Sure, I follow. And what hasn't worked, and how did you handle that?
+**Interviewer:** Right, right. And what hasn't worked, and how did you handle that?
 
 <sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
@@ -132,7 +132,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: Think that covers the main points on that one*</sub>
 
-**Interviewer:** That reference to 1 team had to wait a quarter caught my attention. If you joined, what would you want to focus on in your first few months?
+**Interviewer:** Right, thanks. If you joined, what would you want to focus on in your first few months?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
@@ -140,7 +140,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: In the first month they'd learn the systems and meet the people*</sub>
 
-**Interviewer:** I took note of 1 team had to wait a quarter. Tell me about a time you had to move forward on something with unclear requirements. How did you approach it?
+**Interviewer:** Good to know. Tell me about a time you had to move forward on something with unclear requirements. How did you approach it?
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
@@ -148,7 +148,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*heard: Interviewed 5 users, defined a measurable target, a click-through rate on the first result*</sub>
 
-**Interviewer:** Thanks, that's really useful context. How did you check you were heading the right way?
+**Interviewer:** Alright. How did you check you were heading the right way?
 
 <sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
@@ -156,7 +156,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 ### Stage: candidate questions
 
-**Interviewer:** Thanks, especially the part about 1 team had to wait a quarter. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
+**Interviewer:** Fair enough. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
 
 <sub>*move `ask`, tone `neutral` - strong answer: advance*</sub>
 

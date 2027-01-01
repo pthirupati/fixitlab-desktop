@@ -673,6 +673,7 @@ class RHELShell:
             "flux": self._cmd_flux,
             "az": self._cmd_az,
             "gcloud": self._cmd_gcloud,
+            "bq": self._cmd_gcloud,
             "gsutil": self._cmd_gsutil,
             **{name: self._cmd_database for name in ("mysql", "mariadb", "mysqladmin", "mysqldump", "psql", "pg_isready", "pg_dump",
                                                     "createdb", "dropdb", "sqlite3")},

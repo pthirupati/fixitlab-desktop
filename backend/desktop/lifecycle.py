@@ -46,9 +46,10 @@ def refuse_newer_database() -> None:
                      "cannot read all of it. Nothing was changed. Install the FixItLab you used last to carry on.")
 
 
-def backup_before_upgrade() -> Path | None:
+def backup_before_upgrade(fresh: bool = False) -> Path | None:
     """Copy the database before a new version migrates it. Covers every way of updating,
-    including a Windows installer or an app replaced by hand."""
+    including a Windows installer or an app replaced by hand. A database created a moment ago (`fresh`) holds nothing of
+    the learner's: copying it only doubled the size of a new install."""
     version = str(getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0"))
     previous = config_store.load()["app_version"]
     if previous == version:
@@ -57,7 +58,7 @@ def backup_before_upgrade() -> Path | None:
         _forget_other_builds_cache(previous)
     database = Path(str(settings.DATABASES["default"]["NAME"]))
     copy = None
-    if database.is_file() and database.stat().st_size:
+    if not fresh and database.is_file() and database.stat().st_size:
         from .self_update import _copy_database
 
         folder = Path(settings.DATA_DIR) / "backups"
@@ -184,6 +185,29 @@ def _alive(pid: int) -> bool:
     return True
 
 
+def _exit() -> None:
+    if sys.platform != "win32":
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(5)
+    elif getattr(sys, "frozen", False):
+        # Stop the web server first, so the program ends in the ordinary way with the database closed.
+        from desktop import run_server
+        run_server.exit_soon(0)
+        time.sleep(5)
+    os._exit(0)
+
+
+def stop_engine_soon(delay: float = 1.0) -> bool:
+    """End this engine once the answer to the quit request has left, when the app started it. Windows has no
+    polite way to stop a windowless process from outside, so the app could otherwise only force it."""
+    if not os.environ.get("FIXITLAB_PARENT_PID", "").isdigit():
+        return False  # run from a terminal or a test
+    timer = threading.Timer(delay, _exit)
+    timer.daemon = True
+    timer.start()
+    return True
+
+
 def watch_parent(pid: int | None = None, interval: float = 2.0, on_gone=None) -> threading.Thread | None:
     """Exit if the app that started the engine disappears (crash, force quit), so no engine
     is left running with no window."""
@@ -195,10 +219,7 @@ def watch_parent(pid: int | None = None, interval: float = 2.0, on_gone=None) ->
     def leave():
         logger.warning("The app has gone; stopping the engine")
         shutdown_cleanup()
-        if sys.platform != "win32":
-            os.kill(os.getpid(), signal.SIGTERM)
-            time.sleep(5)
-        os._exit(0)
+        _exit()
 
     def run():
         while _alive(pid):

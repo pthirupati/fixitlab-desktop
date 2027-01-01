@@ -529,7 +529,7 @@ class ReleaseToolingTests(Base):
 
         root = Path(__file__).resolve().parents[3] / "tools" / "release"
         mods = {}
-        for name in ("make_pack", "sign_manifest"):
+        for name in ("make_pack", "sign_manifest", "add_release"):
             spec = importlib.util.spec_from_file_location(name, root / f"{name}.py")
             m = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(m)
@@ -545,6 +545,34 @@ class ReleaseToolingTests(Base):
         signed = t.sign(m, TEST_KEY)
         self.assertTrue(updater.verify_manifest(signed))
         self.assertFalse(updater.verify_manifest({**signed, "app": {"version": "9"}}))
+
+    def test_numbering_can_start_again_once_the_earlier_releases_are_deleted(self):
+        from .helpers import TEST_KEY
+
+        tools = self._tools()
+        add, signer = tools["add_release"], tools["sign_manifest"]
+        old = {"version": "1.4.0", "notes": "old", "downloads": {"win-x64": add.PREFIX + "v1.4.0/x-1.4.0.exe"}}
+        source = {"schema": 1, "min_app_version": "0.1.0", "app": old, "packs": [],
+                  "versions": [{**old, "version": "1.3.0"}]}
+        for listed in (source, {**source, "versions": []}):
+            with self.assertRaisesRegex(SystemExit, "not newer"):
+                add.add_release(listed, {}, "1.0.0", "new")
+        result = add.add_release(source, {}, "1.0.0", "new", restart=True)
+        self.assertEqual((result["app"]["version"], result["versions"]), ("1.0.0", []))
+        self.assertTrue(all("/v1.0.0/FixItLab-1.0.0-" in url for url in result["app"]["downloads"].values()))
+        signer.check_releases(result)
+        sums = "".join(f"{'a' * 64}  {url.rsplit('/', 1)[-1]}\n" for url in result["app"]["downloads"].values())
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(signer, "_asset_sha256", return_value="a" * 64):
+            (Path(tmp) / "sums").write_text(sums)
+            signer.add_checksums(result, Path(tmp) / "sums")
+        signed = signer.sign(result, TEST_KEY)
+        self.assertTrue(updater.verify_manifest(signed))
+        # The next release after it goes on as usual, and keeps 1.0.0 as an earlier one.
+        after = add.add_release(result, signed, "1.0.1", "next")
+        self.assertEqual([v["version"] for v in after["versions"]], ["1.0.0"])
+        signer.check_releases(after)
+        with self.assertRaisesRegex(SystemExit, "Not a release version"):
+            add.add_release(source, {}, "v1", "bad", restart=True)
 
     def test_pack_built_by_tool_installs_through_the_app(self):
         mp = self._tools()["make_pack"]

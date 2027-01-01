@@ -68,6 +68,8 @@ TECH_META = {
     "gcp": {"slug": "gcp", "name": "Google Cloud Platform", "icon": "cloud", "color": "yellow", "order": 45},
     "fde": {"slug": "fde", "name": "Forward Deployed Engineering", "icon": "briefcase", "color": "teal", "order": 46},
     "cybersecurity": {"slug": "cybersecurity", "name": "Cybersecurity", "icon": "shield", "color": "red", "order": 47},
+    "git": {"slug": "git", "name": "Git", "icon": "git-branch", "color": "orange", "order": 48},
+    "redis": {"slug": "redis", "name": "Redis", "icon": "database", "color": "red", "order": 49},
 }
 
 

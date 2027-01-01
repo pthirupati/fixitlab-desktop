@@ -158,6 +158,25 @@ export default function NetlabConsole({
     if (inputRef.current) inputRef.current.focus()
   }
 
+  const [clabOpen, setClabOpen] = useState(false)
+  const [clabText, setClabText] = useState('')
+  const [clabNote, setClabNote] = useState(null)
+
+  const importClab = async () => {
+    setClabNote(null)
+    try {
+      const res = await netlabApi.importClab(sessionId, clabText)
+      if (res?.ok === false) { setClabNote({ ok: false, text: res.error }); return }
+      if (res?.state) setState(res.state)
+      setDevice(null)
+      setPending({})
+      setHist({})
+      setClabNote({ ok: true, text: res?.message || 'Imported.' })
+    } catch (e) {
+      setClabNote({ ok: false, text: e?.response?.data?.error || 'The topology could not be imported.' })
+    }
+  }
+
   const editorDevice = useRef('')
   const editor = useCommandEditor({
     save: (file, content) => netlabApi.editorSave(sessionId, { device: editorDevice.current, path: file.path, content }),
@@ -317,7 +336,22 @@ export default function NetlabConsole({
             </section>
           )}
           {!graded && state.goal?.objective && (
-            <div className="px-4 py-2 text-xs bg-[#101a2c] border-b border-slate-700 text-slate-300">{state.goal.objective}</div>
+            <div className="px-4 py-2 text-xs bg-[#101a2c] border-b border-slate-700 text-slate-300 flex items-start gap-3">
+              <span className="flex-1">{state.goal.objective}</span>
+              <button type="button" className="shrink-0 px-2 py-0.5 rounded border border-teal-700 text-teal-300" aria-expanded={clabOpen}
+                onClick={() => setClabOpen((v) => !v)} data-testid="netlab-clab-toggle">Import containerlab topology</button>
+            </div>
+          )}
+          {!graded && clabOpen && (
+            <div className="px-4 py-2 bg-[#101a2c] border-b border-slate-700 text-xs" data-testid="netlab-clab-panel">
+              <textarea aria-label="containerlab topology YAML" data-testid="netlab-clab-input" value={clabText} onChange={(e) => setClabText(e.target.value)}
+                rows={8} spellCheck={false} placeholder={'name: mylab\ntopology:\n  nodes:\n    pc1: {kind: linux, image: alpine}\n'}
+                className="w-full font-mono text-[12px] bg-[#0d1117] border border-slate-700 rounded p-2 text-slate-200" />
+              <div className="flex items-center gap-3 mt-1">
+                <button type="button" className="px-3 py-1 rounded bg-teal-600 text-white disabled:opacity-40" disabled={!clabText.trim()} onClick={importClab} data-testid="netlab-clab-import">Import (replaces this network)</button>
+                {clabNote && <span role="status" className={clabNote.ok ? 'text-emerald-300' : 'text-red-300'} data-testid="netlab-clab-note">{clabNote.text}</span>}
+              </div>
+            </div>
           )}
           {(state.alerts || []).length > 0 && (
             <div className="px-4 py-2 text-sm bg-red-950/60 border-b border-red-800 text-red-200 flex items-center gap-2" role="alert" data-testid="netlab-alerts">

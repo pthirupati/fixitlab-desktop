@@ -61,6 +61,38 @@ class VerificationTests(Base):
         with self.assertRaisesRegex(updater.UpdateError, "out of date"):
             self_update.verified_download()
 
+    def test_the_download_mark_is_removed_only_after_the_checksum_passed(self):
+        app = self.dir / "FixItLab.exe"
+        app.write_text("x")
+        (self.dir / "Uninstall FixItLab.exe").write_text("x")
+        env = {"FIXITLAB_APP_PID": "1", "FIXITLAB_APP_EXEC": str(app)}
+        marks = []
+
+        def start(installer, *_args):
+            marks.append(os.path.exists(f"{installer}:Zone.Identifier"))
+
+        for data, started in ((b"swapped", []), (b"new app", [False])):
+            installer = self._downloaded(data=data)
+            # On NTFS this is a stream of the installer; elsewhere an ordinary file of that name.
+            mark = Path(f"{installer}:Zone.Identifier")
+            mark.write_text("[ZoneTransfer]\nZoneId=3\n")
+            with mock.patch.dict(os.environ, env), mock.patch.object(sys, "platform", "win32"), \
+                    mock.patch.object(self_update, "_copy_database"), \
+                    mock.patch.object(self_update, "_start_windows_installer", start), \
+                    mock.patch.object(self_update.threading, "Timer"), \
+                    mock.patch.object(updater, "platform_key", return_value="win-x64"):
+                manifest = sign({"schema": 1, "app": {"version": "2.0.0",
+                                                      "sha256": {"win-x64": hashlib.sha256(b"new app").hexdigest()}}})
+                updater._write_state({"manifest": manifest})
+                try:
+                    self_update.apply_update()
+                except updater.UpdateError:
+                    self.assertEqual(data, b"swapped")
+                finally:
+                    if self_update._applying.locked():
+                        self_update._applying.release()
+            self.assertEqual(marks, started)
+
     def test_a_copy_that_cannot_replace_itself_says_so(self):
         dmg = {"FIXITLAB_APP_PID": "1", "FIXITLAB_APP_EXEC": "/Volumes/F/FixItLab.app/Contents/MacOS/FixItLab"}
         for env in ({}, dmg):
@@ -131,7 +163,7 @@ class HelperTests(Base):
         script.write_text(helper or self_update._POSIX_HELPER)
         done = subprocess.run(["/bin/sh", str(script), "linux", "999999", str(target), str(staged),
                                str(self.dir / "update_ok"), "2.0.0", str(db), str(copy), str(self.dir / "failed"),
-                               "3", ""], capture_output=True, text=True, timeout=60)
+                               "3", "", self_update._SWAP_CODE], capture_output=True, text=True, timeout=60)
         time.sleep(1)
         return done, target, db
 
@@ -165,6 +197,32 @@ class HelperTests(Base):
         done = subprocess.run(["/bin/sh", "-c", f'kind=mac target=$1\n{functions}\napp_pids', "sh", str(target)],
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.stdout.split(), [str(running.pid)], done.stderr)
+
+    def test_the_bundle_swap_uses_the_new_engine_and_says_when_it_cannot(self):
+        text = self_update._POSIX_HELPER
+        function = text[text.index("swap() {"):text.index("\n}\n", text.index("swap() {")) + 3]
+
+        def swap(staged):
+            return subprocess.run(["/bin/sh", "-c", f'kind=mac swapcode=CODE\n{function}\nswap "$1" "$2"', "sh",
+                                   str(staged), "/the/target"], capture_output=True, text=True, timeout=30)
+
+        engine = self.dir / "New.app" / "Contents" / "Resources" / "backend" / "fixitlab-backend"
+        self.assertNotEqual(swap(self.dir / "New.app").returncode, 0)  # no engine: rename instead
+        engine.parent.mkdir(parents=True)
+        engine.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        engine.chmod(0o755)
+        done = swap(self.dir / "New.app")
+        self.assertEqual(done.stdout.split(), ["-I", "-B", "-c", "CODE", str(self.dir / "New.app"), "/the/target"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "renamex_np is macOS")
+    def test_the_swap_exchanges_two_folders_in_one_step(self):
+        a, b = self.dir / "a.app", self.dir / "b.app"
+        for folder in (a, b):
+            folder.mkdir()
+            (folder / folder.name).write_text("x")
+        subprocess.run([sys.executable, "-I", "-B", "-c", self_update._SWAP_CODE, str(a), str(b)], check=True,
+                       timeout=30)
+        self.assertTrue((a / "b.app").exists() and (b / "a.app").exists())
 
     def test_nothing_is_restored_when_the_new_version_cannot_be_moved_aside(self):
         # A `mv` that refuses to move the installed version aside.

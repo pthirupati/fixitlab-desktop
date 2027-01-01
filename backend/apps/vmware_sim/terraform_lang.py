@@ -1456,13 +1456,80 @@ def _matchkeys(values: Any, keys: Any, search: Any) -> list:
     return [v for v, k in zip(values, keys) if k in wanted]
 
 
-def _templatefile(path: str, vars_: Any) -> str:
-    body = _file(path)
+def _fileexists(path: str) -> bool:
+    name = path[2:] if path.startswith("./") else path
+    return name in (WORKSPACE_FILES.get() or {})
 
+
+def _file_hash(algo: str):
+    return lambda p: _hash(algo)(_file(p))
+
+
+def _base64_digest(algo: str):
+    import base64
+    return lambda s: base64.b64encode(hashlib.new(algo, _tostr(s).encode()).digest()).decode()
+
+
+def _base64gzip(s: str) -> str:
+    import base64
+    import gzip
+    return base64.b64encode(gzip.compress(_tostr(s).encode(), mtime=0)).decode()
+
+
+def _textencodebase64(s: str, encoding: str) -> str:
+    import base64
+    try:
+        return base64.b64encode(_tostr(s).encode(encoding)).decode()
+    except (LookupError, UnicodeError):
+        raise _fn_error("textencodebase64", f'"{encoding}" is not a supported IANA encoding name or alias, or cannot encode the string')
+
+
+def _textdecodebase64(s: str, encoding: str) -> str:
+    import base64
+    try:
+        return base64.b64decode(_tostr(s), validate=True).decode(encoding)
+    except (LookupError, ValueError):
+        raise _fn_error("textdecodebase64", "failed to decode the string with the given encoding")
+
+
+def _bcrypt(s: str, cost: int = 10) -> str:
+    """Salted like the real function, so the value differs on every evaluation."""
+    import bcrypt
+    cost = int(cost)
+    if cost < 4:
+        cost = 10
+    if cost > 31:
+        raise _fn_error("bcrypt", f"crypto/bcrypt: cost {cost} is outside allowed range (4,31)")
+    if len(_tostr(s).encode()) > 72:
+        raise _fn_error("bcrypt", "bcrypt: password length exceeds 72 bytes")
+    if cost > 14:
+        raise _fn_error("bcrypt", "a cost above 14 is not run in this lab (it would take minutes)")
+    return bcrypt.hashpw(_tostr(s).encode(), bcrypt.gensalt(rounds=cost, prefix=b"2a")).decode()
+
+
+def _rsadecrypt(*_args: Any) -> str:
+    raise _fn_error("rsadecrypt", "RSA decryption is not modelled in this lab")
+
+
+def _uuidv5(namespace: str, name: str) -> str:
+    import uuid
+    known = {"dns": uuid.NAMESPACE_DNS, "url": uuid.NAMESPACE_URL, "oid": uuid.NAMESPACE_OID, "x500": uuid.NAMESPACE_X500}
+    try:
+        space = known.get(_tostr(namespace)) or uuid.UUID(_tostr(namespace))
+    except ValueError:
+        raise _fn_error("uuidv5", "uuidv5() doesn't support namespace, it must be a UUID or one of dns, url, oid, x500")
+    return str(uuid.uuid5(space, _tostr(name)))
+
+
+def _templatefile(path: str, vars_: Any) -> str:
+    return _render_template(_file(path), vars_, "templatefile", path)
+
+
+def _render_template(body: str, vars_: Any, function: str, path: str = "<template>") -> str:
     def sub(m: "re.Match") -> str:
         key = m.group(1).strip()
         if key not in (vars_ or {}):
-            raise TFError("Error in function call", f'Call to function "templatefile" failed: {path}:1,1-1: Invalid reference; there is no variable named "{key}".')
+            raise TFError("Error in function call", f'Call to function "{function}" failed: {path}:1,1-1: Invalid reference; there is no variable named "{key}".')
         return _tostr(vars_[key])
     return re.sub(r"\$\{\s*([A-Za-z_][\w]*)\s*\}", sub, body)
 
@@ -1580,6 +1647,14 @@ FUNCTIONS.update({
     "formatdate": _formatdate, "coalescelist": _coalescelist, "transpose": _transpose,
     "filebase64": _filebase64, "fileset": _fileset, "matchkeys": _matchkeys,
     "uuid": lambda: "b5b1c1a0-3d3a-4a5b-9a52-6c1f4e0d7e11", "tolist": _tolist, "lookup": _lookup,
+    "chomp": lambda s: _tostr(s).rstrip("\r\n"), "templatestring": lambda s, v: _render_template(_tostr(s), v, "templatestring"),
+    "base64gzip": _base64gzip, "textencodebase64": _textencodebase64, "textdecodebase64": _textdecodebase64,
+    "abspath": lambda p: posixpath.normpath(posixpath.join("/workspace", _tostr(p))),
+    "pathexpand": lambda p: "/home/learner" + _tostr(p)[1:] if _tostr(p) == "~" or _tostr(p).startswith("~/") else _tostr(p),
+    "fileexists": _fileexists, "plantimestamp": lambda: SIM_NOW, "base64sha512": _base64_digest("sha512"), "bcrypt": _bcrypt,
+    "filemd5": _file_hash("md5"), "filesha1": _file_hash("sha1"), "filesha256": _file_hash("sha256"), "filesha512": _file_hash("sha512"),
+    "filebase64sha256": lambda p: _base64_digest("sha256")(_file(p)), "filebase64sha512": lambda p: _base64_digest("sha512")(_file(p)),
+    "rsadecrypt": _rsadecrypt, "uuidv5": _uuidv5,
     "length": FUNCTIONS["length"], "regexall_count": None,
 })
 FUNCTIONS.pop("regexall_count")

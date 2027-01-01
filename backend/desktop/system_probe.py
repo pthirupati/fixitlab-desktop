@@ -26,7 +26,6 @@ LLM_TIERS = [
     (4.0, "qwen2.5:1.5b"),
 ]
 # Rough minimums for each mode, shown to the user.
-DOCKER_MIN_RAM_GB = 8.0
 
 
 def _ram_gb() -> float | None:
@@ -79,14 +78,10 @@ def _ollama() -> dict:
     return info
 
 
-def recommend(ram_gb: float | None, docker_running: bool) -> dict:
+def recommend(ram_gb: float | None) -> dict:
     """Pure function: hardware -> recommended configuration."""
-    if docker_running and ram_gb is not None and ram_gb >= DOCKER_MIN_RAM_GB:
-        lab_runtime, lab_reason = "docker", "Docker is running and this machine has enough memory."
-    elif docker_running:
-        lab_runtime, lab_reason = "simulation", "Docker works, but under 8 GB RAM the built-in lab simulator is lighter."
-    else:
-        lab_runtime, lab_reason = "simulation", "Docker is not running, so labs use the built-in simulator."
+    # Every lab runs in the simulator: none ships a container image (apps/labs/infra.py).
+    lab_runtime, lab_reason = "simulation", "Labs use the built-in simulator, with nothing else to install."
 
     model = ""
     if ram_gb is not None:
@@ -111,7 +106,7 @@ def recommend(ram_gb: float | None, docker_running: bool) -> dict:
 
 
 def recommended_model() -> str:
-    return recommend(_ram_gb(), False)["ollama_model"]
+    return recommend(_ram_gb())["ollama_model"]
 
 
 def probe() -> dict:
@@ -129,6 +124,6 @@ def probe() -> dict:
         "disk_free_gb": _disk_free_gb(),
         "docker": docker,
         "ollama": ollama,
-        "recommended": recommend(ram, docker["running"]),
+        "recommended": recommend(ram),
         "ai_plan": plan(),
     }

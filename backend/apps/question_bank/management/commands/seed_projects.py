@@ -11368,7 +11368,9 @@ PROJECTS = [
 # seeder and its integrity tests treat them identically to the originals.
 from apps.question_bank.management.commands.project_data_extra import EXTRA_PROJECTS  # noqa: E402
 
-PROJECTS = PROJECTS + EXTRA_PROJECTS
+from apps.question_bank.management.commands.project_data_fde import FDE_PROJECTS  # noqa: E402
+
+PROJECTS = PROJECTS + EXTRA_PROJECTS + FDE_PROJECTS
 
 
 class Command(BaseCommand):

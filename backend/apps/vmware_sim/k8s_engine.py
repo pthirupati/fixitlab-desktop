@@ -1873,6 +1873,11 @@ def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> 
 
 
 def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
+    from . import k8s_model as M
+    return M.scoped(_object_action)(state, action, payload, run=run, save=save)
+
+
+def _object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
     """A console or editor action on an object-model cluster. `run(line)` executes a command line against it and
     `save()` stores the result; a graded lab and the learner's own cluster differ only in those two."""
     from . import k8s_model as M

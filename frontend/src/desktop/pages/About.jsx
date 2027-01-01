@@ -26,7 +26,7 @@ export default function About() {
       </Card>
       <Card title="What is in the desktop app">
         <ul>
-          <li>Hands-on troubleshooting labs, simulated or in Docker containers on your computer</li>
+          <li>Hands-on troubleshooting labs, simulated on your computer</li>
           <li>Tutorials, projects, certification tracks and guided journeys</li>
           <li>Mock interviews with a built-in engine or an optional local AI model</li>
           <li>No account and no sign-in; labs and progress work offline</li>
@@ -45,7 +45,7 @@ export default function About() {
           <li>Electron for the application window</li>
           <li>React, Vite and Tailwind CSS for the interface; xterm.js for terminals; CodeMirror for editors; Three.js for the 3D datacenter</li>
           <li>Python, Django and Django REST Framework for the local engine, with a SQLite database</li>
-          <li>Docker for container labs and Ollama for the optional local AI model, when you have them</li>
+          <li>Ollama for the optional local AI model</li>
         </ul>
       </Card>
       <Card title="Copyright and licences">

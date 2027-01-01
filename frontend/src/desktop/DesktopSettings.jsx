@@ -239,17 +239,6 @@ export default function DesktopSettings() {
         )}
       </Section>
 
-      <Section title="Labs">
-        <div role="radiogroup" aria-label="Lab runtime" className="space-y-2">
-          {[['auto', 'Automatic', 'Use Docker when it is running, otherwise the built-in simulator.'],
-            ['simulation', 'Built-in simulator', 'Lightest option. Works everywhere.'],
-            ['docker', 'Docker containers', 'Real containers. Falls back to the simulator if Docker stops.']].map(([v, t, d]) => (
-            <ChoiceCard key={v} selected={cfg.lab_runtime === v} onClick={() => saveCfg({ lab_runtime: v })} title={t}>{d}</ChoiceCard>
-          ))}
-        </div>
-        <p className="text-xs text-surface-500 mt-3 mb-0">Currently using: <strong>{status.lab_runtime}</strong></p>
-      </Section>
-
       <Section title="Interview AI">
         <div role="radiogroup" aria-label="Interview engine" className="space-y-2 mb-4">
           <ChoiceCard selected={cfg.interview_llm !== 'ollama'} onClick={() => saveCfg({ interview_llm: 'builtin' })} title="Built-in engine">Offline, no download.</ChoiceCard>

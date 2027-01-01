@@ -32,16 +32,23 @@ are as GitHub reported them on 2026-12-29; check the project's own LICENSE befor
 Simplifications: preemption victims are removed at once (no grace period or `nominatedNodeName`) and only resource
 shortages are preempted for; score weights are fixed rather than the real plugin normalisation.
 
+### Gaps closed later (`k8s_crd.py`, `k8s_sched_view.py`, `k8s_kwok.py`, `k8s_openshift.py`, `k8s_ray.py`; tests in `backend/tests/test_k8s_extensions.py`)
+
+- CustomResourceDefinitions with structural schema validation, defaults, strict field checking and printer columns;
+  finalizers on custom resources and on their definition; RuntimeClass with Pod overhead; `minDomains`.
+- A per-node filter and score view (`scheduler-explain <pod>`, and "Scheduling" on a pod in the console). The points
+  are this model's weights, not the real plugins' normalised scores.
+- KWOK fake nodes (`kwokctl scale node`, at most 200) and `nvml-mock-ctl fail|status|reset` over `ssh` on a GPU node.
+- An OpenShift-style cluster profile (`oc` projects, Routes, SCC admission) and KubeRay `RayCluster`.
+
 ### Gaps left
 
-- No per-node filter/score breakdown (the main feature of kube-scheduler-simulator).
-- No CustomResourceDefinitions or custom controllers. Applying one is refused with "no matches for kind".
-- No user finalizers, so there is no stuck-`Terminating` scenario from them.
-- No `minDomains`, RuntimeClass or Pod overhead.
+- No custom controllers or operators of your own: a custom resource is stored and validated, nothing acts on it.
+  CEL rules, conversion webhooks, list types and the scale subresource are refused.
 - No component-by-component bootstrap (certificates, kubeconfigs, unit files) as in kubernetes-the-hard-way; the
   kubeadm path is what is simulated.
-- No run-time GPU fault control equivalent to `nvml-mock-ctl`.
-- No large-scale node simulation (KWOK).
+- OpenShift: no router (a Route's host is not reachable), builds, image streams or OperatorHub.
+- Ray: no RayJob, RayService or autoscaling, and no Ray processes run.
 
 ## AWS
 

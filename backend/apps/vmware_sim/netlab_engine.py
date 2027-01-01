@@ -21,6 +21,7 @@ from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import netlab_boot as boot
 from . import netlab_cisco as cisco
+from . import netlab_clab as clab
 from . import netlab_linux as linux
 from . import netlab_model as nm
 from .netlab_labs import GRADED_REFUSAL, LABS
@@ -215,6 +216,15 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         line = str(payload.get("line") or "")[:400]
         mod = cisco if state["devices"][devname]["os"] == "ios" else linux
         return {"ok": True, **mod.complete(state, devname, line)}
+    if action == "import_clab":
+        if graded:
+            return {"ok": False, "error": GRADED_REFUSAL}
+        try:
+            entry["state"], message = clab.build(str(payload.get("yaml") or ""))
+        except clab.ClabError as exc:
+            return {"ok": False, "error": str(exc)}
+        _save(str(session_id), entry)
+        return {"ok": True, "message": message}
     if action in ("reset", "clear_failure", "inject_failure", "fix", "set_state"):
         if graded:
             return {"ok": False, "error": GRADED_REFUSAL}

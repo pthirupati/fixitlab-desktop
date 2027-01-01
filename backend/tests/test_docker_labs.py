@@ -313,7 +313,7 @@ class DockerLabTests(SimpleTestCase):
 
     def test_unsupported_commands_fail_honestly(self):
         sid = self.start("dock-port-already-allocated")
-        for line in ("docker swarm init", "docker cp a b", "docker frobnicate", "docker-compose up"):
+        for line in ("docker secret ls", "docker cp a b", "docker frobnicate", "docker-compose up"):
             res = de.apply_action(sid, "cli", {"line": line})
             self.assertNotEqual(res["exit"], 0, line)
 

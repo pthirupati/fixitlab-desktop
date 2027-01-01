@@ -14,6 +14,7 @@ from apps.labs.editor_core import console_request, descriptor
 from apps.labs.provisioner.simulation import sim_store
 
 from . import gpu_model as M
+from .ai_platform import objects as aiplat
 from . import gpu_ops as ops
 from . import gpu_shell as sh
 from .gpu_fleet.amd import node as amd_node
@@ -32,7 +33,7 @@ def _resources(entry: dict) -> list[dict]:
 
 
 sim_store.register("gpu", prefix="gpu_session", ttl=SESSION_TTL, resources=_resources)
-EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/")
+EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/", "/data/")
 MAX_FILE = 40000
 
 
@@ -108,7 +109,7 @@ _NOISE = ("/etc/hostname", "/etc/os-release")
 
 def _rank(path: str) -> int:
     """Lab-facing files first (scripts, manifests, env and profile files), then system config, unit files, model files."""
-    if path.startswith(("/opt/", "/srv/", "/etc/vllm", "/etc/profile.d", "/models/triton", "/etc/prometheus", "/etc/dcgm-exporter", "/etc/prometheus-adapter")):
+    if path.startswith(("/opt/", "/srv/", "/data/", "/etc/app/", "/etc/batch/", "/etc/vllm", "/etc/profile.d", "/models/triton", "/etc/prometheus", "/etc/dcgm-exporter", "/etc/prometheus-adapter")):
         return 0
     if path.startswith("/etc/systemd/"):
         return 2
@@ -135,7 +136,8 @@ def get_state(session_id, scenario_slug: str = "") -> dict:
     lab = LABS.lab_block(S, slug)
     _save(str(session_id), entry)
     return {"session_id": str(session_id), "scenario_slug": slug, "graded": True, "modelled": True, "lab": lab,
-            "goal": S.get("goal"), "limitations": LABS.labs[slug.lower()]["limitations"], "node": node_summary(S), "files": editable_files(S)}
+            "goal": S.get("goal"), "limitations": LABS.labs[slug.lower()]["limitations"], "node": node_summary(S), "files": editable_files(S),
+            **({"platform": aiplat.summary(S)} if S.get("aiplat") else {})}
 
 
 def _editor(S: dict, request: dict) -> dict:
@@ -182,7 +184,7 @@ def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
         path = sh.norm(S, str(payload.get("path") or ""))
         content = str(payload.get("content") or "")
         if not path.startswith(EDIT_PREFIXES) or path.endswith("/"):
-            return {"ok": False, "error": "This file is outside the folders the lab lets you edit (/etc, /opt, /srv, /models, /root, /home, /usr/local)."}
+            return {"ok": False, "error": "This file is outside the folders the lab lets you edit (/etc, /opt, /srv, /models, /data, /root, /home, /usr/local)."}
         if len(content) > MAX_FILE:
             return {"ok": False, "error": "File is too large for this lab environment"}
         node = S["fs"].get(path)
