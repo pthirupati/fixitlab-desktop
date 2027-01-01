@@ -457,6 +457,7 @@ lab("kv-exposed-without-password", "redis", "hard", "Redis Is Open to the Whole 
     constraint=("All profiles are still there", _expose_safe),
     fix=["sed -i 's/^bind .*/bind 127.0.0.1 10.20.0.15/; s/^protected-mode no/protected-mode yes/' /etc/redis/redis.conf",
          "echo 'requirepass lab-only-4f9c1d7a2b8e' >> /etc/redis/redis.conf", "systemctl restart redis",
+         # SIMULATED-CREDENTIAL: invented value inside the lab, opens nothing real.
          "sed -i 's/^REDIS_PASSWORD=.*/REDIS_PASSWORD=lab-only-4f9c1d7a2b8e/' /etc/webapp/redis.env",
          "redis-cli -a lab-only-4f9c1d7a2b8e --no-auth-warning dbsize"], limits=LIMITS,
     partial=[["redis-cli config set requirepass lab-only-4f9c1d7a2b8e"],
@@ -470,6 +471,7 @@ SHOP_DATA = {**data_set("shop", 5), **data_set("admin", 3)}
 
 def _acl_setup(state):
     R.install_world(state, conf("requirepass lab-only-admin-5521"), SHOP_DATA)
+    # SIMULATED-CREDENTIAL: invented value inside the lab, opens nothing real.
     mkfile(state, APP_ENV, "REDIS_HOST=127.0.0.1\nREDIS_USER=default\nREDIS_PASSWORD=lab-only-admin-5521\n", "640", "root")
 
 
@@ -542,6 +544,7 @@ lab("kv-acl-least-privilege", "redis", "hard", "Stop the Application From Being 
     constraint=("The admin account and all data are unchanged", _acl_safe),
     fix=["redis-cli -a lab-only-admin-5521 --no-auth-warning acl setuser shop-app on '>lab-only-shop-77aa' '~shop:*' +get +set +del +expire +ping",
          "redis-cli -a lab-only-admin-5521 --no-auth-warning config rewrite",
+         # SIMULATED-CREDENTIAL: invented value inside the lab, opens nothing real.
          "sed -i 's/^REDIS_USER=.*/REDIS_USER=shop-app/; s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=lab-only-shop-77aa/' /etc/webapp/redis.env",
          "redis-cli --user shop-app --pass lab-only-shop-77aa get shop:1"], limits=LIMITS,
     partial=[["redis-cli -a lab-only-admin-5521 acl setuser shop-app on '>lab-only-shop-77aa' '~*' +@all"],

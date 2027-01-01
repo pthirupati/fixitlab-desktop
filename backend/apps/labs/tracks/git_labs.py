@@ -290,6 +290,7 @@ lab("vcs-recover-lost-commits", "git", "medium", "Get Back Two Days of Work Afte
 
 
 # =========================================================================== 4: secret in an unpushed commit
+# SIMULATED-CREDENTIAL: invented value inside the lab, opens nothing real.
 ENV_FILE = "DB_PASSWORD=lab-only-not-a-real-secret\n"
 DEPLOY = "#!/bin/bash\nset -euo pipefail\nsource .env\n./bin/release\n"
 
