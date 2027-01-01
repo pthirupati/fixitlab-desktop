@@ -14,8 +14,7 @@ from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.question_bank.models import Scenario, Technology
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TRACKS = ("git", "redis", "messaging", "web-tls", "hpc", "storage-open", "detection", "policy", "identity", "cilium", "cluster-addons", "openshift", "ci")
-MINIMUM = {"git": 8, "redis": 8, "cilium": 3}  # the others: four
+TRACKS = ("git", "redis", "platform-ops", "k8s-platform", "web-identity", "sec-engineering", "hpc-storage")
 SLUGS = sorted(s for s, lab in L.LABS.items() if lab.tech in TRACKS)
 
 
@@ -23,7 +22,7 @@ class TrackShapeTests(SimpleTestCase):
     def test_every_track_has_at_least_eight_labs_each_with_its_own_fix(self):
         for tech in TRACKS:
             labs = [L.LABS[s] for s in SLUGS if L.LABS[s].tech == tech]
-            self.assertGreaterEqual(len(labs), MINIMUM.get(tech, 4), tech)
+            self.assertGreaterEqual(len(labs), 8, tech)
             self.assertEqual(len({lab.title for lab in labs}), len(labs), tech)
             self.assertTrue((ROOT / "scenarios" / tech / "technology.yaml").is_file(), tech)
 

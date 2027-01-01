@@ -66,8 +66,12 @@ def command(name: str, key: str):
     return wrap
 
 
+GROUPS = {"messaging": "platform-ops", "ci": "platform-ops", "cluster-addons": "k8s-platform", "openshift": "k8s-platform", "cilium": "k8s-platform", "web-tls": "web-identity", "identity": "web-identity", "detection": "sec-engineering", "policy": "sec-engineering", "hpc": "hpc-storage", "storage-open": "hpc-storage"}  # a lab family -> the technology it is listed under
+
+
 def mk(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symptom: str, hints: list, setup, tasks: list,
        keep: tuple, fix: list, partial: list, damage: list, limits: list, learn: list):
+    tech = GROUPS[tech]
     lab(slug, tech, difficulty, title, summary=symptom, ticket=ticket, symptom=symptom, objectives=[t for t, _ in tasks],
         hints=hints, solution=hints[-1], tags=[tech, *slug.split("-")[1:3]], learn=learn, setup=setup, tasks=tasks,
         constraint=keep, fix=fix, limits=limits, partial=partial, damage=damage)
