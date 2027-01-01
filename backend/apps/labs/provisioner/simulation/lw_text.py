@@ -179,9 +179,11 @@ def cmd_grep(shell, args: list[str], prog: str = "grep") -> CmdOut:
         p = ap(st, f)
         if recursive and is_dir(st, p):
             pre = p.rstrip("/") + "/"
+            # GNU grep names each file by the operand as typed; with no operand there is no "./".
+            shown = f.rstrip("/") + "/" if operands else ""
             for k in sorted(st.vfs):
                 if k.startswith(pre) and st.vfs[k].get("type") == "file":
-                    expanded.append(k if f.startswith("/") else k)
+                    expanded.append(shown + k[len(pre):])
         else:
             expanded.append(f)
     inputs, errs = read_inputs(shell, "grep", expanded)
@@ -322,9 +324,9 @@ def cmd_sort(shell, args: list[str]) -> CmdOut:
 
     try:
         reverse = "r" in glob_flags
-        res = sorted(lines, key=key_fn, reverse=reverse)
-        if reverse:  # GNU sort -r reverses the comparison but keeps ties in input order (stable)
-            res = sorted(lines, key=key_fn)[::-1] if False else res
+        # GNU sort breaks ties by comparing the whole line, unless -s or -u is given.
+        keep_ties = o.get("s") or o.get("stable") or o.get("u") or o.get("unique")
+        res = sorted(lines if keep_ties else sorted(lines, reverse=reverse), key=key_fn, reverse=reverse)
     except UsageErr as e:
         return fail(e.msg, 2)
     if o.get("u") or o.get("unique"):
