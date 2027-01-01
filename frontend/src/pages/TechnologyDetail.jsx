@@ -80,17 +80,6 @@ const TECH_TUTORIAL_TOPICS = {
   'service-mesh': ['Kubernetes', 'Service Mesh'],
 }
 
-const DIFF_RANK = { easy: 0, medium: 1, hard: 2 }
-
-/** Difficulty, then title. */
-function sortScenarios(scenarios) {
-  return [...(scenarios || [])].sort((a, b) => {
-    const dr = (DIFF_RANK[a.difficulty] ?? 9) - (DIFF_RANK[b.difficulty] ?? 9)
-    if (dr !== 0) return dr
-    return (a.title || '').localeCompare(b.title || '')
-  })
-}
-
 function ProjectCard({ project, onStart }) {
   const [expanded, setExpanded] = useState(false)
   const diff = projectDifficulty[project.difficulty] || projectDifficulty.intermediate
@@ -174,16 +163,6 @@ function ProjectCard({ project, onStart }) {
   )
 }
 
-function groupScenariosByCategory(scenarios) {
-  const groups = {}
-  for (const s of sortScenarios(scenarios)) {
-    const cat = s.category || 'General'
-    if (!groups[cat]) groups[cat] = []
-    groups[cat].push(s)
-  }
-  return Object.entries(groups).map(([name, items]) => ({ name, items }))
-}
-
 const AWS_LEARNING_TRACKS = [
   { id: 'fundamentals', label: 'Fundamentals' },
   { id: 'compute-storage', label: 'Compute & Storage' },
@@ -223,7 +202,7 @@ export default function TechnologyDetail() {
     scenarioApi.getTechnologyDetail(slug)
       .then(data => {
         setTechDetail(data)
-        if (!data.scenarios?.length && data.projects?.length) setActiveTab('projects')
+        if (!data.summary?.total && data.projects?.length) setActiveTab('projects')
       })
       .catch(() => {
         toast.error('Failed to load technology')
@@ -266,29 +245,14 @@ export default function TechnologyDetail() {
   // The project page holds the tasks and starts the lab.
   const handleStartProject = (project) => navigate(`/projects/${project.slug}`)
 
-  const stats = useMemo(() => {
-    if (!techDetail) return null
-    const scenarios = techDetail.scenarios || []
-    const completed = scenarios.filter(s => s.user_progress?.completed).length
-    const scores = scenarios.filter(s => s.user_progress?.best_score > 0).map(s => s.user_progress.best_score)
-    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0
-    return { total: scenarios.length, completed, avg }
-  }, [techDetail])
+  const summary = techDetail?.summary
+  const stats = summary ? { total: summary.total, completed: summary.completed, avg: summary.average } : null
 
   // Both bars that use this are labelled with scored labs, so it must count the same thing
   // (the guided path has its own, shorter, step list).
   const progressPct = scoredProgressPct(stats)
 
-  const modules = useMemo(() => {
-    if (!techDetail?.scenarios?.length) return []
-    return groupScenariosByCategory(sortScenarios(techDetail.scenarios)).map(({ name, items }) => {
-      const done = items.filter(s => s.user_progress?.completed).length
-      const total = items.length
-      const pct = total ? Math.round((done / total) * 100) : 0
-      const level = items.some(s => s.difficulty === 'hard') ? 'Advanced' : items.some(s => s.difficulty === 'medium') ? 'Intermediate' : 'Beginner'
-      return { name, items, done, total, pct, level }
-    })
-  }, [techDetail])
+  const modules = (summary?.modules || []).map((m) => ({ ...m, pct: m.total ? Math.round((m.done / m.total) * 100) : 0 }))
 
   const difficultyCounts = useMemo(() => {
     const counts = techDetail?.technology?.difficulty_counts || {}
@@ -297,50 +261,10 @@ export default function TechnologyDetail() {
       .filter((row) => row.count > 0)
   }, [techDetail])
 
-  const topicCount = useMemo(() => {
-    const cats = techDetail?.technology?.categories
-    if (Array.isArray(cats) && cats.length) return cats.length
-    return modules.length
-  }, [techDetail, modules])
-
-  const skills = useMemo(() => {
-    const cats = techDetail?.technology?.categories || []
-    const tags = new Set(cats.filter(Boolean))
-    for (const s of techDetail?.scenarios || []) {
-      if (s.category) tags.add(s.category)
-      for (const t of s.tags || []) tags.add(t.name)
-    }
-    return [...tags].slice(0, 12)
-  }, [techDetail])
-
-  const curatedSteps = useMemo(() => {
-    const path = techDetail?.technology?.learning_path || []
-    const scenarioList = techDetail?.scenarios || []
-    if (!path.length || !scenarioList.length) return []
-    const bySlug = Object.fromEntries(scenarioList.map(s => [s.slug, s]))
-    return path
-      .map((step, i) => {
-        const stepSlug = typeof step === 'string' ? step : step?.scenario_slug
-        const scenario = bySlug[stepSlug]
-        if (!scenario) return null
-        return {
-          order: i + 1,
-          title: (typeof step === 'object' && step.title) || scenario.title,
-          description: typeof step === 'object' ? step.description : '',
-          scenario,
-        }
-      })
-      .filter(Boolean)
-  }, [techDetail])
-
-  const nextScenario = useMemo(() => {
-    const scenarioList = sortScenarios(techDetail?.scenarios || [])
-    if (curatedSteps.length) {
-      const step = curatedSteps.find(s => !s.scenario.user_progress?.completed)
-      if (step) return step.scenario
-    }
-    return scenarioList.find(s => !s.user_progress?.completed) || scenarioList[0] || null
-  }, [curatedSteps, techDetail])
+  const topicCount = techDetail?.technology?.categories?.length || modules.length
+  const skills = summary?.skills || []
+  const curatedSteps = summary?.steps || []
+  const nextScenario = summary?.next_lab || null
 
   if (loading) {
     return (
@@ -373,17 +297,9 @@ export default function TechnologyDetail() {
 
   const tech = techDetail.technology
   const projects = techDetail.projects || []
-  const scenarios = sortScenarios(techDetail.scenarios || [])
-  const practiceScenarios = techDetail.practice_scenarios || []
-  const filteredScenarios = awsTrack && tech.slug === 'aws'
-    ? scenarios.filter((s) => {
-        const tagSlugs = (s.tags || []).map((t) => (typeof t === 'string' ? t : t.slug))
-        return tagSlugs.includes(`aws-track:${awsTrack}`)
-      })
-    : scenarios
   const certTracks = techDetail.cert_tracks || []
   const hasProjects = projects.length > 0
-  const hasScenarios = filteredScenarios.length > 0
+  const hasScenarios = (summary?.total || 0) > 0
 
   return (
     <motion.div
@@ -470,7 +386,7 @@ export default function TechnologyDetail() {
       {hasScenarios && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <FxStatCard value={(stats?.total || 0) + practiceScenarios.length} label="Total labs" color="rgb(var(--s-200))" delay={0} />
+            <FxStatCard value={(stats?.total || 0) + (summary?.practice_total || 0)} label="Total labs" color="rgb(var(--s-200))" delay={0} />
             <FxStatCard value={stats?.completed || 0} label="Solved" color="#56e0b0" delay={0.05} />
             <FxStatCard value={stats?.avg || '—'} label="Avg score" color="#49b5ff" delay={0.1} />
             <FxStatCard value={topicCount} label="Topics covered" color="#b266e0" delay={0.15} />
@@ -636,7 +552,7 @@ export default function TechnologyDetail() {
       {hasProjects && (
         <div className="flex gap-1 border-b border-white/[0.08]">
           {[
-            { id: 'scenarios', label: 'Labs', count: scenarios.length + practiceScenarios.length, icon: Target },
+            { id: 'scenarios', label: 'Labs', count: (summary?.total || 0) + (summary?.practice_total || 0), icon: Target },
             { id: 'projects', label: 'Projects', count: projects.length, icon: FolderKanban },
           ].map(tab => {
             const Icon = tab.icon
@@ -675,8 +591,8 @@ export default function TechnologyDetail() {
           <FxPanel padding="p-6">
             <TechLabList
               key={tech.slug}
-              scored={filteredScenarios}
-              practice={awsTrack && tech.slug === 'aws' ? [] : practiceScenarios}
+              slug={tech.slug}
+              track={awsTrack && tech.slug === 'aws' ? `aws-track:${awsTrack}` : ''}
               category={labCategory}
               onCategoryChange={setLabCategory}
             />

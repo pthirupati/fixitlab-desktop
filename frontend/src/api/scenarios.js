@@ -6,8 +6,15 @@ export const scenarioApi = {
     return data
   },
 
+  // Figures for the page; the labs themselves come a page at a time from getTechnologyLabs.
   async getTechnologyDetail(slug) {
-    const { data } = await api.get(`/technologies/${slug}/`)
+    const { data } = await api.get(`/technologies/${slug}/?summary=1`)
+    return data
+  },
+
+  async getTechnologyLabs(slug, filters = {}, { signal } = {}) {
+    const params = new URLSearchParams(Object.entries(filters).filter(([, v]) => v))
+    const { data } = await api.get(`/technologies/${slug}/labs/?${params}`, { signal })
     return data
   },
 

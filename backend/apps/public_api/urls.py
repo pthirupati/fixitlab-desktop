@@ -6,6 +6,7 @@ from .views import (
     ActiveCampaignsView,
     TechnologiesListView,
     TechnologyDetailView,
+    TechnologyLabsView,
     ScenariosListView,
     ScenarioDetailView,
     CategoriesListView,
@@ -63,6 +64,7 @@ urlpatterns = [
     # Public catalog
     path("technologies/", TechnologiesListView.as_view()),
     path("technologies/<slug:slug>/", TechnologyDetailView.as_view()),
+    path("technologies/<slug:slug>/labs/", TechnologyLabsView.as_view()),
     path("scenarios/", ScenariosListView.as_view()),
     path("scenarios/<slug:slug>/stats/", ScenarioStatsView.as_view()),
     path("scenarios/<slug:slug>/", ScenarioDetailView.as_view()),
