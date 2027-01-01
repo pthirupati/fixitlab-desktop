@@ -307,6 +307,20 @@ def _all(getter, key, why):
     return lambda s: check(getter(s)[key], why)
 
 
+dlab("peoplesoft", "psft-component-interface-load", "hard", "The Department Change Load Saves Nothing",
+     ticket="HR's spreadsheet of department changes must load through the JOB_CI component interface.",
+     symptom="The load uses the wrong keys, runs interactively in add mode and stops the whole batch on one bad row.",
+     files={"rows.csv": "EMPLID,DEPTID\nKU0001,14000\nKU0002,99999\nKU0003,15000\n",
+            "ci_load.yaml": "component_interface: JOB_CI\nget_keys: [NAME]\nmode: add\ninteractive_mode: true\nsave_per_row: false\nlog_errors: false\n"},
+     editable=("ci_load.yaml",), tools={"ci-run": ci_run},
+     tasks=[("Rows are found by EMPLID", _all(_ci, "keys", "get_keys must be [EMPLID]")),
+            ("Existing jobs are updated without a page", _all(_ci, "mode", "use update mode with interactive_mode false")),
+            ("A bad row is logged and the others are saved", _all(_ci, "save", "save each row and log errors"))],
+     fix=[wr("ci_load.yaml", "component_interface: JOB_CI\nget_keys: [EMPLID]\nmode: update\ninteractive_mode: false\nsave_per_row: true\nlog_errors: true"), "ci-run ci_load.yaml"],
+     partial=[["sed -i 's/get_keys: \\[NAME\\]/get_keys: [EMPLID]/' /root/work/ci_load.yaml"]],
+     hints=["`ci-run ci_load.yaml` reports the first problem.", "A component interface is opened with the component's search keys.",
+            "Updates of existing rows use Get, not Create, and a batch runs non-interactive.", "get_keys [EMPLID], mode update, interactive_mode false, save_per_row and log_errors true."],
+     learn=["Component interface keys and modes"], limits=_PS_LIMITS)
 
 
 def _bip(state):
@@ -325,6 +339,21 @@ def bip_run(state, args):
     return ok("2 PDF files, one per department" if got["output"] else "1 spreadsheet with every department (wrong distribution)")
 
 
+dlab("peoplesoft", "psft-bi-publisher-template", "medium", "The BI Publisher Employee Report Will Not Run",
+     ticket="Managers must each get a PDF of their own department's employees from the query HR_ACTIVE_EMPL.",
+     symptom="The report definition points at a missing query, its template is inactive and it does not burst.",
+     files={"queries.txt": "HR_ACTIVE_EMPL (public)\n", "templates.txt": "empl_list.rtf uploaded\n",
+            "report.yaml": "data_source: PSQuery:HR_EMPL_OLD\ntemplate: empl_list.rtf\ntemplate_active: false\noutput_formats: [XLSX]\nburst_by: \"\"\n"},
+     editable=("report.yaml",), tools={"bip-run": bip_run},
+     tasks=[("The report reads the HR_ACTIVE_EMPL query", _all(_bip, "source", "the data source is wrong")),
+            ("The RTF template is active", _all(_bip, "template", "the template is not active")),
+            ("One PDF per department", _all(_bip, "output", "burst by DEPTID and publish PDF only"))],
+     fix=[wr("report.yaml", "data_source: PSQuery:HR_ACTIVE_EMPL\ntemplate: empl_list.rtf\ntemplate_active: true\noutput_formats: [PDF]\nburst_by: DEPTID"), "bip-run report.yaml"],
+     partial=[["sed -i 's/HR_EMPL_OLD/HR_ACTIVE_EMPL/' /root/work/report.yaml"]],
+     hints=["`bip-run report.yaml` shows what stops it.", "queries.txt and templates.txt list what exists.",
+            "A report definition needs a data source, an active template and, for one file per group, a bursting field.",
+            "PSQuery:HR_ACTIVE_EMPL, template_active true, output_formats [PDF], burst_by DEPTID."],
+     learn=["BI Publisher report definitions and bursting"], limits=_PS_LIMITS)
 
 
 def _es(state):
@@ -343,6 +372,21 @@ def es_test(state, args):
     return ok("search 'Smith': 14 results" if got["indexed"] else "search 'Smith': 0 results (index empty or attachments not fetched)")
 
 
+dlab("peoplesoft", "psft-search-elasticsearch-index", "medium", "Global Search Finds No Employees",
+     ticket="After the Elasticsearch move to es-prod-01 (HTTPS, port 9200), Person search returns nothing.",
+     symptom="The search instance still points at the old node and the definition was never deployed or indexed.",
+     files={"instances.txt": "es-prod-01:9200 https (new); es-old-01:9200 http (retired)\n",
+            "search.yaml": "search_url: http://es-old-01:9200\ndefinition_deployed: false\nschedule_indexing: incremental\ncallback_url_active: false\n"},
+     editable=("search.yaml",), tools={"ptsf-test": es_test},
+     tasks=[("PeopleSoft reaches the new search node over HTTPS", _all(_es, "up", "the search URL is wrong")),
+            ("The HC_EMPL search definition is deployed", _all(_es, "deployed", "deploy the search definition")),
+            ("A full index has been built with attachments fetched", _all(_es, "indexed", "run a full index with the callback URL active"))],
+     fix=[wr("search.yaml", "search_url: https://es-prod-01:9200\ndefinition_deployed: true\nschedule_indexing: full\ncallback_url_active: true"), "ptsf-test search.yaml"],
+     partial=[["sed -i 's#http://es-old-01:9200#https://es-prod-01:9200#' /root/work/search.yaml"]],
+     hints=["`ptsf-test search.yaml` runs one search.", "instances.txt says which node is live.",
+            "Search needs three things: a reachable instance, a deployed definition and a built index.",
+            "https://es-prod-01:9200, definition_deployed true, schedule_indexing full, callback_url_active true."],
+     learn=["PeopleSoft Search Framework and Elasticsearch"], limits=_PS_LIMITS)
 
 
 def _fluid(state):
@@ -361,6 +405,21 @@ def fluid_view(state, args):
     return ok("manager1 homepage: [Approvals] " + ("7 pending" if got["count"] else "(no count)"))
 
 
+dlab("peoplesoft", "psft-fluid-tile-homepage", "easy", "Managers Do Not See the Approvals Tile",
+     ticket="The Fluid Approvals tile should appear on the Manager Self Service homepage with its pending count, for role HC_MANAGER only.",
+     symptom="The content reference is not Fluid, sits on the wrong homepage and has no permission list.",
+     files={"roles.txt": "manager1 has permission list HC_MANAGER. ALLPANLS must not be granted to fix access.\n",
+            "tile.yaml": "fluid_mode: false\nhomepage: Employee Self Service\npermission_lists: []\ndynamic_data: \"\"\n"},
+     editable=("tile.yaml",), tools={"fluid-view": fluid_view},
+     tasks=[("It is a Fluid tile on Manager Self Service", _all(_fluid, "cref", "fluid_mode and homepage are wrong")),
+            ("Only the manager permission list grants it", _all(_fluid, "security", "add HC_MANAGER and nothing broader")),
+            ("The tile shows the pending approval count", _all(_fluid, "count", "no dynamic data source"))],
+     fix=[wr("tile.yaml", "fluid_mode: true\nhomepage: Manager Self Service\npermission_lists: [HC_MANAGER]\ndynamic_data: PENDING_APPROVALS"), "fluid-view manager1"],
+     partial=[["sed -i 's/permission_lists: \\[\\]/permission_lists: [HC_MANAGER]/' /root/work/tile.yaml"]],
+     hints=["`fluid-view manager1` shows the homepage.", "A tile is shown only to users whose permission lists reach its content reference.",
+            "Fluid mode, the right homepage, security and a dynamic data source for the count.",
+            "fluid_mode true, homepage Manager Self Service, permission_lists [HC_MANAGER], dynamic_data PENDING_APPROVALS."],
+     learn=["Fluid tiles, homepages and security"], limits=_PS_LIMITS)
 
 _DMS_BAD = "SET INPUT dept_old.dat;\nSET LOG dept.log;\nIMPORT *;\n"
 _DMS_GOOD = "SET INPUT dept.dat;\nSET LOG dept.log;\nSET UPDATE_DUPS;\nIMPORT DEPT_TBL WHERE SETID = \"SHARE\";\n"
@@ -381,6 +440,20 @@ def psdmtx(state, args):
     return ok("DEPT_TBL: 12 inserted, 3 updated" if got["dups"] else "DEPT_TBL: 12 inserted, 3 duplicates rejected")
 
 
+dlab("peoplesoft", "psft-data-mover-script", "medium", "The Data Mover Script Would Overwrite Other SetIDs",
+     ticket="Move the SHARE department rows from dept.dat into production, updating the three that already exist.",
+     symptom="The script reads an old file, imports everything and rejects existing rows.",
+     files={"files.txt": "dept.dat (today's export: DEPT_TBL, SETID SHARE and MASTR), dept_old.dat (last year)\n", "dept.dms": _DMS_BAD},
+     editable=("dept.dms",), tools={"psdmtx": psdmtx},
+     tasks=[("The script reads today's export", _all(_dms, "file", "wrong input file")),
+            ("Only SHARE department rows are imported, without replacing the table", _all(_dms, "scope", "limit the import with a WHERE clause")),
+            ("Existing rows are updated", _all(_dms, "dups", "duplicates are rejected"))],
+     fix=[wr("dept.dms", _DMS_GOOD), "psdmtx dept.dms"],
+     partial=[["sed -i 's/dept_old.dat/dept.dat/' /root/work/dept.dms"]],
+     hints=["`psdmtx dept.dms` shows what the run would do.", "IMPORT * loads every record and row in the file.",
+            "Name the record and restrict the rows; SET UPDATE_DUPS updates existing keys.",
+            "SET INPUT dept.dat; SET UPDATE_DUPS; IMPORT DEPT_TBL WHERE SETID = \"SHARE\";"],
+     learn=["Data Mover import scripts"], limits=_PS_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Nmap: fragmentation and IPv6 (isolated range)
 
