@@ -521,6 +521,21 @@ def _clean_code(state):
     return check("run_raw(" in src and "?" in src and "request.args" in src and not _alerts(src), "the query still takes request data into its SQL text (use a parameter)")
 
 
+dlab("devsecops-supplychain", "devsecops-codeql-taint-query", "hard", "CodeQL Reports Nothing on a Query Built From User Input",
+     ticket="A penetration test found SQL injection in order search on api-prod-01, yet code scanning is green.",
+     symptom="The in-house db.run_raw wrapper is unknown to the analysis, so tainted data has no sink to reach.",
+     files={"app.py": _APP, "ext/db.model.yml": _MODELS_BAD, "codeql-pack.yml": "name: company/orders\n"},
+     editable=("app.py", "ext/db.model.yml"), tools={"codeql": codeql},
+     tasks=[("The model pack declares run_raw's first argument as an SQL sink", lambda s: check(_sink_modelled(s), "no sinkModel row for run_raw")),
+            ("The search passes the term as a query parameter and analysis is clean", _clean_code)],
+     fix=[wr("ext/db.model.yml", _MODELS_GOOD), wr("app.py", _APP_GOOD), "codeql database analyze orders-db --model-packs=ext"],
+     partial=[[wr("ext/db.model.yml", _MODELS_GOOD)], [wr("app.py", _APP_GOOD)]],
+     hints=["Run the analysis, then look at how app.py reaches the database.",
+            "CodeQL only follows data into functions it knows are sinks; a wrapper needs a model.",
+            "Add a row to the sinkModel data extension: type db, path Member[run_raw].Argument[0], kind sql-injection.",
+            "After the alert appears, fix it: put ? in the SQL and pass (term,) as the second argument."],
+     learn=["Modelling a sink with a CodeQL data extension", "Fixing injection with parameters"],
+     limits="CodeQL is modelled: one taint rule over this file, switched on by the sinkModel row; no database is built.")
 
 # ------------------------------------------------------------------------------------------------ GitOps: Sealed Secrets
 
