@@ -724,7 +724,7 @@ def _pvc_binding(state: dict) -> None:
         # a PV that is free, same class, big enough and offering every access mode the claim asks for
         candidate = None
         for pv in [] if source else M.listing(state, "PersistentVolume"):  # a restore is always a new volume
-            if (pv.get("status") or {}).get("phase") != "Available":
+            if (pv.get("status") or {}).get("phase", "Available") != "Available":  # a volume just created has no status yet
                 continue
             claim_ref = pv["spec"].get("claimRef")
             if claim_ref and (claim_ref.get("name"), claim_ref.get("namespace")) != (M.name_of(pvc), M.ns_of(pvc)):
