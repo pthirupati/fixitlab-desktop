@@ -197,8 +197,8 @@ _c("xt-net-vsphere-gateway", "Powered-Off VM and a Server With the Wrong Gateway
    "The monitoring VM was never brought back and the jump host cannot route to it.",
    b(B.v_vm, "monitor-prod-01", 8, "pre-resize"), b(B.l_route, "10.20.0.1", "10.20.0.53", "10.20.0.2", "10.20.0.99"), host="jump-01")
 _c("xt-net-cable-and-agent", "Data Cable Unseated and the Backup Agent Unreachable", "networking", "easy",
-   "Backups of db-prod-01 fail at both the physical and the service level.",
-   b(B.d_part, "cable", DB, "db-prod-01"), b(B.l_agent, "backup-agent", 9102, "The backup agent"), host="db-prod-01")
+   "Backups of db-bm-01 fail at both the physical and the service level.",
+   b(B.d_part, "cable", DB, "db-bm-01"), b(B.l_agent, "backup-agent", 9102, "The backup agent"), host="db-bm-01")
 _c("xt-net-k8s-port-and-hosts", "Wrong Target Port in the Cluster and a Stale Entry on the Client Host", "networking", "medium",
    "The internal API cannot be used from inside or outside the cluster.",
    b(B.k_targetport, "internal", "directory", 8080, 9090), b(B.l_hosts, "directory.internal", "10.20.0.40", "10.20.0.4", "directory-sync"),

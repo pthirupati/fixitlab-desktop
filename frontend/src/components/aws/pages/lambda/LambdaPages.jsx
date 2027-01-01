@@ -5,6 +5,7 @@ import { ACCOUNT, useAwsStore, scoped } from '../../store/awsStore'
 import { arn } from '../../lib/ids'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, SectionLabel, Tabs } from '../../ui/primitives'
 import MetricChart from '../../ui/MetricChart'
+import { metricFor } from '../../ui/metrics'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig } from '../generic/serviceConfigs'
 import { pressable } from '../../../../utils/a11y'
@@ -318,7 +319,8 @@ export function LambdaDetail() {
           {tab === 'monitor' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
               {(cfg.metrics || []).map((m) => (
-                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} base={m.base} variance={m.variance} />
+                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color}
+                  values={metricFor({ genericResources: { lambda: { functions: [fn] } } }, fn.region, 'AWS/Lambda', m.title).values} />
               ))}
             </div>
           )}

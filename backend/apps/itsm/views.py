@@ -7,6 +7,8 @@ lab (mirrors apps.jira_integration.views).
 
 from __future__ import annotations
 
+import uuid
+
 from django.shortcuts import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -322,6 +324,8 @@ class ItsmChangeStepView(APIView):
             )
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
+        if not ticket.scenario_id:  # a company change belongs to the operations page
+            return Response(service_mgmt.overview(request.user))
         parent = ticket.parent
         parent.refresh_from_db()
         return Response(serialize_ticket(parent, include_notes=True, include_children=True))
@@ -531,6 +535,30 @@ class ItsmReleaseView(_CompanyStepView):
             service_mgmt.create_release(request.user, request.data)
         else:
             service_mgmt.step_release(ticket, request.data, user=request.user)
+
+
+class ItsmCompanyChangeView(_CompanyStepView):
+    """POST company/changes/ {"cis", "actions", "incident"?, plan fields?} — a change to the company itself.
+
+    It is moved on through changes/<id>/ like a lab's change."""
+
+    def perform(self, request, ticket):
+        parent = None
+        if request.data.get("incident"):
+            parent = _get_user_ticket(request.user, _uuid(request.data["incident"]))
+            if not parent:
+                raise ValueError("No such incident.")
+        payload = dict(request.data)
+        if not isinstance(payload.get("cis") or [], list) or not isinstance(payload.get("actions") or [], list):
+            raise ValueError("cis and actions are lists.")
+        change_control.submit_company(request.user, payload, parent=parent, wait=bool(request.data.get("wait", True)))
+
+
+def _uuid(value) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        raise ValueError("No such incident.") from None
 
 
 class ItsmImprovementView(_CompanyStepView):

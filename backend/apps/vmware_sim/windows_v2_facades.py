@@ -248,6 +248,23 @@ def apply_v2_action(world: dict, action: str, payload: dict | None = None) -> di
         world["v2"]["iis_bindings"] = world["iis_bindings"]
         return {"ok": True, "message": f"Added binding on {site}", "binding": binding}
 
+    if action in ("iis_edit_binding", "iis_remove_binding"):
+        bindings = world.setdefault("iis_bindings", [])
+        wanted = [str(payload.get(k) or "") for k in ("site", "type", "port", "host")]
+        found = next((b for b in bindings if [str(b.get(k) or "") for k in ("site", "type", "port", "host")] == wanted), None)
+        if found is None:
+            return {"ok": False, "error": "No such binding"}
+        if action == "iis_remove_binding":
+            bindings.remove(found)
+        else:
+            port = str(payload.get("new_port") or "")
+            if not port.isdigit() or not 0 < int(port) < 65536:
+                return {"ok": False, "error": "A port is a number from 1 to 65535"}
+            found.update(port=int(port), host=str(payload.get("new_host") or "")[:255])
+        world["v2"]["iis_bindings"] = bindings
+        verb = "Removed" if action == "iis_remove_binding" else "Changed"
+        return {"ok": True, "message": f"{verb} a binding on {wanted[0]}"}
+
     if action == "iis_start_site":
         site = next((s for s in world.get("iis_sites") or [] if s.get("name") == payload.get("name")), None)
         if not site and world.get("iis_sites"):

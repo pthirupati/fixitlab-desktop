@@ -310,7 +310,7 @@ R2_PDUS = ("PDU-R02", "PDU-R02-B")
 
 def _single_setup(state: dict) -> None:
     _heal_floor(state)
-    _trip(state, "PDU-R02", "upstream_fault")  # feed A trips; db-prod-01 only has a cord on A
+    _trip(state, "PDU-R02", "upstream_fault")  # feed A trips; db-bm-01 only has a cord on A
 
 
 def _sc_feed_a(state: dict) -> tuple[bool, str]:
@@ -324,13 +324,13 @@ def _sc_up(state: dict) -> tuple[bool, str]:
     if not ok:
         return False, why
     if dl.server(state, DB).get("power_state") != "on":
-        return False, "db-prod-01 is still down — power it on from its BMC"
+        return False, "db-bm-01 is still down — power it on from its BMC"
     return True, ""
 
 
 def _sc_cords(state: dict) -> tuple[bool, str]:
     if _cording(state, DB) != ["A", "B"]:
-        return False, f"db-prod-01 is corded to {'+'.join(_cording(state, DB))} only — give it a cord on both feed A and feed B"
+        return False, f"db-bm-01 is corded to {'+'.join(_cording(state, DB))} only — give it a cord on both feed A and feed B"
     if not _pdu_closed(_pdu(state, "PDU-R02-B")):
         return False, "feed B (PDU-R02-B) is not live, so a second cord would add no redundancy"
     return True, ""
@@ -344,7 +344,7 @@ def _sc_survives(state: dict) -> tuple[bool, str]:
     for feed in ("A", "B"):
         sim = _lose_feed(state, "R02", feed)
         if next(s for s in sim["servers"] if s["id"] == DB)["power_state"] != "on":
-            return False, f"if feed {feed} tripped now, db-prod-01 would go down"
+            return False, f"if feed {feed} tripped now, db-bm-01 would go down"
         if any(p["breaker"] == "open" and p["feed"] != feed for p in sim["power_chain"]["rack_pdus"]):
             return False, f"losing feed {feed} would overload the other feed and trip it as well"
     return True, ""
@@ -352,25 +352,25 @@ def _sc_survives(state: dict) -> tuple[bool, str]:
 
 def _sc_intact(state: dict) -> tuple[bool, str]:
     if dl.server(state, DB).get("rack") != "R02":
-        return False, "db-prod-01 was moved out of R02"
+        return False, "db-bm-01 was moved out of R02"
     return _collateral(skip_pdus=R2_PDUS, skip_servers={DB})(state)
 
 
 dl.register(
     "dc-fac-single-corded-feed-loss",
-    title="db-prod-01 Went Down When One Power Feed Tripped",
-    ticket=("Feed A to rack R02 tripped overnight and db-prod-01 went down with it. Restore it, then make sure one feed failing "
+    title="db-bm-01 Went Down When One Power Feed Tripped",
+    ticket=("Feed A to rack R02 tripped overnight and db-bm-01 went down with it. Restore it, then make sure one feed failing "
             "can never take it down again."),
     setup=_single_setup,
     tasks=[
         ("feed", "Close the PDU-R02 (feed A) breaker",
          "Electrical room: close the open breaker on PDU-R02.", _sc_feed_a),
-        ("up", "Power db-prod-01 back on",
-         "Open the BMC panel of db-prod-01 and issue Power on.", _sc_up),
-        ("dual", "Cord db-prod-01 to both feed A and feed B",
+        ("up", "Power db-bm-01 back on",
+         "Open the BMC panel of db-bm-01 and issue Power on.", _sc_up),
+        ("dual", "Cord db-bm-01 to both feed A and feed B",
          "In the server's power-cording control, choose the dual A + B option.", _sc_cords),
         ("survive", "Prove it survives losing either feed",
-         "The check removes feed A, then feed B, from a copy of the rack: db-prod-01 must stay on both times.", _sc_survives),
+         "The check removes feed A, then feed B, from a copy of the rack: db-bm-01 must stay on both times.", _sc_survives),
     ],
     constraints=[_sc_intact],
     limitations=[NOTE, "A dual-corded server splits its draw evenly across live feeds; power-supply failover timing and hold-up time are not modelled."],

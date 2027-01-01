@@ -17,7 +17,7 @@ from . import dc_support_model as m
 
 WEB1, WEB2, DB, GPU, STORE, APP, EDGE = ("srv-r01-u12", "srv-r01-u14", "srv-r02-u10", "srv-r03-u08",
                                           "srv-r04-u06", "srv-r05-u10", "srv-r06-u08")
-HOSTS = {WEB1: "esxi-01", WEB2: "esxi-02", DB: "db-prod-01", GPU: "gpu-node-01", STORE: "storage-01",
+HOSTS = {WEB1: "esxi-01", WEB2: "esxi-02", DB: "db-bm-01", GPU: "gpu-node-01", STORE: "storage-01",
          APP: "app-prod-01", EDGE: "edge-cache-01"}
 _ORDER = (WEB1, WEB2, DB, GPU, STORE, APP, EDGE)
 
@@ -242,14 +242,14 @@ def _dimm_posted(state: dict) -> tuple[bool, str]:
     if sm.get("cover_open") or sm.get("rails_extended"):
         return False, "close the cover and retract the rails"
     if srv.get("power_state") != "on" or (srv.get("bios") or {}).get("post_state") != "os":
-        return False, "power db-prod-01 on and run POST: it must reach the OS with the new module"
+        return False, "power db-bm-01 on and run POST: it must reach the OS with the new module"
     return True, ""
 
 
 dl.register(
     "dc2-support-dimm-case",
-    title="db-prod-01: Failing DIMM C2, Support Case With a Planned Outage",
-    ticket="db-prod-01 (R02-U10) logs thousands of correctable ECC errors on DIMM C2. A DIMM is not hot-swappable. Open the support case, "
+    title="db-bm-01: Failing DIMM C2, Support Case With a Planned Outage",
+    ticket="db-bm-01 (R02-U10) logs thousands of correctable ECC errors on DIMM C2. A DIMM is not hot-swappable. Open the support case, "
            "prove the fault with diagnostics while the host is up, take the planned outage, replace the module under the case and close it with the CMDB updated.",
     setup=_dimm_setup,
     tasks=_case_tasks(DB, "memory_ecc", "C2", "dimm", "Shut the host down, open the chassis and replace DIMM C2 under the case",
@@ -681,7 +681,7 @@ def _audit_dup(state: dict) -> tuple[bool, str]:
 
 def _audit_hung(state: dict) -> tuple[bool, str]:
     if m.srv_support(dl.server(state, DB)).get("bmc_state") == "hung":
-        return False, "db-prod-01's iDRAC is hung: reset it (the host keeps running) from the crash cart"
+        return False, "db-bm-01's iDRAC is hung: reset it (the host keeps running) from the crash cart"
     return True, ""
 
 
@@ -706,15 +706,15 @@ def _audit_clean(state: dict) -> tuple[bool, str]:
 dl.register(
     "dc2-idrac-mgmt-audit",
     title="Four iDRACs Silent on the Management Network: VLAN, Duplicate IP, Hung Controller",
-    ticket="The NOC lost four iDRACs (esxi-01, app-prod-01, edge-cache-01, db-prod-01). IPAM: esxi-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, "
-           "edge-cache-01 10.90.0.41, db-prod-01 10.90.0.35. Use the reachability probe to find each cause, fix them at the crash cart and prove all four answer.",
+    ticket="The NOC lost four iDRACs (esxi-01, app-prod-01, edge-cache-01, db-bm-01). IPAM: esxi-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, "
+           "edge-cache-01 10.90.0.41, db-bm-01 10.90.0.35. Use the reachability probe to find each cause, fix them at the crash cart and prove all four answer.",
     setup=_audit_setup,
     tasks=[
         ("vlan", "Put esxi-01's iDRAC on VLAN 90 at 10.90.0.31",
          "Probe it: the VLAN check names the mismatch. Connect the crash cart to esxi-01 and correct the VLAN.", _audit_vlan),
         ("duplicate", "Give app-prod-01's iDRAC its own address, 10.90.0.42",
          "Two iDRACs claim 10.90.0.41. IPAM says which one owns it: move the other one, at the crash cart.", _audit_dup),
-        ("hung", "Recover db-prod-01's hung iDRAC without stopping the host",
+        ("hung", "Recover db-bm-01's hung iDRAC without stopping the host",
          "The network is dead because the controller is hung. Connect the crash cart and reset the iDRAC (not the host).", _audit_hung),
         ("verify", "Probe all four iDRACs after the fixes: every one reachable",
          "Run the reachability probe on each server after its fix; edge-cache-01 recovers once the duplicate is gone.", _audit_verify),

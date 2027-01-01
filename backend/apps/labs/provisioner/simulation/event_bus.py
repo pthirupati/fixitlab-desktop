@@ -214,6 +214,18 @@ def observe_services(state, before: dict[str, bool]) -> None:
              reason=f"{unit} stopped on {host}")
 
 
+def terminal_reboot(state) -> None:
+    """A reboot typed in a terminal, for what runs on that machine and is kept outside the guest."""
+    sid = getattr(state, "session_id", None)
+    host = _company_host(getattr(state, "hostname", "")) if sid else ""
+    if not host:
+        return
+    from apps.vmware_sim import docker_engine
+
+    if host == docker_engine.company_gate_host():
+        docker_engine.host_rebooted(sid)
+
+
 def terminal_power(state, on: bool) -> None:
     sid = getattr(state, "session_id", None)
     host = _company_host(getattr(state, "hostname", "")) if sid else ""

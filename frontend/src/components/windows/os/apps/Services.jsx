@@ -140,17 +140,24 @@ function ServiceProps({ svc, onClose }) {
             <select aria-label="Startup type" className="winos-input" value={startup} onChange={(e) => setStartup(e.target.value)}>
               {['Automatic (Delayed)', 'Automatic', 'Manual', 'Disabled'].map((o) => <option key={o}>{o}</option>)}
             </select>
-            <span style={{ color: '#666' }}>Service status:</span><span>{live.status === 'Running' ? 'Running' : 'Stopped'}</span>
+            <span style={{ color: '#666' }}>Service status:</span><span>{['Running', 'Paused'].includes(live.status) ? live.status : 'Stopped'}</span>
             <span /><div style={{ display: 'flex', gap: 6 }}>
-              <button className="winos-btn" disabled={live.status === 'Running'} onClick={() => {
+              <button className="winos-btn" disabled={['Running', 'Paused'].includes(live.status)} onClick={() => {
                 os.startService(live.name)
                 if (os.labAction) os.labAction('start_service', { service: live.name })
               }}>Start</button>
-              <button className="winos-btn" disabled={live.status !== 'Running'} onClick={() => {
+              <button className="winos-btn" disabled={!['Running', 'Paused'].includes(live.status)} onClick={() => {
                 os.stopService(live.name)
                 if (os.labAction) os.labAction('stop_service', { service: live.name })
               }}>Stop</button>
-              <button className="winos-btn" disabled>Pause</button><button className="winos-btn" disabled>Resume</button>
+              <button className="winos-btn" disabled={live.status !== 'Running'} onClick={() => {
+                os.pauseService(live.name)
+                if (os.labAction) os.labAction('pause_service', { service: live.name })
+              }}>Pause</button>
+              <button className="winos-btn" disabled={live.status !== 'Paused'} onClick={() => {
+                os.resumeService(live.name)
+                if (os.labAction) os.labAction('resume_service', { service: live.name })
+              }}>Resume</button>
             </div>
           </div>
         )}

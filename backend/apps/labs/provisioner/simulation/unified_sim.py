@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -16,6 +17,8 @@ from .shell import SimulationStreamHolder
 from .sim_types import boot_console_for, hostname_for_type, infer_sim_type, lab_server_banner
 from .simulation_modules import apply_simulation_context, register_modules
 
+
+logger = logging.getLogger(__name__)
 
 class UnifiedSimulationEngine(BaseRHELSimulator):
     """
@@ -205,6 +208,11 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
         revealed = st.reveal_hidden_disks(after_reboot=True)
         st.reveal_bridge_nic()
         st.recover_from_vmware_reset()
+        from . import event_bus
+        try:
+            event_bus.terminal_reboot(st)
+        except Exception:  # noqa: BLE001 - what runs on the machine must not break its reboot
+            logger.warning("could not restart what runs on %s", getattr(st, "hostname", ""), exc_info=True)
         from . import lw_boot
         if lw_boot.applicable(st):
             result = lw_boot.reboot(self.shell)

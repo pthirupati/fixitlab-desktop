@@ -4,6 +4,7 @@ import { Bell, LayoutDashboard, LineChart, Plus, Trash2 } from 'lucide-react'
 import { useAwsStore, scoped } from '../../store/awsStore'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, Modal, SectionLabel } from '../../ui/primitives'
 import MetricChart from '../../ui/MetricChart'
+import { costsFor, metricFor } from '../../ui/metrics'
 import { BASE } from '../../layout/serviceNav'
 import AlarmEdit from './AlarmEdit'
 import { pressable } from '../../../../utils/a11y'
@@ -57,6 +58,9 @@ export function CloudWatchOverview() {
   const region = useAwsStore((s) => s.region)
   const alarms = scoped(useAwsStore((s) => s.cwAlarms), region)
   const inAlarm = alarms.filter((a) => a && a.state === 'ALARM').length
+  const store = useAwsStore()
+  const charges = costsFor(store)
+  const spent = charges.daily.reduce((all, day) => [...all, (all[all.length - 1] || 0) + day], [])
   return (
     <Page title="CloudWatch Overview">
       <div className="aws-card" style={{ marginBottom: 16 }}>
@@ -76,10 +80,10 @@ export function CloudWatchOverview() {
       </div>
       <SectionLabel>Account metrics (last 7 days)</SectionLabel>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12, marginTop: 8 }}>
-        <MetricChart title="EC2 CPUUtilization (%)" unit="%" color="#0073bb" base={12} variance={30} />
-        <MetricChart title="EstimatedCharges (USD)" unit="" color="#1d8102" base={40} variance={10} />
-        <MetricChart title="Lambda Invocations (Count)" unit="" color="#9d5025" base={20} variance={120} />
-        <MetricChart title="NetworkIn (Bytes)" unit="" color="#d13212" base={50000} variance={400000} />
+        <MetricChart title="EC2 CPUUtilization (%)" unit="%" color="#0073bb" {...metricFor(store, region, 'AWS/EC2', 'CPUUtilization')} />
+        <MetricChart title="EstimatedCharges (USD)" unit="" color="#1d8102" values={spent} from="start of month" />
+        <MetricChart title="Lambda Invocations (Count)" unit="" color="#9d5025" {...metricFor(store, region, 'AWS/Lambda', 'Invocations')} />
+        <MetricChart title="NetworkIn (Bytes)" unit="" color="#d13212" {...metricFor(store, region, 'AWS/EC2', 'NetworkIn')} />
       </div>
     </Page>
   )
@@ -257,12 +261,21 @@ export function AlarmDetail() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const labGraded = useAwsStore((s) => s.labGraded)
+  const store = useAwsStore()
 
   if (!alarm) return <div className="aws-page"><EmptyState title="Alarm not found" action={<Button onClick={() => navigate(`${BASE}/cloudwatch/alarms`)}>Back to alarms</Button>} /></div>
 
   const thr = alarm.thresholdValue ?? parseThreshold(alarm.threshold)
-  const base = alarm.state === 'ALARM' && thr != null ? thr + 15 : (thr != null ? Math.max(1, thr * 0.6) : 20)
-  const variance = thr != null ? Math.max(10, thr * 0.5) : 40
+  const measured = metricFor(store, alarm.region || region, alarm.namespace, alarm.metric)
+  // The line agrees with the alarm: over the threshold now while it is in ALARM, under it while OK.
+  const below = String(alarm.threshold).includes('<')
+  let shown = measured
+  if (thr != null && alarm.state === 'ALARM') {
+    const breach = below ? thr * 0.5 : thr * 1.2 + 1
+    shown = { level: measured.level || thr * 0.6, variance: measured.variance || 0, since: measured.since, recent: breach }
+  } else if (thr != null && alarm.state === 'OK' && measured.level != null) {
+    shown = { ...measured, level: below ? Math.max(measured.level, thr * 1.4 + 1) : Math.min(measured.level, thr * 0.6), variance: Math.min(measured.variance, thr * 0.4) }
+  }
 
   const setAlarmState = (next) => {
     useAwsStore.setState((s) => ({ cwAlarms: (s.cwAlarms || []).map((a) => (a.name === decoded ? { ...a, state: next } : a)) }))
@@ -283,7 +296,7 @@ export function AlarmDetail() {
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 12 }}>
-          <MetricChart title={`${alarm.namespace} · ${alarm.metric}`} unit={alarm.metric === 'CPUUtilization' ? '%' : ''} color="#0073bb" base={base} variance={variance} threshold={thr} />
+          <MetricChart title={`${alarm.namespace} · ${alarm.metric}`} unit={alarm.metric === 'CPUUtilization' ? '%' : ''} color="#0073bb" {...shown} threshold={thr} />
           <div className="aws-card">
             <SectionLabel>Details</SectionLabel>
             <div className="aws-summary-grid" style={{ marginTop: 8 }}>
@@ -317,6 +330,7 @@ export function AlarmDetail() {
 
 export function MetricsExplorer() {
   const navigate = useNavigate()
+  const store = useAwsStore()
   const [namespace, setNamespace] = useState('AWS/EC2')
   const [selected, setSelected] = useState(['CPUUtilization'])
   const toggle = (m) => setSelected((cur) => (cur.includes(m) ? cur.filter((x) => x !== m) : [...cur, m]))
@@ -346,7 +360,7 @@ export function MetricsExplorer() {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
           {selected.map((m, i) => (
-            <MetricChart key={m} title={`${namespace} · ${m}`} unit={m === 'CPUUtilization' ? '%' : ''} color={palette[i % palette.length]} base={20 + i * 10} variance={40} />
+            <MetricChart key={m} title={`${namespace} · ${m}`} unit={m === 'CPUUtilization' ? '%' : ''} color={palette[i % palette.length]} {...metricFor(store, store.region, namespace, m)} />
           ))}
         </div>
       )}

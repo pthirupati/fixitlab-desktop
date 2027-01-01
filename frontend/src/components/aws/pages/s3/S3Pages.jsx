@@ -324,7 +324,7 @@ export function BucketDetail() {
               </div>
               <MetricChart title="Bucket size bytes" unit="B" color="#1d8102" current={totalSize} />
               <MetricChart title="Number of objects" unit="" color="#0073bb" current={bucket.objects.length} />
-              <MetricChart title="All requests" unit="" color="#ff9900" base={Math.max(20, bucket.objects.length * 8)} variance={80} />
+              <MetricChart title="All requests" unit="" color="#ff9900" level={bucket.objects.length * 8} variance={bucket.objects.length ? 10 : 0} since={Date.parse(bucket.created) || 0} />
             </div>
           )}
         </div>

@@ -6,7 +6,7 @@ and the learner can never approve their own change.
 from __future__ import annotations
 
 _WEIGHT = {"delete": 3, "poweroff": 3, "network": 2, "database": 3, "storage": 2, "firewall": 2, "access": 2,
-           "reboot": 2, "patch": 2}
+           "reboot": 2, "patch": 2, "config": 2}
 _OWNERS = {"Linux": "Priya Nair", "Virtualization": "Daniel Okafor", "Database": "Mei Tanaka", "Storage": "Luis Ortega",
            "Network": "Hana Novak", "Security": "Aisha Khan", "Platform": "Tom Becker", "Application": "Sara Lindqvist"}
 CHANGE_MANAGER = "Marcus Lee"
@@ -82,5 +82,5 @@ def decide(approvers: list[dict], problems: list[str], conflicts: list[str]) -> 
         out[0].update(decision="more information", comment=" ".join(problems))
     if conflicts:
         guard = next((a for a in out if a["role"] in ("Change manager", "Emergency approver (duty manager)")), out[-1])
-        guard.update(decision="rejected", comment=f"Collides with {', '.join(conflicts)} already being implemented.")
+        guard.update(decision="rejected", comment=f"Collides with {', '.join(conflicts)}.")
     return out

@@ -58,6 +58,8 @@ CATALOGUE = [
     _ci("svc-cicd", "CI/CD pipelines", "service", "Application", depends_on=["app-prod-01"]),
     _ci("svc-psft", "PeopleSoft HR and finance", "service", "Application", depends_on=["db-prod-01"]),
     _ci("svc-mesh", "Service mesh", "service", "Platform", depends_on=["app-prod-01"]),
+    _ci("svc-ml", "ML and data platform", "service", "Application", depends_on=["app-prod-01"]),
+    _ci("svc-netauto", "Network automation", "service", "Network", depends_on=["monitor-prod-01"]),
 ]
 
 SERVER_KINDS = ("hypervisor", "vm", "k8s_node")
@@ -227,7 +229,7 @@ def _open_tickets(user) -> list[dict]:
     return [
         {
             "id": str(t.pk),
-            "ci": "" if t.scenario else (t.action_params or {}).get("ci", ""),
+            "ci": (t.action_params or {}).get("ci", ""),
             "affected": [] if t.scenario else (t.action_params or {}).get("affected", []),
             "number": t.number,
             "type": t.ticket_type,

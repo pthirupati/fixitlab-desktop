@@ -27,6 +27,8 @@ cache (Redis in production) for multi-worker safety.
 
 from __future__ import annotations
 
+import logging
+
 import copy
 import functools
 import ipaddress
@@ -35,6 +37,8 @@ import time
 from typing import Any
 
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
+
+logger = logging.getLogger(__name__)
 
 from . import wireshark_dfilter as dfl
 from . import wireshark_labs as wlabs
@@ -362,7 +366,15 @@ def _wire_packets(session_id: str, state: dict) -> list[dict]:
     except Exception:
         # A malformed nmap session must never take the capture down.
         derived = []
-    return base + derived if derived else base
+    wire = base + derived if derived else base
+    from . import company_segment
+
+    try:
+        return wire + company_segment.wire(session_id, max((p.get("no") or 0) for p in wire) + 1,
+                                           max((p.get("time") or 0.0) for p in wire) + 1.0, _pkt)
+    except Exception:  # noqa: BLE001 - the company view must never take the capture down
+        logger.warning("no company traffic for %s", session_id, exc_info=True)
+        return wire
 
 
 def _stream_payload(stream_id: int) -> list[dict]:

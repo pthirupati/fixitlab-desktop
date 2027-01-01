@@ -195,7 +195,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if set(entry["state"].keys()) != keys_before:
         _save(session_id, entry)
     live = None
-    if fabric.linked(entry.get("scenario_slug") or scenario_slug):
+    if fabric.linked(entry.get("scenario_slug") or scenario_slug, session_id):
         live = fabric.attach_view(session_id, entry)  # seeds the ESXi objects and reconciles the VMware session
         entry["state"] = _load(str(session_id))["state"]
     state = copy.deepcopy(entry["state"])
@@ -349,7 +349,7 @@ def _sync_guest_luns(session_id: str) -> None:
 def _reflect_in_vmware(session_id: str) -> None:
     """Bring vCenter up to date at once, so the resource index and its events do not wait for the next console read."""
     entry = _load(session_id)
-    if not entry or not fabric.linked(entry.get("scenario_slug")):
+    if not entry or not fabric.linked(entry.get("scenario_slug"), session_id):
         return
     try:
         fabric.refresh(session_id, na_entry=entry)
@@ -888,7 +888,7 @@ def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | N
     if not entry:
         return None
     slug = scenario_slug or entry.get("scenario_slug") or ""
-    state = fabric.attach_view(session_id, entry) if fabric.linked(slug) else entry["state"]
+    state = fabric.attach_view(session_id, entry) if fabric.linked(slug, session_id) else entry["state"]
     return task_results(state, slug)
 
 
@@ -908,7 +908,7 @@ def validate_netapp_lab(session_id: str, scenario_slug: str = "") -> tuple[bool,
         return False, "No NetApp session"
     from .netapp_labs import validate_lab
     slug = scenario_slug or entry.get("scenario_slug") or ""
-    state = fabric.attach_view(session_id, entry) if fabric.linked(slug) else entry["state"]
+    state = fabric.attach_view(session_id, entry) if fabric.linked(slug, session_id) else entry["state"]
     verdict = validate_lab(state, slug)
     if verdict is not None:
         return verdict

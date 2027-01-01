@@ -65,6 +65,9 @@ function Incident({ incident, act }) {
           </>
         )}
         {!problem && <Button onClick={() => act(() => itsmApi.raiseProblem(incident.id))}>Raise problem</Button>}
+        {incident.is_active && incident.ci && (
+          <Button onClick={() => act(() => itsmApi.raiseCompanyChange({ incident: incident.id, cis: [incident.ci] }))}>Raise change</Button>
+        )}
       </div>
       {open && (
         <div className="space-y-1">
@@ -92,14 +95,79 @@ function Incident({ incident, act }) {
   )
 }
 
+const CHANGE_STAGES = { authorize: 'waiting for approval', scheduled: 'approved, not started', implement: 'implementing',
+  rejected: 'not approved', closed: 'closed', cancelled: 'cancelled' }
+const CHANGE_CLASSES = ['reboot', 'poweroff', 'patch', 'config', 'network', 'firewall', 'access', 'storage', 'database', 'delete']
+
+function CompanyChange({ change, act }) {
+  const [notes, setNotes] = useState('')
+  const info = change.change || {}
+  const live = ['authorize', 'scheduled', 'implement', 'rejected'].includes(info.stage)
+  return (
+    <div className="border-t border-surface-800 pt-2 space-y-1" data-testid={`change-${change.number}`}>
+      <p>
+        <span className="font-mono text-xs text-surface-500 mr-2">{change.number}</span>
+        {change.short_description}
+        <span className="text-surface-500 ml-2">{[CHANGE_STAGES[info.stage], info.risk && `risk ${info.risk}`, (info.actions || []).join(', ')].filter(Boolean).join(' · ')}</span>
+      </p>
+      {(info.warnings || []).map((w) => <p key={w} className="text-xs text-accent-amber">{w}</p>)}
+      {info.stage === 'rejected' && (info.cab_reasons || []).map((r) => <p key={r} className="text-xs text-accent-red">{r}</p>)}
+      {live && (
+        <div className="flex flex-wrap items-center gap-2">
+          {['authorize', 'scheduled'].includes(info.stage) && <Button onClick={() => act(() => itsmApi.changeStep(change.id, 'start'))}>Start</Button>}
+          {info.stage === 'implement' && (
+            <>
+              <Field label={`Review of ${change.number}`} value={notes} onChange={setNotes} wide />
+              <Button onClick={() => act(() => itsmApi.changeStep(change.id, 'complete', notes))}>Close change</Button>
+            </>
+          )}
+          <Button onClick={() => act(() => itsmApi.changeStep(change.id, 'cancel'))}>Cancel change</Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Changes({ data, act }) {
+  const [ci, setCi] = useState('')
+  const [action, setAction] = useState('reboot')
+  const [why, setWhy] = useState('')
+  const [when, setWhen] = useState({ planned_start: '', planned_end: '' })
+  const raise = () => act(() => itsmApi.raiseCompanyChange({ cis: [ci], actions: [action], justification: why, ...when }))
+  return (
+    <Card title="Company changes">
+      <p className="text-surface-400">
+        A failure drill, an asset change and a release deployment need an approved change in implementation that names the item.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select aria-label="Item to change" className="input-field text-xs py-1 w-72" value={ci} onChange={(e) => setCi(e.target.value)}>
+          <option value="">Pick a configuration item</option>
+          {data.targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {data.assets.filter((a) => !data.targets.some((t) => t.id === a.id)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+        <select aria-label="What the change does" className="input-field text-xs py-1 w-40" value={action} onChange={(e) => setAction(e.target.value)}>
+          {CHANGE_CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <Field label="Justification (optional)" value={why} onChange={setWhy} wide />
+        {['planned_start', 'planned_end'].map((key) => (
+          <input key={key} type="datetime-local" aria-label={key.replace('_', ' ')} className="input-field text-xs py-1 w-48"
+            value={when[key]} onChange={(e) => setWhen({ ...when, [key]: e.target.value })} />
+        ))}
+        <Button primary disabled={!ci} onClick={raise}>Raise change</Button>
+      </div>
+      {(data.changes || []).map((change) => <CompanyChange key={change.id} change={change} act={act} />)}
+    </Card>
+  )
+}
+
 function Operations({ data, act }) {
   const [target, setTarget] = useState('')
   return (
     <>
       <Card title="Failure drill">
         <p className="text-surface-400">
-          Break a company item to see what depends on it, what alerts and which incident follows. A drill changes the company
-          view only, never a running lab.
+          Break a company item to see what depends on it, what alerts and which incident follows. It needs a company change
+          that names the item. A drill also reaches your running practice environments, never a scored lab.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label="Item to break" className="input-field text-xs py-1 w-72" value={target} onChange={(e) => setTarget(e.target.value)}>
@@ -116,6 +184,7 @@ function Operations({ data, act }) {
           </p>
         ))}
       </Card>
+      <Changes data={data} act={act} />
       <Card title={`Alerts (${data.alerts.length})`}>
         {data.alerts.length === 0 && <p className="text-surface-500">Every item is healthy.</p>}
         {data.alerts.slice(0, 100).map((a) => (
@@ -127,6 +196,28 @@ function Operations({ data, act }) {
           </p>
         ))}
       </Card>
+      {(data.lab_incidents || []).length > 0 && (
+        <Card title="Running lab incidents">
+          {data.lab_incidents.map((t) => (
+            <p key={t.id} className="text-surface-300">
+              <span className="font-mono text-xs text-surface-500 mr-2">{t.number}</span>
+              <span className="mr-2">P{t.priority}</span>
+              <Link to={`/lab/${t.session_id}`} className="text-accent-cyan hover:underline mr-2">{t.lab}</Link>
+              <span className="text-surface-500">{t.state_label}</span>
+            </p>
+          ))}
+        </Card>
+      )}
+      {(data.problem_suggestions || []).length > 0 && (
+        <Card title="Repeated incidents">
+          {data.problem_suggestions.map((s) => (
+            <p key={s.ci} className="text-surface-300">
+              {s.count} incidents on {s.name} ({s.incidents.join(', ')}).
+              <span className="ml-2"><Button onClick={() => act(() => itsmApi.raiseProblem(s.ticket_id))}>Raise problem for {s.name}</Button></span>
+            </p>
+          ))}
+        </Card>
+      )}
       <Card title="Incidents">
         {data.incidents.length === 0 && <p className="text-surface-500">No incidents yet.</p>}
         {data.incidents.map((incident) => <Incident key={incident.id} incident={incident} act={act} />)}

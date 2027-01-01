@@ -55,7 +55,8 @@ class ExpectedOutputTests(TestCase):
     def test_it_follows_the_solution_and_nothing_else(self):
         lab, = _seed("lx-unit-bad-execstart")
         text = common_mistakes.with_common_mistakes(lab)
-        self.assertTrue(text.startswith(lab.solution_explanation.split("Commands:")[0].rstrip()))
+        # the solution may begin with the change step its fix needs
+        self.assertIn(lab.solution_explanation.split("Commands:")[0].rstrip(), text)
         self.assertLess(text.index(expected_output.HEADING), text.index(common_mistakes.HEADING))
         self.assertEqual(common_mistakes.with_common_mistakes(lab, text).count(expected_output.HEADING), 1)
 

@@ -74,7 +74,20 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
   const [searchState, setSearchState] = useState(updating ? 'searching' : null)
   const [detailProp, setDetailProp] = useState('Device description')
 
-  if (searchState === 'searching') setTimeout(() => setSearchState('done'), 1500)
+  const setDriver = (patch) => {
+    os.setDevice(cls, live.name, patch)
+    if (os.labAction) os.labAction('set_device', { name: live.name, class: cls, cls, disabled: !!live.disabled, ...patch })
+  }
+  if (searchState === 'searching') {
+    setTimeout(() => {
+      // Windows Update holds one newer driver for a device that has not taken it yet.
+      if (live.prevVer) { setSearchState('done'); return }
+      const parts = String(live.ver || '1.0.0.0').split('.')
+      parts[parts.length - 1] = String((Number(parts[parts.length - 1]) || 0) + 1)
+      setDriver({ prevVer: live.ver, prevDate: live.date, ver: parts.join('.'), date: new Date().toLocaleDateString('en-US') })
+      setSearchState('updated')
+    }, 1500)
+  }
 
   const detailValues = {
     'Device description': live.name,
@@ -105,6 +118,8 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
           <div>
             {searchState === 'searching' && <p style={{ color: '#06c' }}>Searching Windows Update for drivers…</p>}
             {searchState === 'done' && <p style={{ color: '#107c10' }}>The best drivers for your device are already installed.</p>}
+            {searchState === 'updated' && <p style={{ color: '#107c10' }}>Windows has successfully updated your drivers.</p>}
+            {searchState === 'rolledback' && <p style={{ color: '#107c10' }}>The previous driver has been restored.</p>}
             <div className="winos-grid2">
               <span style={{ color: '#666' }}>Driver Provider:</span><span>{live.provider}</span>
               <span style={{ color: '#666' }}>Driver Date:</span><span>{live.date}</span>
@@ -114,7 +129,11 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
             <div style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
               <NotSimButton what="Driver Details">Driver Details</NotSimButton>
               <button className="winos-btn" onClick={() => setSearchState('searching')}>Update Driver</button>
-              <button className="winos-btn" disabled>Roll Back Driver</button>
+              <button className="winos-btn" disabled={!live.prevVer} title={live.prevVer ? '' : 'No previous driver: this one has not been updated'}
+                onClick={() => {
+                  setDriver({ ver: live.prevVer, date: live.prevDate, prevVer: '', prevDate: '' })
+                  setSearchState('rolledback')
+                }}>Roll Back Driver</button>
               <button className="winos-btn" onClick={() => {
                 const disabled = !live.disabled
                 os.setDevice(cls, live.name, { disabled })
