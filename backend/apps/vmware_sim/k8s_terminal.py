@@ -49,9 +49,10 @@ def cluster_view(engine):
 
 def own_engine(slug: str) -> str:
     """"mesh", "otel", "gke" or "": the engine that holds this lab's cluster."""
-    from . import gcp_engine, mesh_engine, otel_engine
+    from . import mesh_engine, otel_engine
+    from .gcp_labs import LABS as gcp_labs
 
-    if "gke" in (slug or "") and gcp_engine.LABS.has_lab(slug):
+    if "gke" in (slug or "") and gcp_labs.has_lab(slug):
         return "gke"
     if mesh_engine.LABS.has_lab(slug):
         return "mesh"
