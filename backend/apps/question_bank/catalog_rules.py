@@ -28,7 +28,7 @@ def problems(data: dict) -> int:
     family = str(data.get("graded_family") or "")
     tasks = len(data.get("tasks") or [])
     if family == "practice_composite":
-        return max(2, tasks)  # two seeded faults, whatever the number of criteria that check them
+        return 2  # two seeded faults, whatever the number of criteria that check them
     if family in ("linux_practice", "shell_practice"):
         return 3  # three seeded faults, each checked by one or more steps
     steps = (data.get("guided_mode") or {}).get("steps") or []
