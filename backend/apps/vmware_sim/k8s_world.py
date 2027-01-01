@@ -312,18 +312,20 @@ def apply_yaml(state: dict, text: str, ns: str = "default") -> list[str]:
 
 
 def new_world(seed: str = "k8s-lab", profile: dict | None = None) -> dict:
-    """A healthy cluster. `profile` ({name, version, workers}) is for the learner's own clusters; graded labs pass none
-    and always get the same world. With no workers the control plane takes workloads (no NoSchedule taint)."""
+    """A healthy cluster. `profile` ({name, version, workers, node_names}) is for the learner's own clusters and the
+    company cluster; graded labs pass none and always get the same world. With no workers the control plane takes
+    workloads (no NoSchedule taint)."""
     profile = profile or {}
     version = profile.get("version") or M.SERVER_VERSION
     workers = int(profile.get("workers", 3))
     state: dict = {"seed": seed, "clock": 90000, "objs": {}, "k_events": [], "files": {}, "audit": [], "registry": base_registry(),
                    "context": {"namespace": "default"}, "external_dns": {}, "_setup": True,
                    "cluster_version": version, "cluster_name": profile.get("name") or "lab-cluster", "session": {"logged_in": False, "user": ""}}
-    taints = [{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}] if workers else []
-    add_node(state, "cp-1", "4", "8Gi", roles=("control-plane",), taints=taints, idx=0)
-    for i in range(1, workers + 1):
-        add_node(state, f"worker-{i}", "4", "8Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=i)
+    names = profile.get("node_names") or ("cp-1", *[f"worker-{i}" for i in range(1, workers + 1)])
+    taints = [{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}] if len(names) > 1 else []
+    add_node(state, names[0], "4", "8Gi", roles=("control-plane",), taints=taints, idx=0)
+    for i, name in enumerate(names[1:], start=1):
+        add_node(state, name, "4", "8Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=i)
     if version != M.SERVER_VERSION:
         add_image(state, f"registry.k8s.io/kube-proxy:{version}")
     apply_yaml(state, BASE_YAML.replace(f"kube-proxy:{M.SERVER_VERSION}", f"kube-proxy:{version}"))
@@ -515,7 +517,9 @@ def project(state: dict) -> None:
                             "selector": (d["spec"].get("selector") or {}).get("matchLabels") or {}, "strategy": (d["spec"].get("strategy") or {}).get("type", "RollingUpdate"),
                             "maxSurge": ru.get("maxSurge", "25%"), "maxUnavailable": ru.get("maxUnavailable", "25%"),
                             "creationTimestamp": d["metadata"].get("creationTimestamp"),
-                            "resources": tspec["containers"][0].get("resources") or {}})
+                            "resources": tspec["containers"][0].get("resources") or {},
+                            # which other console deployed it (fabric_k8s), "" for the cluster's own
+                            "source": (d["metadata"].get("annotations") or {}).get("fixitlab.io/deployed-by", "")})
     services = []
     for s in M.listing(st, "Service"):
         ing = ((s.get("status") or {}).get("loadBalancer") or {}).get("ingress") or []
@@ -525,8 +529,12 @@ def project(state: dict) -> None:
                                    for p in s["spec"].get("ports") or []],
                          "selector": s["spec"].get("selector") or {}, "creationTimestamp": s["metadata"].get("creationTimestamp")})
     configmaps = [{"name": M.name_of(o), "namespace": M.ns_of(o), "data": o.get("data") or {}, "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "ConfigMap")]
+    encodings, sources = st.get("secret_encodings") or {}, st.get("secret_sources") or {}  # k8s_company_actions
     secrets = [{"name": M.name_of(o), "namespace": M.ns_of(o), "type": o.get("type", "Opaque"), "dataKeys": sorted((o.get("data") or {}).keys()),
-                "storageEncoding": "base64", "source": "manifest", "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "Secret")]
+                "storageEncoding": encodings.get(o["metadata"].get("uid"), "base64"),
+                "source": "external-secret" if o["metadata"].get("uid") in sources else "manifest",
+                **({"externalStore": sources[o["metadata"]["uid"]]} if o["metadata"].get("uid") in sources else {}),
+                "creationTimestamp": o["metadata"].get("creationTimestamp")} for o in M.listing(st, "Secret")]
     pvcs = [{"name": M.name_of(o), "namespace": M.ns_of(o), "status": "Terminating" if o["metadata"].get("deletionTimestamp") else (o.get("status") or {}).get("phase", "Pending"),
              "capacity": ((o.get("status") or {}).get("capacity") or {}).get("storage") or o["spec"]["resources"]["requests"].get("storage", ""),
              "accessModes": o["spec"].get("accessModes") or [], "storageClass": o["spec"].get("storageClassName") or "", "volumeName": o["spec"].get("volumeName", ""),
@@ -593,8 +601,31 @@ def project(state: dict) -> None:
     namespaces = [{"name": M.name_of(o), "status": "Active", "labels": M.labels_of(o)} for o in M.listing(st, "Namespace")]
     st.update({"nodes": nodes, "pods": pods, "deployments": deployments, "services": services, "configmaps": configmaps, "secrets": secrets, "pvcs": pvcs,
                "pvs": pvs, "roles": roles, "role_bindings": role_bindings, "ingresses": ingresses, "network_policies": netpols, "events": events,
-               "namespaces": namespaces, "helm_releases": [], "hpas": hpas, "statefulsets": statefulsets, "daemonsets": daemonsets, "jobs": jobs,
-               "cronjobs": cronjobs, "quotas": quotas, "limitranges": limitranges, "openshift_projects": [], "openshift_routes": [], "openshift_builds": [], "sccs": []})
+               "namespaces": namespaces, "helm_releases": _releases(st), "hpas": hpas, "statefulsets": statefulsets, "daemonsets": daemonsets, "jobs": jobs,
+               "cronjobs": cronjobs, "quotas": quotas, "limitranges": limitranges, **_openshift_rows(st, namespaces)})
+
+
+def _releases(state: dict) -> list[dict]:
+    from . import k8s_helm
+    return [{"name": r["name"], "namespace": r["namespace"], "chart": r["chart"]["name"], "version": r["chart"]["version"],
+             "status": r["status"], "revision": r["version"]} for r in k8s_helm.all_releases(state, None)]
+
+
+def _openshift_rows(state: dict, namespaces: list[dict]) -> dict:
+    if not state.get("openshift"):
+        return {"openshift_projects": [], "openshift_routes": [], "openshift_builds": [], "sccs": []}
+    objs = state.get("objs") or {}
+    routes = [{"name": M.name_of(o), "namespace": M.ns_of(o), "host": o["spec"].get("host", ""), "service": o["spec"]["to"]["name"],
+               "port": (o["spec"].get("port") or {}).get("targetPort", ""), "tls": (o["spec"].get("tls") or {}).get("termination", ""),
+               "status": "Admitted"} for o in (objs.get("Route") or {}).values()]
+    grants = state.get("scc_grants") or {}
+    sccs = [{"name": M.name_of(o), "priority": o.get("_priority", ""),
+             "users": [f"system:serviceaccount:{g.replace('/', ':')}" for g in grants.get(M.name_of(o), [])]
+             + (["system:authenticated"] if M.name_of(o) == "restricted-v2" else [])}
+            for o in (objs.get("SecurityContextConstraints") or {}).values()]
+    return {"openshift_projects": [{"name": n["name"], "displayName": n["name"], "status": n["status"]} for n in namespaces
+                                   if not n["name"].startswith(("kube-", "openshift-"))],
+            "openshift_routes": routes, "openshift_builds": list(state.get("openshift_build_log") or []), "sccs": sccs}
 
 
 def public_view(state: dict) -> dict:

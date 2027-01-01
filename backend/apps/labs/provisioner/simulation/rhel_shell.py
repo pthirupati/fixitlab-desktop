@@ -4026,8 +4026,8 @@ class RHELShell:
                 if entry and isinstance(entry.get("state"), dict):
                     cluster = entry["state"]
                 else:
-                    # Ensure a default cluster so curl labs aren't empty.
-                    cluster = ke.get_state(str(sid)).get("cluster") or {}
+                    ke.get_state(str(sid))  # the company's cluster, created on first use
+                    cluster = ke._load_session(str(sid))["state"]
             status, body = ke.kubernetes_http_api(url, cluster)
         except Exception:
             return "curl: (7) Failed to connect to localhost port 6443: Connection refused"
@@ -4923,6 +4923,11 @@ class RHELShell:
         from .k8s_cluster import K8sCluster
 
         engine = getattr(self, "_engine", None)
+        if getattr(engine, "simulation_type", "") == "generic" and getattr(engine, "lab_session_id", None):
+            from apps.vmware_sim import k8s_terminal
+
+            if k8s_terminal.own_engine(engine.scenario_slug) != "mesh":
+                return k8s_terminal.CompanyMesh(str(engine.lab_session_id), engine.scenario_slug)
         if getattr(engine, "cluster", None) is not None:
             return engine.cluster
         if not hasattr(self, "_k8s_cluster"):
@@ -4935,9 +4940,27 @@ class RHELShell:
             cluster.sync_from_vmware_bridge()
         return cluster
 
+    def _company_kubectl(self, session_id: str, p: list[str]) -> str:
+        """kubectl in a hardware session: the cluster the Kubernetes console and the data center view read."""
+        from apps.vmware_sim import k8s_engine
+
+        files = {}
+        for flag, value in zip(p, p[1:]):
+            if flag in ("-f", "--filename"):
+                text = self.state.read_file(value)
+                if text is not None:
+                    files[value] = text
+        res = k8s_engine.run_command(session_id, shlex.join(p), getattr(self.state, "scenario_slug", "") or "", files)
+        self.state.last_exit_code = res["exit_code"]
+        return res["output"]
+
     def _cmd_kubectl(self, p: list[str]) -> str:
         from .simulation_modules import _handle_kubectl
 
+        engine = getattr(self, "_engine", None)
+        sid = getattr(engine, "lab_session_id", "") or getattr(self.state, "session_id", "") or ""
+        if sid and getattr(engine, "simulation_type", "") in ("baremetal", "datacenter", "vmware"):
+            return self._company_kubectl(str(sid), p)
         cluster = self.k8s_cluster()
         # `kubectl -n ns get pods`: global flags may come before the subcommand.
         lead, rest = [], list(p[1:])

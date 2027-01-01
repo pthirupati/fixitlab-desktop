@@ -1,0 +1,186 @@
+title: The Ledger Balances Are All Zero
+slug: k8s-volumesnapshot-restore
+technology: kubernetes
+category: Fix
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: Critical
+description: 'CONTEXT: The platform team has raised a ticket: The Ledger Balances Are All Zero.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30) with CSI snapshots installed. The ledger team runs deployment
+  ledger-api in namespace ledger on claim ledger-data. kubectl works in the lab terminal.
+
+
+  SYMPTOM: Every balance in /data/accounts.csv reads 0.00 after an interrupted schema migration.
+
+
+  OBJECTIVE: Preserve a damaged volume, restore the last good CSI snapshot into a new claim and move the application
+  onto it.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A volume''s contents are a few small files held by the training model; cloning a claim from another
+  claim and pre-provisioned VolumeSnapshotContent objects are not available. A training model of Kubernetes v1.30
+  semantics, not a real cluster: there is no container runtime, so what a container does when it starts is decided
+  from a small contract per image (listening port, health paths, required environment and files, memory working
+  set). Timings are instant, port-forward is not available (`kubectl top` and the HPA read a declared synthetic
+  load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: Every balance in /data/accounts.csv reads 0.00 after an interrupted schema migration.
+objectives:
+- Take a VolumeSnapshot before changing anything
+- Restore a snapshot into a new PersistentVolumeClaim
+- Verify restored data before serving from it
+- Move a Deployment to the restored claim without deleting evidence
+hints:
+- order: 1
+  cost: 0
+  content: 'Look before you restore: kubectl get volumesnapshot -n ledger, and read the files the application sees
+    now.'
+- order: 2
+  cost: 10
+  content: 'A VolumeSnapshot with spec.source.persistentVolumeClaimName: ledger-data preserves the current state.
+    Check READYTOUSE.'
+- order: 3
+  cost: 25
+  content: A PVC restores a snapshot through spec.dataSource (apiGroup snapshot.storage.k8s.io, kind VolumeSnapshot)
+    and must be at least the snapshot's size.
+- order: 4
+  cost: 40
+  content: The newest backup is not necessarily a good one. Mount the restored claim and read accounts.csv before
+    you switch.
+- order: 5
+  cost: 60
+  content: Restore ledger-nightly into ledger-data-restored (fast-ssd, 5Gi), then kubectl patch or apply ledger-api
+    so its data volume uses that claim.
+summary: Preserve a damaged volume, restore the last good CSI snapshot into a new claim and move the application
+  onto it.
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- storage
+- volumesnapshot
+- data-recovery
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- VolumeSnapshot, VolumeSnapshotClass and VolumeSnapshotContent
+- Restoring with a PVC dataSource
+- Preserving evidence during data recovery
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Ledger Balances Are All Zero
+  description: Preserve a damaged volume, restore the last good CSI snapshot into a new claim and move the application
+    onto it.
+  background: Every balance in /data/accounts.csv reads 0.00 after an interrupted schema migration.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: There is no new snapshot of the damaged volume, the restored claim is missing or damaged, ledger-api
+      does not serve from it, or ledger-data or a snapshot was deleted.
+solution:
+  summary: Snapshot ledger-data; create PVC ledger-data-restored with dataSource VolumeSnapshot ledger-nightly;
+    set ledger-api's data volume claimName to ledger-data-restored; kubectl exec deploy/ledger-api -- cat /data/accounts.csv.
+  files_changed: []
+  commands_run:
+  - Snapshot ledger-data; create PVC ledger-data-restored with dataSource VolumeSnapshot ledger-nightly; set ledger-api's
+    data volume claimName to ledger-data-restored; kubectl exec deploy/ledger-api -- cat /data/accounts.csv.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: preserve
+    command: '# task:preserve'
+    next_on: task_check
+    title: A new, ready snapshot holds the volume as it is now
+    instruction: kubectl apply a VolumeSnapshot whose source is ledger-data, then kubectl get volumesnapshot -n
+      ledger. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: A new, ready snapshot holds the volume as it is now
+  - step: 2
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: ledger-data-restored is bound and holds intact balances
+    instruction: Create a PVC with a dataSource naming a VolumeSnapshot; read the files through a pod that mounts
+      it before trusting it. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: ledger-data-restored is bound and holds intact balances
+  - step: 3
+    task: serve
+    command: '# task:serve'
+    next_on: task_check
+    title: ledger-api serves from the restored claim
+    instruction: Point the deployment's data volume at ledger-data-restored and check /data/accounts.csv with kubectl
+      exec. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: ledger-api serves from the restored claim
+limitations:
+- A volume's contents are a few small files held by the training model; cloning a claim from another claim and pre-provisioned
+  VolumeSnapshotContent objects are not available.
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+solution_explanation: 'Preserve a damaged volume, restore the last good CSI snapshot into a new claim and move the
+  application onto it.
+
+
+  What has to be true:
+
+  1. A new, ready snapshot holds the volume as it is now. kubectl apply a VolumeSnapshot whose source is ledger-data,
+  then kubectl get volumesnapshot -n ledger.
+
+  2. ledger-data-restored is bound and holds intact balances. Create a PVC with a dataSource naming a VolumeSnapshot;
+  read the files through a pod that mounts it before trusting it.
+
+  3. ledger-api serves from the restored claim. Point the deployment''s data volume at ledger-data-restored and
+  check /data/accounts.csv with kubectl exec.
+
+
+  One way to get there:
+
+  Snapshot ledger-data; create PVC ledger-data-restored with dataSource VolumeSnapshot ledger-nightly; set ledger-api''s
+  data volume claimName to ledger-data-restored; kubectl exec deploy/ledger-api -- cat /data/accounts.csv.'

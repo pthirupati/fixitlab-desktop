@@ -141,7 +141,8 @@ class DurabilityTests(SimStoreTestCase):
 class ResourceIndexTests(SimStoreTestCase):
     def test_vm_off_and_node_not_ready_show_in_the_company_snapshot(self):
         sid = str(self._session().id)
-        ke.get_state(sid)  # node3 starts NotReady
+        ke.get_state(sid)
+        self.assertEqual(ke.run_command(sid, "ssh node3 systemctl stop kubelet")["exit_code"], 0)
         vmw.get_state(sid)
         vmw.apply_action(sid, "power_off", {"vm_name": "api-prod-01"})
         cache.clear()  # the overlay reads the durable state too
@@ -197,10 +198,10 @@ class GradedClusterTests(SimStoreTestCase):
     def test_a_not_ready_node_stays_powered_and_is_never_the_only_server(self):
         sid = str(self._session().id)
         nodes = [{"name": "worker-1", "status": "NotReady", "roles": ["worker"], "capacity": {"cpu": "4", "memory": "8Gi"}}]
-        ke._mirror_graded_nodes(sid, nodes)
+        ke._mirror_nodes(sid, nodes)
         self.assertEqual(si.list_servers(sid), [])
         si.upsert_server(sid, {"hostname": "k8s-master", "tags": {"role": "primary"}}, source="test")
-        ke._mirror_graded_nodes(sid, nodes)
+        ke._mirror_nodes(sid, nodes)
         node = next(s for s in si.list_servers(sid) if s["hostname"] == "worker-1")
         self.assertEqual((node["power"], node["mem_mb"]), ("on", 8192))
 

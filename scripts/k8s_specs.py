@@ -278,6 +278,49 @@ SPECS["k8s-crd-schema-rejects-policy"] = {
     "learn": ["Structural schemas and strict decoding of custom resources", "Changing a CRD without deleting it", "Printer columns"],
 }
 
+SPECS["k8s-kustomize-overlay-production"] = {
+    "title": "The Production Overlay Will Not Ship",
+    "difficulty": "medium", "minutes": 30, "xp": 220, "priority": "High",
+    "tags": ["fix", "hands-on", "kubernetes", "kubectl", "troubleshooting", "kustomize", "delivery"],
+    "environment": "FixitLab's Kubernetes lab cluster (v1.30). The storefront team keeps its manifests in storefront/ in the lab terminal: a "
+                   "shared base and a production overlay. Edit files in the Manifest editor panel; kubectl works in the lab terminal.",
+    "summary": "Repair a kustomize production overlay and ship the release with kubectl apply -k, without changing the shared base.",
+    "symptom": "kubectl apply -k storefront/overlays/production stops with an error and nothing reaches namespace shop-prod.",
+    "objectives": ["Render an overlay and read kustomize's errors", "Merge a generated ConfigMap and target patches and replicas correctly",
+                   "Apply the overlay and prove the rollout is healthy"],
+    "hints": [(0, "Render before you apply: kubectl kustomize storefront/overlays/production. It reports one problem at a time."),
+              (10, "An overlay that generates a ConfigMap the base already generates has to say how the two combine."),
+              (25, "A patch and a replicas entry find their target by name. Compare those names with the names in storefront/base."),
+              (40, "A render that succeeds can still be wrong: check the image tag and the ConfigMap keys in the output before applying."),
+              (60, "In the overlay add behavior: merge to the configMapGenerator entry, use the name storefront in replicas and in resources.yaml, "
+                   "set newTag to \"1.27\", then kubectl apply -k storefront/overlays/production.")],
+    "solution": "kubectl kustomize storefront/overlays/production; fix the overlay (configMapGenerator behavior merge, replicas and patch target "
+                "storefront, newTag 1.27); kubectl apply -k storefront/overlays/production; kubectl get pods -n shop-prod.",
+    "fail": "The overlay does not render the release, shop-prod differs from what it renders, the pods are not ready, or the base was changed.",
+    "learn": ["Bases and overlays", "ConfigMap generators, behaviors and hashed names", "Strategic merge patches, images and replicas in kustomize"],
+}
+
+SPECS["k8s-volumesnapshot-restore"] = {
+    "title": "The Ledger Balances Are All Zero",
+    "difficulty": "hard", "minutes": 35, "xp": 280, "priority": "Critical",
+    "tags": ["fix", "hands-on", "kubernetes", "kubectl", "troubleshooting", "storage", "volumesnapshot", "data-recovery"],
+    "environment": "FixitLab's Kubernetes lab cluster (v1.30) with CSI snapshots installed. The ledger team runs deployment ledger-api in "
+                   "namespace ledger on claim ledger-data. kubectl works in the lab terminal.",
+    "summary": "Preserve a damaged volume, restore the last good CSI snapshot into a new claim and move the application onto it.",
+    "symptom": "Every balance in /data/accounts.csv reads 0.00 after an interrupted schema migration.",
+    "objectives": ["Take a VolumeSnapshot before changing anything", "Restore a snapshot into a new PersistentVolumeClaim",
+                   "Verify restored data before serving from it", "Move a Deployment to the restored claim without deleting evidence"],
+    "hints": [(0, "Look before you restore: kubectl get volumesnapshot -n ledger, and read the files the application sees now."),
+              (10, "A VolumeSnapshot with spec.source.persistentVolumeClaimName: ledger-data preserves the current state. Check READYTOUSE."),
+              (25, "A PVC restores a snapshot through spec.dataSource (apiGroup snapshot.storage.k8s.io, kind VolumeSnapshot) and must be at least the snapshot's size."),
+              (40, "The newest backup is not necessarily a good one. Mount the restored claim and read accounts.csv before you switch."),
+              (60, "Restore ledger-nightly into ledger-data-restored (fast-ssd, 5Gi), then kubectl patch or apply ledger-api so its data volume uses that claim.")],
+    "solution": "Snapshot ledger-data; create PVC ledger-data-restored with dataSource VolumeSnapshot ledger-nightly; set ledger-api's data volume "
+                "claimName to ledger-data-restored; kubectl exec deploy/ledger-api -- cat /data/accounts.csv.",
+    "fail": "There is no new snapshot of the damaged volume, the restored claim is missing or damaged, ledger-api does not serve from it, or ledger-data or a snapshot was deleted.",
+    "learn": ["VolumeSnapshot, VolumeSnapshotClass and VolumeSnapshotContent", "Restoring with a PVC dataSource", "Preserving evidence during data recovery"],
+}
+
 from k8s_specs_w2 import SPECS_W2  # noqa: E402  (operations labs: autoscaling, quota, StatefulSet, Jobs, DNS, TLS, ...)
 
 SPECS.update(SPECS_W2)

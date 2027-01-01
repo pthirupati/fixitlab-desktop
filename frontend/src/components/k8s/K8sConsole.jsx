@@ -1,16 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Link, useInRouterContext } from 'react-router-dom'
 import { k8sApi, WORKSPACE_ID } from '../../api/k8s'
 import LabChromeBar from '../lab/LabChromeBar'
 import {
-  LogIn, Layers, Server, Box, Network, FolderTree, HardDrive, Activity,
-  Plus, RotateCw, Trash2, Ban, ArrowDownToLine, Unlock, KeyRound, FileCode,
-  Shield, Gauge, Package, Route, Hammer, FolderKanban, SlidersHorizontal, Globe,
+  LogIn, Layers, Server, Box, Network, FolderTree, HardDrive, Activity, Unlock, KeyRound, FileCode, Shield, Gauge, Package, Route, SlidersHorizontal, Globe, FolderKanban, Hammer,
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
-import { SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, useSimSession, SimLoginGateCard } from '../sim/shared'
-import { renderK8sV2Page } from './K8sV2Panels'
+import { SimSidebar, SimBreadcrumbs, SimDataTable, SimModal, useSimSession, SimLoginGateCard } from '../sim/shared'
 import { renderGradedPage } from './K8sGradedViews'
+import { CompanyToolbar, renderCompanyPage } from './K8sCompanyPanels'
 import { K8sKubectlTerminal, K8sManifestEditor } from './K8sWorkbench'
 import K8sCodeEditor from './K8sCodeEditor'
 import K8sClusterBar from './K8sClusterBar'
@@ -50,41 +47,14 @@ const SIDEBAR_BASE = [
   { key: 'events', label: 'Events', icon: Activity },
 ]
 
-/** Items that make sense on the object-model cluster of a graded lab (no Helm / OpenShift blades). */
-const GRADED_HIDDEN = new Set(['helm'])
-/** Items only the graded object-model cluster has (the older simulated clusters have no quotas page). */
-const GRADED_ONLY = new Set(['quotas'])
+/** A graded lab has no Helm page: releases are listed with `helm` in the terminal. The company cluster has one. */
+const HIDDEN = new Set(['helm'])
 
-const SIDEBAR_OCP = [
+const SIDEBAR_OPENSHIFT = [
   { key: 'projects', label: 'Projects', icon: FolderKanban },
   { key: 'routes', label: 'Routes', icon: Route },
   { key: 'builds', label: 'Builds', icon: Hammer },
 ]
-
-function nodeTone(status) {
-  if (status === 'Ready') return 'success'
-  if (status === 'NotReady') return 'error'
-  return 'pending'
-}
-
-function podTone(phase, containers = []) {
-  if (containers.some((c) => c.reason === 'CrashLoopBackOff')) return 'error'
-  if (phase === 'Running') return 'success'
-  if (phase === 'Pending' || phase === 'Terminating') return 'pending'
-  return 'error'
-}
-
-function depTone(d) {
-  if (d.readyReplicas === d.replicas && d.replicas > 0) return 'success'
-  if (d.readyReplicas === 0) return 'error'
-  return 'pending'
-}
-
-function pvcTone(status) {
-  if (status === 'Bound') return 'success'
-  if (status === 'Pending') return 'pending'
-  return 'error'
-}
 
 export default function K8sConsole({
   sessionId, scenario, onExit, onStop, onHints, onCheck, onExtend,
@@ -99,17 +69,15 @@ export default function K8sConsole({
   const graded = !!state?.graded
   const own = sessionId === WORKSPACE_ID
   const workspace = state?.workspace
-  const inRouter = useInRouterContext()
+  // The company's own cluster (not a lab, not the learner's): it has the one-click forms.
+  const company = !!state?.cluster?.company
   // The learner's own cluster, and labs where an application is built and deployed, have the Lab Browser.
   const hasBrowser = own || !!state?.lab_browser
-  const SIDEBAR = graded
-    // Only the object-model cluster has files the backend saves, so only it gets the editor.
-    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
-      ...(state?.cluster?.cloud ? [{ key: 'cloud', label: state.cluster.cloud.title, icon: Server }] : []),
-      ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
-    : isOpenShift
-      ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
-      : SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key))
+  // Only the object-model cluster has files the backend saves, so it gets the editor.
+  const SIDEBAR = [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
+    ...(state?.cluster?.cloud ? [{ key: 'cloud', label: state.cluster.cloud.title, icon: Server }] : []),
+    ...SIDEBAR_BASE.slice(0, 5), ...(company && state.cluster.openshift ? SIDEBAR_OPENSHIFT : []),
+    ...SIDEBAR_BASE.slice(5).filter((i) => company || !HIDDEN.has(i.key))]
   const [nav, setNav] = useState('overview')
   const [dock, setDock] = useState('terminal')
   const [dockOpen, setDockOpen] = useState(true)
@@ -125,9 +93,6 @@ export default function K8sConsole({
   const [scaleTarget, setScaleTarget] = useState(null)
   const [scaleReplicas, setScaleReplicas] = useState(1)
   useEffect(() => { if (scaleTarget) setScaleReplicas(scaleTarget.replicas ?? 1) }, [scaleTarget])
-  const [nsOpen, setNsOpen] = useState(false)
-  const [newNs, setNewNs] = useState('')
-
   const rawCluster = state?.cluster || {}
   // A graded lab lists one namespace at a time (default: the lab namespace) so the incident is not buried in system pods.
   const labNs = rawCluster.lab_ns || (own ? 'default' : '') || ((rawCluster.namespaces || []).some((n) => n.name === 'shop') ? 'shop' : '')
@@ -141,17 +106,11 @@ export default function K8sConsole({
       secrets: inNs(rawCluster.secrets), roles: inNs(rawCluster.roles), role_bindings: inNs(rawCluster.role_bindings), pvcs: inNs(rawCluster.pvcs),
       statefulsets: inNs(rawCluster.statefulsets), daemonsets: inNs(rawCluster.daemonsets), jobs: inNs(rawCluster.jobs), cronjobs: inNs(rawCluster.cronjobs),
       hpas: inNs(rawCluster.hpas), quotas: inNs(rawCluster.quotas), limitranges: inNs(rawCluster.limitranges), ray_clusters: inNs(rawCluster.ray_clusters),
+      helm_releases: inNs(rawCluster.helm_releases), openshift_routes: inNs(rawCluster.openshift_routes), openshift_builds: inNs(rawCluster.openshift_builds),
       events: (rawCluster.events || []).filter((e) => !e.namespace || e.namespace === activeNs),
     }
   })()
   const summary = state?.summary || {}
-  const nodes = cluster.nodes || []
-  const deployments = cluster.deployments || []
-  const pods = cluster.pods || []
-  const services = cluster.services || []
-  const namespaces = cluster.namespaces || []
-  const pvcs = cluster.pvcs || []
-  const pvs = cluster.pvs || []
   const events = cluster.events || []
 
   // The lab terminal below the console and the docked kubectl terminal run the same
@@ -241,11 +200,13 @@ export default function K8sConsole({
 
   const renderContent = () => {
     if (graded) {
-      const g = renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget })
-      if (g) return g
+      if (company) {
+        const own_page = renderCompanyPage({ nav, cluster, sessionId, busy, run })
+        if (own_page) return own_page
+      }
+      const g = renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, setScaleTarget, setDrainTarget, company })
+      if (g) return company ? <><CompanyToolbar nav={nav} sessionId={sessionId} busy={busy} run={run} />{g}</> : g
     }
-    const v2 = graded ? null : renderK8sV2Page({ nav, cluster, sessionId, busy, run, isOpenShift })
-    if (v2) return v2
     if (nav === 'overview') {
       return (
         <div className="space-y-4">
@@ -276,245 +237,6 @@ export default function K8sConsole({
       )
     }
 
-    if (nav === 'nodes') {
-      return (
-        <SimDataTable
-          searchKeys={['name', 'status']}
-          columns={[
-            { key: 'name', label: 'Name', sortable: true },
-            {
-              key: 'status', label: 'Status',
-              render: (r) => <SimStatusBadge status={nodeTone(r.status)} label={r.unschedulable ? `${r.status} (cordoned)` : r.status} />,
-            },
-            { key: 'roles', label: 'Roles', render: (r) => (r.roles || []).join(', ') },
-            { key: 'version', label: 'Version' },
-            { key: 'cpu', label: 'CPU', render: (r) => `${r.requested?.cpu || '—'} / ${r.capacity?.cpu || '—'}` },
-            { key: 'memory', label: 'Memory', render: (r) => `${r.requested?.memory || '—'} / ${r.capacity?.memory || '—'}` },
-            {
-              key: 'actions', label: 'Actions',
-              render: (r) => (
-                <div className="flex gap-1 flex-wrap">
-                  <button type="button" className="k8s-btn-ghost" disabled={busy || r.unschedulable}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.cordonNode(sessionId, r.name), 'Cordoned') }}>
-                    <Ban size={12} className="inline mr-0.5" />Cordon
-                  </button>
-                  <button type="button" className="k8s-btn-ghost" disabled={busy}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.drainNode(sessionId, r.name), 'Draining') }}>
-                    <ArrowDownToLine size={12} className="inline mr-0.5" />Drain
-                  </button>
-                  <button type="button" className="k8s-btn-ghost" disabled={busy || !r.unschedulable}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.uncordonNode(sessionId, r.name), 'Uncordoned') }}>
-                    <Unlock size={12} className="inline mr-0.5" />Uncordon
-                  </button>
-                </div>
-              ),
-            },
-          ]}
-          rows={nodes}
-        />
-      )
-    }
-
-    if (nav === 'workloads') {
-      return (
-        <div>
-          <div className="flex justify-end mb-3">
-            <button type="button" className="k8s-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
-              disabled={busy}
-              onClick={() => run(() => k8sApi.createDeployment(sessionId, {
-                name: `app-${Date.now().toString(36).slice(-4)}`,
-                namespace: 'production',
-                replicas: 1,
-                image: 'nginx:1.25',
-              }), 'Deployment created')}>
-              <Plus size={14} /> Create Deployment
-            </button>
-          </div>
-          <SimDataTable
-          searchKeys={['name', 'namespace']}
-          columns={[
-            { key: 'name', label: 'Deployment', sortable: true },
-            { key: 'namespace', label: 'Namespace', sortable: true },
-            {
-              key: 'ready', label: 'Ready',
-              render: (r) => <SimStatusBadge status={depTone(r)} label={`${r.readyReplicas ?? 0}/${r.replicas ?? 0}`} />,
-            },
-            { key: 'image', label: 'Image', render: (r) => r.image || '—' },
-            {
-              key: 'actions', label: 'Actions',
-              render: (r) => (
-                <div className="flex gap-1 flex-wrap">
-                  <button type="button" className="k8s-btn-ghost" disabled={busy}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setScaleTarget(r)
-                      setScaleReplicas(r.replicas ?? 1)
-                    }}>Scale</button>
-                  <button type="button" className="k8s-btn-ghost" disabled={busy}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.restartDeployment(sessionId, r.name, r.namespace), 'Restarted') }}>
-                    <RotateCw size={12} className="inline mr-0.5" />Restart
-                  </button>
-                  <button type="button" className="k8s-btn-ghost" disabled={busy}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.deleteDeployment(sessionId, r.name, r.namespace), 'Deleted') }}>
-                    <Trash2 size={12} className="inline mr-0.5" />Delete
-                  </button>
-                </div>
-              ),
-            },
-          ]}
-          rows={deployments}
-        />
-        </div>
-      )
-    }
-
-    if (nav === 'pods') {
-      return (
-        <SimDataTable
-          searchKeys={['name', 'namespace', 'node']}
-          columns={[
-            { key: 'name', label: 'Name', sortable: true },
-            { key: 'namespace', label: 'Namespace', sortable: true },
-            {
-              key: 'phase', label: 'Status',
-              render: (r) => {
-                const reason = (r.containers || []).find((c) => c.reason)?.reason
-                return <SimStatusBadge status={podTone(r.phase, r.containers)} label={reason || r.phase} />
-              },
-            },
-            { key: 'node', label: 'Node', render: (r) => r.node || '—' },
-            { key: 'restarts', label: 'Restarts', render: (r) => (r.containers || []).reduce((n, c) => n + (c.restartCount || 0), 0) },
-            {
-              key: 'actions', label: 'Actions',
-              render: (r) => (
-                <button type="button" className="k8s-btn-ghost" disabled={busy}
-                  onClick={(e) => { e.stopPropagation(); run(() => k8sApi.deletePod(sessionId, r.name, r.namespace), 'Pod deleted') }}>
-                  <Trash2 size={12} className="inline mr-0.5" />Delete
-                </button>
-              ),
-            },
-          ]}
-          rows={pods}
-        />
-      )
-    }
-
-    if (nav === 'services') {
-      return (
-        <div>
-          <div className="flex justify-end mb-3">
-            <button type="button" className="k8s-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
-              onClick={() => run(() => k8sApi.createService(sessionId, {
-                name: `svc-${Date.now().toString(36).slice(-4)}`,
-                namespace: 'production',
-                port: 80,
-              }), 'Service created')} disabled={busy}>
-              <Plus size={14} /> Create Service
-            </button>
-          </div>
-          <SimDataTable
-            searchKeys={['name', 'namespace', 'type']}
-            columns={[
-              { key: 'name', label: 'Name', sortable: true },
-              { key: 'namespace', label: 'Namespace', sortable: true },
-              { key: 'type', label: 'Type', sortable: true },
-              { key: 'clusterIP', label: 'Cluster IP' },
-              { key: 'externalIP', label: 'External IP', render: (r) => r.externalIP || '—' },
-              {
-                key: 'ports', label: 'Ports',
-                render: (r) => (r.ports || []).map((p) => `${p.port}${p.nodePort ? `:${p.nodePort}` : ''}/${p.protocol}`).join(', '),
-              },
-            ]}
-            rows={services}
-          />
-        </div>
-      )
-    }
-
-    if (nav === 'namespaces') {
-      return (
-        <div>
-          <div className="flex justify-end mb-3">
-            <button type="button" className="k8s-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
-              onClick={() => setNsOpen(true)} disabled={busy}>
-              <Plus size={14} /> Create Namespace
-            </button>
-          </div>
-          <SimDataTable
-            searchKeys={['name', 'status']}
-            columns={[
-              { key: 'name', label: 'Name', sortable: true },
-              { key: 'status', label: 'Status', render: (r) => <SimStatusBadge status={r.status === 'Active' ? 'success' : 'pending'} label={r.status} /> },
-              {
-                key: 'actions', label: 'Actions',
-                render: (r) => (r.name === 'default' || r.name === 'kube-system') ? null : (
-                  <button type="button" className="k8s-btn-ghost" disabled={busy}
-                    onClick={(e) => { e.stopPropagation(); run(() => k8sApi.deleteNamespace(sessionId, r.name), 'Namespace deleted') }}>
-                    <Trash2 size={12} className="inline mr-0.5" />Delete
-                  </button>
-                ),
-              },
-            ]}
-            rows={namespaces}
-          />
-        </div>
-      )
-    }
-
-    if (nav === 'storage') {
-      return (
-        <div className="space-y-6">
-          <div>
-            <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
-              <h3 className="text-sm font-semibold text-slate-700">Persistent Volume Claims</h3>
-              <button type="button" className="k8s-btn-primary flex items-center gap-1" disabled={busy}
-                onClick={() => run(() => k8sApi.createPvc(sessionId, {
-                  name: `claim-${Date.now().toString(36).slice(-4)}`,
-                  namespace: 'production',
-                  capacity: '10Gi',
-                }), 'PVC created')}>
-                Create PVC
-              </button>
-            </div>
-            <SimDataTable
-              searchKeys={['name', 'namespace', 'status']}
-              columns={[
-                { key: 'name', label: 'Name', sortable: true },
-                { key: 'namespace', label: 'Namespace', sortable: true },
-                { key: 'status', label: 'Status', render: (r) => <SimStatusBadge status={pvcTone(r.status)} label={r.status} /> },
-                { key: 'capacity', label: 'Capacity', render: (r) => r.capacity || '—' },
-                { key: 'storageClass', label: 'Storage Class', render: (r) => r.storageClass || '—' },
-                {
-                  key: 'actions', label: 'Actions',
-                  render: (r) => r.status === 'Pending' ? (
-                    <button type="button" className="k8s-btn-ghost" disabled={busy}
-                      onClick={(e) => { e.stopPropagation(); run(() => k8sApi.bindPvc(sessionId, r.name, r.namespace), 'PVC bound') }}>
-                      Bind
-                    </button>
-                  ) : null,
-                },
-              ]}
-              rows={pvcs}
-            />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-slate-700 mb-2">Persistent Volumes</h3>
-            <SimDataTable
-              searchKeys={['name', 'status']}
-              columns={[
-                { key: 'name', label: 'Name', sortable: true },
-                { key: 'status', label: 'Status' },
-                { key: 'capacity', label: 'Capacity' },
-                { key: 'claim', label: 'Claim', render: (r) => r.claim || '—' },
-                { key: 'storageClass', label: 'Storage Class', render: (r) => r.storageClass || '—' },
-              ]}
-              rows={pvs}
-            />
-          </div>
-        </div>
-      )
-    }
-
     return (
       <SimDataTable
         searchKeys={['message', 'reason', 'involvedObject', 'namespace']}
@@ -541,11 +263,6 @@ export default function K8sConsole({
       {state?.cluster?.api_error && (
         <p role="alert" data-testid="k8s-api-error" className="shrink-0 px-3 py-1 text-xs font-mono bg-red-50 text-red-900 border-b border-red-200">
           {state.cluster.api_error}
-        </p>
-      )}
-      {state && !graded && inRouter && (
-        <p className="shrink-0 px-3 py-1 text-xs bg-blue-50 text-blue-900 border-b border-blue-200">
-          This lab has no code editor. To write and deploy your own code, open <Link to="/kubernetes" className="underline font-semibold">your own cluster</Link>.
         </p>
       )}
       <div className="flex flex-1 min-h-0">
@@ -656,21 +373,6 @@ export default function K8sConsole({
         </label>
       </SimModal>
 
-      <SimModal open={nsOpen} onClose={() => setNsOpen(false)} title="Create Namespace"
-        footer={<>
-          <button type="button" className="text-sm px-3 text-slate-300" onClick={() => setNsOpen(false)}>Cancel</button>
-          <button type="button" className="k8s-btn-primary px-3 py-1.5 text-sm" disabled={busy || !newNs.trim()}
-            onClick={() => {
-              run(() => k8sApi.createNamespace(sessionId, newNs.trim()), 'Namespace created')
-              setNsOpen(false)
-              setNewNs('')
-            }}>Create</button>
-        </>}>
-        <label className="block text-sm text-slate-200">Name
-          <input className="mt-1 w-full border rounded px-2 py-1.5 text-sm text-slate-900"
-            value={newNs} onChange={(e) => setNewNs(e.target.value)} placeholder="staging-2" />
-        </label>
-      </SimModal>
     </div>
   )
 }

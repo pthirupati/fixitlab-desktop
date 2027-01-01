@@ -76,7 +76,7 @@ def metrics(session_id: str) -> list[dict]:
     except KeyError:
         return samples
     from apps.vmware_sim import k8s_model as M
-    for node in M.listing(cluster, "Node") if cluster.get("graded") else []:
+    for node in M.listing(cluster, "Node") if "objs" in cluster else []:
         for field, metric in (("capacity", "kube_node_status_capacity"), ("allocatable", "kube_node_status_allocatable")):
             for resource, count in ((node.get("status") or {}).get(field) or {}).items():
                 if resource.endswith("/gpu"):
