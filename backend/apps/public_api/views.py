@@ -37,6 +37,7 @@ from apps.labs.start_gates import lab_start_block_reason, lab_start_block_http_s
 from apps.labs.provisioner import get_provisioner, terminate_lab_session, DockerProvisioner
 from apps.labs.common_mistakes import with_common_mistakes
 from apps.labs.completion import finalize_validated_session, practice_verdict
+from apps.question_bank import catalog_rules
 from apps.question_bank.scenario_copy import public_objectives
 from apps.hints.models import Hint, HintFeedback
 from apps.labs.completion import hint_cost
@@ -1559,19 +1560,23 @@ def _task_results_safe(provisioner, resource_id, slug):
 
 
 def _checklist_objectives(objectives, results):
-    """Objectives for the live checklist.
+    """(objectives, results) for the live checklist.
 
     ``public_objectives`` drops objectives that read like remediation steps ("Make ...", "Grow ..."). When the
     simulator publishes per-task results, dropping some of them shifts every later tick onto the wrong task (or
     falls back to a keyword guess), so keep the full list whenever it is the one that lines up with the tasks.
+    A series lab's own first objective has no task of its own: it is ticked when every task is.
     """
-    filtered = public_objectives(objectives)
-    if results and len(filtered) != len(results):
-        raw = [o for o in (objectives if isinstance(objectives, list) else [objectives])
-               if isinstance(o, str) and o.strip()]
-        if len(raw) == len(results):
-            return raw
-    return filtered
+    items = objectives if isinstance(objectives, list) else [objectives]
+    items = [o for o in items if isinstance(o, str) and o.strip()]
+    lead = [o for o in items[:1] if o.startswith(catalog_rules.OWN_PREFIX)]
+    rest = items[len(lead):]
+    shown = public_objectives(rest)
+    if results and len(shown) != len(results) and len(rest) == len(results):
+        shown = rest
+    if lead and results and len(shown) == len(results):
+        results = [{"done": all(r.get("done") for r in results)}, *results]
+    return [*lead, *shown], results
 
 
 class ValidateLabView(APIView):
@@ -1651,8 +1656,9 @@ class ValidateLabView(APIView):
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
                 payload = finalize_validated_session(session, request.user, provisioner)
                 payload["output"] = output
+                lines, _results = _checklist_objectives(session.scenario.objectives, _results)
                 payload["checklist"] = build_acceptance_checklist(
-                    _checklist_objectives(session.scenario.objectives, _results),
+                    lines,
                     passed=True,
                     output=output or "",
                     results=_results,
@@ -1663,12 +1669,13 @@ class ValidateLabView(APIView):
                     check_guard.record_failure(session.id)
                 from apps.labs.acceptance_checklist import build_acceptance_checklist
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
+                lines, _results = _checklist_objectives(session.scenario.objectives, _results)
                 return Response({
                     "passed": False,
                     "output": output,
                     "message": "Validation failed. Keep trying!",
                     "checklist": build_acceptance_checklist(
-                        _checklist_objectives(session.scenario.objectives, _results),
+                        lines,
                         passed=False,
                         output=output or "",
                         results=_results,

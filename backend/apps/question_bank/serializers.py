@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import Technology, Scenario, Tag, Bookmark
+from . import catalog_rules
 from .scenario_copy import public_objectives
 
 
@@ -53,7 +54,7 @@ class ScenarioListSerializer(serializers.ModelSerializer):
 
     def get_learn(self, scenario):
         # Cap at 2 bullets to keep the list payload light.
-        return public_objectives(scenario.objectives)[:2]
+        return [o for o in public_objectives(scenario.objectives) if not o.startswith(catalog_rules.OWN_PREFIX)][:2]
 
 
 class ScenarioDetailSerializer(serializers.ModelSerializer):

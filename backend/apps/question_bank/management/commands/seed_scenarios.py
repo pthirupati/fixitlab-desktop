@@ -8,6 +8,7 @@ import os
 import yaml
 from django.core.management.base import BaseCommand, CommandError
 from django.utils.text import Truncator
+from apps.question_bank import catalog_rules
 from apps.question_bank.models import Technology, Scenario
 from apps.question_bank.linked_tutorial_map import resolve_linked_tutorial
 from apps.hints.models import Hint
@@ -330,7 +331,7 @@ class Command(BaseCommand):
                         "category": data.get("category", "General"),
                         "difficulty": data.get("difficulty", "easy"),
                         "description": data.get("description", ""),
-                        "objectives": data.get("objectives", []),
+                        "objectives": catalog_rules.objectives(data),
                         "initial_state": data.get("initial_state", ""),
                         "solution_explanation": data.get("solution_explanation", "") or "",
                         "validation_script": validation_script,
