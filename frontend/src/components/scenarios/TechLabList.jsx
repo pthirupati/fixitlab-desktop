@@ -52,7 +52,7 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
   const reset = (setter) => (value) => { setter(value); setPage(1) }
   const goTo = (next) => {
     setPage(next)
-    document.getElementById('tech-lab-list')?.scrollIntoView({ block: 'start' })
+    document.getElementById('tech-lab-list')?.scrollIntoView?.({ block: 'start' })
   }
 
   return (

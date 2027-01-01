@@ -5,6 +5,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 // evaluation time, and jsdom 29 does not provide it without --localstorage-file.
 vi.hoisted(() => {
   const store = new Map()
+  // jsdom's storage is a getter; make it replaceable.
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined })
   globalThis.localStorage = {
     getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
     setItem: (k, v) => { store.set(String(k), String(v)) },
