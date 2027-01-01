@@ -10,3 +10,4 @@ from . import platform_labs  # noqa: F401
 from . import prod_aiinfra  # noqa: F401
 from . import prod_aiml  # noqa: F401
 from . import prod_amd  # noqa: F401
+from . import prod_aws  # noqa: F401
