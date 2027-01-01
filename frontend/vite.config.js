@@ -29,14 +29,14 @@ export default defineConfig({
     // is an http:// URL, so those fs.readFile calls throw "URL must be of
     // scheme file". api/client.test.js also asserts on a raw window.location.href
     // string that a real jsdom Location would resolve to an absolute URL.
-    environment: 'node',
-    // ...but a .test.jsx is rendering a component and needs a DOM. Defaulting
-    // those to jsdom stops a new .test.jsx from silently landing in `node` and
-    // failing on a missing `document`. Every .test.jsx today already carries an
-    // explicit jsdom pragma, so this changes no current behavior — it only sets
-    // the default for the next one. Per-file pragmas still win over this.
-    environmentMatchGlobs: [['**/*.test.jsx', 'jsdom']],
-    include: ['src/**/*.test.{js,jsx}'],
+    // ...but a .test.jsx is rendering a component and needs a DOM, so those run
+    // in a jsdom project of their own. A per-file `@vitest-environment` pragma
+    // still wins. (`environmentMatchGlobs`, which did this before, is gone from
+    // Vitest.) A project's `include` adds to the root one, so there is none here.
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.js'] } },
+      { extends: true, test: { name: 'jsdom', environment: 'jsdom', include: ['src/**/*.test.jsx'] } },
+    ],
   },
 
   server: {
