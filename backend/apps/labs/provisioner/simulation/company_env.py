@@ -31,6 +31,7 @@ _POWER_KINDS = tuple(k for k in MACHINE_KINDS if k not in ("k8s_node", "backup_c
 PLACEMENT = {
     "node1": "db-prod-01", "node2": "app-prod-01", "node3": "gpu-node-01",
     "cp-1": "db-prod-01", "worker-1": "app-prod-01", "worker-2": "gpu-node-01", "gpu-worker-1": "gpu-node-01",
+    "gpu-worker-2": "gpu-node-02",  # racked when the environment's cluster has that node
 }
 
 
