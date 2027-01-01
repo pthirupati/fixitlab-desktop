@@ -90,7 +90,10 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
     return d
 
 
-def main(only: set[str] | None = None) -> int:
+CURATED = ("description", "initial_state", "limitations", "solution", "solution_explanation")
+
+
+def main(only: set[str] | None = None, rewrite_text: bool = False) -> int:
     import django
     django.setup()
     from apps.vmware_sim import k8s_labs as kl
@@ -119,7 +122,11 @@ def main(only: set[str] | None = None) -> int:
         tasks = [{"id": t[0], "text": t[1], "do": t[2]} for t in kl.LABS.labs[slug]["tasks"]]
         if only and not spec.get("limits"):
             spec = dict(spec, limits=list(kl.LABS.labs[slug]["limitations"]))  # a new lab states exactly what its own simulation simplifies
-        path.write_text(yaml.safe_dump(build(slug, spec, old, tasks), sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+        data = build(slug, spec, old, tasks)
+        if slug in by_slug and not rewrite_text:
+            # Text of a committed lab has been revised since its spec was written; the spec only seeds new labs.
+            data.update({k: old[k] for k in CURATED if k in old})
+        path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
         (path.parent / "check.sh").write_text(STUB, encoding="utf-8")
         (path.parent / "check.sh").chmod(0o755)
         wrote += 1
