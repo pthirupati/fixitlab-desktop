@@ -100,7 +100,7 @@ class ProductIncidentTests(SimStoreTestCase):
         chg.terminal_door(session, "chg raise --wait actions=config,delete,reboot", "", shell)
         for line in fix:
             self.assertIsNone(chg.terminal_door(session, line, "", shell), line)
-            shell.execute(line)
+            shell.run(line)
         self.assertEqual([a for a in company.snapshot(self.user)["alerts"] if a["ci"] == subject["id"]], [])
         number = ItsmTicket.objects.get(session=session, ticket_type=C.TYPE_CHANGE).number
         chg.terminal_door(session, f"chg close {number} 'the VM shows Protected'", "", shell)
