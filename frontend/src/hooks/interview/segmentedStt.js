@@ -38,6 +38,8 @@ export function createSegmentQueue({ transcribe, contextChars = 160 }) {
       return idx
     },
     count: () => results.length,
+    /** No piece is waiting for its words. */
+    idle: () => results.every((r) => r.status !== 'pending'),
     /** Resolves once every pushed segment has settled. */
     async finish() { await chain; return results.slice() },
   }
@@ -58,5 +60,41 @@ export function mergeSegments(results) {
     failedCount: failed.length,
     firstError: failed[0]?.err || null,
     first,
+  }
+}
+
+/**
+ * Words on screen while someone talks without pausing: every so often the piece recorded so far is transcribed and
+ * shown as tentative text. It is only a preview: the answer is still built from the cut pieces. At most one request
+ * at a time, none while a real piece is waiting, and a machine too slow for it stops being asked.
+ */
+export function createPartialPreview({ transcribe, show, everyMs = 2500, slowMs = 1500, clock = () => Date.now() }) {
+  let busy = false
+  let off = false
+  let generation = 0
+  let last = 0
+  return {
+    tick({ now, pieceStartedAt, speaking, queueIdle, peek }) {
+      if (off || busy || !speaking || !queueIdle || now - Math.max(pieceStartedAt, last) < everyMs) return
+      const piece = peek()
+      if (!piece) return
+      busy = true
+      last = now
+      const mine = generation
+      const asked = clock()
+      Promise.resolve()
+        .then(() => transcribe(piece.blob, piece.mimeType))
+        .then((r) => {
+          const text = (r?.transcript || r?.filtered_text || '').trim()
+          if (mine === generation && text) show(text)
+        })
+        .catch(() => { off = true })
+        .finally(() => {
+          busy = false
+          if (clock() - asked > slowMs) off = true
+        })
+    },
+    /** The piece was cut or the turn ended: a late preview must not be shown. */
+    discard() { generation += 1 },
   }
 }

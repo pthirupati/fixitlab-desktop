@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createChunkPlayer } from './interview/chunkQueue'
-import { createSegmentQueue, mergeSegments } from './interview/segmentedStt'
+import { createSegmentQueue, mergeSegments, createPartialPreview } from './interview/segmentedStt'
 import { createInterimStore } from './interview/interimStore'
 import { splitSentences } from './interview/sentences'
 import { genderOfCode, pickInterviewerVoice } from './interview/voicePick'
@@ -770,7 +770,13 @@ class AudioRecorder {
     this.mediaRecorder.ondataavailable = (e) => {
       if (e.data.size > 0) this.chunks.push(e.data)
     }
-    this.mediaRecorder.start()
+    // A chunk each second, so the piece being recorded can be previewed (see peek).
+    this.mediaRecorder.start(1000)
+  }
+
+  /** What has been recorded of the current piece, without ending it. */
+  peek() {
+    return this.chunks.length ? { blob: new Blob(this.chunks, { type: this.mimeType }), mimeType: this.mimeType } : null
   }
 
   // Close the current piece and immediately start recording the next one on the same stream
@@ -1758,7 +1764,18 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
           }
         }
 
+        let committed = ''
+        const preview = createPartialPreview({
+          transcribe: (blob, mime) => serverTranscribe(
+            blob, mime, (techPrompt || '').slice(0, 300), lang2, configRef.current.stt_audio_format, options.roundId,
+          ),
+          show: (words) => {
+            if (!settled) setInterimTranscript(`${committed} ${words}…`.trim())
+          },
+        })
+
         const sendPiece = () => {
+          preview.discard()
           const started = pieceStartedAt
           pieceStartedAt = Date.now()
           const length = pieceStartedAt - started
@@ -1767,6 +1784,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
             segQueue.push(piece.blob, piece.mimeType, (words) => {
               const all = detector.addText(words, length)
               if (settled || !words) return
+              committed = all
               hadSpeech = true
               if (onSpeechActivity) onSpeechActivity()
               setInterimTranscript(all)
@@ -1818,6 +1836,12 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
                 if (onSpeechActivity) onSpeechActivity()
               }
               if (step.cut && segmented) sendPiece()
+              else if (segmented && !captionRecognizer && options.partialStt !== false) {
+                preview.tick({
+                  now, pieceStartedAt, speaking: step.speaking, queueIdle: segQueue.idle(),
+                  peek: () => audioRecorder.current?.peek?.(),
+                })
+              }
               if (onSilenceCountdown) {
                 const show = step.remaining != null && !step.end
                 if (show) onSilenceCountdown(step.remaining, step.total)
