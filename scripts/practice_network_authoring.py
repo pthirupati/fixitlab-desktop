@@ -55,7 +55,7 @@ CONFIG = {
         env="FixitLab's network lab console: routers, switches and Linux hosts. Click a device (or its tab) to open its console: "
             "IOS-style commands on routers and switches, a Linux shell on hosts. Everything you observe is computed from device "
             "configuration; nothing real is touched.",
-        nodes=[{"role": "primary", "os": "FixitLab network lab", "hostname": "netlab", "ip": "127.0.0.1", "specs": "simulated topology"}],
+        nodes=[{"role": "primary", "os": "FixitLab network lab", "hostname": "netlab", "ip": "127.0.0.1", "specs": "modelled topology"}],
         installed=["ip", "ping", "traceroute", "ios-cli"],
         check="""#!/usr/bin/env bash
 # Graded networking lab - validation runs in-process through apps.vmware_sim.netlab_labs (validate_netlab_lab ->

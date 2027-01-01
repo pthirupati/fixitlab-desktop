@@ -52,7 +52,7 @@ def scenario(slug: str, spec: dict) -> dict:
     tasks = spec["tasks"]
     description = (
         f"CONTEXT: {spec['title']}.\n\n"
-        "ENVIRONMENT: the FixItLab cyber range. A simulated company estate with its logs, traffic, accounts and endpoints, "
+        "ENVIRONMENT: the FixItLab cyber range. A lab company estate with its logs, traffic, accounts and endpoints, "
         "console tools and an editor for your report and configuration files. Nothing leaves the app.\n\n"
         f"TICKET: {spec['ticket']}\n\nOBJECTIVE: {spec['summary']}\n\n"
         "HOW IT IS GRADED: every task must be true on the current state of the estate and your files, and nothing that had to keep "
@@ -74,7 +74,7 @@ def scenario(slug: str, spec: dict) -> dict:
         "prerequisites": ["Basic Linux and networking"], "tags": spec["tags"], "linked_tutorial": "",
         "what_you_will_learn": spec["learn"],
         "environment": {"nodes": [{"role": "primary", "os": "FixitLab security workbench", "hostname": "workbench",
-                                   "ip": "10.10.10.10", "specs": "console and editor over a simulated estate"}],
+                                   "ip": "10.10.10.10", "specs": "console and editor over a lab estate"}],
                         "pre_installed": [], "credentials": []},
         "consoles": ["secops"], "dual_terminal": False,
         "guided_mode": {"authored": True, "enabled": True, "steps": steps},

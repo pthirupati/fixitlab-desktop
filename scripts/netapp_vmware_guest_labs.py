@@ -86,7 +86,7 @@ y["solution"] = {"summary": "NetApp: bring vol_vmware_san online. VMware: confir
                  "files_changed": [], "commands_run": ["volume online -vserver svm-prod -volume vol_vmware_san", "touch /data/recovery-check"],
                  "reference_docs": "netapp-fundamentals"}
 y["limitations"] = [
-    "Simulation of an ONTAP cluster, System Manager, a vCenter and a Linux guest, not NetApp, VMware or Linux software. Datastore state is derived live from the simulated array; the guest sees I/O errors while the datastore is inaccessible.",
+    "Simulation of an ONTAP cluster, System Manager, a vCenter and a Linux guest, not NetApp, VMware or Linux software. Datastore state is derived live from the modelled array; the guest sees I/O errors while the datastore is inaccessible.",
     "The guest model covers only the commands the lab needs; multipathing and path failover are not modelled.",
 ]
 y["guided_mode"] = {"enabled": True, "authored": True,

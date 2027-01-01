@@ -22,8 +22,8 @@ ROOT = "/home/lab"
 NS = "default"
 RUNS_CODE = ("Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding "
              "labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. "
-             "The language model behind it is simulated by fixed rules, and images are not really built.")
-SIMULATED = ("models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are "
+             "The language model behind it is modelled by fixed rules, and images are not really built.")
+SIMULATED = ("models.local images are modelled: no model is loaded or trained, and GPU memory, throughput and loss are "
              "estimates from the manifest. GPUs and nvidia-smi readings are modelled.")
 
 

@@ -59,7 +59,7 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
     d["is_free"] = old.get("is_free", False)
     d["simulation_type"] = "networking"
     d["consoles"] = ["netlab"]
-    d["environment"] = {"nodes": [{"role": "primary", "os": "FixitLab network lab", "hostname": "netlab", "ip": "127.0.0.1", "specs": "simulated topology"}],
+    d["environment"] = {"nodes": [{"role": "primary", "os": "FixitLab network lab", "hostname": "netlab", "ip": "127.0.0.1", "specs": "modelled topology"}],
                         "pre_installed": ["ip", "ping", "traceroute", "ios-cli"], "credentials": []}
     d["category"] = "Fix"
     d["description"] = (

@@ -65,7 +65,7 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
         "HOW IT IS GRADED: every task in the lab's checklist must be true on the live account state and every constraint "
         "(no shortcuts, no extra exposure, nothing else disturbed) must hold. The checklist updates as you work and each task "
         "can be checked on its own; nothing is checked by a marker file. One-click fix tools are disabled in this lab.\n\n"
-        "SIMULATION: this is FixitLab's simulated AWS console, CLI and account. No real AWS service, credential or cost is involved.\n\n"
+        "LAB LIMITS: this is FixItLab's own AWS console, CLI and account. No real AWS service, credential or cost is involved.\n\n"
         "LIMITATIONS: " + " ".join(spec.get("limits") or LIM))
     d["initial_state"] = spec["symptom"]
     # One objective per engine task, in task order: the Check response ticks each objective from its own task result

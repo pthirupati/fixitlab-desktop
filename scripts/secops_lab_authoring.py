@@ -47,7 +47,7 @@ ENV = {
 }
 RETIRED = {
     "untouched": "Template clone: its check passes on an untouched session (fail-open), so it proves nothing.",
-    "dead": "Template clone: its check.sh probes files and settings the simulated host does not model, so it can never pass.",
+    "dead": "Template clone: its check.sh probes files and settings the modelled host does not model, so it can never pass.",
     "marker": "Template clone: graded by a planted marker file (grep FIXED-OK), which a learner can create without doing the task.",
     "mismatch": "Template clone: its grader probes a service or state unrelated to the lab's title (e.g. `systemctl is-active auditd` for a TLS, IAM or supply-chain lab).",
 }

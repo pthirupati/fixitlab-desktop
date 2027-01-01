@@ -7,7 +7,7 @@ from . import k8s_model as M
 from . import k8s_world as W
 from .k8s_labs import audit_has, dep_healthy, obj, ok, register, unchanged
 
-LIMIT = ("The managed control plane is modelled: aws, az and gcloud run in this lab terminal against a simulated account, only the "
+LIMIT = ("The managed control plane is modelled: aws, az and gcloud run in this lab terminal against a lab account, only the "
          "flags the lab needs exist, operations finish at once and LoadBalancer addresses are lab IPs. No cloud is contacted.")
 NGINX = "docker.io/library/nginx:1.25"
 
@@ -364,7 +364,7 @@ register(
         ("serve", "All 6 replicas run", "kubectl get pods -n shop", lambda s: serving(s, 6)),
     ],
     constraints=[lambda s: unchanged(s, "Deployment", "shop", "web", "the web Deployment")],
-    limitations=[LIMIT, "Autoscaling only adds nodes; scale-down is not simulated."],
+    limitations=[LIMIT, "Autoscaling only adds nodes; scale-down is not modelled."],
 )
 
 GKE_DEV = "dana@example.com"

@@ -71,7 +71,7 @@ def build(tech: str, slug: str, old: dict, faults: list, kit, limits: list[str])
         f"CONTEXT: The {cfg['team']} team has raised a ticket with {n} separate problems.\n\n"
         f"ENVIRONMENT: {cfg['env']}\n\n"
         f"SYMPTOM: {t['ticket']}\n\nOBJECTIVE: {' '.join(x['text'] for x in t['tasks'])}\n\n"
-        "HOW IT IS GRADED: every task in the lab's checklist must be true on the simulated environment and nothing else may be "
+        "HOW IT IS GRADED: every task in the lab's checklist must be true in the lab environment and nothing else may be "
         "damaged or opened up on the way. Each task can be checked on its own; nothing is checked by a marker file.\n\n"
         "LIMITATIONS: " + " ".join(limits))
     d["initial_state"] = t["ticket"]

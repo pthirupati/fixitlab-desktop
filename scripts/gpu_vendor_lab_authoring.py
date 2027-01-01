@@ -43,7 +43,7 @@ def document(slug, spec):
         "scenario_type": "fix", "difficulty": spec["difficulty"], "lab_mode": "simulation",
         "simulation_type": "gpu", "infrastructure_type": "docker", "time_limit": limit, "max_score": 100,
         "is_free": False, "jira_priority": "High", "dual_terminal": False,
-        "description": (f"CONTEXT: {spec['ticket']}\n\nENVIRONMENT: A simulated {vendor} GPU server reached through the "
+        "description": (f"CONTEXT: {spec['ticket']}\n\nENVIRONMENT: A lab {vendor} GPU server reached through the "
                         "lab terminal (typed commands, real command grammar): gpu-node-07, Ubuntu 22.04, Docker and a "
                         "single-node Kubernetes. A live checklist shows each task as the node reaches that state.\n\n"
                         "HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and "

@@ -60,7 +60,7 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
     d["is_free"] = old.get("is_free", False)
     d["simulation_type"] = "commvault"
     d["consoles"] = ["commvault"]
-    d["environment"] = {"nodes": [{"role": "primary", "os": "FixitLab Commvault CommCell environment", "hostname": "lab-primary", "ip": "127.0.0.1", "specs": "simulated Commvault Command Center"}],
+    d["environment"] = {"nodes": [{"role": "primary", "os": "FixitLab Commvault CommCell environment", "hostname": "lab-primary", "ip": "127.0.0.1", "specs": "modelled Commvault Command Center"}],
                         "pre_installed": ["commvault-command-center"], "credentials": [{"user": "admin", "password": "lab123"}]}
     d["category"] = "Fix"
     d["description"] = (
