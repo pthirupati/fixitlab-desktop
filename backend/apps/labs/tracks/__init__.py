@@ -7,3 +7,4 @@ from . import hpc_labs  # noqa: F401
 from . import msg_labs  # noqa: F401
 from . import sec_labs  # noqa: F401
 from . import platform_labs  # noqa: F401
+from . import prod_aiinfra  # noqa: F401
