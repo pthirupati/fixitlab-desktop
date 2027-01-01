@@ -154,28 +154,28 @@ def _cable_setup(state: dict) -> None:
 
 def _cable_link(state: dict) -> tuple[bool, str]:
     srv = dl.server(state, DB)
-    return srv.get("components", {}).get("nic") == "healthy", "db-prod-01 still has a port without link"
+    return srv.get("components", {}).get("nic") == "healthy", "db-bm-01 still has a port without link"
 
 
 def _db_never_off(state: dict) -> tuple[bool, str]:
     from .datacenter_labs_hw import _powered_down
     srv = dl.server(state, DB)
     ok = srv.get("power_state") == "on" and not _powered_down(state, DB)
-    return ok, "db-prod-01 was powered down or cycled: a cable is replaced with the server running"
+    return ok, "db-bm-01 was powered down or cycled: a cable is replaced with the server running"
 
 
 dl.register(
     "dc-cable-run-replace",
-    title="db-prod-01: eth1 Has No Link After Work Behind the Rack",
-    ticket="db-prod-01 (R02-U10) lost link on eth1 after someone worked behind the rack. Find the damaged cable and run a replacement that fits the port and reaches, without taking the database down.",
+    title="db-bm-01: eth1 Has No Link After Work Behind the Rack",
+    ticket="db-bm-01 (R02-U10) lost link on eth1 after someone worked behind the rack. Find the damaged cable and run a replacement that fits the port and reaches, without taking the database down.",
     setup=_cable_setup,
     tasks=[
         ("find", "Identify the damaged cable, its connector and the length of its run",
-         "Open the Parts tab of db-prod-01: each cable shows its port, connector, length and the distance it has to cover.", _looked(DB)),
+         "Open the Parts tab of db-bm-01: each cable shows its port, connector, length and the distance it has to cover.", _looked(DB)),
         ("swap", "Run a replacement that matches the port and reaches",
          "Parts tab: remove NIC1-rear, then fit the spare with the same media and connector, at least as long as the run.", _fitted(DB, "NIC1-rear")),
-        ("link", "Confirm every port of db-prod-01 has link again",
-         "The network component of db-prod-01 reads healthy once every cable is seated.", _cable_link),
+        ("link", "Confirm every port of db-bm-01 has link again",
+         "The network component of db-bm-01 reads healthy once every cable is seated.", _cable_link),
     ],
     constraints=[_untouched(DB, ("NIC0-front", "FC0")), _db_never_off, _others(DB)],
     limitations=[SIMPLIFIED],

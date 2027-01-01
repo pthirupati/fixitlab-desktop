@@ -418,7 +418,7 @@ def _common(state: dict) -> None:
     _clean_floor(state)
     net = state.setdefault("network", {})
     enrich_network(net)
-    # db-prod-01 is single-homed behind the ToR and gpu-node-01 behind the IB leaf in these labs.
+    # db-bm-01 is single-homed behind the ToR and gpu-node-01 behind the IB leaf in these labs.
     for n in (3, 4):
         _set_port(state, CORE, n, status="down", vlan=None, connected_to=None)
     state["optical"] = build_optical()
@@ -496,24 +496,24 @@ def _tor_others(state: dict) -> tuple[bool, str]:
 
 dl.register(
     "dc-net-tor-uplink-down",
-    title="db-prod-01 Unreachable: The R09 ToR Lost Its Uplink",
-    ticket="db-prod-01 stopped answering from the NOC. It hangs off the tor-sw-01 top-of-rack switch. Find where the path "
+    title="db-bm-01 Unreachable: The R09 ToR Lost Its Uplink",
+    ticket="db-bm-01 stopped answering from the NOC. It hangs off the tor-sw-01 top-of-rack switch. Find where the path "
            "breaks, restore it from the switch CLI without touching other links, and prove the server answers.",
     setup=_tor_setup,
     tasks=[
-        ("trace", "Run a traceroute to db-prod-01 and see where the path stops",
-         "Open the MDF network room, use the traceroute tool with db-prod-01 (10.20.2.10) and note the last hop that answers.",
+        ("trace", "Run a traceroute to db-bm-01 and see where the path stops",
+         "Open the MDF network room, use the traceroute tool with db-bm-01 (10.20.2.10) and note the last hop that answers.",
          _trace_pred(DB1)),
         ("diagnose", "Read the interface table on tor-sw-01 and find the down port",
          "In the Switch CLI pick tor-sw-01 and run show interfaces; the uplink to core-sw-01 is the one marked down.", _tor_diag),
         ("uplink", "Bring the ToR uplink to core-sw-01 back up",
          "On tor-sw-01 enter interface Ethernet1 and no shutdown (or: no shutdown 1). Check show interfaces afterwards.", _tor_link),
-        ("proof", "Prove db-prod-01 answers from the NOC",
-         "Ping db-prod-01 (10.20.2.10) with the traffic tools; the reply comes from the live fabric state.",
-         _all(_tor_link, _reach_pred(DB1, "db-prod-01"))),
+        ("proof", "Prove db-bm-01 answers from the NOC",
+         "Ping db-bm-01 (10.20.2.10) with the traffic tools; the reply comes from the live fabric state.",
+         _all(_tor_link, _reach_pred(DB1, "db-bm-01"))),
     ],
     constraints=[_tor_others],
-    limitations=[LIM_COMMON, "tor-sw-01 stands in for the R02 rack ToR; db-prod-01 is single-homed behind it in this lab."],
+    limitations=[LIM_COMMON, "tor-sw-01 stands in for the R02 rack ToR; db-bm-01 is single-homed behind it in this lab."],
 )
 
 
@@ -588,7 +588,7 @@ dl.register(
 def _vlan_setup(state: dict) -> None:
     _common(state)
     _set_port(state, CORE, 1, vlan=99)   # esxi-01 on a VLAN that does not exist
-    _set_port(state, TOR, 2, vlan=10)    # db-prod-01 on the web VLAN
+    _set_port(state, TOR, 2, vlan=10)    # db-bm-01 on the web VLAN
     _finish(state)
 
 
@@ -596,7 +596,7 @@ def _vlan_diag(state: dict) -> tuple[bool, str]:
     if not saw_cli(state, CORE, r"^1\s+up\s+\S+\s+99\b"):
         return False, "read the interface table on core-sw-01 (show interfaces): esxi-01's port carries the wrong VLAN"
     if not saw_cli(state, TOR, r"^2\s+up\s+\S+\s+10\b"):
-        return False, "read the interface table on tor-sw-01 (show interfaces): db-prod-01's port carries the wrong VLAN"
+        return False, "read the interface table on tor-sw-01 (show interfaces): db-bm-01's port carries the wrong VLAN"
     return True, ""
 
 
@@ -607,14 +607,14 @@ def _vlan_web(state: dict) -> tuple[bool, str]:
 
 def _vlan_db(state: dict) -> tuple[bool, str]:
     v = _port(state, TOR, 2).get("vlan")
-    return (True, "") if v == 20 else (False, f"tor-sw-01 port 2 (db-prod-01) is in VLAN {v}; the database subnet is VLAN 20")
+    return (True, "") if v == 20 else (False, f"tor-sw-01 port 2 (db-bm-01) is in VLAN {v}; the database subnet is VLAN 20")
 
 
 def _vlan_proof(state: dict) -> tuple[bool, str]:
     ok, why = _all(_vlan_web, _vlan_db)(state)
     if not ok:
         return False, why
-    for sid, label in ((WEB1, "esxi-01"), (DB1, "db-prod-01")):
+    for sid, label in ((WEB1, "esxi-01"), (DB1, "db-bm-01")):
         ok, why = _reach_pred(sid, label)(state)
         if not ok:
             return False, why
@@ -628,7 +628,7 @@ def _vlan_others(state: dict) -> tuple[bool, str]:
 dl.register(
     "dc-net-vlan-isolation",
     title="Two Servers Isolated by Wrong Access VLANs",
-    ticket="After a change window esxi-01 and db-prod-01 both fell off the network although their links are up. "
+    ticket="After a change window esxi-01 and db-bm-01 both fell off the network although their links are up. "
            "Find the mis-assigned access ports, correct them on the right switches, and prove both answer.",
     setup=_vlan_setup,
     tasks=[
@@ -637,10 +637,10 @@ dl.register(
          "with its subnet (web = 10, database = 20).", _vlan_diag),
         ("web", "Put esxi-01's port back in VLAN 10",
          "On core-sw-01 run interface Ethernet1 then switchport access vlan 10.", _vlan_web),
-        ("db", "Put db-prod-01's port back in VLAN 20",
+        ("db", "Put db-bm-01's port back in VLAN 20",
          "On tor-sw-01 run interface Ethernet2 then switchport access vlan 20.", _vlan_db),
         ("proof", "Prove both servers answer from the NOC",
-         "Ping esxi-01 (10.10.1.12) and db-prod-01 (10.20.2.10) from the traffic tools.", _vlan_proof),
+         "Ping esxi-01 (10.10.1.12) and db-bm-01 (10.20.2.10) from the traffic tools.", _vlan_proof),
     ],
     constraints=[_vlan_others],
     limitations=[LIM_COMMON, "A port's VLAN must equal the server subnet's VLAN; trunking, native VLANs and spanning tree are not modelled."],

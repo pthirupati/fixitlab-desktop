@@ -8,7 +8,7 @@ const asset = (hostname, extra = {}) => ({
   power: 'on', faults: [], cables: [{ id: 'NIC0-front', port: 'eth0', type: 'DAC', status: 'seated' }],
   parts: { dimm: ['A1'], disk: ['BAY0'] }, removed_parts: [], protected: false, ...extra,
 })
-const cmdb = { assets: [asset('web-prod-01'), asset('db-prod-01', { faults: ['power'] })], retired: [], changes: [], racks: [{ id: 'R01', free_units: [3, 4] }] }
+const cmdb = { assets: [asset('web-prod-01'), asset('db-bm-01', { faults: ['power'] })], retired: [], changes: [], racks: [{ id: 'R01', free_units: [3, 4] }] }
 const show = (props = {}) => render(<DcAssetPanel cmdb={cmdb} onAction={vi.fn().mockResolvedValue({ ok: true })} onOpenServer={vi.fn()} onClose={vi.fn()} {...props} />)
 afterEach(() => cleanup())
 
@@ -16,9 +16,9 @@ describe('datacenter CMDB panel', () => {
   it('lists every asset with its health, filters, and opens a server', () => {
     const onOpenServer = vi.fn()
     show({ onOpenServer })
-    expect(screen.getByTestId('dc-asset-db-prod-01').textContent).toMatch(/power failed/)
+    expect(screen.getByTestId('dc-asset-db-bm-01').textContent).toMatch(/power failed/)
     fireEvent.change(screen.getByLabelText('Search assets'), { target: { value: 'web' } })
-    expect(screen.queryByTestId('dc-asset-db-prod-01')).toBeNull()
+    expect(screen.queryByTestId('dc-asset-db-bm-01')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Open server' }))
     expect(onOpenServer).toHaveBeenCalledWith('srv-web-prod-01')
   })
