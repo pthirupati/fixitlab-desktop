@@ -519,7 +519,8 @@ class TerminalConsumer(AsyncWebsocketConsumer):
             # The change policy and the `chg` command, the same for every simulated terminal (apps.itsm.chg).
             from apps.itsm.chg import terminal_door
 
-            said = terminal_door(self.lab_session, line, getattr(self.raw_socket, "prompt", "")) if self.lab_session else None
+            said = terminal_door(self.lab_session, line, getattr(self.raw_socket, "prompt", ""),
+                                 getattr(self.raw_socket, "_shell", None)) if self.lab_session else None
             return "\r\n".join(said.split("\n")) + "\r\n" if said else None
         logger.warning("Blocked command in session %s: %s", getattr(self.lab_session, "id", "?"), blocked)
         return self._blocked_message(blocked)

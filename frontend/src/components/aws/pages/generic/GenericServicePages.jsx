@@ -5,6 +5,7 @@ import { ACCOUNT, useAwsStore } from '../../store/awsStore'
 import { arn } from '../../lib/ids'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, Modal, SectionLabel, Tabs } from '../../ui/primitives'
 import MetricChart from '../../ui/MetricChart'
+import { costsFor, isUp, sinceOf } from '../../ui/metrics'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig, SERVICE_CONFIGS } from './serviceConfigs'
 import { GENERIC_COMMANDS } from '../../terminal/awscli'
@@ -35,7 +36,15 @@ const CHART_COLORS = ['#0073bb', '#1d8102', '#d13212', '#ff9900', '#8b5cf6', '#9
 // Resolve the per-service Monitoring/Home charts. Uses cfg.metrics when the
 // service declares them (so e.g. a DynamoDB table never shows Latency(ms)),
 // otherwise falls back to sensible request/error/cost defaults.
-function resolveMetrics(cfg, prefix) {
+// Charts report the resources they are about: none running, no data or zero.
+function resolveMetrics(cfg, prefix, rows) {
+  const up = rows.filter(isUp)
+  const since = sinceOf(rows)
+  const level = (base) => (!rows.length ? null : up.length ? base : 0)
+  return rawMetrics(cfg, prefix).map((m) => ({ ...m, level: level(m.base), variance: up.length ? m.variance : 0, since }))
+}
+
+function rawMetrics(cfg, prefix) {
   if (cfg?.metrics?.length) {
     return cfg.metrics.map((m, i) => ({
       title: prefix ? `${prefix} · ${m.title}` : m.title,
@@ -263,8 +272,8 @@ export function GenericServiceHome() {
           <SectionLabel>Key metrics</SectionLabel>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
-          {resolveMetrics(cfg.resources[cfg.primary], '').map((m) => (
-            <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} base={m.base} variance={m.variance} />
+          {resolveMetrics(cfg.resources[cfg.primary], '', (resources[cfg.primary] || []).filter((r) => !r.region || r.region === region)).map((m) => (
+            <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} level={m.level} variance={m.variance} since={m.since} />
           ))}
         </div>
       </div>
@@ -667,8 +676,8 @@ export function GenericResourceDetail() {
           )}
           {tab === 'monitoring' && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
-              {resolveMetrics(cfg, row.name).map((m) => (
-                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} base={m.base} variance={m.variance} />
+              {resolveMetrics(cfg, row.name, [row]).map((m) => (
+                <MetricChart key={m.title} title={m.title} unit={m.unit} color={m.color} level={m.level} variance={m.variance} since={m.since} />
               ))}
             </div>
           )}
@@ -689,32 +698,29 @@ export function GenericResourceDetail() {
 }
 
 export function BillingDashboard() {
-  const costs = [
-    { service: 'EC2', cost: 28.5 },
-    { service: 'RDS', cost: 12.4 },
-    { service: 'S3', cost: 3.1 },
-    { service: 'Data Transfer', cost: 2.15 },
-    { service: 'CloudWatch', cost: 1.17 },
-  ]
-  const total = costs.reduce((sum, c) => sum + c.cost, 0)
+  const store = useAwsStore()
+  const { services: costs, daily, total } = costsFor(store)
+  const today = new Date()
+  const days = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
+  const forecast = (total / Math.max(1, today.getDate())) * days
   return (
     <div className="aws-page">
       <PageHeader title="Billing and Cost Management" />
-      <div className="aws-hint" style={{ marginBottom: 12 }}>Sample figures. Billing is not simulated and does not follow your resources.</div>
+      <div className="aws-hint" style={{ marginBottom: 12 }}>Worked out from the resources running in this environment, at approximate list prices.</div>
       <div className="aws-card" style={{ marginBottom: 16 }}>
         <SectionLabel>Month-to-date costs</SectionLabel>
         <div style={{ fontSize: 32, fontWeight: 700 }}>${total.toFixed(2)}</div>
-        <div className="aws-hint">Forecasted month-end spend: ${(total * 1.22).toFixed(2)}</div>
+        <div className="aws-hint">Forecasted month-end spend: ${forecast.toFixed(2)}</div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12 }}>
-        <MetricChart title="Daily cost" unit="$" color="#0073bb" base={2} variance={5} />
+        <MetricChart title="Daily cost" unit="$" color="#0073bb" values={daily} from="start of month" />
         <div className="aws-card">
           <SectionLabel>Service breakdown</SectionLabel>
           {costs.map((c) => (
             <div key={c.service} style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
               <span style={{ width: 100 }}>{c.service}</span>
               <div style={{ flex: 1, height: 8, background: 'var(--aws-page-bg)', borderRadius: 4 }}>
-                <div style={{ width: `${(c.cost / total) * 100}%`, height: '100%', background: 'var(--aws-orange)', borderRadius: 4 }} />
+                <div style={{ width: `${total ? (c.cost / total) * 100 : 0}%`, height: '100%', background: 'var(--aws-orange)', borderRadius: 4 }} />
               </div>
               <strong>${c.cost.toFixed(2)}</strong>
             </div>
@@ -723,9 +729,9 @@ export function BillingDashboard() {
         <div className="aws-card">
           <SectionLabel>Free Tier usage</SectionLabel>
           {[
-            ['EC2 instance hours', 720, 750],
-            ['S3 storage GB', 4.2, 5],
-            ['Lambda requests', 0.18, 1],
+            ['EC2 instance hours', Math.round((store.instances || []).filter(isUp).reduce((sum, i) => sum + Math.max(0, today.getTime() - Math.max(Date.parse(i.launchTime) || 0, new Date(today.getFullYear(), today.getMonth(), 1).getTime())) / 3600e3, 0)), 750],
+            ['S3 storage GB', Number(((store.s3Buckets || []).reduce((sum, b) => sum + (b.objects || []).reduce((t, o) => t + (o.size || 0), 0), 0) / 1e9).toFixed(3)), 5],
+            ['Lambda requests (millions)', (store.genericResources?.lambda?.functions || []).reduce((sum, f) => sum + (f.invocations_24h || 0), 0) / 1e6, 1],
           ].map(([label, used, limit]) => (
             <div key={label} style={{ marginTop: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}><span>{label}</span><span>{used}/{limit}</span></div>

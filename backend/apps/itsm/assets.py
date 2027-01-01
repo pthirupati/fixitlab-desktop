@@ -47,6 +47,9 @@ def set_lifecycle(user, ci_id: str, lifecycle: str, note: str) -> None:
         if users:
             raise ValueError(f"{item['name']} still carries {', '.join(users[:5])}"
                              f"{' and more' if len(users) > 5 else ''}: move them first.")
+    from .change import require_company
+
+    require_company(user, item, f"record the {lifecycle} lifecycle of")
     env = event_bus.company_env_id(user)
     with sim_store.lock(env):
         records = _records(user)

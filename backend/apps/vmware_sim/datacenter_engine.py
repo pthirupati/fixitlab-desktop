@@ -719,7 +719,7 @@ def _base_state() -> dict:
         _server("srv-r01-u14", "R01", 14, "esxi-02", role="esxi_host", vendor="Dell", power_state="off",
                 components={"power": "failed", "nic": "healthy", "disk": "healthy",
                             "motherboard": "healthy", "cpu": "healthy", "gpu": "healthy"}),
-        _server("srv-r02-u10", "R02", 10, "db-prod-01", role="db", vendor="HPE"),
+        _server("srv-r02-u10", "R02", 10, "db-bm-01", role="db", vendor="HPE"),
         _server("srv-r03-u08", "R03", 8, "gpu-node-01", role="gpu_node", vendor="Supermicro",
                 components={"power": "healthy", "nic": "healthy", "disk": "healthy",
                             "motherboard": "healthy", "cpu": "healthy", "gpu": "failed"}),
@@ -785,11 +785,11 @@ def _apply_preset(state: dict, slug: str) -> None:
 
     if "nic" in slug:
         _set_component("srv-r02-u10", "nic")
-        state["goal"] = {"title": "Replace NIC", "objective": "Replace the failed NIC in db-prod-01 (R02-U10)."}
+        state["goal"] = {"title": "Replace NIC", "objective": "Replace the failed NIC in db-bm-01 (R02-U10)."}
         state["broken"] = {"server": "srv-r02-u10", "component": "nic"}
     elif "disk" in slug:
         _set_component("srv-r02-u10", "disk")
-        state["goal"] = {"title": "Replace disk", "objective": "Replace the failed disk in db-prod-01 (R02-U10)."}
+        state["goal"] = {"title": "Replace disk", "objective": "Replace the failed disk in db-bm-01 (R02-U10)."}
         state["broken"] = {"server": "srv-r02-u10", "component": "disk"}
     elif "motherboard" in slug:
         _set_component("srv-r01-u12", "motherboard", off=True)
@@ -818,7 +818,7 @@ def _apply_preset(state: dict, slug: str) -> None:
                     break
         state["goal"] = {
             "title": "Reseat cable",
-            "objective": "Plug / reseat the loose NIC0-front DAC cable on db-prod-01 (R02-U10), or open a Dell support ticket for FRU replacement.",
+            "objective": "Plug / reseat the loose NIC0-front DAC cable on db-bm-01 (R02-U10), or open a Dell support ticket for FRU replacement.",
         }
         state["broken"] = {"server": "srv-r02-u10", "component": "cable", "cable_id": "NIC0-front"}
     elif "firmware" in slug:

@@ -45,6 +45,7 @@ _PLAN_WORDS = {
     "access": ("access", "role", "permission", "user", "group", "policy", "binding"),
     "database": ("database", "table", "schema", "sql", "query"),
     "storage": ("storage", "failover", "takeover", "volume", "mirror", "lv"),
+    "config": ("config", "file", "script", "edit", "setting", "unit"),
 }
 
 STAGE_REJECTED = "rejected"
@@ -108,9 +109,22 @@ def scope(session_id) -> dict:
     found = cache.get(key)
     if found is not None:
         return found
-    out = {"controlled": False, "strict": [], "slug": ""}
     if not getattr(settings, "ITSM_CHANGE_CONTROL", True):
-        return out
+        return {"controlled": False, "strict": [], "slug": ""}
+    out = _lab_scope(session_id)
+    if out["slug"]:
+        cache.set(key, out, SCOPE_TTL)
+    return out
+
+
+def is_scored(session_id) -> bool:
+    """A scored lab on company systems, whether or not change control is switched on: nothing from outside the lab
+    (drills, company traffic, a shared array) may reach it."""
+    return _lab_scope(session_id)["controlled"]
+
+
+def _lab_scope(session_id) -> dict:
+    out = {"controlled": False, "strict": [], "slug": ""}
     try:
         from apps.labs.models import LabSession
 
@@ -124,7 +138,6 @@ def scope(session_id) -> dict:
     out = {"controlled": bool(scenario.is_active and not scenario.is_practice and not scenario.coding_mode
                               and tech not in SANDBOX_TECHNOLOGIES),
            "strict": required_actions(scenario), "slug": scenario.slug}
-    cache.set(key, out, SCOPE_TTL)
     return out
 
 
@@ -321,7 +334,8 @@ def _schedule_problems(info: dict) -> list[str]:
 # ── lifecycle ─────────────────────────────────────────────────────────────────
 
 def _note(ticket, body: str, *, author: str = "Change management (simulated)", kind: str = ItsmWorkNote.KIND_SYSTEM) -> None:
-    ItsmWorkNote.objects.create(ticket=ticket, kind=kind, author=author, body=body)
+    if ticket is not None:  # a company change may belong to no incident
+        ItsmWorkNote.objects.create(ticket=ticket, kind=kind, author=author, body=body)
 
 
 def _set_stage(change: ItsmTicket, info: dict, stage: str) -> None:
@@ -355,7 +369,7 @@ def _freeze(info: dict) -> list[str]:
 def _decide(parent: ItsmTicket, change: ItsmTicket, info: dict, wait: bool) -> None:
     complete, problems, _risk = cab_review(parent, info)
     info["cab_reasons"] = problems
-    declared = required_actions(parent.scenario)
+    declared = required_actions(getattr(parent, "scenario", None))
     actions = info.get("actions") or []
     if actions and all(a in policy.STANDARD and a not in declared for a in actions):
         ids = ", ".join(sorted({policy.STANDARD[a][0] for a in actions}))
@@ -367,11 +381,14 @@ def _decide(parent: ItsmTicket, change: ItsmTicket, info: dict, wait: bool) -> N
     emergency = info.get("change_type") == "emergency"
     if info.get("change_type") == "standard":
         info["change_type"] = "normal"  # not in the pre-approved catalogue
+    clashes, info["warnings"] = collisions(change, info, parent)
+    for warning in info["warnings"]:
+        _note(change, warning, author="Change calendar (simulated)")
     cis = info.get("cis") or _lab_systems(parent)
     assessment = approvals.assess(actions, cis, emergency=emergency)
     info.update(risk=assessment["risk"], risk_score=assessment["score"], affected=assessment["affected"],
                 assessed_impact=assessment["impact"])
-    answers = approvals.decide(approvals.required(actions, assessment, emergency=emergency), problems, _freeze(info))
+    answers = approvals.decide(approvals.required(actions, assessment, emergency=emergency), problems, _freeze(info) + clashes)
     info["approvals"] = answers
     refused = [a for a in answers if a["decision"] != "approved"]
     if refused:
@@ -405,11 +422,68 @@ def refresh(change: ItsmTicket) -> ItsmTicket:
     return change
 
 
+def _window(info: dict):
+    """The planned window, or None for a change that runs as soon as it is started."""
+    try:
+        first, last = (parse_datetime(str(info.get(k) or "")) for k in SCHEDULE)
+        first, last = (v if timezone.is_aware(v) else timezone.make_aware(v) for v in (first, last))
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return first, last
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    first, second = _window(a), _window(b)
+    now = timezone.now()
+    if first is None and second is None:
+        return True
+    if first is None or second is None:
+        window = first or second
+        return window[0] <= now <= window[1]
+    return first[0] < second[1] and second[0] < first[1]
+
+
+def _systems(info: dict, parent) -> set[str]:
+    """The systems a change touches, by CMDB id where the name is a company one."""
+    names = info.get("cis") or (_lab_systems(parent) if parent is not None else [])
+    return {(approvals.find_ci(n) or {}).get("id") or str(n).lower() for n in names}
+
+
+def collisions(change: ItsmTicket, info: dict, parent) -> tuple[list[str], list[str]]:
+    """(reasons to reject, warnings) from other live changes on the same systems in an overlapping window.
+
+    A collision within one lab, or between company changes, is refused. Between different labs, which are separate
+    environments, it is only a warning on the change."""
+    from apps.labs.provisioner.simulation import sim_store
+
+    mine = _systems(info, parent)
+    reject, warn = [], []
+    others = (ItsmTicket.objects.filter(user_id=change.user_id, ticket_type=C.TYPE_CHANGE, state__in=list(C.ACTIVE_STATES))
+              .exclude(pk=change.pk).select_related("parent", "session"))
+    for other in others:
+        data = data_of(other)
+        if data.get("stage") not in (STAGE_AUTHORIZE, STAGE_SCHEDULED, STAGE_IMPLEMENT):
+            continue
+        if parent is not None and other.parent_id == parent.pk:
+            continue  # a second change of the same incident covers what the first did not
+        if other.session_id and other.session.status not in sim_store.ACTIVE_LAB_STATUSES:
+            continue
+        shared = mine & _systems(data, other.parent)
+        if not shared or not _overlap(info, data):
+            continue
+        what = f"{other.number} on {', '.join(sorted(shared))}"
+        if other.session_id == change.session_id:
+            reject.append(what)
+        else:
+            warn.append(f"Calendar: overlaps {what} in another lab.")
+    return reject, warn
+
+
 def _lab_systems(parent: ItsmTicket) -> list[str]:
     """The lab's own server, for scoring impact when the change names none."""
     from apps.labs.provisioner.simulation.server_identity import get_primary
 
-    primary = (get_primary(str(parent.session_id)) or {}) if parent.session_id else {}
+    primary = (get_primary(str(parent.session_id)) or {}) if parent is not None and parent.session_id else {}
     return [primary["hostname"]] if primary.get("hostname") else []
 
 
@@ -450,7 +524,7 @@ def submit(parent: ItsmTicket, payload: dict, *, user, wait: bool = True) -> Its
 @transaction.atomic
 def advance(change: ItsmTicket, op: str, *, user, notes: str = "", outcome: str = "successful") -> ItsmTicket:
     """``start`` an approved change, ``complete`` it after checking, or ``cancel`` it."""
-    if change.ticket_type != C.TYPE_CHANGE or not change.parent_id:
+    if change.ticket_type != C.TYPE_CHANGE or not (change.parent_id or data_of(change).get("company")):
         raise ValueError("Not a change request.")
     info = data_of(refresh(change))
     stage = info.get("stage")
@@ -475,8 +549,81 @@ def advance(change: ItsmTicket, op: str, *, user, notes: str = "", outcome: str 
         _note(change, "Change cancelled.", author=who, kind=ItsmWorkNote.KIND_STATE)
     else:
         raise ValueError(f"Cannot {op} a change in stage '{stage or 'new'}'.")
-    publish_gate(change.parent)
+    if change.parent_id:
+        publish_gate(change.parent)
     return change
+
+
+# ── company changes ───────────────────────────────────────────────────────────
+# A change to the company itself (an incident's recovery, a failure drill, an asset, a release) belongs to no lab.
+
+def _names(ci: str) -> set[str]:
+    low = str(ci or "").strip().lower()
+    return {low, low.split(".")[0]}
+
+
+@transaction.atomic
+def submit_company(user, payload: dict, *, parent: ItsmTicket | None = None, wait: bool = True) -> ItsmTicket:
+    """Raise a change that names configuration items of the company, prefilling what is left out."""
+    from . import company
+    from .services import open_ticket
+
+    if parent is not None and (parent.scenario_id or parent.parent_id or parent.ticket_type != C.TYPE_INCIDENT):
+        raise ValueError("A company change is raised from a company incident, or on its own.")
+    if parent is not None and parent.is_closed:
+        raise ValueError("The incident is closed.")
+    info = _clean(payload)
+    items = company.snapshot(user, series=False)["items"]
+    wanted = info["cis"] or ([(parent.action_params or {}).get("ci", "")] if parent is not None else [])
+    found = [next((i for i in items if str(c).strip().lower() in (i["id"].lower(), i["name"].lower(),
+                                                                  i["name"].lower().split(".")[0])), None)
+             for c in wanted if c]
+    if not found or None in found:
+        raise ValueError("Name at least one configuration item from the CMDB.")
+    info.update(cis=[i["id"] for i in found], company=True)
+    info["actions"] = info["actions"] or ["reboot"]
+    names = ", ".join(i["name"] for i in found)
+    defaults = {
+        "justification": f"Resolve {parent.number}: {parent.short_description}" if parent is not None
+        else f"Planned work on {names}.",
+        "implementation_plan": "Check the current state, then "
+        + "; ".join(f"{_PLAN_WORDS.get(a, (a,))[0]} as the work needs" for a in info["actions"]) + ", one step at a time.",
+        "backout_plan": "Restore the previous configuration or version and confirm the service is back.",
+        "verification_plan": "Check that every affected item reads healthy afterwards.",
+        "impact": approvals.assess(info["actions"], info["cis"])["impact"],
+    }
+    info.update({k: info[k] or v for k, v in defaults.items()})
+    change = open_ticket(
+        user=user, parent=parent, ticket_type=C.TYPE_CHANGE, short_description=f"Company change: {names}"[:255],
+        priority=parent.priority if parent is not None else C.PRIORITY_MODERATE,
+        assignment_group=parent.assignment_group if parent is not None else C.TEAM_SERVICE_DESK, author_user=user,
+    )
+    change.description = info["justification"]
+    _note(change, "Submitted for approval.", author=user.get_username(), kind=ItsmWorkNote.KIND_STATE)
+    _decide(parent, change, info, wait)
+    return change
+
+
+def company_changes(user) -> list[ItsmTicket]:
+    """The user's company changes, newest first."""
+    found = ItsmTicket.objects.filter(user=user, ticket_type=C.TYPE_CHANGE, scenario__isnull=True,
+                                      session__isnull=True).order_by("-opened_at")[:50]
+    return [refresh(c) for c in found]
+
+
+def require_company(user, item: dict, what: str) -> ItsmTicket:
+    """The implementing company change that names ``item``; raises ValueError when there is none."""
+    if not getattr(settings, "ITSM_CHANGE_CONTROL", True):
+        return None
+    wanted = _names(item["id"]) | _names(item["name"])
+    for change in company_changes(user):
+        info = data_of(change)
+        if (info.get("stage") == STAGE_IMPLEMENT and _in_window(info)
+                and any(_names(c) & wanted for c in info.get("cis") or [])):
+            _note(change, f"{what.capitalize()} {item['name']}.", author="Audit")
+            return change
+    raise ValueError(f"Change control: to {what} {item['name']} you need a company change that names it, approved and "
+                     "in implementation. Raise one under Changes on this page.")
 
 
 def session_changes(session_id) -> list[ItsmTicket]:

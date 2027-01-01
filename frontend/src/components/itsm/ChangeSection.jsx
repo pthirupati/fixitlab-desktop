@@ -4,7 +4,7 @@ import { itsmApi } from '../../api/itsm'
 const ACTION_LABELS = {
   reboot: 'Reboot', poweroff: 'Power off', patch: 'Patch', deploy: 'Deploy', rollback: 'Rollback', delete: 'Delete',
   firewall: 'Firewall', network: 'Network', access: 'Access', database: 'Database', storage: 'Storage',
-  restart: 'Restart a service', capacity: 'Add capacity', account: 'Account unlock or reset',
+  restart: 'Restart a service', capacity: 'Add capacity', account: 'Account unlock or reset', config: 'Edit config or run a script',
 }
 const STAGE_LABELS = {
   rejected: 'Rejected by CAB',
@@ -128,6 +128,7 @@ export default function ChangeSection({ ticket, onUpdated }) {
           {current.change?.planned_start ? ` · planned ${current.change.planned_start.replace('T', ' ')} to ${current.change.planned_end.replace('T', ' ')}` : ''}
         </p>
       )}
+      {(current?.change?.warnings || []).map((w) => <p key={w} className="text-[11px] text-amber-300">{w}</p>)}
       {stage === 'rejected' && (
         <ul className="list-disc pl-4 text-[11px] text-[#FF8F73]">
           {(current.change.cab_reasons || []).map((r) => <li key={r}>{r}</li>)}

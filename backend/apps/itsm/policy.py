@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 import shlex
 
+from . import config_changes
+
 # class -> what the learner is told they may not do
 NORMAL = {
     "reboot": "reboot or reset this system",
@@ -21,6 +23,7 @@ NORMAL = {
     "access": "change who has access",
     "database": "change a production database",
     "storage": "fail over or reduce storage",
+    "config": "edit a configuration file or run a script that changes the system",
 }
 # class -> (policy id, the pre-approved catalogue entry and its limits)
 STANDARD = {
@@ -184,17 +187,54 @@ def _normalise(tokens: list[str], depth: int) -> list[str]:
     return [" ".join([program, *rest])]
 
 
-def classify_command(line: str) -> list[str]:
-    """The classes of every major action in a typed line, in the order they would run."""
+def classify_command(line: str, cwd: str = "/root", read=None) -> list[str]:
+    """The classes of every major action in a typed line, in the order they would run.
+
+    ``cwd`` resolves the paths the line writes; ``read(path)`` gives a script's text (None when there is none), so that
+    running a script is judged by what it would change."""
+    return _classify(line, cwd, read, 0)[0]
+
+
+def _classify(line: str, cwd: str, read, depth: int) -> tuple[list[str], bool]:
+    """(classes, whether the line changes anything at all)."""
     found: list[str] = []
+    changed = False
+
+    def add(kinds):
+        found.extend(k for k in kinds if k not in found)
+
     for segment in _segments(line):
         for command in _normalise(segment, 0):
             if re.search(r"(^| )--(help|dry-run(=\S+)?)\b", command):
                 continue
+            words = command.split(" ")
+            if words[0] == "cd" and len(words) > 1:
+                cwd = config_changes.resolve(words[1], cwd)
+                continue
             kind = next((k for k, rx in _COMPILED if rx.match(command)), None)
-            if kind and kind not in found:
-                found.append(kind)
-    return found
+            if kind:
+                add([kind])
+                changed = True
+            if config_changes.edits_config(command, words, cwd):
+                add(["config"])
+                changed = True
+            changed = changed or config_changes.changes_something(command, words, cwd)
+            # `sudo ./fix.sh` and `./fix.sh` name the script by path; _normalise keeps only the program's name.
+            raw = next((segment[i:] for i, w in enumerate(segment) if w.rsplit("/", 1)[-1] == words[0]), words)
+            _path, content = config_changes.script_of(raw, cwd, read)
+            if not content or depth >= 2:
+                continue
+            if content.startswith("#!") and "python" in content.split("\n", 1)[0] or _path.endswith(".py"):
+                wrote, runs = config_changes.python_writes(content)
+                inner, did = _classify("\n".join(runs), cwd, read, depth + 1)
+                did = did or wrote
+            else:
+                body = "\n".join(x for x in content.split("\n") if not x.lstrip().startswith("#"))
+                inner, did = _classify(body, cwd, read, depth + 1)
+            if inner or did:
+                add([*inner, "config"])
+                changed = True
+    return found, changed
 
 
 # Console action routes whose payload carries a command line.
@@ -231,6 +271,11 @@ def classify_action(console: str, action: str, payload: dict | None = None) -> l
     """The classes of a console action. ``console`` is its name in the URL ("" for vSphere)."""
     payload = payload or {}
     action = str(action or "")
+    if action in ("write_file", "edit_file") and (console in ("otel", "mesh") or config_changes.is_config(
+            str(payload.get("path") or payload.get("file") or payload.get("name") or ""), "/")):
+        return ["config"]
+    if action == "apply_configmap":
+        return ["config"]
     if action == "panos_cli":  # the candidate configuration changes nothing until it is committed
         return ["firewall"] if str(payload.get("line") or "").strip().lower().startswith("commit") else []
     if console in _TOOLS:

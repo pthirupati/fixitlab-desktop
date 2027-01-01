@@ -19,6 +19,11 @@ APPS = {
     "nmap": ("monitor-prod-01", "nmap", "SSH"),
     "wireshark": ("monitor-prod-01", "wireshark", "SSH"),
     "prompt": ("app-prod-01", "models", "HTTPS"),  # the model gateway the prompt exercises send to
+    "aiml": ("app-prod-01", "ml", "HTTPS"),
+    "datascience": ("app-prod-01", "notebooks", "HTTPS"),
+    "netlab": ("monitor-prod-01", "netlab", "HTTPS"),  # the network automation server
+    "vyos": ("monitor-prod-01", "vyos", "SSH"),  # the bastion the router is managed from
+    "gpu": ("gpu-node-07", "gpu", "SSH"),  # the GPU console is that server's own
 }
 USED = "apps_used"
 _DENY = ("DROP", "REJECT", "DENY")

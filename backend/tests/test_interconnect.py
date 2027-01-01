@@ -84,9 +84,11 @@ class MachineDownTests(EnvironmentCase):
         self.open("datacenter")
         self.floor_power("srv-r02-u10", "off")
         self.act("commvault", "login", {"user": "admin"})
-        self.act("commvault", "run_backup", {"client": "db-prod-01"})
+        self.act("commvault", "add_client", {"name": "db-bm-01"})
+        self.act("commvault", "create_subclient", {"client": "db-bm-01"})
+        self.act("commvault", "run_backup", {"client": "db-bm-01"})
         jobs = self.open("commvault")["state"]["jobs"]
-        self.assertTrue(any("datacenter reports db-prod-01 down" in str(j) for j in jobs), jobs[:2])
+        self.assertTrue(any("datacenter reports db-bm-01 down" in str(j) for j in jobs), jobs[:2])
 
 
 class GradedClusterTests(EnvironmentCase):

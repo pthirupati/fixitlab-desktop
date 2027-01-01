@@ -28,6 +28,8 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
+from . import company_segment
+
 from . import nmap_ext
 from . import nmap_model as nm
 from . import nmap_scan
@@ -169,6 +171,8 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
             _free_play_goal(state)
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state, "created_at": _now_iso()}
         _save_session(key, entry)
+    if not entry["state"].get("graded"):
+        company_segment.join_nmap(key, entry["state"])
     return entry
 
 
@@ -380,6 +384,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if not entry:
         return {"ok": False, "error": "Nmap session not found"}
     state = entry["state"]
+    company_segment.join_nmap(str(session_id), state)
     inv = state["inventory"]
     graded = bool(state.get("graded"))
     _advance_ports(inv)

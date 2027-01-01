@@ -48,7 +48,7 @@ FIXES = {
         cli(TOR, "interface Ethernet2"),
         cli(TOR, "switchport access vlan 20"),
         ("net_ping", {"host": "esxi-01"}),
-        ("net_ping", {"host": "db-prod-01"}),
+        ("net_ping", {"host": "db-bm-01"}),
     ],
     "dc-net-bgp-transit-down": [
         ("net_traceroute", {"dest": "10.99.0.10"}),

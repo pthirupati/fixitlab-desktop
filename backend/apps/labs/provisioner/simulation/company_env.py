@@ -29,8 +29,8 @@ _POWER_KINDS = tuple(k for k in MACHINE_KINDS if k not in ("k8s_node", "backup_c
 # Which physical server of the data center floor each cluster node runs on. Cluster nodes and floor servers have
 # different names, so this is the one place that says they are the same hardware.
 PLACEMENT = {
-    "node1": "db-prod-01", "node2": "app-prod-01", "node3": "gpu-node-01",
-    "cp-1": "db-prod-01", "worker-1": "app-prod-01", "worker-2": "gpu-node-01", "gpu-worker-1": "gpu-node-01",
+    "node1": "db-bm-01", "node2": "app-prod-01", "node3": "gpu-node-01",
+    "cp-1": "db-bm-01", "worker-1": "app-prod-01", "worker-2": "gpu-node-01", "gpu-worker-1": "gpu-node-01",
     "gpu-worker-2": "gpu-h100-02",  # racked when the environment's cluster has that node
 }
 

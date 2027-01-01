@@ -18,6 +18,9 @@ export const itsmApi = {
   createImprovement: (payload) => api.post('/itsm/company/improvements/', payload),
   stepImprovement: (id, op, notes) => api.post(`/itsm/company/improvements/${id}/`, { op, notes }),
 
+  // A change to the company itself (drill, asset, release, incident recovery); moved on with changeStep.
+  raiseCompanyChange: (payload) => api.post('/itsm/company/changes/', payload),
+
   // Incidents raised from a company item that is down or degraded.
   raiseCompanyIncident: (ci) => api.post('/itsm/company/incidents/', { ci }),
   resolveCompanyIncident: (ticketId, notes) => api.post(`/itsm/company/incidents/${ticketId}/resolve/`, { notes }),

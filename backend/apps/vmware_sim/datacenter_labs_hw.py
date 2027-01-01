@@ -118,7 +118,7 @@ def _sel(srv: dict, *messages: str) -> None:
         sel.insert(0, {"time": "2026-10-26T08:00:00Z", "severity": "warning", "message": m})
 
 
-# ── dc-disk-replacement: degraded RAID5 on db-prod-01 ────────────────────────
+# ── dc-disk-replacement: degraded RAID5 on db-bm-01 ────────────────────────
 
 DB = "srv-r02-u10"
 _ORIG_DATA = ("PD2", "PD3", "PD4")
@@ -212,12 +212,12 @@ def _disk_untouched(state: dict) -> tuple[bool, str]:
 
 dl.register(
     "dc-disk-replacement",
-    title="db-prod-01: DATA Volume Degraded After a Disk Failure",
-    ticket="db-prod-01 (R02-U10) lost drive PD3 and its DATA volume VD1 has no redundancy left. Restore redundancy online - the database must keep serving.",
+    title="db-bm-01: DATA Volume Degraded After a Disk Failure",
+    ticket="db-bm-01 (R02-U10) lost drive PD3 and its DATA volume VD1 has no redundancy left. Restore redundancy online - the database must keep serving.",
     setup=_disk_setup,
     tasks=[
         ("spare", "Give VD1 a replacement drive: make PD5 or PD6 a hot spare",
-         "Select db-prod-01, open the RAID tab and press Hot spare on an unconfigured good drive that is not a member of any volume.", _disk_spare),
+         "Select db-bm-01, open the RAID tab and press Hot spare on an unconfigured good drive that is not a member of any volume.", _disk_spare),
         ("rebuild", "Start the rebuild of VD1 onto the spare",
          "RAID tab: on the DATA volume press Rebuild / promote hotspare. The failed member PD3 is swapped for the spare.", _disk_rebuild),
         ("optimal", "Let the rebuild finish: VD1 optimal on healthy members",
@@ -378,7 +378,7 @@ dl.register(
 )
 
 
-# ── dc-dimm-ecc-replace: failing DIMM in db-prod-01 ──────────────────────────
+# ── dc-dimm-ecc-replace: failing DIMM in db-bm-01 ──────────────────────────
 
 BAD_SLOT = "C2"
 
@@ -424,7 +424,7 @@ def _dimm_online(state: dict) -> tuple[bool, str]:
         return False, "finish the DIMM swap and close the chassis before powering on"
     srv = dl.server(state, DB)
     if srv.get("power_state") != "on" or srv["bmc"].get("power") != "on":
-        return False, "db-prod-01 is still powered off - power it on from the BMC"
+        return False, "db-bm-01 is still powered off - power it on from the BMC"
     if (srv.get("bios") or {}).get("post_state") != "os":
         return False, "run POST from the BIOS tab and confirm the host boots to the OS with all memory visible"
     return True, ""
@@ -444,8 +444,8 @@ def _dimm_collateral(state: dict) -> tuple[bool, str]:
 
 dl.register(
     "dc-dimm-ecc-replace",
-    title="db-prod-01: Memory Errors Climbing on DIMM C2",
-    ticket="db-prod-01 (R02-U10) logs thousands of correctable ECC errors a day on DIMM C2 and the BMC has asserted predictive failure. Replace the module in a controlled outage.",
+    title="db-bm-01: Memory Errors Climbing on DIMM C2",
+    ticket="db-bm-01 (R02-U10) logs thousands of correctable ECC errors a day on DIMM C2 and the BMC has asserted predictive failure. Replace the module in a controlled outage.",
     setup=_dimm_setup,
     tasks=[
         ("replace", "Replace the failing DIMM in slot C2",

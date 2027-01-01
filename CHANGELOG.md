@@ -11,6 +11,13 @@ A desktop app in which the engine, content and interface run on your own compute
 **Already have 1.1.0 to 1.4.0?** The app will not offer this version as an update. Download the installer
 and run it over your copy; your progress is kept. Back it up first from Settings.
 
+### Change control and one company
+- Editing configuration files and running scripts that change a system need an approved change in scored labs.
+  Overlapping changes collide, repeated incidents suggest a problem, and drills and asset changes need a company change.
+- The physical database server is `db-bm-01`; `db-prod-01` is the virtual machine. The network, AI, data and GPU
+  consoles run on company machines, CI/CD deployments run as containers, and CloudWatch charts and billing follow the
+  resources you have.
+
 ### Local AI without an account
 - Setup installs Ollama's standalone server instead of the Ollama application, which asks people to sign in. No
   account, key or extra window. It is offered by default with its download size, can be skipped, downloads in the

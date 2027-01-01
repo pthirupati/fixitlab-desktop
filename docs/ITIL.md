@@ -24,6 +24,7 @@ call the engines directly and are not held, except for what a scenario declares.
 | access rights | |
 | production database changes | |
 | storage failover or reduction | |
+| configuration file edits and scripts that change the system | |
 
 Per technology: Linux, Windows and network terminals; vSphere, datacenter/BMC, bare metal/MAAS and GPU fleets (power,
 firmware, disks); AWS, Azure, GCP and OpenStack consoles and CLIs (instances, security rules, routes, IAM, deletion,
@@ -32,6 +33,10 @@ database failover); Kubernetes and OpenShift (drain, delete namespace/node/volum
 replication, ACL, restart); PAN-OS commit; the AI platform (deployment delete, gateway route and key revoke).
 
 A scenario's `itsm_config.change_required` removes pre-approval for the classes it lists.
+
+A configuration file is one under `/etc`, `/boot`, a unit directory or an application's `conf` directory, written by a
+command, a redirect, an editor or a console (`apps/itsm/config_changes.py`). A script is read before it runs and held
+when what it does would be held, or when it writes outside the scratch and personal directories. Reading is free.
 
 ## Flow
 
@@ -45,6 +50,19 @@ A scenario's `itsm_config.change_required` removes pre-approval for the classes 
 5. Emergency changes need a live priority 1 or 2 incident and the duty manager.
 
 A change that names systems (`ci=`) does not cover another CMDB item.
+
+## Calendar collisions
+
+Two changes to the same system in overlapping windows collide. In one environment the later one is rejected; across
+labs, which share nothing, it is approved with a warning.
+
+## Company changes
+
+A change to the company itself belongs to no lab: it is raised on the Service operations page, on its own or from a
+company incident, and names configuration items. A failure drill that takes something down or degrades it, and a change
+of asset lifecycle, need one that is approved, in its window and names the item. Putting things back is not held.
+Drills also reach running environments that are not scored. A scored lab opens its incident when it starts, so seeded
+faults are on record. Two or more incidents on one item with no problem record are suggested as a problem.
 
 ## Other modules
 
@@ -72,4 +90,3 @@ carry the step. Regenerate it after changing lab solutions:
 - A change covers the lab unless it names systems, so a fix on a second node is not refused.
 - One lab's change never blocks another lab, so calendar collisions between labs are not rejected.
 - The change step comes from one generated table, not from edits to every lab file.
-- Known gap: editing a configuration file, or a script that changes things, is not classified.

@@ -274,6 +274,8 @@ export function IISManager() {
           bindings={bindings.filter((b) => b.site === (curSite?.name || siteNames[0]))}
           busy={busy}
           onAdd={() => act('iis_add_binding', { site: curSite?.name || siteNames[0], type: 'http', port: 8080 + bindings.length })}
+          onEdit={(b, next) => act('iis_edit_binding', { site: b.site, type: b.type, port: b.port, host: b.host, new_port: next.port, new_host: next.host })}
+          onRemove={(b) => act('iis_remove_binding', { site: b.site, type: b.type, port: b.port, host: b.host })}
           onClose={() => setDialog(null)}
         />
       )}
@@ -322,22 +324,34 @@ function AppPoolView({ pool, onOpen }) {
   )
 }
 
-function BindingsDialog({ site, bindings = [], busy, onAdd, onClose }) {
+function BindingsDialog({ site, bindings = [], busy, onAdd, onEdit, onRemove, onClose }) {
+  const [picked, setPicked] = useState(0)
+  const [draft, setDraft] = useState(null)
+  const chosen = bindings[picked]
   return (
     <Dialog title="Site Bindings" onClose={onClose} width={540}
       footer={<><button className="winos-btn primary" onClick={onClose}>Close</button></>}>
       <table className="winos-table"><thead><tr><th>Type</th><th>Host Name</th><th>Port</th><th>IP Address</th><th>Binding Information</th></tr></thead>
         <tbody>
           {bindings.map((b, i) => (
-            <tr key={i}><td>{b.type}</td><td>{b.host}</td><td>{b.port}</td><td>{b.ip}</td><td>{`${b.ip}:${b.port}:${b.host}`}</td></tr>
+            <tr key={i} aria-selected={picked === i} style={{ background: picked === i ? '#cce8ff' : undefined, cursor: 'pointer' }}
+              {...pressable(() => { setPicked(i); setDraft(null) })}><td>{b.type}</td><td>{b.host}</td><td>{b.port}</td><td>{b.ip}</td><td>{`${b.ip}:${b.port}:${b.host}`}</td></tr>
           ))}
         </tbody>
       </table>
       <div style={{ marginTop: 10, display: 'flex', gap: 6 }}>
         <button type="button" className="winos-btn" disabled={busy} onClick={onAdd}>Add…</button>
-        <button type="button" className="winos-btn" disabled>Edit…</button>
-        <button type="button" className="winos-btn" disabled>Remove</button>
+        <button type="button" className="winos-btn" disabled={busy || !chosen} onClick={() => setDraft({ port: chosen.port, host: chosen.host || '' })}>Edit…</button>
+        <button type="button" className="winos-btn" disabled={busy || !chosen} onClick={() => { onRemove(chosen); setPicked(0); setDraft(null) }}>Remove</button>
       </div>
+      {draft && chosen && (
+        <div style={{ marginTop: 8, display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input aria-label="Binding port" className="winos-input" style={{ width: 80 }} value={draft.port} onChange={(e) => setDraft({ ...draft, port: e.target.value })} />
+          <input aria-label="Binding host name" className="winos-input" value={draft.host} onChange={(e) => setDraft({ ...draft, host: e.target.value })} />
+          <button type="button" className="winos-btn primary" disabled={busy || !/^\d{1,5}$/.test(String(draft.port))}
+            onClick={() => { onEdit(chosen, draft); setDraft(null) }}>Save binding</button>
+        </div>
+      )}
       <div style={{ marginTop: 8, fontSize: 11, color: '#666' }}>Site: {site}</div>
     </Dialog>
   )

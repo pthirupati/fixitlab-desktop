@@ -26,7 +26,7 @@ _KEYS = {"justification": "justification", "plan": "implementation_plan", "backo
 _RECOVERY_PROMPT = re.compile(r"grub|initramfs|dracut|emergency|rescue|switch_root|^sh-\d", re.I)
 
 
-def terminal_door(session, line: str, prompt: str = "") -> str | None:
+def terminal_door(session, line: str, prompt: str = "", shell=None) -> str | None:
     """Text to show instead of running ``line`` (a ``chg`` command, or a refusal), or None to let it run."""
     words = line.split()
     try:
@@ -34,7 +34,14 @@ def terminal_door(session, line: str, prompt: str = "") -> str | None:
             return run(session, line.split("chg", 1)[1])
         if not change.scope(session.id)["controlled"]:
             return None
-        actions = policy.classify_command(line)
+        state = getattr(shell, "state", None)
+        files = getattr(state, "vfs", None)
+
+        def read(path):
+            node = files.get(path) if files is not None else None
+            return node.get("content") if isinstance(node, dict) and node.get("type") == "file" else None
+
+        actions = policy.classify_command(line, getattr(state, "cwd", "") or "/root", read)
         if _RECOVERY_PROMPT.search(prompt or ""):
             actions = [a for a in actions if a not in ("reboot", "poweroff")]
         return change.require(session.id, actions)
@@ -50,6 +57,7 @@ def _describe(record) -> str:
            f"  covers: {', '.join(info.get('actions') or [])}"]
     if info.get("policy"):
         out.append(f"  pre-approved policy: {info['policy']}")
+    out += [f"  warning: {w}" for w in info.get("warnings") or []]
     if info.get("assessed_impact"):
         out.append(f"  impact: {info['assessed_impact']}")
     for a in info.get("approvals") or []:
