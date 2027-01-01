@@ -1,0 +1,144 @@
+title: ProxySQL Sends Writes to the Read Replica
+slug: mysql-proxysql-read-write-split
+technology: mysql
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: Orders fail with ''the MySQL server is running with the --read-only option'' since ProxySQL
+  was added. Writer is hostgroup 10, replica 20. Work in /root/work.
+
+
+  ENVIRONMENT: One FixitLab build host (hostname build-host-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.
+
+
+  OBJECTIVE: Make each of these true: Writes go to the writer; A locking read goes to the writer; Plain reads still
+  use the replica.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the files in /root/work, read the way the lab''s
+  tools read them, and the collateral-damage constraint must still hold. The checklist updates as you work and each
+  task can be checked on its own. Nothing is graded by looking for a marker or a magic string.
+
+
+  LIMITATIONS: Only query routing by rule_id, match and default hostgroup is modelled.'
+objectives:
+- Writes go to the writer
+- A locking read goes to the writer
+- Plain reads still use the replica
+initial_state: The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.
+hints:
+- order: 1
+  cost: 0
+  content: '`proxysql-admin route` with an UPDATE, then with SELECT ... FOR UPDATE.'
+- order: 2
+  cost: 10
+  content: 'Rules are tried by rule_id; apply: 1 stops at the first match.'
+- order: 3
+  cost: 25
+  content: Put the narrower rule first and make the writer the default.
+- order: 4
+  cost: 40
+  content: FOR UPDATE rule as rule_id 1 to 10, ^SELECT as rule_id 2 to 20, default_hostgroup 10.
+- order: 5
+  cost: 60
+  content: 'printf ''%s\n'' ''writer_hostgroup: 10'' ''reader_hostgroup: 20'' ''query_rules:'' ''  - {rule_id: 1,
+    match: "^SELECT .* FOR UPDATE", destination: 10, apply: 1}'' ''  - {rule_id: 2, match: "^SELECT", destination:
+    20, apply: 1}'' ''default_hostgroup: 10'' > /root/work/proxysql.yaml ; proxysql-admin route "UPDATE items SET
+    stock = 2 WHERE id = 3"'
+summary: The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- mysql
+- proxysql
+- read
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- ProxySQL query rules and hostgroups
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab build host
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - proxysql-admin
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: ProxySQL Sends Writes to the Read Replica
+  description: The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.
+  background: The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Put the narrower rule first and make the writer the default. FOR UPDATE rule as rule_id 1 to 10, ^SELECT
+    as rule_id 2 to 20, default_hostgroup 10.
+  files_changed: []
+  commands_run:
+  - 'printf ''%s\n'' ''writer_hostgroup: 10'' ''reader_hostgroup: 20'' ''query_rules:'' ''  - {rule_id: 1, match:
+    "^SELECT .* FOR UPDATE", destination: 10, apply: 1}'' ''  - {rule_id: 2, match: "^SELECT", destination: 20,
+    apply: 1}'' ''default_hostgroup: 10'' > /root/work/proxysql.yaml'
+  - proxysql-admin route "UPDATE items SET stock = 2 WHERE id = 3"
+  reference_docs: mysql-dba-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Writes go to the writer
+    instruction: Writes go to the writer. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: Writes go to the writer
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A locking read goes to the writer
+    instruction: A locking read goes to the writer. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: A locking read goes to the writer
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Plain reads still use the replica
+    instruction: Plain reads still use the replica. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: Plain reads still use the replica
+limitations:
+- Only query routing by rule_id, match and default hostgroup is modelled.
+solution_explanation: 'Put the narrower rule first and make the writer the default. FOR UPDATE rule as rule_id 1
+  to 10, ^SELECT as rule_id 2 to 20, default_hostgroup 10.
+
+
+  Commands:
+
+  printf ''%s\n'' ''writer_hostgroup: 10'' ''reader_hostgroup: 20'' ''query_rules:'' ''  - {rule_id: 1, match: "^SELECT
+  .* FOR UPDATE", destination: 10, apply: 1}'' ''  - {rule_id: 2, match: "^SELECT", destination: 20, apply: 1}''
+  ''default_hostgroup: 10'' > /root/work/proxysql.yaml
+
+  proxysql-admin route "UPDATE items SET stock = 2 WHERE id = 3"'

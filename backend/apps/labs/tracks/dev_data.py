@@ -55,6 +55,20 @@ def procedure_test(state, args):
     return ok(out) if all(g for _, g in rows) else command_fail(out)
 
 
+dlab("mysql", "mysql-stored-procedure-transaction", "hard", "A Failed Transfer Left Money Debited but Never Credited",
+     ticket="The billing database lost the second half of a transfer when the connection dropped.",
+     symptom="The transfer procedure runs two updates with no transaction, error handler or balance check.",
+     files={"transfer.sql": _PROC_BAD, "schema.sql": "CREATE TABLE accounts (id INT PRIMARY KEY, balance DECIMAL(10,2) NOT NULL) ENGINE=InnoDB;\n"},
+     editable=("transfer.sql",), tools={"procedure-test": procedure_test},
+     tasks=[("Both updates commit together or roll back on any error", lambda s: check(_proc(s)["atomic"], "no transaction around both updates with an EXIT HANDLER that rolls back")),
+            ("The source balance is locked and checked before the debit", lambda s: check(_proc(s)["guard"], "lock the source row FOR UPDATE and SIGNAL when it is too small"))],
+     fix=[wr("transfer.sql", _PROC_GOOD), "procedure-test"],
+     partial=[["sed -i 's/^BEGIN$/BEGIN\\nSTART TRANSACTION;/' /root/work/transfer.sql"]],
+     hints=["`procedure-test` lists which guarantees fail.", "In MySQL each statement commits by itself unless a transaction is open.",
+            "A procedure needs START TRANSACTION, COMMIT and DECLARE EXIT HANDLER FOR SQLEXCEPTION to ROLLBACK.",
+            "Also SELECT balance INTO a variable FOR UPDATE and SIGNAL SQLSTATE 45000 when it is below amount."],
+     learn=["Transactions and handlers in a stored procedure", "Row locks before a check"],
+     limits="No MySQL server runs the procedure: procedure-test reads these statements and their order.")
 
 # ------------------------------------------------------------------------------------------------ MySQL: ProxySQL
 
@@ -85,6 +99,18 @@ def _goes(group, *queries):
     return lambda s: check(all(_route(s, q) == group for q in queries), f"these should go to hostgroup {group}: " + "; ".join(queries))
 
 
+dlab("mysql", "mysql-proxysql-read-write-split", "medium", "ProxySQL Sends Writes to the Read Replica",
+     ticket="Orders fail with 'the MySQL server is running with the --read-only option' since ProxySQL was added. Writer is hostgroup 10, replica 20.",
+     symptom="The default hostgroup is the replica and the SELECT rule swallows SELECT ... FOR UPDATE.",
+     files={"proxysql.yaml": _RULES_BAD, "queries.sql": "\n".join(_QUERIES) + "\n"}, editable=("proxysql.yaml",), tools={"proxysql-admin": proxysql_admin},
+     tasks=[("Writes go to the writer", _goes(10, "UPDATE items SET stock = 2 WHERE id = 3", "INSERT INTO orders VALUES (1)")),
+            ("A locking read goes to the writer", _goes(10, "SELECT stock FROM items WHERE id = 3 FOR UPDATE")),
+            ("Plain reads still use the replica", lambda s: check(_route(s, "SELECT * FROM orders WHERE id = 7") == 20 and _route(s, "DELETE FROM carts") == 10, "reads must use 20 and everything else 10"))],
+     fix=[wr("proxysql.yaml", _RULES_GOOD), 'proxysql-admin route "UPDATE items SET stock = 2 WHERE id = 3"'],
+     partial=[["sed -i 's/^default_hostgroup: 20/default_hostgroup: 10/' /root/work/proxysql.yaml"]],
+     hints=["`proxysql-admin route` with an UPDATE, then with SELECT ... FOR UPDATE.", "Rules are tried by rule_id; apply: 1 stops at the first match.",
+            "Put the narrower rule first and make the writer the default.", "FOR UPDATE rule as rule_id 1 to 10, ^SELECT as rule_id 2 to 20, default_hostgroup 10."],
+     learn=["ProxySQL query rules and hostgroups"], limits="Only query routing by rule_id, match and default hostgroup is modelled.")
 
 # ------------------------------------------------------------------------------------------------ PostgreSQL: row level security
 
