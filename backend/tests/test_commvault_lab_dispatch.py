@@ -106,4 +106,4 @@ class CommvaultSeedTests(TestCase):
         self.assertEqual(retired.count(), 0)
         self.assertEqual(len(composites("commvault")), 149)
         # Progress rows reference scenarios by FK; retiring must not delete any.
-        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 180)
+        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 180 + len(product_kit.slugs("commvault")))
