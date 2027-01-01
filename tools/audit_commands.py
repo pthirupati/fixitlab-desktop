@@ -133,11 +133,15 @@ PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|says|wit
 def pieces(command: str) -> list[str]:
     """A walkthrough line such as "kubectl get x -n y; fix the ConfigMap (name)" as the commands in it."""
     command = command.strip()
+    # "(1) a (2) b" numbers the separate faults of one ticket, quoted arguments or not
+    numbered = [x for x in re.split(r"(?:^|\s)\(\d\)\s", command) if x.strip()]
+    if "\n" not in command and len(numbered) > 1:
+        return [c for part in numbered for c in pieces(part) if is_command(c)]
     if "\n" in command or "'" in command or '"' in command or "$(" in command or "<<" in command:
         return [] if USAGE.search(command) and "\n" not in command else [command]
     if USAGE.search(command):
         return []
-    command = re.split(r"\s->|\s→|\.\s+(?=[A-Z])|\s+(?:shows|lists|names|stops at|then|until|and then)\s", command)[0]
+    command = re.split(r"\s->|\s→|\.\s+(?=[A-Z])|(?<=[\w-]):\s+(?=[a-z])|\s+(?:shows|lists|names|stops at|then|until|and then)\s", command)[0]
     out = []
     # "a; b", "(1) a (2) b" and "docker x prune, docker y prune" are several commands on one line
     for part in re.split(r"(?<!\\);|\s\(\d\)\s|,\s+(?=(?:docker|kubectl|systemctl) )", command):

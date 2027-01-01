@@ -12,7 +12,7 @@ import re
 
 TECHNOLOGIES = (
     "ai-infra", "ai-ml", "ansible", "aws", "azure", "cybersecurity", "data-science", "database", "devops",
-    "devsecops-supplychain", "fde", "gcp", "gitops", "html", "java", "javascript", "mysql", "nodejs", "openstack",
+    "devsecops-supplychain", "docker", "fde", "gcp", "gitops", "kubernetes", "html", "java", "javascript", "mysql", "nodejs", "openstack",
     "nmap", "peoplesoft", "postgresql", "prompt-engineering", "python", "react", "security", "soc", "sqlite", "terraform",
     "windows", "wireshark",
 )
