@@ -55,7 +55,8 @@ GIT_CASES = {
 }
 
 
-@unittest.skipUnless(shutil.which("git") and shutil.which("bash") and os.name == "posix", "needs a real git")
+@unittest.skipUnless(shutil.which("git") and shutil.which("bash") and os.name == "posix" and os.uname().sysname == "Linux",
+                     "needs a real git and GNU tools")
 class GitFidelityTests(SimpleTestCase):
     def _real(self, folder, command):
         env = {**os.environ, "HOME": folder, "GIT_CONFIG_NOSYSTEM": "1", "GIT_EDITOR": "true", "LC_ALL": "C"}
