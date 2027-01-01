@@ -132,9 +132,17 @@ def observe(state, *, force: bool = False) -> None:
 
     try:
         data = _world(state)
-        if data and (data.pop("dirty", False) or force):
-            results = lab_task_results(state, data["slug"]) or []
-            sync(getattr(state, "session_id", None), data["slug"], bool(results) and all(r["done"] for r in results))
+        slug = data["slug"] if data else getattr(state, "scenario_slug", "")
+        # A lab graded on configuration files has no product objects: it is looked at after every line.
+        files = not data and slug in product_kit.OWN and slug not in product_kit.SPECS
+        if not files and not (data and (data.pop("dirty", False) or force)):
+            return
+        results = lab_task_results(state, slug) or []
+        fixed = bool(results) and all(r["done"] for r in results)
+        if files and not force and fixed == getattr(state, "_product_fixed", False):
+            return
+        state._product_fixed = fixed
+        sync(getattr(state, "session_id", None), slug, fixed)
     except Exception:  # noqa: BLE001 - the company view follows the lab; it is not a condition of it
         logger.warning("could not follow a product lab", exc_info=True)
 

@@ -31,10 +31,14 @@ OWNERS = {"vmware": "Virtualization", "aws": "Platform", "azure": "Platform", "g
 
 def declarations() -> dict:
     """{slug: {tech, world, verbs, symptom, text, fix}} for every product lab, terminal and Windows."""
-    from apps.labs.provisioner.simulation import linux_labs  # noqa: F401 - registers the tracks
+    from apps.labs.provisioner.simulation import linux_labs  # registers the tracks
     from apps.vmware_sim.windows_product import WLABS
 
-    out = {slug: kit.SPECS[slug] for slug in kit.OWN}
+    out = {slug: kit.SPECS[slug] for slug in kit.OWN & kit.SPECS.keys()}
+    for slug in kit.OWN - kit.SPECS.keys():  # labs graded on configuration files: no product objects or subcommands
+        lab = linux_labs.LABS[slug]
+        out[slug] = {"tech": lab.tech, "world": {}, "verbs": [], "symptom": lab.symptom, "text": " ".join((lab.ticket, lab.symptom, lab.summary)),
+                     "fix": list(lab.fix)}
     for slug, d in WLABS.items():
         out[slug] = {"tech": "windows", "world": d["world"], "verbs": d["verbs"], "symptom": d["symptom"],
                      "text": " ".join((d["ticket"], d["symptom"], d["goal"])), "fix": d["fix"]}

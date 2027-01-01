@@ -468,7 +468,8 @@ def _product_labs(reg) -> None:
             # Only settings: the first one the solution names stands for what is affected.
             settings = [(k, n) for k, n, _o in pc.objects(decl) if not pc.machine(tech, k, n)] or [
                 (k, n) for k, n, _o in pc.objects(decl)]
-            kind, name = next((o for o in settings if any(o[1] in str(c) for c in decl["fix"])), settings[0] if settings else ("service", slug))
+            kind, name = next((o for o in settings if any(o[1] in str(c) for c in decl["fix"])),
+                              settings[0] if settings else ("configuration", slug.split("-", 1)[-1]))
             own.append((reg.add(f"{kind} {name}", "service", "productlab", scope=tech, owner=owner,
                                 environment="production", role=f"{tech} {kind}"), name))
         subject = next((k for k, n in own if any(n in str(c) for c in decl["fix"])), own[0][0])

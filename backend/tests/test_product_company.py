@@ -30,6 +30,8 @@ def solution_classes(slug: str) -> set[str]:
     if decl["tech"] == "windows":
         return {a for line in decl["fix"] for a in [*policy.classify_command(line), *product_labs.cmdlet_classes(line)]
                 if a in policy.NORMAL}
+    if not decl["verbs"]:
+        return set()
     shell = shell_for(slug)
     found = set()
     for line in decl["fix"]:
