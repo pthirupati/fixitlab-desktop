@@ -14,6 +14,8 @@ import time
 from typing import Any
 
 from . import k8s_admission
+from . import k8s_crd
+from . import k8s_kwok
 from . import k8s_sched
 from . import k8s_model as M
 from .k8s_model import K8sError
@@ -117,9 +119,12 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
     else:
         md.pop("namespace", None)
     o.setdefault("apiVersion", M.KINDS[kind][1])
+    if kind in M.custom_definitions():  # schema defaults are applied with validation; no built-in shape to assume
+        return
     o.setdefault("spec", {}) if kind not in ("ConfigMap", "Secret", "ServiceAccount", "Role", "ClusterRole",
                                               "RoleBinding", "ClusterRoleBinding", "StorageClass",
-                                              "ValidatingWebhookConfiguration", "PriorityClass") else None
+                                              "ValidatingWebhookConfiguration", "PriorityClass",
+                                              "RuntimeClass") else None
     spec = o.get("spec") or {}
     if kind == "Deployment":
         spec.setdefault("replicas", 1)
@@ -191,6 +196,8 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
     elif kind == "PriorityClass":
         o.pop("spec", None)
         o.setdefault("preemptionPolicy", "PreemptLowerPriority")
+    elif kind == "RuntimeClass":
+        o.pop("spec", None)
 
 
 # --------------------------------------------------------------------------- validation
@@ -221,7 +228,24 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
     if not _DNS_SUB.match(name) and kind not in ("ClusterRole", "ClusterRoleBinding", "Role", "RoleBinding"):
         raise inv("metadata.name", f'Invalid value: "{name}": a lowercase RFC 1123 subdomain must consist of lower case '
                                    "alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character")
+    custom = M.custom_definitions().get(kind)
+    if custom is not None:
+        k8s_crd.admit(custom, o, create, filename)
+        return
     spec = o.get("spec") or {}
+    if kind in ("Route", "SecurityContextConstraints"):
+        from . import k8s_openshift
+        k8s_openshift.validate(o, inv)
+    if kind == "CustomResourceDefinition":
+        k8s_crd.validate_definition(state, o, old, inv)
+    if kind == "RuntimeClass":
+        if not o.get("handler"):
+            raise inv("handler", "Required value")
+        if not _DNS_LABEL.match(str(o["handler"])):
+            raise inv("handler", f'Invalid value: "{o["handler"]}": a lowercase RFC 1123 label must consist of lower case '
+                                 "alphanumeric characters or '-', and must start and end with an alphanumeric character")
+        if old is not None and old.get("handler") != o["handler"]:
+            raise inv("handler", f'Invalid value: "{o["handler"]}": field is immutable')
     if kind == "PriorityClass":
         value = o.get("value")
         if not isinstance(value, int) or isinstance(value, bool):
@@ -419,6 +443,14 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
 
 def _validate_pod_spec(o: dict, spec: dict, path: str, inv, extra_volumes: tuple = ()) -> None:
     ctrs = spec.get("containers") or []
+    for i, tsc in enumerate(spec.get("topologySpreadConstraints") or []):
+        least, field = tsc.get("minDomains"), f"{path}.topologySpreadConstraints[{i}].minDomains"
+        if least is None:
+            continue
+        if not isinstance(least, int) or isinstance(least, bool) or least <= 0:
+            raise inv(field, f"Invalid value: {least}: must be greater than zero")
+        if tsc.get("whenUnsatisfiable", "DoNotSchedule") != "DoNotSchedule":
+            raise inv(field, f"Invalid value: {least}: can only use minDomains if whenUnsatisfiable=DoNotSchedule")
     if not ctrs:
         raise inv(f"{path}.containers", "Required value")
     if spec.get("restartPolicy", "Always") not in ("Always", "OnFailure", "Never"):
@@ -520,7 +552,10 @@ def _check_known(o: dict, filename: str) -> str:
                        f'"{filename or "STDIN"}": no matches for kind "{kind}" in version "{o.get("apiVersion", "v1")}"\n'
                        "ensure CRDs are installed first")
     want = M.KINDS[kind][1]
-    if o.get("apiVersion") not in (want,):
+    custom = M.custom_definitions().get(kind)
+    if custom is not None and k8s_crd.served_version(custom, o.get("apiVersion", "")) is not None:
+        return kind
+    if custom is not None or o.get("apiVersion") not in (want,):
         # a few removed beta versions produce the real error text
         raise K8sError(f'error: resource mapping not found for name: "{(o.get("metadata") or {}).get("name", "")}" namespace: "" '
                        f'from "{filename or "STDIN"}": no matches for kind "{kind}" in version "{o.get("apiVersion")}"\n'
@@ -528,10 +563,13 @@ def _check_known(o: dict, filename: str) -> str:
     return kind
 
 
+@M.scoped
 def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple[str, dict]:
     kind = _check_known(raw, filename)
     o = _sanitize_incoming(raw)
     default_object(state, o, default_ns)
+    if kind == "Node" and k8s_kwok.is_fake(o):
+        return _create_fake_node(state, o, raw, filename)
     if kind in ("Node",):
         raise K8sError(f'Error from server (Forbidden): error when creating "{filename or "STDIN"}": nodes is forbidden: a Node object is '
                        "created by its kubelet when it registers, not through the API")
@@ -541,18 +579,37 @@ def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple
                        'no matches for kind "DeviceConfig" in version "amd.com/v1alpha1"\nensure CRDs are installed first')
     if M.namespaced(kind) and M.get(state, "Namespace", "", ns) is None:
         raise K8sError(f'Error from server (NotFound): error when creating "{filename or "STDIN"}": namespaces "{ns}" not found')
+    custom = M.custom_definitions().get(kind)
+    if custom is not None and custom["metadata"].get("deletionTimestamp"):
+        raise K8sError(f'Error from server (MethodNotAllowed): error when creating "{filename or "STDIN"}": create not allowed while '
+                       "custom resource definition is terminating")
     if M.get(state, kind, ns, name) is not None:
         plural = M.KINDS[kind][0]
         group = M.GROUP.get(kind, "")
         raise K8sError(f'Error from server (AlreadyExists): error when creating "{filename or "STDIN"}": '
                        f'{plural}{"." + group if group else ""} "{name}" already exists')
     validate(state, o, None, True, filename)
+    if custom is not None and raw.get("status") is not None and not _status_subresource(custom):
+        o["status"] = copy.deepcopy(raw["status"])
     _new_meta(state, o)
     _admit(state, o)
     if kind != "Pod":  # pods are reviewed inside admit_pod, which controllers use as well
         _review(state, o, "CREATE", filename)
     M.objs(state, kind)[M.key(kind, ns, name)] = o
     return "created", o
+
+
+def _create_fake_node(state: dict, o: dict, raw: dict, filename: str) -> tuple[str, dict]:
+    name = o["metadata"].get("name") or ""
+    if M.get(state, "Node", "", name) is not None:
+        raise K8sError(f'Error from server (AlreadyExists): error when creating "{filename or "STDIN"}": nodes "{name}" already exists')
+    validate(state, o, None, True, filename)
+    if len(k8s_kwok.fake_nodes(state)) >= k8s_kwok.MAX_NODES:
+        raise K8sError(f"error: this simulator holds at most {k8s_kwok.MAX_NODES} fake nodes")
+    node = k8s_kwok.add(state, name, o["metadata"].get("labels"), (o.get("spec") or {}).get("taints"),
+                        (raw.get("status") or {}).get("allocatable") or (raw.get("status") or {}).get("capacity"))
+    node["metadata"]["annotations"].update(o["metadata"].get("annotations") or {})
+    return "created", node
 
 
 def _admit(state: dict, o: dict) -> None:
@@ -566,6 +623,8 @@ def _admit(state: dict, o: dict) -> None:
         err = X.admit_pvc(state, o)
         if err:
             raise K8sError(f'Error from server (Forbidden): error when creating "STDIN": {err}')
+    if o["kind"] == "CustomResourceDefinition":
+        k8s_crd.establish(o)
     if o["kind"] == "ServiceAccount":
         o.setdefault("secrets", [])
     if o["kind"] == "Service" and not (o.get("spec") or {}).get("clusterIP"):
@@ -588,6 +647,11 @@ def _alloc_ip(state: dict) -> str:
     return f"10.96.{n // 250}.{n % 250 + 1}"
 
 
+def _status_subresource(crd: dict) -> bool:
+    return any("status" in (v.get("subresources") or {}) for v in crd["spec"]["versions"])
+
+
+@M.scoped
 def apply(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple[str, dict]:
     """`kubectl apply -f`: create, or three-way merge against the last-applied configuration."""
     kind = _check_known(raw, filename)
@@ -607,8 +671,9 @@ def apply(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple[
     patch = _sanitize_incoming(raw)
     patch.setdefault("metadata", {}).setdefault("annotations", {})[LAST_APPLIED] = last_json
     removal = M.prune_removed(last, _for_last_applied(raw, default_ns, kind)) if last else {}
-    merged = M.strategic_merge(live, removal) if removal else copy.deepcopy(live)
-    merged = M.strategic_merge(merged, {k: v for k, v in patch.items() if k != "status"})
+    merge = M.json_merge if kind in M.custom_definitions() else M.strategic_merge  # custom resources have no merge keys
+    merged = merge(live, removal) if removal else copy.deepcopy(live)
+    merged = merge(merged, {k: v for k, v in patch.items() if k != "status"})
     return _commit(state, live, merged, filename=filename, apply=True)
 
 
@@ -634,6 +699,12 @@ def _commit(state: dict, live: dict, merged: dict, filename: str = "", apply: bo
             merged["metadata"][k] = live["metadata"][k]
     if kind == "Secret":
         pass
+    if live["metadata"].get("deletionTimestamp"):
+        added = [f for f in merged["metadata"].get("finalizers") or [] if f not in (live["metadata"].get("finalizers") or [])]
+        if added:
+            found = ", ".join(f'"{f}"' for f in added)
+            raise _invalid(merged, "metadata.finalizers", "Forbidden: no new finalizers can be added if the object is being deleted, "
+                           f"found new finalizers []string{{{found}}}")
     validate(state, merged, live, False, filename)
     if _strip_volatile(merged) == _strip_volatile(live):
         return "unchanged", live
@@ -641,7 +712,15 @@ def _commit(state: dict, live: dict, merged: dict, filename: str = "", apply: bo
     merged["metadata"]["resourceVersion"] = str(1000 + M.next_seq(state))
     if merged.get("spec") != live.get("spec"):
         merged["metadata"]["generation"] = int(live["metadata"].get("generation", 1)) + 1
-    merged["status"] = live.get("status", merged.get("status", {}))
+    custom = M.custom_definitions().get(kind)
+    if custom is None:
+        merged["status"] = live.get("status", merged.get("status", {}))
+    elif _status_subresource(custom):
+        merged.pop("status", None)
+        if "status" in live:
+            merged["status"] = live["status"]
+    if kind == "CustomResourceDefinition":
+        k8s_crd.establish(merged)
     if live["metadata"].get("deletionTimestamp"):
         merged["metadata"]["deletionTimestamp"] = live["metadata"]["deletionTimestamp"]
     M.objs(state, kind)[M.key(kind, M.ns_of(live), M.name_of(live))] = merged
@@ -660,8 +739,9 @@ def _finish_delete(state: dict, kind: str, ns: str, name: str) -> None:
     if kind == "Namespace":
         _finish_namespace(state, name)
         return
+    inside = M.namespaced(kind)  # read first: the last resource of a terminating definition takes the kind with it
     delete(state, kind, ns, name)
-    if M.namespaced(kind):
+    if inside:
         space = M.get(state, "Namespace", "", ns)
         if space is not None and space["metadata"].get("deletionTimestamp"):
             _finish_namespace(state, ns)
@@ -687,6 +767,7 @@ def _strip_volatile(o: dict) -> dict:
     return c
 
 
+@M.scoped
 def replace(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple[str, dict]:
     kind = _check_known(raw, filename)
     incoming = _sanitize_incoming(raw)
@@ -699,6 +780,7 @@ def replace(state: dict, raw: dict, default_ns: str, filename: str = "") -> tupl
     return _commit(state, live, incoming, filename)
 
 
+@M.scoped
 def patch(state: dict, kind: str, ns: str, name: str, body: Any, ptype: str = "strategic") -> tuple[str, dict]:
     live = M.get(state, kind, ns, name)
     if live is None:
@@ -724,6 +806,7 @@ def patch(state: dict, kind: str, ns: str, name: str, body: Any, ptype: str = "s
     return ("patched" if verb == "configured" else "patched (no change)"), obj
 
 
+@M.scoped
 def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, graceperiod: int | None = None) -> str:
     live = M.get(state, kind, ns, name)
     if kind == "PriorityClass" and name in k8s_sched.SYSTEM_CLASSES:
@@ -733,6 +816,10 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
     qual = f"{plural}{'.' + group if group else ''}"
     if live is None:
         raise K8sError(f'Error from server (NotFound): {qual} "{name}" not found')
+    ref = _resource_ref(kind)  # the last resource of a terminating definition takes the kind with it
+    if kind == "CustomResourceDefinition":
+        _delete_definition(state, live)
+        return f'{_resource_ref(kind)} "{name}" deleted'
     if kind == "Namespace":
         if name in ("default", "kube-system", "kube-public", "kube-node-lease"):
             raise K8sError(f'Error from server (Forbidden): namespaces "{name}" is forbidden: this namespace may not be deleted')
@@ -749,7 +836,18 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
                         del M.objs(state, k2)[key2]
         if waiting:
             live["metadata"]["deletionTimestamp"] = iso(int(state.get("clock", 0)))
-            live["status"] = {**(live.get("status") or {}), "phase": "Terminating"}
+            left = [(k, o) for k in M.KIND_ORDER if M.namespaced(k) for o in M.objs(state, k).values() if M.ns_of(o) == name and held(o)]
+            resources = sorted({f"{M.KINDS[k][0]}.{M.GROUP.get(k, '')}".rstrip(".") for k, _ in left})
+            names = sorted({f for _, o in left for f in o["metadata"].get("finalizers") or []})
+            conditions = [{"type": "NamespaceContentRemaining", "status": "True", "reason": "SomeResourcesRemain",
+                           "message": "Some resources are remaining: " + ", ".join(
+                               f"{r}. has {sum(1 for k, _ in left if f'{M.KINDS[k][0]}.{M.GROUP.get(k, chr(32))}'.strip(' .') == r)} resource instances"
+                               for r in resources)},
+                          {"type": "NamespaceFinalizersRemaining", "status": "True", "reason": "SomeFinalizersRemain",
+                           "message": "Some content in the namespace has finalizers remaining: " + ", ".join(
+                               f"{f} in {sum(1 for _, o in left if f in o['metadata'].get('finalizers', []))} resource instances"
+                               for f in names)}] if left else []
+            live["status"] = {**(live.get("status") or {}), "phase": "Terminating", "conditions": conditions}
         else:
             del M.objs(state, "Namespace")[M.key(kind, "", name)]
         return f'{_resource_ref(kind)}/{name} deleted'
@@ -772,6 +870,10 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
     if kind == "Node":
         pass
     del M.objs(state, kind)[M.key(kind, ns, name)]
+    custom = M.custom_definitions().get(kind)
+    if custom is not None and custom["metadata"].get("deletionTimestamp") and not M.objs(state, kind):
+        del M.objs(state, "CustomResourceDefinition")[M.key("CustomResourceDefinition", "", M.name_of(custom))]
+        state["objs"].pop(kind, None)
     if kind == "PersistentVolumeClaim":
         vol = (live.get("spec") or {}).get("volumeName")
         pv = M.get(state, "PersistentVolume", "", vol) if vol else None
@@ -779,7 +881,26 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
             pv["status"] = {"phase": "Released"} if (pv["spec"].get("persistentVolumeReclaimPolicy") == "Retain") else pv.get("status")
             if pv["spec"].get("persistentVolumeReclaimPolicy") != "Retain":
                 del M.objs(state, "PersistentVolume")[M.key("PersistentVolume", "", vol)]
-    return f"{_resource_ref(kind)} \"{name}\" deleted"
+    return f"{ref} \"{name}\" deleted"
+
+
+def _delete_definition(state: dict, crd: dict) -> None:
+    """The definition goes once its resources have; a resource with a finalizer keeps both in Terminating."""
+    kind = crd["spec"]["names"]["kind"]
+    forced = crd["metadata"].get("deletionTimestamp") and not held(crd)  # someone removed the cleanup finalizer
+    waiting = False
+    for key, o in list(M.objs(state, kind).items()):
+        if held(o) and not forced:
+            o["metadata"].setdefault("deletionTimestamp", iso(int(state.get("clock", 0))))
+            waiting = True
+        else:
+            del M.objs(state, kind)[key]
+    if waiting:
+        crd["metadata"].setdefault("deletionTimestamp", iso(int(state.get("clock", 0))))
+        crd["metadata"]["finalizers"] = [k8s_crd.CLEANUP]
+        return
+    del M.objs(state, "CustomResourceDefinition")[M.key("CustomResourceDefinition", "", M.name_of(crd))]
+    state["objs"].pop(kind, None)
 
 
 def _resource_ref(kind: str) -> str:

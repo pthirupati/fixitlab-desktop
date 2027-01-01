@@ -26,7 +26,8 @@ def lab(slug: str, *, title: str, ticket: str, area: str, difficulty: str, minut
         hints: list, solution: str, learn: list, tags: list, tasks: list, world, tools_used: tuple, fix: dict,
         files: "dict | None" = None, readonly: tuple = (), open_file: str = "report.yml", constraints: tuple = (),
         limits: tuple = (), extra_commands: "dict | None" = None, toolbar: tuple = (), shortcuts: tuple = ()) -> None:
-    """`fix` is {"commands": [...], "files": {...}, "files_first": bool}: commands run before the files unless files_first."""
+    """`fix` is {"commands": [...], "files": {...}, "files_first": bool, "after": [...]}: commands run before the files unless
+    files_first; `after` are commands typed once both are done (a retest)."""
     if len(hints) != len(HINT_COSTS):
         raise ValueError(f"{slug}: needs {len(HINT_COSTS)} hints")
     if len(tasks) < 3:
@@ -42,7 +43,7 @@ def lab(slug: str, *, title: str, ticket: str, area: str, difficulty: str, minut
         "summary": summary, "hints": list(hints), "solution": solution, "learn": list(learn), "tags": list(tags),
         "tasks": [(t[0], t[1], t[2]) for t in tasks], "limitations": limitations,
         "fix": {"files": dict(fix.get("files") or {}), "commands": list(fix.get("commands") or []),
-                "files_first": bool(fix.get("files_first"))},
+                "files_first": bool(fix.get("files_first")), "after": list(fix.get("after") or [])},
         "shortcuts": [dict(s) for s in shortcuts], "tools": list(commands),
     }
 

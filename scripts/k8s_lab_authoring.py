@@ -76,6 +76,9 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
                    "validation": {"type": "custom_script", "script": "check.sh", "error_message": spec["fail"]}}]
     d["solution"] = {"summary": spec["solution"], "files_changed": [], "commands_run": [spec["solution"]],
                      "reference_docs": "kubernetes-fundamentals"}
+    d["solution_explanation"] = "\n".join(
+        [spec["summary"], "", "What has to be true:", *[f"{i}. {t['text']}. {t['do']}" for i, t in enumerate(tasks, 1)],
+         "", "One way to get there:", spec["solution"]])
     d["limitations"] = spec.get("limits") or LIM
     env = dict(d.get("environment") or {})
     env["nodes"] = NODES

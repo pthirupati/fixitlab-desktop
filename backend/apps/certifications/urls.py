@@ -8,6 +8,8 @@ from .views import (
     AdminTrackScenariosView,
     CertVerifyView,
     ExamDetailView,
+    ExamFlagView,
+    ExamHistoryView,
     ExamProctoringView,
     ExamStartView,
     ExamSubmitView,
@@ -56,6 +58,8 @@ urlpatterns = [
         ExamProctoringView.as_view(),
         name="cert-exam-proctoring",
     ),
+    path("exam/<uuid:attempt_id>/flag/", ExamFlagView.as_view(), name="cert-exam-flag"),
+    path("<slug:slug>/attempts/", ExamHistoryView.as_view(), name="cert-exam-history"),
     path("<slug:slug>/", TrackDetailView.as_view(), name="cert-track-detail"),
     path("<slug:slug>/exam/start/", ExamStartView.as_view(), name="cert-exam-start"),
 ]

@@ -29,7 +29,7 @@ SYMPTOMS = {
 
 SHORTCUTS_REFUSED = {
     "replace_nic", "replace_disk", "replace_motherboard", "replace_cpu", "replace_gpu", "replace_power", "replace_psu",
-    "replace_fan", "replace_dimm", "replace_pcie", "replace_raid", "replace_hba", "replace_dimm_slot",
+    "replace_fan", "replace_dimm", "replace_pcie", "replace_raid", "replace_hba", "replace_dimm_slot", "part_remove", "part_fit",
     "update_firmware", "bmc_flash_target", "bios_flash", "open_vendor_ticket", "resolve_vendor_ticket",
 }
 SHORTCUT_MESSAGE = ("This lab follows the support workflow: open a case, attach diagnostics, get the part dispatched, "

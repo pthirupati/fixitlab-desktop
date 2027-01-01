@@ -98,6 +98,7 @@ export const monitoringApi = {
   getState: (sessionId, scenario = '') => getStateWithFallback(sessionId, scenario),
   action: (sessionId, action, payload = {}) => actionOrRefusal(sessionId, action, payload),
   query: (sessionId, expr) => actionWithFallback(sessionId, 'query', { expr }),
+  queryRange: (sessionId, expr) => actionWithFallback(sessionId, 'query_range', { expr }),
   createPlaylist: (sessionId, payload = {}) => actionOrRefusal(sessionId, 'create_playlist', payload),
   createSnapshot: (sessionId, payload = {}) => actionOrRefusal(sessionId, 'create_snapshot', payload),
   createLibraryPanel: (sessionId, payload = {}) => actionOrRefusal(sessionId, 'create_library_panel', payload),

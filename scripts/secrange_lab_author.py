@@ -43,6 +43,8 @@ def solution_text(spec: dict) -> str:
         parts.append("Console commands:\n" + "\n".join(spec["fix"]["commands"]))
     for path, body in spec["fix"]["files"].items():
         parts.append(f"{path}:\n{body.rstrip()}")
+    if spec["fix"]["after"]:
+        parts.append("Then, to retest:\n" + "\n".join(spec["fix"]["after"]))
     return "\n\n".join(parts) + "\n"
 
 
@@ -80,7 +82,7 @@ def scenario(slug: str, spec: dict) -> dict:
                    "validation": {"type": "custom_script", "script": "check.sh",
                                   "error_message": "Not every task is complete yet."}}],
         "solution": {"summary": spec["solution"], "files_changed": sorted(spec["fix"]["files"]),
-                     "commands_run": spec["fix"]["commands"] or [spec["solution"]]},
+                     "commands_run": spec["fix"]["commands"] + spec["fix"]["after"] or [spec["solution"]]},
         "solution_explanation": solution_text(spec),
         "limitations": spec["limitations"],
     }

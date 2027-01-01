@@ -59,7 +59,7 @@ Under each interviewer line, a small italic note shows the move the engine chose
 ## Metrics, v1 against v2 (same twelve personas)
 
 v1 = the live engine, technical round, 14 candidate turns per persona (it has no stages and no close-out stage, so those cells are n/a or
-taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and all six round kinds.  Seed 1.
+taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and every round kind.  Seed 1.
 
 {table}
 
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     runs = runner.run_suite(seed=args.seed)
     tech = [r for r in runs if r["kind"] == "technical_deep_dive"]
-    cols = {"v2 (technical deep dive)": runner.summarise(tech), "v2 (all six round kinds)": runner.summarise(runs)}
+    cols = {"v2 (technical deep dive)": runner.summarise(tech), "v2 (every round kind)": runner.summarise(runs)}
     v1 = None
     if args.v1:
         sys.path.insert(0, str(Path(__file__).resolve().parents[5]))

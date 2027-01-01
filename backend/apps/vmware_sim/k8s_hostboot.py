@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from apps.labs.provisioner.simulation import company_env, datacenter_bridge, hw_faults
+from apps.labs.provisioner.simulation import company_env, hw_faults
 from apps.labs.provisioner.simulation.sim_graph import short_name
 
 # Shown for a node that has not rebooted in this environment.
@@ -57,31 +57,35 @@ def follow(session_id: str, state: dict) -> bool:
 
 
 def follow_floor_gpus(session_id: str, state: dict) -> bool:
-    """The floor tracks one GPU fault per server: while it is failed, the node on that server has one GPU fewer and the
-    pods holding that card fail. Replacing the part brings the card back. True when the cluster changed."""
-    if not state.get("graded") or hw_faults.load(session_id) is not None:  # hw_follow applies recorded faults per GPU
+    """While a GPU of the floor server is failed, the node on that server has that GPU less and the pods holding it fail.
+    Replacing the part brings the card back. Servers with a recorded hardware fault are left to ``hw_follow``, which
+    applies it per GPU and over time. True when the cluster changed."""
+    if not state.get("graded"):
         return False
+    from apps.vmware_sim.gpu_fleet import events
+
     from . import k8s_api, k8s_ctl, k8s_world
     from . import k8s_model as M
 
     changed = False
     for node in M.listing(state, "Node"):
         gpu = (node.get("_host") or {}).get("gpu")
-        host = company_env.PLACEMENT.get(short_name(M.name_of(node)))
-        if not gpu or not host:
+        host = events.floor_host_of(M.name_of(node))
+        if not gpu or not host or hw_faults.active(session_id, host):
             continue
-        failed = "gpu" in datacenter_bridge.failed_parts(session_id, host)
-        card = gpu["record"]["gpus"][0]
-        if failed == ("floor_failed" in card):
-            continue
-        changed = True
-        key, lost = ("off_bus", True) if gpu["vendor"] == "nvidia" else ("present", False)
-        if failed:
-            card["floor_failed"] = card.get(key, not lost)  # what a lab fault had set is put back afterwards
-            card[key] = lost
-            _fail_pods_holding(state, M.name_of(node), 0)
-        else:
-            card[key] = card.pop("floor_failed")
+        cards = gpu["record"]["gpus"]
+        lost = {i for i in events.failed_gpus(session_id, host) if i < len(cards)}
+        key, off = ("off_bus", True) if gpu["vendor"] == "nvidia" else ("present", False)
+        for i, card in enumerate(cards):
+            if (i in lost) == ("floor_failed" in card):
+                continue
+            changed = True
+            if i in lost:
+                card["floor_failed"] = card.get(key, not off)  # what a lab fault had set is put back afterwards
+                card[key] = off
+                _fail_pods_holding(state, M.name_of(node), i)
+            else:
+                card[key] = card.pop("floor_failed")
     if changed:
         k8s_api.tick(state)
         k8s_ctl.reconcile(state)

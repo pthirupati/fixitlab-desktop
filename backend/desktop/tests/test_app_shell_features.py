@@ -71,7 +71,62 @@ class QuitCleanupTests(_Scratch, TestCase):
         self.assertEqual(lab.status, "RUNNING")
 
 
+class BundleExclusionTests(SimpleTestCase):
+    def test_the_app_starts_without_the_server_only_packages_the_installer_leaves_out(self):
+        backend = Path(__file__).resolve().parents[2]
+        blocked = ("boto3", "botocore", "s3transfer", "paramiko", "hvac", "sentry_sdk")
+        spec = (backend.parent / "packaging" / "backend.spec").read_text(encoding="utf-8")
+        for name in blocked:
+            self.assertIn(f'"{name}"', spec)
+        for name in ("readline", "_gdbm", "_dbm", "nis"):  # would pull GPL/LGPL system libraries in
+            self.assertIn(f'"{name}"', spec)
+        code = (f"import sys; sys.modules.update(dict.fromkeys({blocked!r}))\n"
+                "import django; django.setup()\n"
+                "from django.urls import get_resolver; get_resolver().url_patterns\n"
+                "import config.asgi\n"
+                "from apps.labs.provisioner import get_provisioner; get_provisioner('aws_ec2'); print('started')")
+        with tempfile.TemporaryDirectory() as data:
+            done = subprocess.run([sys.executable, "-c", code], cwd=backend, capture_output=True, text=True,
+                                  timeout=300, env={**os.environ, "DJANGO_SETTINGS_MODULE": "config.settings_desktop",
+                                                    "FIXITLAB_DATA_DIR": data})
+        self.assertIn("started", done.stdout, done.stderr[-2000:])
+
+
+class TranscriptRetentionTests(TestCase):
+    def test_old_terminal_history_goes_and_recent_or_running_stays(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from apps.labs.models import CommandHistory, SessionRecording
+        from desktop import housekeeping
+
+        done, running = _lab(status="COMPLETED", provider="simulation"), _lab(status="RUNNING", provider="simulation")
+        old = timezone.now() - timedelta(days=housekeeping.TRANSCRIPT_DAYS + 1)
+        for session in (done, running):
+            SessionRecording.objects.create(session=session, events=[])
+            SessionRecording.objects.filter(session=session).update(created_at=old)
+            CommandHistory.objects.create(session=session, command="old")
+            CommandHistory.objects.filter(session=session).update(timestamp=old)
+        CommandHistory.objects.create(session=done, command="recent")
+        with mock.patch.object(housekeeping, "_transcripts_at", None):
+            housekeeping._prune_transcripts()
+        self.assertEqual(sorted(CommandHistory.objects.values_list("command", flat=True)), ["old", "recent"])
+        self.assertEqual(CommandHistory.objects.get(command="old").session_id, running.id)
+        self.assertEqual(list(SessionRecording.objects.values_list("session_id", flat=True)), [running.id])
+        self.assertTrue(LabSession.objects.filter(pk=done.pk).exists())
+
+
 class ParentWatchTests(SimpleTestCase):
+    def test_a_quit_request_ends_the_engine_only_when_the_app_started_it(self):
+        ran = threading.Event()
+        with mock.patch.object(lifecycle, "_exit", ran.set):
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertFalse(lifecycle.stop_engine_soon(0))
+            with mock.patch.dict(os.environ, {"FIXITLAB_PARENT_PID": "1234"}):
+                self.assertTrue(lifecycle.stop_engine_soon(0))
+            self.assertTrue(ran.wait(5))
+
     def test_the_engine_notices_when_the_app_is_gone(self):
         parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         self.addCleanup(parent.kill)
@@ -99,6 +154,14 @@ class UpgradeCopyTests(_Scratch, SimpleTestCase):
             self.assertIsNone(lifecycle.backup_before_upgrade())
         with closing(sqlite3.connect(copy)) as db:
             self.assertEqual(db.execute("select n from progress").fetchone(), (7,))
+        self.assertEqual(config_store.load()["app_version"], "9.0.0")
+
+    def test_a_database_made_a_moment_ago_is_not_copied(self):
+        database = self.data / "fixitlab.sqlite3"
+        database.write_bytes(b"x" * 100)
+        with override_settings(DATABASES={"default": {"NAME": database}}, FIXITLAB_APP_VERSION="9.0.0"):
+            self.assertIsNone(lifecycle.backup_before_upgrade(fresh=True))
+        self.assertFalse((self.data / "backups").exists())
         self.assertEqual(config_store.load()["app_version"], "9.0.0")
 
 

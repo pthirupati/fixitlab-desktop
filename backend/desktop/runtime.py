@@ -5,8 +5,6 @@ import time
 
 from django.conf import settings
 
-from . import config_store
-
 _CACHE_TTL = 30.0
 _cache: dict = {"at": 0.0, "docker_up": False}
 
@@ -28,14 +26,10 @@ def reset_cache() -> None:
 def resolve_lab_runtime() -> str:
     """Return "docker" or "simulation".
 
-    Order: FIXITLAB_LAB_RUNTIME env (settings.LAB_RUNTIME) wins over the wizard's
-    saved choice. "auto" means Docker if it is reachable, otherwise simulation.
-    An explicit "docker" with no engine running still falls back to simulation,
-    so a lab never dead-ends on a missing daemon.
+    Labs run in the simulator: none ships a container image, so the app does not offer Docker. A developer
+    can still ask for it with FIXITLAB_LAB_RUNTIME=docker; with no engine running it falls back to the
+    simulator. A choice saved by an earlier version ("auto" or "docker") is ignored.
     """
-    choice = getattr(settings, "LAB_RUNTIME", "auto")
-    if choice == "auto":
-        choice = config_store.load()["lab_runtime"]
-    if choice == "simulation":
+    if getattr(settings, "LAB_RUNTIME", "auto") != "docker":
         return "simulation"
     return "docker" if _docker_running() else "simulation"

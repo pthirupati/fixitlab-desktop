@@ -9,6 +9,7 @@ import copy
 import random
 import re
 import time
+import zlib
 from typing import Any
 
 import logging
@@ -75,6 +76,79 @@ def _k8s_node_for_vm(cfg: dict | None, vm: dict) -> str | None:
     if vm.get("name") and vm.get("name") == cfg.get("vmware_vm"):
         return cfg.get("k8s_node")
     return None
+
+
+def _load_of(vm: dict, metric: str, low: int, high: int) -> int:
+    """The load a running VM settles at, between ``low`` and ``high``: the same VM on the same boot reads the same, and
+    its figures do not change just because an action was repeated."""
+    seed = f"{vm.get('id') or vm.get('name')}:{metric}:{vm.get('boots') or 0}"
+    return low + zlib.crc32(seed.encode()) % (high - low + 1)
+
+
+@sim_store.locked
+def team_add_disk(session_id: str, size_gb: int, requires_reboot: bool = False) -> str:
+    """A disk another team attaches to the lab's server for a ticket: it is on the VM in vCenter's inventory, and the
+    guest finds it through the lab's disk bridge as after "Add Hard Disk". Returns the device, or "" when vCenter has
+    no VM for the lab's server (the caller then only tells the guest)."""
+    from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
+
+    entry, vm = _team_vm(session_id)
+    if not vm:
+        return ""
+    state = entry["state"]
+    disks = vm.setdefault("disks", [])
+    used = {d.get("scsi_unit", 0) for d in disks}
+    unit = next(n for n in range(len(used) + 2) if n not in used and n != 7)
+    disk_id = f"{vm['id']}-disk{unit}-{int(time.time()) % 100000}"
+    ds_id = vm.get("datastore_id") or (state["datastores"][0]["id"] if state.get("datastores") else "")
+    disks.append(_make_disk(disk_id, size_gb, ds_id, 0, unit, thin=True))
+    vm["disk_gb"] = sum(d.get("capacity_gb", 0) for d in disks)
+    ds = _find_ds(state, ds_id=ds_id)
+    if ds and ds.get("free_gb", 0) >= size_gb:
+        ds["free_gb"] -= size_gb
+    device = record_pending_disk(str(session_id), size_gb=size_gb, requires_reboot=requires_reboot, disk_id=disk_id)
+    state.setdefault("events", []).append(_event(f"Added {size_gb} GB thin disk to {vm['name']} (ticket request)", "info", vm["name"]))
+    state.setdefault("recent_tasks", []).insert(0, _task("Add Hard Disk", vm["name"]))
+    _save_session(str(session_id), entry)
+    return device
+
+
+@sim_store.locked
+def team_add_nic(session_id: str, ip: str) -> bool:
+    """A network adapter another team attaches to the lab's server for a ticket (see ``team_add_disk``)."""
+    from apps.labs.provisioner.simulation.vmware_bridge import record_pending_nic
+
+    entry, vm = _team_vm(session_id)
+    state = (entry or {}).get("state") or {}
+    net_id = (vm or {}).get("network_id") or (state.get("networks") or [{}])[0].get("id")
+    net = next((n for n in state.get("networks", []) if n["id"] == net_id), None)
+    if not vm or not net:
+        return False
+    nics = vm.setdefault("nics", [])
+    nic_id = f"{vm['id']}-nic{len(nics) + 1}-{int(time.time()) % 100000}"
+    nic = _make_nic(nic_id, net_id, net.get("name", "VM Network"), _vmware_mac(nic_id),
+                    vlan_id=net.get("vlan_id", net.get("vlan")), connected=True, adapter_type="Vmxnet3",
+                    portgroup_key=net.get("portgroup_key", ""))
+    nic["label"] = f"Network adapter {len(nics) + 1}"
+    nics.append(nic)
+    record_pending_nic(str(session_id), ip=ip, nic_id=nic_id)
+    state.setdefault("events", []).append(_event(f"Added network adapter to {vm['name']} (ticket request)", "info", vm["name"]))
+    state.setdefault("recent_tasks", []).insert(0, _task("Add Network Adapter", vm["name"]))
+    _save_session(str(session_id), entry)
+    return True
+
+
+def _team_vm(session_id: str) -> tuple[dict | None, dict | None]:
+    """(vCenter entry, the VM of the lab's server). vCenter is set up as it would be on the first visit."""
+    from apps.labs.models import LabSession
+
+    session = LabSession.objects.filter(pk=session_id).select_related("scenario").first()
+    slug = session.scenario.slug if session and session.scenario_id else ""
+    entry = _ensure_session(str(session_id), slug)
+    state = entry["state"]
+    _enrich_inventory(state)
+    vm = next((v for v in state.get("vms", []) if _is_terminal_vm(entry, v)), None)
+    return entry, vm
 
 
 def _is_terminal_vm(entry: dict, vm: dict) -> bool:
@@ -1226,10 +1300,10 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             return {"ok": False, "error": f"{vm['name']} is waiting for a question to be answered before it can finish powering on"}
         vm["power"] = "poweredOn"
         vm["tools"] = "ok"
-        vm["cpu_pct"] = random.randint(10, 30)
-        vm["mem_pct"] = random.randint(40, 70)
-        vm["net_mbps"] = random.randint(5, 30)
-        vm["disk_io_mbps"] = random.randint(2, 20)
+        vm["cpu_pct"] = _load_of(vm, "cpu", 10, 30)
+        vm["mem_pct"] = _load_of(vm, "mem", 40, 70)
+        vm["net_mbps"] = _load_of(vm, "net", 5, 30)
+        vm["disk_io_mbps"] = _load_of(vm, "disk", 2, 20)
         # The guest was just powered on this session, so the next console open
         # should replay the full POST/GRUB/boot sequence (consumed by the UI).
         vm["boot_pending"] = True
@@ -1333,7 +1407,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         vm.pop("guest_hung", None)
         vm["tools"] = "ok"
         vm["boots"] = vm.get("boots", 0) + 1
-        vm["cpu_pct"] = random.randint(20, 50)
+        vm["cpu_pct"] = _load_of(vm, "cpu", 20, 50)
         # A reset/restart replays the full boot sequence on the next console open.
         vm["boot_pending"] = True
         vmware_labs.on_boot(state, vm)
@@ -1398,7 +1472,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if vm["power"] != "suspended":
             return {"ok": False, "error": "VM is not suspended"}
         vm["power"] = "poweredOn"
-        vm["cpu_pct"] = random.randint(10, 25)
+        vm["cpu_pct"] = _load_of(vm, "cpu", 10, 25)
         events.append(_event(f"VM {vm['name']} resumed", "info", vm["name"]))
         tasks.insert(0, _task("Resume Virtual Machine", vm["name"]))
         _save_session(str(session_id), entry)
@@ -1568,7 +1642,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         state["cluster_drs"] = True
         state["drs_balanced"] = True
         for host in state["hosts"]:
-            host["cpu_pct"] = random.randint(28, 45)
+            host["cpu_pct"] = _load_of(host, "drs", 28, 45)
         events.append(_event("vSphere DRS enabled on Cluster-01", "info", "Cluster-01"))
         tasks.insert(0, _task("Enable vSphere DRS", "Cluster-01"))
         _save_session(str(session_id), entry)
@@ -1579,7 +1653,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             return {"ok": False, "error": "DRS must be enabled before running balance"}
         state["drs_balanced"] = True
         for host in state["hosts"]:
-            host["cpu_pct"] = random.randint(28, 42)
+            host["cpu_pct"] = _load_of(host, "balance", 28, 42)
         events.append(_event("DRS balance completed on Cluster-01", "info", "Cluster-01"))
         tasks.insert(0, _task("Run DRS", "Cluster-01"))
         _save_session(str(session_id), entry)
@@ -1965,7 +2039,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
                 return {"ok": False, "error": err}
             state["alarms"] = [a for a in state.get("alarms", []) if a.get("entity") != vm["name"]]
             if vm.get("power") != "poweredOn":
-                vm.update(power="poweredOn", tools="ok", cpu_pct=random.randint(10, 30), mem_pct=random.randint(40, 70))
+                vm.update(power="poweredOn", tools="ok", cpu_pct=_load_of(vm, "cpu", 10, 30), mem_pct=_load_of(vm, "mem", 40, 70))
         vm.pop("question_pending", None)
         events.append(_event(f"Pending question answered on {vm['name']}", "info", vm["name"]))
         tasks.insert(0, _task("Answer VM Question", vm["name"]))
@@ -1977,7 +2051,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if not vm:
             return {"ok": False, "error": "VM not found"}
         vm.pop("network_disconnected", None)
-        vm["net_mbps"] = random.randint(5, 30)
+        vm["net_mbps"] = _load_of(vm, "net", 5, 30)
         # Symmetric with disconnect_network: reconnecting the primary adapter
         # flips its connected + cable state back on so the guest link comes up.
         if vm.get("nics"):
@@ -2035,7 +2109,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if nics and nic is nics[0]:
             if connected:
                 vm.pop("network_disconnected", None)
-                vm["net_mbps"] = random.randint(5, 30)
+                vm["net_mbps"] = _load_of(vm, "net", 5, 30)
             else:
                 vm["network_disconnected"] = True
                 vm["net_mbps"] = 0
@@ -2072,7 +2146,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             if nics and nic is nics[0]:
                 vm["network_id"] = net_id
                 vm.pop("network_disconnected", None)
-                vm["net_mbps"] = random.randint(5, 30)
+                vm["net_mbps"] = _load_of(vm, "net", 5, 30)
         adapter_type = payload.get("adapter_type")
         if adapter_type:
             nic["adapter_type"] = adapter_type
@@ -2780,7 +2854,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             return {"ok": False, "error": "Network not found"}
         vm["network_id"] = net_id
         vm.pop("network_disconnected", None)
-        vm["net_mbps"] = random.randint(5, 30)
+        vm["net_mbps"] = _load_of(vm, "net", 5, 30)
         if vm.get("nics"):
             vm["nics"][0]["network_id"] = net_id
             vm["nics"][0]["network_name"] = net["name"]

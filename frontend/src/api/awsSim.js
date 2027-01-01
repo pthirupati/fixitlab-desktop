@@ -7,7 +7,7 @@ const base = (sessionId) => `/vmware/aws/sessions/${sessionId}`
 export const awsSimApi = {
   getState(sessionId, scenarioSlug = '') {
     const q = scenarioSlug ? `?scenario=${encodeURIComponent(scenarioSlug)}` : ''
-    return api.get(`${base(sessionId)}${q}`, { silentError: true }).then((r) => r.data)
+    return api.get(`${base(sessionId)}/${q}`, { silentError: true }).then((r) => r.data)
   },
   applyAction(sessionId, action, payload = {}) {
     return api.post(`${base(sessionId)}/action/`, { action, payload }).then((r) => r.data)

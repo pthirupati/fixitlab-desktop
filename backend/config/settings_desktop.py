@@ -197,7 +197,8 @@ CACHES = {"default": {
     "LOCATION": str(DATA_DIR / "cache" / "django"),
     "VERSION": 1,
     "KEY_PREFIX": FIXITLAB_APP_VERSION,  # never unpickle another version's objects
-    "OPTIONS": {"MAX_ENTRIES": 5000},
+    # Entries are lab and console state: room for a heavy user, and if it ever fills, drop a tenth rather than the default third.
+    "OPTIONS": {"MAX_ENTRIES": 20000, "CULL_FREQUENCY": 10},
 }}
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 # One engine process, so there is never another worker's newer copy of a lab to adopt. Adopting one
@@ -259,14 +260,17 @@ MIDDLEWARE = ["desktop.guard.LocalGuardMiddleware", *MIDDLEWARE]
 DESKTOP_DEV_ORIGINS = () if getattr(sys, "frozen", False) else tuple(
     o for o in [os.environ.get("FIXITLAB_DEV_ORIGIN", "")] if o)
 
-# Looser throttles: one user on their own machine must never be rate-limited by
-# the local server (labs poll aggressively). Scopes stay registered so
-# view-level throttle_classes keep resolving their rates.
+# No throttling: one user on their own machine must never be rate-limited by the local server (labs poll aggressively),
+# and every throttled request would rewrite a history file in the cache. A rate of None lets a request through without
+# recording it; the scopes stay listed so view-level throttle_classes still resolve.
 REST_FRAMEWORK = {**REST_FRAMEWORK}
+REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
-    # interview_stt is not listed in the base settings, so it would keep its 180/hour class default.
-    scope: "100000/minute" for scope in [*REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}), "interview_stt"]
+    scope: None for scope in [*REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}), "interview_stt", "interview_tts"]
 }
+# No blanket throttle: it rewrote a request history in the file cache on every request, under one lock, for one person
+# on their own computer. Views that name a throttle of their own keep it.
+REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
 # A body that is not a JSON object is a 400 on every endpoint, not a 500.
 
 # --------------------------------------------------

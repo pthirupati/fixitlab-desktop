@@ -51,6 +51,8 @@ const TECH_TUTORIAL_TOPICS = {
   react: ['React'],
   nodejs: ['Node.js'],
   html: ['HTML', 'CSS'],
+  git: ['Git', 'GitHub', 'GitLab', 'Bitbucket'],
+  redis: ['Redis'],
   // §C6 — join courses whose playground_slug diverges from Technology.slug
   // (github/gitlab/git → devops; aiml → ai-ml; monitoring → prometheus/grafana).
   devops: ['DevOps', 'Jenkins', 'Packer', 'GitHub', 'GitLab', 'Bitbucket', 'Git'],

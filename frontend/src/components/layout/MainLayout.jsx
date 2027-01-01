@@ -352,6 +352,16 @@ export default function MainLayout() {
                         </div>
                       </Link>
                     ))}
+                    {searchResults.tutorials?.map((t) => (
+                      <Link key={t.slug} to={`/tutorials/${t.slug}`} onClick={() => { setSearchOpen(false); setSearchQuery('') }}
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-surface-800/50 border-b border-surface-800/50 last:border-0">
+                        <BookOpen size={16} className="text-accent-purple shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm text-white truncate">{t.title}</p>
+                          <p className="text-xs text-surface-500">{['Tutorial', t.course].filter(Boolean).join(' · ')}</p>
+                        </div>
+                      </Link>
+                    ))}
                     {(searchResults.scenarios?.length > 0 || searchResults.results?.length > 0) ? (
                       (searchResults.scenarios || searchResults.results || []).map((item, i) => (
                         <Link
@@ -367,7 +377,7 @@ export default function MainLayout() {
                           </div>
                         </Link>
                       ))
-                    ) : (searchResults.failed || extras.length === 0) && (
+                    ) : (searchResults.failed || (extras.length === 0 && !searchResults.tutorials?.length)) && (
                       <p role="status" className="px-4 py-6 text-sm text-surface-400 text-center">
                         {searchResults.failed ? 'Search is unavailable right now. Try again.' : <>No results for &ldquo;{searchQuery}&rdquo;</>}
                       </p>

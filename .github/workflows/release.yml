@@ -75,6 +75,13 @@ jobs:
           pip-audit --require-hashes -r backend/requirements-lock.txt --ignore-vuln CVE-2026-137940 \
             --ignore-vuln CVE-2026-116579 --ignore-vuln PYSEC-2026-3552 \
             --ignore-vuln PYSEC-2026-3553 --ignore-vuln PYSEC-2026-3554
+      - name: Licences of everything this system ships
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          bin="$RUNNER_TEMP/venv/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/venv/Scripts"
+          "$bin/python" -m pip install --require-hashes -r backend/requirements-lock.txt
+          "$bin/python" tools/release/check_licenses.py
       - name: Interface (npm)
         working-directory: frontend
         run: npm audit --audit-level=high
@@ -91,10 +98,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: mac-arm64, os: macos-latest,      script: dist:mac, glob: "desktop-app/dist/*mac-arm64.*" }
-          - { label: mac-x64,   os: macos-15-intel, script: dist:mac, glob: "desktop-app/dist/*mac-x64.*" }
-          - { label: win-x64,   os: windows-latest, script: dist:win, glob: "desktop-app/dist/*win-x64.exe" }
-          - { label: linux-x64, os: ubuntu-22.04,   script: dist:linux, glob: "desktop-app/dist/*linux-x64.AppImage" }
+          - { label: mac-arm64, os: macos-latest,      script: dist:mac, glob: "desktop-app/dist/*mac-arm64.*", app: desktop-app/dist/mac-arm64/FixItLab.app }
+          - { label: mac-x64,   os: macos-15-intel, script: dist:mac, glob: "desktop-app/dist/*mac-x64.*", app: desktop-app/dist/mac/FixItLab.app }
+          - { label: win-x64,   os: windows-latest, script: dist:win, glob: "desktop-app/dist/*win-x64.exe", app: desktop-app/dist/win-unpacked }
+          - { label: linux-x64, os: ubuntu-22.04,   script: dist:linux, glob: "desktop-app/dist/*linux-x64.AppImage", app: desktop-app/dist/linux-unpacked }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -217,6 +224,26 @@ jobs:
           assert ran[:3] == (True, 0, 'hi\n'), ran
           print('sandbox ok')
           " | grep "sandbox ok"
+      - name: Every screen of the packaged engine opens
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          export FIXITLAB_DATA_DIR="$RUNNER_TEMP/fxl-walk"
+          exe=build/backend-dist/fixitlab-backend/fixitlab-backend
+          [ -f "$exe" ] || exe="$exe.exe"
+          "$exe" > "$RUNNER_TEMP/walk.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 150); do
+            port=$(sed -n 's/.*FIXITLAB_READY port=\([0-9]*\).*/\1/p' "$RUNNER_TEMP/walk.log" | head -1)
+            [ -n "$port" ] && break; sleep 2
+          done
+          [ -n "$port" ] || { cat "$RUNNER_TEMP/walk.log"; exit 1; }
+          cd tests/e2e/desktop
+          npm install --no-save --no-package-lock @playwright/test@1.55.1
+          if [ "$RUNNER_OS" = Linux ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
+          BASE_URL="http://127.0.0.1:$port" npx playwright test -c playwright.config.js crawl.spec.js aws.spec.js \
+            || { tail -100 "$RUNNER_TEMP/walk.log"; exit 1; }
       # From the environment that was actually frozen, not a second resolution elsewhere.
       - name: Bill of materials for this engine
         shell: bash
@@ -236,6 +263,20 @@ jobs:
         run: |
           npm ci
           npm run ${{ matrix.script }}
+      - name: The built app starts
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y libfuse2 xvfb; fi
+          python tools/smoke_packaged.py desktop-app/dist
+      # The app as a person gets it: every page and one lab of every technology must open without an error, and it
+      # must stay within the size and start-up budgets.
+      - name: Open the packaged app (every page and lab, size budget)
+        shell: bash
+        run: |
+          pip install psutil websocket-client
+          run=""; [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
+          $run python tools/measure_app.py --app "${{ matrix.app }}" --installer "${{ matrix.glob }}" --smoke --budgets tools/perf_budgets.json
       # What was built, recorded by the run itself: signing refuses a release asset that differs.
       - name: Record installer digests
         shell: bash

@@ -105,6 +105,25 @@ def write(path: pathlib.Path, text: str) -> int:
 SKIP = {"terraform-vmware-vm-clone-from-template"}
 
 
+def plant_named(kit, mapping: dict, faults: dict, topics: dict, clash: tuple) -> dict:
+    """A lab of a series without a TOPICS entry gets one fault tagged with the series name, if it has none."""
+    out = dict(mapping)
+    for slug in sorted(out):
+        name = kit.series(slug)
+        named = [k for k, f in faults.items() if name in f.topics]
+        if not name or name in topics or not named or any(k in named for k in out[slug]):
+            continue
+        used = {frozenset(v) for s, v in out.items() if s != slug}
+        for combo in ([n, *out[slug][:i], *out[slug][i + 1:]] for i in reversed(range(len(out[slug]))) for n in named):
+            found = frozenset(combo)
+            if found not in used and not any(frozenset(c) <= found for c in clash) and any(faults[k].keep for k in combo):
+                out[slug] = combo
+                break
+        else:
+            raise ValueError(f"{slug}: no unused combination with a {name} fault")
+    return out
+
+
 def run(tech: str) -> None:
     kit = importlib.import_module("apps.vmware_sim.practice_kit")
     difficulty = importlib.import_module("apps.vmware_sim.practice_difficulty")
@@ -124,6 +143,8 @@ def run(tech: str) -> None:
                          {s: k for s, k in (ns.get("MAP") or {}).items() if s in scen}, TECHS[tech]["clash"])
     module = importlib.import_module(f"apps.vmware_sim.{tech}_practice_faults")
     mapping = kit.retopic(mapping, faults, getattr(module, "TOPICS", {}), TECHS[tech]["clash"])
+    if tech == "aws":
+        mapping = plant_named(kit, mapping, faults, getattr(module, "TOPICS", {}), TECHS[tech]["clash"])
     head = f'"""Which faults each composed {tech} lab plants (written by scripts/practice_cloud_authoring.py)."""\n\nMAP: dict[str, list[str]] = {{\n'
     changed = write(map_path, head + "".join(f'    "{s}": {mapping[s]},\n'.replace("'", '"') for s in sorted(mapping)) + "}\n")
     ns = {}

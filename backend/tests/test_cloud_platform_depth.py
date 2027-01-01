@@ -40,6 +40,8 @@ class AwsIamDeleteTests(Base):
         run("aws iam detach-user-policy --user-name readonly-user --policy-arn arn:aws:iam::aws:policy/ReadOnlyAccess")
         self.assertIn("must remove users from group first", run("aws iam delete-user --user-name readonly-user"))
         run("aws iam remove-user-from-group --user-name readonly-user --group-name ReadOnly")
+        self.assertIn("must delete login profile first", run("aws iam delete-user --user-name readonly-user"))
+        run("aws iam delete-login-profile --user-name readonly-user")
         self.assertNotIn("error", run("aws iam delete-user --user-name readonly-user").lower())
         self.assertIn("NoSuchEntity", run("aws iam get-user --user-name readonly-user"))
 

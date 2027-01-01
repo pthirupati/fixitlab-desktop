@@ -1,4 +1,4 @@
-"""Project progress, ticket history, the interview setup profile and workspace folders in the backup file.
+"""Project progress, ticket history, the interview setup profile, the weekly goal and workspace folders in the backup.
 
 Like the rest of a restore this only adds: a record or file that is already here is never changed.
 """
@@ -17,6 +17,8 @@ from apps.interviews.models import CandidateProfile
 from apps.itsm.models import ItsmTicket, ItsmWorkNote
 from apps.jira_integration.models import JiraTicketRun, UserScenarioJiraTicket
 from apps.labs.models import LabSession
+from apps.progress.models import LearningGoal
+from apps.progress.views import MAX_WEEKLY_LABS
 from apps.question_bank.models import Project, ProjectTask, UserProjectProgress, UserTaskProgress
 
 from . import workspaces
@@ -40,6 +42,7 @@ ITSM_NOTE = ("kind", "author", "body", "created_at")
 CANDIDATE = ("secondary_technologies", "experience_level", "years_experience", "current_company",
              "current_package_lpa", "target_role", "target_companies", "voice_id", "voice_locale", "location",
              "notice_period_days")
+GOAL = ("weekly_labs", "remind")
 
 
 # ── export ───────────────────────────────────────────────────────────────
@@ -65,6 +68,7 @@ def export_extras(user) -> dict:
             "technology": candidate.primary_technology.slug if candidate.primary_technology else None,
             **_dump(candidate, CANDIDATE),
         },
+        "learning_goal": next((_dump(g, GOAL) for g in LearningGoal.objects.filter(user=user)), None),
         "workspaces": _export_workspaces(),
     }
 
@@ -144,6 +148,7 @@ def restore_extras(user, data: dict, scenarios: dict, technologies: dict) -> tup
     skipped += _restore_tickets(user, data, scenarios)
     skipped += _restore_itsm(user, data, scenarios)
     _restore_candidate(user, data, technologies)
+    _restore_goal(user, data)
     return counts, skipped
 
 
@@ -250,6 +255,19 @@ def _restore_candidate(user, data, technologies) -> None:
             setattr(current, name, value)
     current.primary_technology = current.primary_technology or technology
     current.save()
+
+
+def _restore_goal(user, data) -> None:
+    """A goal set on this install stays."""
+    saved = data.get("learning_goal")
+    if saved is None:
+        return
+    if not isinstance(saved, dict):
+        raise BackupError("The backup file is damaged (learning_goal).")
+    values = _values(LearningGoal, saved, GOAL)
+    if "weekly_labs" in values:
+        values["weekly_labs"] = min(values["weekly_labs"], MAX_WEEKLY_LABS)
+    LearningGoal.objects.get_or_create(user=user, defaults=values)
 
 
 def restore_workspaces(data: dict) -> tuple[int, int]:

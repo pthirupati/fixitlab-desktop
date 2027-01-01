@@ -476,7 +476,7 @@ def info_lines(state: dict) -> list[str]:
         "  Backing Filesystem: extfs", f" Logging Driver: {ld}",
         f" Cgroup Driver: {'systemd' if 'native.cgroupdriver=systemd' in (a.get('exec-opts') or []) else 'cgroupfs'}", " Cgroup Version: 2",
         " Plugins:", "  Volume: local", f"  Network: {' '.join(nets)}", "  Log: awslogs fluentd gcplogs gelf journald json-file local logentries splunk syslog",
-        " Swarm: inactive", " Runtimes: io.containerd.runc.v2 runc", " Default Runtime: runc",
+        f" Swarm: {'active' if rtm.rt(state).get('swarm') else 'inactive'}", " Runtimes: io.containerd.runc.v2 runc", " Default Runtime: runc",
         " Kernel Version: 6.1.0-21-amd64", " Operating System: Debian GNU/Linux 12 (bookworm)", " OSType: linux", " Architecture: x86_64",
         " CPUs: 2", " Total Memory: 7.77GiB", " Name: lab-docker-01", f" Docker Root Dir: {a.get('data-root', '/var/lib/docker')}",
         f" Debug Mode: {'true' if a.get('debug') else 'false'}",

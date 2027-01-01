@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from apps.interviews.models import CandidateProfile
 from apps.itsm.models import ItsmTicket, ItsmWorkNote
 from apps.jira_integration.models import JiraTicketRun
+from apps.progress.models import LearningGoal
 from apps.question_bank.models import (
     Project, ProjectTask, Scenario, Technology, UserProjectProgress, UserTaskProgress,
 )
@@ -52,6 +53,16 @@ class BackupExtrasTests(TestCase):
         self.assertEqual(ItsmTicket.objects.get().notes.count(), 1)
         self.assertEqual(str(CandidateProfile.objects.get().current_package_lpa), "12.50")
         self.assertEqual((workspaces.root() / self.ws["id"] / "a.txt").read_text(), "hello")
+
+    def test_the_weekly_goal_comes_back_and_one_set_here_stays(self):
+        LearningGoal.objects.create(user=self.user, weekly_labs=7, remind=False)
+        data = json.loads(json.dumps(backup.export_backup(self.user, "1.0")))
+        LearningGoal.objects.all().delete()
+        backup.restore_backup(self.user, data)
+        self.assertEqual((LearningGoal.objects.get().weekly_labs, LearningGoal.objects.get().remind), (7, False))
+        LearningGoal.objects.update(weekly_labs=2)
+        backup.restore_backup(self.user, data)
+        self.assertEqual(LearningGoal.objects.get().weekly_labs, 2)
 
     def test_restore_never_overwrites_a_file_or_writes_outside_the_workspace(self):
         data = backup.export_backup(self.user, "1.0")

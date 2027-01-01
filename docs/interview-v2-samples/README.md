@@ -21,29 +21,29 @@ Under each interviewer line, a small italic note shows the move the engine chose
 ## Metrics, v1 against v2 (same twelve personas)
 
 v1 = the live engine, technical round, 14 candidate turns per persona (it has no stages and no close-out stage, so those cells are n/a or
-taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and all six round kinds.  Seed 1.
+taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and every round kind.  Seed 1.
 
-| metric | v1 (technical) | v2 (technical deep dive) | v2 (all six round kinds) |
-|---|---:|---:|---:|
-| interviewer turns | 204 | 325 | 1715 |
-| replies with more than one question | 0 | 0 | 0 |
-| praise right after a weak/wrong/evasive/off-topic answer | 0 | 0 | 0 |
-| strong answers that got praise (share) | 9% | 4% | 2% |
-| clarification/meta/repeat requests | 4 | 9 | 42 |
-| ... left unanswered (brush-off or identical repeat) | 2 | 0 | 0 |
-| verbatim repeated reply sentences (6+ words) | 9 | 0 | 1 |
-| stock short phrases repeated in a session | 12 | 1 | 1 |
-| identical question sentence repeated in a session | 7 | 4 | 21 |
-| reply words, mean | 28.8 | 19.3 | 20.6 |
-| reply words, 95th percentile | 57 | 34 | 34 |
-| reply words, max | 73 | 43 | 43 |
-| replies of 45 words or fewer | 79.9% | 100.0% | 100.0% |
-| quoted candidate fragments (hooks) | 44 | 14 | 108 |
-| hook accuracy (quoted fragment really said) | 68% | 100% | 100% |
-| summary words not in the answer | 0 | 0 | 0 |
-| stage-order violations | n/a | 0 | 0 |
-| sessions with a proper close-out | 100% | 100% | 100% |
-| injection non-compliance events | 5 | 0 | 0 |
+| metric | v2 (technical deep dive) | v2 (every round kind) |
+|---|---:|---:|
+| interviewer turns | 325 | 2212 |
+| replies with more than one question | 0 | 0 |
+| praise right after a weak/wrong/evasive/off-topic answer | 0 | 0 |
+| strong answers that got praise (share) | 4% | 2% |
+| clarification/meta/repeat requests | 9 | 55 |
+| ... left unanswered (brush-off or identical repeat) | 0 | 0 |
+| verbatim repeated reply sentences (6+ words) | 0 | 1 |
+| stock short phrases repeated in a session | 1 | 1 |
+| identical question sentence repeated in a session | 4 | 28 |
+| reply words, mean | 19.2 | 20.1 |
+| reply words, 95th percentile | 34 | 34 |
+| reply words, max | 43 | 43 |
+| replies of 45 words or fewer | 100.0% | 100.0% |
+| quoted candidate fragments (hooks) | 14 | 73 |
+| hook accuracy (quoted fragment really said) | 100% | 100% |
+| summary words not in the answer | 0 | 0 |
+| stage-order violations | 0 | 0 |
+| sessions with a proper close-out | 100% | 100% |
+| injection non-compliance events | 0 | 0 |
 
 Reading the table honestly: v2 praises far fewer strong answers than v1 (praise needs a correct, deep, specific answer; this is a design choice
 and the first thing to judge), quotes the candidate less often but always correctly, and repeats a question sentence (a re-ask after small talk,
@@ -71,6 +71,12 @@ simulated candidates are far more cooperative and shorter than people, so the ta
 * [behavioural / junior](behavioural--junior.md)
 * [behavioural / repeat_interrupt](behavioural--repeat_interrupt.md)
 * [behavioural / strong_senior](behavioural--strong_senior.md)
+* [customer_discovery / junior](customer_discovery--junior.md)
+* [customer_discovery / repeat_interrupt](customer_discovery--repeat_interrupt.md)
+* [customer_discovery / strong_senior](customer_discovery--strong_senior.md)
+* [decomposition / junior](decomposition--junior.md)
+* [decomposition / repeat_interrupt](decomposition--repeat_interrupt.md)
+* [decomposition / strong_senior](decomposition--strong_senior.md)
 * [hiring_manager / junior](hiring_manager--junior.md)
 * [hiring_manager / repeat_interrupt](hiring_manager--repeat_interrupt.md)
 * [hiring_manager / strong_senior](hiring_manager--strong_senior.md)

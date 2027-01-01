@@ -17,6 +17,7 @@ import GpuHallPanel from './GpuHallPanel'
 import HardwareHealthPanel from './HardwareHealthPanel'
 import GpuSitePanel from './GpuSitePanel'
 import DcAssetPanel from './DcAssetPanel'
+import PartsPanel from './PartsPanel'
 import EstateBrowser from '../company/EstateBrowser'
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import {
@@ -42,6 +43,7 @@ import './DatacenterSimulator.css'
 import DcAmbientAudio from './DcAmbientAudio'
 import { detectWebGL } from './webglSupport'
 import { mouseOnly, pressable } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 const LazyDatacenterTwin3D = lazyWithRetry(() => import('./DatacenterTwin3D'))
 const LazyAiHall = lazyWithRetry(() => import('./AiHall'))
@@ -418,7 +420,8 @@ export default function DatacenterSimulator({
   const gradedLab = Boolean(st.graded)
   useEffect(() => {
     if (!sessionId || !gradedLab) return undefined
-    const id = setInterval(onLiveTick, 5000)
+    // Time on the server runs by the clock, so a hidden window catches up at its next tick.
+    const id = setInterval(() => { if (!document.hidden) onLiveTick() }, 5000)
     return () => clearInterval(id)
   }, [sessionId, gradedLab, onLiveTick])
   const loggedIn = st?.session?.logged_in
@@ -708,6 +711,7 @@ export default function DatacenterSimulator({
               }
             }}
           />
+          <DirectoryAccountSignIn console="datacenter" sessionId={sessionId} />
           {onToggleTerminal && (
             <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={onToggleTerminal}>
               <Terminal size={13} /> {simTerminalOpen ? 'Hide terminal' : 'Terminal'}
@@ -1494,6 +1498,7 @@ export default function DatacenterSimulator({
                 ['bios', 'BIOS/UEFI'],
                 ['bmc', selectedServer.bmc?.product || 'iDRAC/iLO'],
                 ['service', 'Service'],
+                ['parts', 'Parts'],
                 ['inventory', 'CMDB'],
                 ['storage', 'Storage'],
                 ['pxe', 'PXE/MAAS'],
@@ -1518,6 +1523,17 @@ export default function DatacenterSimulator({
                     `MB ${op}`,
                     selectedServer.id,
                   )}
+                />
+              </div>
+            )}
+
+            {drawerTab === 'parts' && (
+              <div className="dc-drawer-section">
+                <PartsPanel
+                  key={selectedServer.id}
+                  busy={busy}
+                  spares={st.spares || []}
+                  call={(action, payload) => panelCall(() => datacenterApi.action(sessionId, action, { asset_id: selectedServer.id, ...payload }))}
                 />
               </div>
             )}

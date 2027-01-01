@@ -138,6 +138,13 @@ exit 0
 }
 
 
+# A series whose name the lab model cannot teach says so, instead of letting the lab's identifier imply it.
+NOT_MODELLED = {
+    ("networking", "tls"): "TLS and certificates are not modelled: the tasks are the network faults listed.",
+    ("networking", "packet-capture"): "Packet capture is not modelled here (see the Wireshark labs): the tasks are the network faults listed.",
+}
+
+
 def topics_of(tech: str, slug: str) -> tuple:
     words = [w for w in slug.split("-") if not w.isdigit()]
     if words[0] == "academy":
@@ -244,7 +251,8 @@ def run(tech: str) -> int:
     changed = 0
     for slug, (path, old) in scen.items():
         mods = [module.POOL[k] for k in mapping[slug]]
-        data = build(tech, cfg, old, mods, combo.title_for(mods), combo.ticket_for(mods), limitations)
+        extra = NOT_MODELLED.get((tech, kit.series(slug)))
+        data = build(tech, cfg, old, mods, combo.title_for(mods), combo.ticket_for(mods), limitations + ([extra] if extra else []))
         out = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110)
         for target, body in ((path, out), (path.parent / "check.sh", cfg["check"])):
             if not target.exists() or target.read_text(encoding="utf-8") != body:

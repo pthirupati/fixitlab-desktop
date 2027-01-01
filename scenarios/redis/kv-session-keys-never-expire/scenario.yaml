@@ -1,0 +1,153 @@
+title: Session Keys Pile Up Forever
+slug: kv-session-keys-never-expire
+technology: redis
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: Redis memory only grows: session:* keys never expire. Give every existing session at most
+  one hour (nobody may be logged out now), set SESSION_TTL=3600 in /etc/webapp/session.env, and use an eviction
+  policy that can only evict keys that expire.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `redis-cli ttl session:1` returns -1.
+
+
+  OBJECTIVE: Give existing sessions a lifetime, stop new ones living forever, and protect the permanent keys.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- Every session expires within an hour
+- The application sets the lifetime from now on
+- Eviction is volatile-lru
+initial_state: '`redis-cli ttl session:1` returns -1.'
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli --raw keys ''session:*''` lists them; `redis-cli ttl <key>` answers -1 for no expiry.'
+- order: 2
+  cost: 10
+  content: EXPIRE adds a lifetime to a key that already exists, without touching its value.
+- order: 3
+  cost: 25
+  content: Loop over the keys in the shell. Leave config:* alone.
+- order: 4
+  cost: 40
+  content: for k in $(redis-cli --raw keys 'session:*'); do redis-cli expire $k 3600; done, then the env file and
+    the policy.
+- order: 5
+  cost: 60
+  content: Run the loop; sed -i 's/SESSION_TTL=0/SESSION_TTL=3600/' /etc/webapp/session.env; redis-cli config set
+    maxmemory-policy volatile-lru; redis-cli config rewrite.
+summary: Give existing sessions a lifetime, stop new ones living forever, and protect the permanent keys.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- ttl
+- memory
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- TTL and EXPIRE
+- volatile-* policies spare keys without expiry
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Session Keys Pile Up Forever
+  description: Give existing sessions a lifetime, stop new ones living forever, and protect the permanent keys.
+  background: '`redis-cli ttl session:1` returns -1.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: EXPIRE every session:* key, set SESSION_TTL=3600 and switch the policy to volatile-lru.
+  files_changed: []
+  commands_run:
+  - for k in $(redis-cli --raw keys 'session:*'); do redis-cli expire $k 3600; done
+  - sed -i 's/SESSION_TTL=0/SESSION_TTL=3600/' /etc/webapp/session.env
+  - redis-cli config set maxmemory-policy volatile-lru
+  - redis-cli config rewrite
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Every session key expires within an hour
+    instruction: Every session key expires within an hour. Work in the terminal, then press Check this task; the
+      check reads the live state of the host.
+    expected_output: Every session key expires within an hour
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: New sessions get SESSION_TTL=3600
+    instruction: New sessions get SESSION_TTL=3600. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: New sessions get SESSION_TTL=3600
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Eviction is volatile-lru now and after a restart
+    instruction: Eviction is volatile-lru now and after a restart. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Eviction is volatile-lru now and after a restart
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.
+solution_explanation: 'EXPIRE every session:* key, set SESSION_TTL=3600 and switch the policy to volatile-lru.
+
+
+  Commands:
+
+  for k in $(redis-cli --raw keys ''session:*''); do redis-cli expire $k 3600; done
+
+  sed -i ''s/SESSION_TTL=0/SESSION_TTL=3600/'' /etc/webapp/session.env
+
+  redis-cli config set maxmemory-policy volatile-lru
+
+  redis-cli config rewrite'

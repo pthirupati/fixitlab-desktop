@@ -91,9 +91,9 @@ def _cluster(vendor: str, name: str):
         if vendor == "nvidia":  # the nodes are the floor's H100 servers, not the default A100 ones
             for node in M.listing(state, "Node"):
                 if (node.get("_host") or {}).get("gpu"):
-                    name = M.name_of(node)
-                    node["_host"]["gpu"]["record"] = GM.new_node(f"{state['seed']}:{name}", sku="h100-80", gpus=8,
-                                                                 hostname=name, driver=G.NVIDIA_DRIVER)
+                    host = M.name_of(node)
+                    node["_host"]["gpu"]["record"] = GM.new_node(f"{state['seed']}:{host}", sku="h100-80", gpus=8,
+                                                                 hostname=host, driver=G.NVIDIA_DRIVER)
         W.ensure_namespace(state, "ml")
         if vendor == "nvidia":
             _sh(state, f"helm repo add nvidia {G.NVIDIA_REPO} && helm install gpu-operator -n gpu-operator "

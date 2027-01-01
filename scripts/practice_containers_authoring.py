@@ -20,6 +20,13 @@ sys.path.insert(0, str(ROOT / "backend"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.test_settings")
 APP = ROOT / "backend" / "apps" / "vmware_sim"
 
+# A series whose name the console cannot fully model says so, instead of letting the lab's identifier imply it.
+NOT_MODELLED = {
+    ("grafana", "loki"): "Loki is modelled as a datasource connection only: LogQL queries and log panels are not modelled.",
+    ("grafana", "provisioning"): "File provisioning is not modelled: the objects are edited in the Grafana stack itself.",
+}
+
+
 STUB = """#!/usr/bin/env bash
 # Graded lab: validation runs in-process through the {engine} lab registry, on the simulated state.
 # This stub only satisfies the scenario file contract.
@@ -118,6 +125,8 @@ def build(tech, slug, old, faults):
     for key in ("is_active", "retired_reason", "guided_mode", "verify_hint"):
         d.pop(key, None)
     d["title"] = title
+    if tech == "docker" and d.get("category") == "Build":   # these labs repair a fault; "Build" mislabelled them
+        d["category"] = "Fix"
     d["scenario_type"] = "fix"
     d["lab_mode"] = "simulation"
     d["simulation_type"] = cfg["sim"]
@@ -142,7 +151,10 @@ def build(tech, slug, old, faults):
     d["solution"] = {"summary": pc.solution_of(faults), "files_changed": [f[1] for x in faults for f in x.fix if not isinstance(f, str) and f[0] == "edit"],
                      "commands_run": [s for x in faults for s in x.fix if isinstance(s, str)], "reference_docs": cfg["reference"]}
     d["solution_explanation"] = pc.explanation_of(faults)
-    d["limitations"] = [cfg["limits"]]
+    extra = NOT_MODELLED.get((tech, importlib.import_module("apps.vmware_sim.practice_kit").series(slug)))
+    if extra:
+        d["description"] += " " + extra
+    d["limitations"] = [cfg["limits"], *([extra] if extra else [])]
     return d
 
 

@@ -24,7 +24,7 @@ from typing import Any
 from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
-from . import azure_messaging, k8s_managed_console
+from . import azure_messaging, azure_services, k8s_managed_console
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -299,6 +299,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
     ensure_v2(entry["state"])
+    azure_services.ensure(entry["state"])
     changed = _advance_lifecycle(entry["state"]) or set(entry["state"].keys()) != keys_before
     if changed:
         _save(session_id, entry)
@@ -931,6 +932,16 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Snapshot created", "snapshot": snap}
 
+    if action == "svc_cli":
+        tokens = [str(t) for t in payload.get("tokens") or []]
+        if not azure_services.owns(tokens):
+            return {"ok": False, "error": "Not a command of the services this action runs"}
+        res, changed = azure_services.run(state, tokens)
+        if changed:
+            _event(state, " ".join(["az", *tokens])[:200], "info")
+            _save(session_id, entry)
+        return res
+
     if action == "messaging_write":
         res, changed = azure_messaging.run(state, list(payload.get("words") or []), dict(payload.get("opts") or {}))
         if changed:
@@ -1097,6 +1108,8 @@ _AZ_HELP = """Available command groups:
   az storage blob list|upload --data|show|delete  |  az storage blob lease acquire|release|break
   az keyvault secret set|list  |  az keyvault certificate import|list
   az role assignment create|delete|list
+  az network application-gateway|express-route|vwan|vhub  |  az afd profile|endpoint|origin-group|origin|route
+  az site-recovery protected-item|fabric|protection-container  |  az connectedmachine  |  az redis  |  az postgres flexible-server
 """
 
 
@@ -1631,6 +1644,9 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_error(
             "Please run 'az login' to setup account (or sign in to the Azure portal first).",
         )
+
+    if azure_services.owns(tokens):
+        return apply_action(session_id, "svc_cli", {"tokens": tokens})
 
     from . import azure_cli_ext
     ext = azure_cli_ext.handle(state, session_id, tokens)

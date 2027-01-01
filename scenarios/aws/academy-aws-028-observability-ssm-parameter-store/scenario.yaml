@@ -1,5 +1,5 @@
-title: 'Ssm parameter store: the bastion is stopped, the VPN node lost its fixed address and an idle Elastic IP
-  is being billed'
+title: 'Ssm parameter store: a configuration parameter was never created, a retired password is still stored in
+  plain text and the bastion is stopped'
 slug: academy-aws-028-observability-ssm-parameter-store
 technology: aws
 category: Optimize
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Nobody can reach the private hosts because the bastion does not answer. Partners whitelist a fixed address,
-  and the VPN node no longer answers on it. The bill shows an hourly charge for a public address nothing uses.
+  SYMPTOM: The payments service fails at start with ParameterNotFound for /payments/db-host. Audit finding: Parameter
+  Store still holds the old FTP password as a plain String parameter. Nobody can reach the private hosts because
+  the bastion does not answer.
 
 
-  OBJECTIVE: Start the existing bastion-01 instance (do not launch a new one). Associate the reserved Elastic IP
-  52.44.19.80 with vpn-01. Release the unassociated Elastic IP 3.91.200.14.
+  OBJECTIVE: Create the parameter /payments/db-host in Parameter Store. Delete the parameter /legacy/ftp-password
+  and keep /legacy/ftp-host. Start the existing bastion-01 instance (do not launch a new one).
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +35,42 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Create the parameter /payments/db-host in Parameter Store.
+- Delete the parameter /legacy/ftp-password and keep /legacy/ftp-host.
 - Start the existing bastion-01 instance (do not launch a new one).
-- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-- Release the unassociated Elastic IP 3.91.200.14.
-initial_state: Nobody can reach the private hosts because the bastion does not answer. Partners whitelist a fixed
-  address, and the VPN node no longer answers on it. The bill shows an hourly charge for a public address nothing
-  uses.
+initial_state: 'The payments service fails at start with ParameterNotFound for /payments/db-host. Audit finding:
+  Parameter Store still holds the old FTP password as a plain String parameter. Nobody can reach the private hosts
+  because the bastion does not answer.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Instances, state column. (2) EC2 > Elastic IPs. (3) EC2 > Elastic IPs, Association
-    column.
+  content: Where to look. (1) Systems Manager > Parameter Store. (2) Systems Manager > Parameter Store, names and
+    types. (3) EC2 > Instances, state column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) bastion-01 is in the stopped state. (2) The Elastic IP 52.44.19.80 is allocated but
-    not associated with any instance. (3) 3.91.200.14 is allocated and associated with nothing.
+  content: What is wrong. (1) There is no parameter named /payments/db-host. (2) /legacy/ftp-password is a String
+    parameter for a service that was switched off. (3) bastion-01 is in the stopped state.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Instance state > Start instance on bastion-01. (2) Associate Elastic IP
-    address. (3) Actions > Release Elastic IP address.
+  content: Which control changes it. (1) Create parameter. (2) Delete that parameter. (3) Instance state > Start
+    instance on bastion-01.
 - order: 4
   cost: 40
-  content: Target state. (1) bastion-01 reaches the running state. (2) 52.44.19.80 is associated with vpn-01; no
-    new address is allocated. (3) The allocation for 3.91.200.14 no longer exists.
+  content: Target state. (1) A parameter named exactly /payments/db-host exists; /payments/db-port is kept. (2)
+    /legacy/ftp-password is gone; /legacy/ftp-host stays. (3) bastion-01 reaches the running state.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.
+    1. a configuration parameter was never created: Create parameter. A parameter named exactly /payments/db-host
+    exists; /payments/db-port is kept.
 
-    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated.
+    2. a retired password is still stored in plain text: Delete that parameter. /legacy/ftp-password is gone; /legacy/ftp-host
+    stays.
 
-    3. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists.'
-summary: 'Fix 3 problems: the bastion is stopped; the VPN node lost its fixed address; an idle Elastic IP is being
-  billed.'
+    3. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.'
+summary: 'Fix 3 problems: a configuration parameter was never created; a retired password is still stored in plain
+  text; the bastion is stopped.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +81,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- There is no parameter named /payments/db-host.
+- /legacy/ftp-password is a String parameter for a service that was switched off.
 - bastion-01 is in the stopped state.
-- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
-- 3.91.200.14 is allocated and associated with nothing.
 environment:
   nodes:
   - role: primary
@@ -100,30 +101,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running
-    state. The VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated. An idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation
-    for 3.91.200.14 no longer exists.'
+  summary: 'A configuration parameter was never created: Create parameter. A parameter named exactly /payments/db-host
+    exists; /payments/db-port is kept. A retired password is still stored in plain text: Delete that parameter.
+    /legacy/ftp-password is gone; /legacy/ftp-host stays. The bastion is stopped: Instance state > Start instance
+    on bastion-01. bastion-01 reaches the running state.'
   files_changed: []
   commands_run:
+  - create_parameter(service='systemsmanager', resource='parameters', name='/payments/db-host')
+  - delete_generic_resource(service='systemsmanager', resource='parameters', id='systemsmanager-/legacy/ftp-password')
   - instance_action(op='start', instance_ids=['i-0a11bastion0000010'])
-  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
-  - release_eip(allocation_id='eipalloc-0a11idle000013')
   reference_docs: aws-fundamentals
-solution_explanation: '1. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01
-  reaches the running state.
+solution_explanation: '1. There is no parameter named /payments/db-host. Create parameter. A parameter named exactly
+  /payments/db-host exists; /payments/db-port is kept.
 
-  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
-  52.44.19.80 is associated with vpn-01; no new address is allocated.
+  2. /legacy/ftp-password is a String parameter for a service that was switched off. Delete that parameter. /legacy/ftp-password
+  is gone; /legacy/ftp-host stays.
 
-  3. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
-  for 3.91.200.14 no longer exists.'
+  3. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01 reaches the running
+  state.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ssm_param_create
+    command: '# task:ssm_param_create'
+    next_on: task_check
+    title: Create the parameter /payments/db-host in Parameter Store.
+    instruction: Create parameter. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the parameter /payments/db-host in Parameter Store.
+  - step: 2
+    task: ssm_param_stale
+    command: '# task:ssm_param_stale'
+    next_on: task_check
+    title: Delete the parameter /legacy/ftp-password and keep /legacy/ftp-host.
+    instruction: Delete that parameter. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the parameter /legacy/ftp-password and keep /legacy/ftp-host.
+  - step: 3
     task: bastion_stopped
     command: '# task:bastion_stopped'
     next_on: task_check
@@ -131,31 +146,15 @@ guided_mode:
     instruction: Instance state > Start instance on bastion-01. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Start the existing bastion-01 instance (do not launch a new one).
-  - step: 2
-    task: eip_attach
-    command: '# task:eip_attach'
-    next_on: task_check
-    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-  - step: 3
-    task: eip_release
-    command: '# task:eip_release'
-    next_on: task_check
-    title: Release the unassociated Elastic IP 3.91.200.14.
-    instruction: Actions > Release Elastic IP address. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Release the unassociated Elastic IP 3.91.200.14.
 tasks:
 - id: task_1
-  title: 'Ssm parameter store: the bastion is stopped, the VPN node lost its fixed address and an idle Elastic IP
-    is being billed'
-  description: 'Fix 3 problems: the bastion is stopped; the VPN node lost its fixed address; an idle Elastic IP
-    is being billed.'
-  background: Nobody can reach the private hosts because the bastion does not answer. Partners whitelist a fixed
-    address, and the VPN node no longer answers on it. The bill shows an hourly charge for a public address nothing
-    uses.
+  title: 'Ssm parameter store: a configuration parameter was never created, a retired password is still stored in
+    plain text and the bastion is stopped'
+  description: 'Fix 3 problems: a configuration parameter was never created; a retired password is still stored
+    in plain text; the bastion is stopped.'
+  background: 'The payments service fails at start with ParameterNotFound for /payments/db-host. Audit finding:
+    Parameter Store still holds the old FTP password as a plain String parameter. Nobody can reach the private hosts
+    because the bastion does not answer.'
   validation:
     type: custom_script
     script: check.sh

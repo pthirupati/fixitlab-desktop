@@ -26,6 +26,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
+from .v2.stt_repair import numbers_to_digits
+
 # --------------------------------------------------------------------------- #
 # stemming + synonyms
 # --------------------------------------------------------------------------- #
@@ -128,10 +130,30 @@ def _canon_cached(word: str) -> str:
     return canon(word)
 
 
+# "thirty seconds", "30s" and "30 sec" are one answer, and so are "90%" and "ninety percent".
+_UNIT_NAMES = {
+    "millisecond": ("ms", "millisecond", "milliseconds"), "second": ("s", "sec", "secs", "second", "seconds"),
+    "minute": ("m", "min", "mins", "minute", "minutes"), "hour": ("h", "hr", "hrs", "hour", "hours"), "day": ("d", "day", "days"),
+    "kilobyte": ("kb", "kib", "kilobyte", "kilobytes"), "megabyte": ("mb", "mib", "mi", "megabyte", "megabytes"),
+    "gigabyte": ("gb", "gib", "gi", "gigabyte", "gigabytes"), "terabyte": ("tb", "tib", "terabyte", "terabytes"),
+    "percent": ("%", "percent", "per cent", "pct"),
+}
+_UNIT_OF = {spelling: name for name, spellings in _UNIT_NAMES.items() for spelling in spellings}
+_NUMBER_UNIT = re.compile(
+    r"(?<![a-z0-9.])(\d+(?:\.\d+)?)\s*(" + "|".join(sorted(map(re.escape, _UNIT_OF), key=len, reverse=True)) + r")(?![a-z0-9])")
+
+
+def normalise_numbers(text: str) -> str:
+    """Spelled-out numbers become digits and a unit after a number gets one name."""
+    t = numbers_to_digits(text or "").lower()
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)
+    return _NUMBER_UNIT.sub(lambda m: f"{m.group(1)} {_UNIT_OF[m.group(2)]} ", t)
+
+
 def tokens(text: str, *, keep_stop: bool = False) -> list[str]:
     """Canonical (stemmed, synonym-folded) tokens, stop words removed."""
     out = []
-    for raw in _SPLIT.split((text or "").lower()):
+    for raw in _SPLIT.split(normalise_numbers(text)):
         if not raw or (not keep_stop and raw in _STOP):
             continue
         out.append(_canon_cached(raw))

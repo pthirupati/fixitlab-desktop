@@ -29,12 +29,12 @@ programs are only ever run inside a sandbox: the operating system's, or else
 WebAssembly. Where neither can start, the app says so and does not run them. There is no
 setting to run them without one.
 
-- **macOS**: the system sandbox (Seatbelt). No network except connecting to this machine (not the local AI model server), no accepting connections, no writes
-  outside temporary folders, no reading of files under `/Users` or `/Volumes`, no asking
+- **macOS**: the system sandbox (Seatbelt). No network at all, connections to this machine included, no writes
+  outside the lab's working folder, `/tmp` and what `mktemp` makes, no reading of files under `/Users` or `/Volumes`, no asking
   system services or other apps to act for them, and no inspecting or signalling other
-  processes. They can still read other system files, connect to services listening on
-  this machine, start processes, and use CPU up to the limit. macOS gives us no way to cap
-  their memory, and files in the shared temporary folders are readable and writable. Programs that
+  processes. They can still read other system files, start processes, and use CPU up to the limit.
+  macOS gives us no way to cap their memory, and files in `/tmp` (and those `mktemp` made for this
+  user) are readable and writable. Programs that
   need privileges, such as `ps`, do not run.
 - **Linux**: [bubblewrap](https://github.com/containers/bubblewrap), which you install
   from your distribution. The program gets its own network (loopback only, so it cannot
@@ -96,7 +96,7 @@ Ollama's own code signature. Linux builds are not signed, so there the pinned ch
 unpacked into the app's data folder, run only as `ollama serve` on `127.0.0.1`, with Ollama's cloud features turned
 off (`OLLAMA_NO_CLOUD=1`). Model files come from Ollama's registry, which checks each one by its digest. An Ollama
 you installed yourself is used with your own settings. Ollama's server has no authentication: any program running
-under your account can use it while it runs, and learner code in the sandbox is refused its port.
+under your account can use it while it runs, and learner code in the sandbox cannot connect to it.
 
 ## Out of scope
 

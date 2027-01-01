@@ -386,6 +386,8 @@ def gke_update_pool(state, p):
     c = _cluster(state, p)
     if not c:
         return _err("Cluster not found")
+    if c.get("mode") == "Autopilot":
+        return _err("Autopilot clusters manage their node pools: they cannot be resized, upgraded or autoscaled by hand")
     pool = m2.by_name(c["node_pools"], p.get("pool") or "default-pool")
     if not pool:
         return _err("Node pool not found")

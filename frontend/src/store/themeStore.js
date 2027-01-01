@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { applyA11yPrefs } from '../utils/a11yPrefs'
 
 export const useThemeStore = create(
   persist(
@@ -36,6 +37,7 @@ export const useThemeStore = create(
       initTheme: () => {
         const theme = get().theme
         document.documentElement.setAttribute('data-theme', theme)
+        applyA11yPrefs()
       },
     }),
     {

@@ -6,8 +6,8 @@
 Reads DIR/catalog.sqlite3.gz (default build/catalog, see tools/build_catalog_db.py) and writes
 site/data/ (counts, technology and scenario lists, tutorials with their quizzes, projects,
 blog posts, diagrams' artwork).
-Also vendors mermaid into site/vendor/ when frontend/node_modules has it, so the
-site needs no third-party scripts. Standard library only; output is deterministic.
+Mermaid is committed under site/vendor/ (tools/check_vendor.py), so the site needs no
+third-party scripts. Standard library only; output is deterministic.
 Solutions, hints and validation scripts are deliberately not exported.
 """
 from __future__ import annotations
@@ -27,7 +27,6 @@ CATALOG_DIR = ROOT / "build" / "catalog"
 SITE = ROOT / "site"
 DATA = SITE / "data"
 ART_SRC = ROOT / "frontend" / "public" / "tutorials" / "illustrations"
-MERMAID = ROOT / "frontend" / "node_modules" / "mermaid"
 QUIZ_BANK = ROOT / "backend" / "apps" / "tutorials" / "quiz_bank.py"
 WRITTEN = ROOT / "backend" / "apps" / "tutorials" / "notes_code" / "__init__.py"
 # Optional lesson-section fields the website draws itself (site/tutorials.js).
@@ -290,15 +289,6 @@ def main() -> int:
             stats = export(con, catalog_dir)
         finally:
             con.close()
-
-    vendor = SITE / "vendor"
-    if (MERMAID / "dist" / "mermaid.min.js").is_file():
-        vendor.mkdir(exist_ok=True)
-        shutil.copyfile(MERMAID / "dist" / "mermaid.min.js", vendor / "mermaid.min.js")
-        if (MERMAID / "LICENSE").is_file():
-            shutil.copyfile(MERMAID / "LICENSE", vendor / "mermaid.LICENSE.txt")
-    elif not (vendor / "mermaid.min.js").is_file():
-        print("warning: mermaid not found; diagrams will show as source")
 
     size = sum(p.stat().st_size for p in SITE.rglob("*") if p.is_file())
     print(json.dumps(stats, indent=1))

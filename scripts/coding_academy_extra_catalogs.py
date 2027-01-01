@@ -13,7 +13,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "fn": "venv_python_bin",
             "instructions": (
                 f"Implement venv_python_bin(root) → path to the venv interpreter "
-                f"(root/bin/python). Variant {n}."
+                f"(root/bin/python)."
             ),
             "stub": "def venv_python_bin(root):\n    # TODO\n    pass\n",
             "visible": [
@@ -22,6 +22,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("trail", "assert venv_python_bin('/x/') == '/x/bin/python'"),
                 ("n", f"assert venv_python_bin('/v{n}') == '/v{n}/bin/python'"),
+                ("root", "assert venv_python_bin('/') == '/bin/python'"),
             ],
             "reference": (
                 "def venv_python_bin(root):\n"
@@ -39,6 +40,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("slash", "assert join_path('/data/', '/a.txt') == '/data/a.txt'"),
                 ("n", f"assert join_path('/p{n}', 'f') == '/p{n}/f'"),
+                ("nested", "assert join_path('/srv//', 'logs/app.log') == '/srv/logs/app.log'"),
             ],
             "reference": (
                 "def join_path(base, name):\n"
@@ -55,6 +57,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("nf", "assert json_status(404) == {'status': 404, 'ok': False}"),
                 ("n", f"assert json_status({200 + (n % 10)})['ok'] is True"),
+                ("redirect", "assert json_status(300) == {'status': 300, 'ok': False}"),
             ],
             "reference": (
                 "def json_status(code):\n"
@@ -72,6 +75,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("fail", "raised=False\ntry:\n assert_equal(1, 2)\nexcept AssertionError:\n raised=True\nassert raised"),
                 ("n", f"assert assert_equal('v{n}', 'v{n}') is True"),
+                ("lists", "assert assert_equal([1, 2], [1, 2]) is True"),
             ],
             "reference": (
                 "def assert_equal(a, b):\n"
@@ -90,6 +94,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("err", "assert format_log('error', 'x') == '[ERROR] x'"),
                 ("n", f"assert format_log('debug', 'n{n}') == '[DEBUG] n{n}'"),
+                ("mixed", "assert format_log('Warn', '') == '[WARN] '"),
             ],
             "reference": (
                 "def format_log(level, msg):\n"
@@ -106,6 +111,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("bad", "assert safe_int('x', -1) == -1"),
                 ("n", f"assert safe_int('{n}') == {n}"),
+                ("none", "assert safe_int(None, 7) == 7"),
             ],
             "reference": (
                 "def safe_int(s, default=0):\n"
@@ -125,6 +131,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("no", "assert parse_flag(['app'], 'verbose') is False"),
                 ("n", f"assert parse_flag(['--v{n}'], 'v{n}') is True"),
+                ("bare", "assert parse_flag(['verbose'], 'verbose') is False"),
             ],
             "reference": (
                 "def parse_flag(argv, name):\n"
@@ -141,6 +148,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("plain", "assert normalize_version('2.0') == '2.0'"),
                 ("n", f"assert normalize_version('V{n}.0') == '{n}.0'"),
+                ("inner", "assert normalize_version('1.0-rev') == '1.0-rev'"),
             ],
             "reference": (
                 "def normalize_version(v):\n"
@@ -158,6 +166,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("empty", "assert gather_results([]) == []"),
                 ("n", f"assert gather_results([{n}]) == [{n}]"),
+                ("copy", "assert (lambda a: gather_results(a) is not a and gather_results(a) == a)(['x'])"),
             ],
             "reference": "def gather_results(items):\n    return list(items)\n",
         },
@@ -171,6 +180,7 @@ def python_catalog(n: int) -> dict[str, dict]:
             "hidden": [
                 ("odd", "assert chunk_list([1, 2, 3], 2) == [[1, 2], [3]]"),
                 ("n", f"assert chunk_list(list(range({n})), {max(1, n)}) == [list(range({n}))]"),
+                ("empty", "assert chunk_list([], 3) == []"),
             ],
             "reference": (
                 "def chunk_list(items, size):\n"
@@ -188,7 +198,7 @@ def java_catalog(n: int) -> dict[str, dict]:
             "fn": "parseMavenCoord",
             "instructions": (
                 f"Implement parseMavenCoord(s) for 'group:artifact:version' → "
-                f"{{group, artifact, version}} or null if not 3 colon-parts. Variant {n}."
+                f"{{group, artifact, version}} or null if not 3 colon-parts."
             ),
             "stub": "function parseMavenCoord(s) {\n  // TODO\n}\n",
             "visible": [
@@ -313,7 +323,7 @@ def shell_catalog(n: int) -> dict[str, dict]:
     return {
         "variables": {
             "fn": "expandVar",
-            "instructions": f"Implement expandVar(template, value) replacing '$X' with value. Variant {n}.",
+            "instructions": f"Implement expandVar(template, value) replacing '$X' with value.",
             "stub": "function expandVar(template, value) {\n  // TODO\n}\n",
             "visible": [
                 ("basic", "assert(expandVar('hi $X', 'Ada') === 'hi Ada');"),
@@ -439,7 +449,7 @@ def nodejs_catalog(n: int) -> dict[str, dict]:
     return {
         "express": {
             "fn": "routePath",
-            "instructions": f"Implement routePath(base, resource) → join with single '/' (no doubles). Variant {n}.",
+            "instructions": f"Implement routePath(base, resource) → join with single '/' (no doubles).",
             "stub": "function routePath(base, resource) {\n  // TODO\n}\n",
             "visible": [
                 ("basic", "assert(routePath('/api', 'users') === '/api/users');"),
@@ -672,7 +682,7 @@ def html_hero_spec(slug: str, n: int = 1) -> dict:
         visible = [("abs", "assert(/href\\s*=\\s*[\"']\\//i.test(PAGE_HTML), 'use root-relative href');")]
         hidden = [("a", "assert(/<a\\s/i.test(PAGE_HTML));")]
     else:
-        instructions = f"Add a landmark <main> wrapping the page content. Variant {n}."
+        instructions = f"Add a landmark <main> wrapping the page content."
         html = "<!DOCTYPE html><html lang=\"en\"><head><title>Lab</title></head><body><h1>Welcome</h1></body></html>\n"
         visible = [("main", "assert(/<main[\\s>]/i.test(PAGE_HTML), 'wrap content in <main>');")]
         hidden = [("doctype", "assert(/<!DOCTYPE\\s+html>/i.test(PAGE_HTML));")]

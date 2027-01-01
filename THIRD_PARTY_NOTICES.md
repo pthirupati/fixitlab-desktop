@@ -47,12 +47,10 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 | `@xterm/addon-web-links` | 0.12.0 | MIT |
 | `@xterm/xterm` | 5.5.0 | MIT |
 | `axios` | 1.23.0 | MIT |
-| `dompurify` | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | `framer-motion` | 11.18.2 | MIT |
 | `lucide-react` | 0.577.0 | ISC |
 | `mermaid` | 11.17.2 | MIT |
 | `pyodide` | 0.26.2 | Apache-2.0 |
-| `qrcode` | 1.5.4 | MIT |
 | `react` | 18.3.1 | MIT |
 | `react-dom` | 18.3.1 | MIT |
 | `react-hot-toast` | 2.6.1 | MIT |
@@ -120,9 +118,10 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 
 ## LGPL libraries in the engine
 
-`paramiko` (LGPL-2.1) and `psycopg2-binary` (LGPL-3.0 with exceptions) are bundled with the engine as separate,
-unmodified Python packages. You may replace them in the installed app with your own build of the same library. Their
-source is on PyPI at the versions listed above; the licence texts are in the installed app's `licenses` folder.
+`python-crontab` (LGPL-3.0, used by django-celery-beat) is bundled with the desktop engine as a separate, unmodified
+Python package. You may replace it in the installed app with your own build of the same library. Its source is on PyPI
+at the version listed above; the licence texts are in the installed app's `licenses` folder. `paramiko` and
+`psycopg2-binary`, listed above for the hosted server, are not part of the desktop app.
 
 ## Full license texts
 
@@ -178,14 +177,15 @@ Bundled by `tools/js_vendor` into `backend/apps/labs/jsrealm/*.bundle.js`, which
 
 ## Running learner code without a system sandbox
 
-On Windows and Linux installers (not macOS). Downloaded at build time by `packaging/fetch_wasm.py`, pinned and checked
-against SHA-256; unmodified.
+On Windows and Linux installers (not macOS). Pinned and checked against SHA-256, unmodified: QuickJS-ng is downloaded
+by `packaging/fetch_wasm.py`; CPython, SQLite and zlib are built from their released sources by
+`packaging/python-wasi/build.sh`.
 
 | Component | Version | License |
 |---|---|---|
 | Wasmtime and its Python package (Bytecode Alliance) | 51.0.0 | Apache-2.0 WITH LLVM-exception |
-| CPython, built for WASI by VMware's WebAssembly Language Runtimes | 3.12.0 | PSF-2.0 (`wasm/LICENSE-CPython.txt`); build scripts Apache-2.0 |
-| SQLite and zlib, linked into that build | | public domain; Zlib |
+| CPython, built for WASI | 3.12.16 | PSF-2.0 (`wasm/LICENSE-CPython.txt`) |
+| SQLite and zlib, linked into that build | 3.55.0, 1.4 | public domain; Zlib |
 | wasi-libc, linked into the WASI builds | | Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT |
 | QuickJS-ng | 0.19.0 | MIT (below) |
 

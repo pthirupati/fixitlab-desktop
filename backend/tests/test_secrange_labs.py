@@ -63,6 +63,8 @@ def apply_fix(sid: str, slug: str) -> None:
         assert res["ok"] and res["rc"] == 0, (command, res)
     if not fix["files_first"]:
         _save(sid, fix["files"])
+    for command in fix["after"]:
+        run(sid, command)  # a retest: the application is expected to refuse it
 
 
 def apply_shortcut(sid: str, shortcut: dict) -> None:
@@ -74,7 +76,7 @@ def apply_shortcut(sid: str, shortcut: dict) -> None:
 class RangeRegistryTests(SimpleTestCase):
     def test_labs_cover_levels_and_areas(self):
         sl.LABS._load()
-        self.assertGreaterEqual(len(SPECS), 19)
+        self.assertGreaterEqual(len(SPECS), 30)
         self.assertEqual({s["difficulty"] for s in SPECS.values()}, {"easy", "medium", "hard"})
         self.assertGreaterEqual(len({s["area"] for s in SPECS.values()}), 14)
         self.assertEqual(sorted(sl.lab_slugs("cybersecurity")), sorted(SPECS))
@@ -195,6 +197,42 @@ class RangeConsoleTests(SimpleTestCase):
                 with self.subTest(slug=slug, button=label):
                     sid = new_session(slug, "t")
                     self.assertIn(run(sid, command)["rc"], (0, 1))
+
+
+class RangeNewToolTests(SimpleTestCase):
+    """The web tool, john, ssh-keygen and the vulnerability console refuse what they do not model."""
+
+    def test_the_web_tool_stays_in_scope_and_refuses_unknown_options(self):
+        sid = new_session("cyr-web-idor-invoices", "w")
+        self.assertIn("nothing was sent", run(sid, "web send GET https://example.com/")["output"])
+        self.assertNotEqual(run(sid, "web repeat 2 --url http://127.0.0.1/")["rc"], 0)
+        self.assertEqual(run(sid, "web repeat 2 --follow")["rc"], 2)
+        self.assertEqual(run(sid, "web scan")["rc"], 2)
+        self.assertIn("HTTP 200", run(sid, "web repeat 2")["output"])
+
+    def test_john_needs_a_format_and_a_word_list_and_remembers_what_fell(self):
+        sid = new_session("cyr-password-audit", "j")
+        self.assertIn("--format", run(sid, "john --wordlist=common.txt hashes.txt")["output"])
+        self.assertIn("Unknown option", run(sid, "john --incremental hashes.txt")["output"])
+        self.assertIn("No such file", run(sid, "john --format=raw-sha256 --wordlist=common.txt /etc/shadow")["output"])
+        first = run(sid, "john --format=raw-sha256 --wordlist=common.txt hashes.txt")["output"]
+        self.assertIn("Loaded 5 password hashes with no different salts (Raw-SHA256", first)
+        self.assertIn("3g ", first)
+        self.assertIn("3 password hashes cracked, 2 left", run(sid, "john --show --format=raw-sha256 hashes.txt")["output"])
+
+    def test_ssh_keygen_reads_type_and_size_from_the_key(self):
+        out = run(new_session("cyr-ssh-key-audit", "k"), "ssh-keygen -lf deploy_authorized_keys")["output"]
+        self.assertRegex(out, r"(?m)^1024 SHA256:\S{43} printer-sync@2014 \(RSA\)$")
+        self.assertRegex(out, r"(?m)^3072 SHA256:\S{43} ci-deploy@build \(RSA\)$")
+
+    def test_the_vulnerability_console_refuses_long_or_past_exceptions(self):
+        sid = new_session("cyr-vm-exception", "v")
+        self.assertIn("No findings", run(sid, "vm findings")["output"])
+        run(sid, "vm scan --all")
+        for until, why in (("2027-12-31", "at most 90 days"), ("2026-01-01", "after today"), ("soon", "YYYY-MM-DD")):
+            self.assertIn(why, run(sid, f'vm exception add FXL-2026-0201 mail-01 --until {until} --reason "SEC-1"')["output"])
+        self.assertIn("no fixed version", run(sid, "vm patch mail-01 mailscan")["output"])
+        self.assertEqual(run(sid, "vm scan --deep")["rc"], 1)
 
 
 class RangeIsolationTests(SimpleTestCase):

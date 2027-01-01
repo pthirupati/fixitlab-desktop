@@ -11,8 +11,8 @@ import functools
 import json
 import logging
 import os
+import subprocess
 import sys
-import tempfile
 import threading
 from pathlib import Path
 
@@ -79,8 +79,6 @@ def _compiled(kind: str) -> str:
     import wasmtime
     from importlib import metadata
 
-    from common import wasm_runner
-
     source = assets_dir() / _FILES[kind][0]
     stat = source.stat()
     try:
@@ -91,11 +89,9 @@ def _compiled(kind: str) -> str:
     with _compile_lock:
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
-            compiled = wasmtime.Module.from_file(wasm_runner.engine(), str(source)).serialize()
-            handle, temporary = tempfile.mkstemp(dir=target.parent)
-            with os.fdopen(handle, "wb") as fh:
-                fh.write(compiled)
-            os.replace(temporary, target)
+            job = json.dumps({"compile": str(source), "target": str(target)})
+            subprocess.run([sys.executable, "-I", "-B", str(_HERE / "wasm_runner.py"), job], check=True,
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
             # Copies for an earlier app or wasmtime version are never loaded again, and the shell's is large.
             for old in target.parent.glob(f"{kind}-*.cwasm"):
                 if old != target:
