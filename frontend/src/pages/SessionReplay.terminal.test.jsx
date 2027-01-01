@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The recording is written into a terminal emulator, not printed as text.
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import SessionReplay from './SessionReplay'
 
@@ -31,9 +31,9 @@ describe('SessionReplay', () => {
     const view = render(<MemoryRouter><SessionReplay embedded sessionId="s" /></MemoryRouter>)
     const seek = await screen.findByLabelText('Replay position')
     fireEvent.change(seek, { target: { value: '6' } })
-    expect(terms[0].written).toBe('a\x1b[2Jb')
+    await waitFor(() => expect(terms[0].written).toBe('a\x1b[2Jb'))
     fireEvent.change(seek, { target: { value: '10' } })
-    expect(terms[0].written).toBe('a\x1b[2Jbc')
+    await waitFor(() => expect(terms[0].written).toBe('a\x1b[2Jbc'))
     fireEvent.change(seek, { target: { value: '2' } })
     expect(terms[0].reset).toHaveBeenCalled()
     expect(terms[0].written).toBe('a\x1b[2J')

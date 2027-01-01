@@ -320,12 +320,14 @@ def interview_entries(language: str, topics_of) -> list[tuple[str, dict]]:
 
 # --- backup ------------------------------------------------------------------------------------
 def export_all() -> dict:
+    if not getattr(settings, "DATA_DIR", None):  # packs are files on the desktop
+        return {"packs": [], "results": {}}
     return {"packs": own_packs(), "results": _results()}
 
 
 def restore_all(data) -> int:
     """Add the packs of a backup that are not installed here; existing ones are left as they are."""
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not getattr(settings, "DATA_DIR", None):
         return 0
     added = 0
     for raw in (data.get("packs") or [])[:MAX_PACKS]:

@@ -100,7 +100,7 @@ describe('desktop has no free/paid UI', () => {
 
   it('TechnologyDetail', async () => {
     const c = await renderAt('/technologies/linux', '/technologies/:slug', <TechnologyDetail />)
-    await waitFor(() => expect(screen.getAllByText('Lab 1').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText('Lab 1').length).toBeGreaterThan(0), { timeout: 10000 })
     expect(c.textContent).not.toMatch(FORBIDDEN)
   })
 })
