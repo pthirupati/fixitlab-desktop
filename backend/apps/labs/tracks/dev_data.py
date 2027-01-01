@@ -405,6 +405,18 @@ def _frag_seen(state, seen: bool, why: str):
     return check(any(r == ["scan", True, seen] for r in runs(state)), why)
 
 
+dlab("nmap", "nmap-fragmented-scan-detection", "medium", "Does the Range IDS See a Fragmented Scan?",
+     ticket="The SOC asks you to verify, on the isolated range host 10.99.0.10 only, that its IDS detects a fragmented port scan (nmap -f).",
+     symptom="The sensor does not reassemble IP fragments, so the scan raises no alert.",
+     files={"scope.txt": "Authorised: 10.99.0.10 (isolated range). Nothing else.\n", "ids.yaml": _IDS_BAD}, editable=("ids.yaml",), tools={"nmap": nmap_frag},
+     tasks=[("A fragmented scan showed the gap before the change", lambda s: _frag_seen(s, False, "run nmap -f -sS 10.99.0.10 with the sensor as it is")),
+            ("The sensor reassembles fragments", lambda s: check(_defrag(s), "defrag is off")),
+            ("A fragmented scan now raises the alert", lambda s: _frag_seen(s, True, "scan again with -f after the change"))],
+     fix=["nmap -f -sS 10.99.0.10", "sed -i 's/defrag: false/defrag: true/' /root/work/ids.yaml", "nmap -f -sS 10.99.0.10"],
+     partial=[["sed -i 's/defrag: false/defrag: true/' /root/work/ids.yaml"]],
+     hints=["Scan the range host with -f and read the sensor line.", "-f splits the probe into small IP fragments.",
+            "A sensor that inspects fragments one by one cannot see the TCP header; turn reassembly on.", "Set defrag: true in ids.yaml and rescan with -f."],
+     learn=["IP fragmentation with nmap -f", "Verifying a detection control"], limits="nmap and the sensor are modelled for one isolated range address; no packets are sent.")
 
 _FW6_BAD = "table ip filter {\n  chain input { policy drop; tcp dport { 22, 443 } accept; }\n}\ntable ip6 filter {\n  chain input { policy accept; }\n}\n"
 _FW6_GOOD = _FW6_BAD.replace("chain input { policy accept; }", "chain input { policy drop; icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept; tcp dport { 22, 443 } accept; }")
@@ -430,3 +442,17 @@ def nmap_v6(state, args):
     return ok("PORT    STATE\n" + "\n".join(f"{p}/tcp open" for p in got["open"]))
 
 
+dlab("nmap", "nmap-ipv6-firewall-gap", "hard", "Telnet Is Closed on IPv4 and Open on IPv6",
+     ticket="Audit of the isolated range host fd00:99::10: only 22 and 443 may answer, on IPv4 and IPv6 alike.",
+     symptom="The ruleset filters IPv4 but accepts everything on IPv6.",
+     files={"scope.txt": "Authorised: fd00:99::10 (isolated range). Telnet (23) listens on all addresses.\n", "firewall.nft": _FW6_BAD},
+     editable=("firewall.nft",), tools={"nmap": nmap_v6},
+     tasks=[("IPv6 drops by default and allows 22 and 443 only", lambda s: check(_six(s)["open"] == [22, 443], "ports open over IPv6: " + str(_six(s)["open"]))),
+            ("Neighbour discovery still works", lambda s: check(_six(s)["open"] == [22, 443] and _six(s)["nd"], "without neighbour solicitation the host is unreachable")),
+            ("An IPv6 scan after the change confirms it", lambda s: check(["scan6", [22, 443]] in runs(s), "scan with nmap -6 fd00:99::10"))],
+     fix=["nmap -6 -sS fd00:99::10", wr("firewall.nft", _FW6_GOOD), "nmap -6 -sS fd00:99::10"],
+     partial=[[wr("firewall.nft", _FW6_GOOD)], [wr("firewall.nft", _FW6_BAD.replace("chain input { policy accept; }", "chain input { policy drop; tcp dport { 22, 443 } accept; }")), "nmap -6 fd00:99::10"]],
+     hints=["`nmap -6 -sS fd00:99::10` shows what IPv6 exposes.", "IPv4 rules do not apply to IPv6 traffic.",
+            "Give the ip6 table a drop policy, and remember ICMPv6 neighbour discovery.",
+            "In table ip6: policy drop; accept nd-neighbor-solicit and nd-neighbor-advert and tcp dport 22, 443."],
+     learn=["Scanning over IPv6 with -6", "Filtering both address families"], limits="nmap and nftables are modelled for this ruleset and one isolated range address.")
