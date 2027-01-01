@@ -6,6 +6,7 @@ The order matters and is enforced by the floor: drain or evacuate, approved chan
 from __future__ import annotations
 
 from apps.vmware_sim import datacenter_labs as dl
+from apps.vmware_sim import gpu_model as GM
 from apps.vmware_sim import k8s_gpu as G
 from apps.vmware_sim import k8s_kubectl as K
 from apps.vmware_sim import k8s_model as M
@@ -87,6 +88,12 @@ def _cluster(vendor: str, name: str):
         state["lab_ns"] = "ml"
         G.register_images(state)
         G.add_nodes(state, vendor, 2, 4)
+        if vendor == "nvidia":  # the nodes are the floor's H100 servers, not the default A100 ones
+            for node in M.listing(state, "Node"):
+                if (node.get("_host") or {}).get("gpu"):
+                    host = M.name_of(node)
+                    node["_host"]["gpu"]["record"] = GM.new_node(f"{state['seed']}:{host}", sku="h100-80", gpus=8,
+                                                                 hostname=host, driver=G.NVIDIA_DRIVER)
         W.ensure_namespace(state, "ml")
         if vendor == "nvidia":
             _sh(state, f"helm repo add nvidia {G.NVIDIA_REPO} && helm install gpu-operator -n gpu-operator "

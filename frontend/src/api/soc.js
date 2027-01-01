@@ -98,32 +98,11 @@ export const socApi = {
   unblockIp(sessionId, ip) {
     return socApi.action(sessionId, 'unblock_ip', { ip })
   },
-  startPamSession(sessionId, payload = {}) {
-    return socApi.action(sessionId, 'start_pam_session', payload)
-  },
-  endPamSession(sessionId, id) {
-    return socApi.action(sessionId, 'end_pam_session', { id })
-  },
   scanAsset(sessionId, asset) {
     return socApi.action(sessionId, 'scan_asset', { asset })
   },
   markVulnFixed(sessionId, id) {
     return socApi.action(sessionId, 'mark_vuln_fixed', { id })
-  },
-  createFwRule(sessionId, payload = {}) {
-    return socApi.action(sessionId, 'create_fw_rule', payload)
-  },
-  toggleFwRule(sessionId, id) {
-    return socApi.action(sessionId, 'toggle_fw_rule', { id })
-  },
-  startPcap(sessionId, payload = {}) {
-    return socApi.action(sessionId, 'start_pcap', payload)
-  },
-  stopPcap(sessionId, id) {
-    return socApi.action(sessionId, 'stop_pcap', { id })
-  },
-  runComplianceCheck(sessionId) {
-    return socApi.action(sessionId, 'run_compliance_check', {})
   },
 }
 

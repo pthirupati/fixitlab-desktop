@@ -42,7 +42,7 @@ class DatacenterToMonitoringJourney(JourneyCase):
         restart()
         self.check(sid, passed=False)
         self.act("datacenter", sid, "plug_cable", {"asset_id": "srv-r01-u12", "cable_id": "FC0"})
-        self.act("datacenter", sid, "net_ping", {"host": "web-prod-01"})
+        self.act("datacenter", sid, "net_ping", {"host": "esxi-01"})
         self.check(sid, passed=True)
         self.assert_solved("dc-failed-nic-reseat")
 

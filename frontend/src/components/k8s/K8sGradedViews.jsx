@@ -81,6 +81,7 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
               <div className="flex gap-1 flex-wrap">
                 <button type="button" className={ghost} onClick={stop(() => describe('pod', r.name, r.namespace))}><Eye size={12} className="inline mr-0.5" />Describe</button>
                 <button type="button" className={ghost} onClick={stop(() => inspect(`Logs of ${r.name}`, `kubectl logs ${r.name} -n ${r.namespace}`))}><ScrollText size={12} className="inline mr-0.5" />Logs</button>
+                <button type="button" className={ghost} onClick={stop(() => inspect(`Scheduling of ${r.name}`, `scheduler-explain ${r.name} -n ${r.namespace}`))}>Scheduling</button>
                 <button type="button" className={ghost} disabled={busy} onClick={stop(() => run(() => k8sApi.deletePod(sessionId, r.name, r.namespace), 'Pod deleted'))}>
                   <Trash2 size={12} className="inline mr-0.5" />Delete
                 </button>
@@ -185,6 +186,16 @@ export function renderGradedPage({ nav, cluster, sessionId, busy, run, inspect, 
               <button type="button" className={ghost} disabled={busy} onClick={stop(() => kc(`kubectl create job ${r.name}-manual-${Date.now().toString(36).slice(-4)} --from=cronjob/${r.name} -n ${r.namespace}`, 'Job created from the CronJob'))}>Run now</button>
             </>) },
           ]} rows={cluster.cronjobs} />
+        </Section>
+        <Section title="Ray clusters" rows={cluster.ray_clusters}>
+          <SimDataTable searchKeys={['name', 'namespace']} columns={[
+            { key: 'name', label: 'RayCluster', sortable: true }, { key: 'namespace', label: 'Namespace' },
+            { key: 'desiredWorkerReplicas', label: 'Desired workers', render: (r) => r.desiredWorkerReplicas ?? '—' },
+            { key: 'availableWorkerReplicas', label: 'Available workers', render: (r) => r.availableWorkerReplicas ?? '—' },
+            { key: 'desiredGPU', label: 'GPUs', render: (r) => r.desiredGPU || '—' },
+            { key: 'state', label: 'Status', render: (r) => <SimStatusBadge status={r.state === 'ready' ? 'success' : 'pending'} label={r.state || 'pending'} /> },
+            { key: 'actions', label: 'Actions', render: (r) => actions('raycluster', r) },
+          ]} rows={cluster.ray_clusters} />
         </Section>
       </div>
     )

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import AfterSolveReview from '../components/lab/AfterSolveReview'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import api from '../api/client'
 import { IS_DESKTOP } from '../desktop/env'
@@ -3198,6 +3199,8 @@ export default function LabRunner() {
                           </div>
                         )}
                       </div>
+
+                      <AfterSolveReview sessionId={sessionId} />
 
                       {validationResult.solution && (
                         <div className="border-t border-surface-800 pt-4">

@@ -69,6 +69,9 @@ export default defineConfig({
     outDir: "dist",
     rollupOptions: {
       output: {
+        // A named chunk holds what is named below and nothing else. Without this, Rollup also folds every shared
+        // dependency into it, and the start of the app pulled in the whole AWS console and its one-second timer.
+        onlyExplicitManualChunks: true,
         // Isolate AWS console so lazy AwsLabOverlay never side-imports the
         // LabRunner page module (circular init → lab crash). Lab chrome
         // (`components/lab/**`) is intentionally NOT forced into a manual

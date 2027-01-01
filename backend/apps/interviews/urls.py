@@ -57,7 +57,10 @@ from .views import (
     InterviewSampleView,
 )
 
+from .trend_views import InterviewTrendView
+
 urlpatterns = [
+    path("trend/", InterviewTrendView.as_view()),
     path("sample/", InterviewSampleView.as_view()),
     path("plans/", InterviewPlansView.as_view()),
     path("entitlement/", InterviewEntitlementView.as_view()),

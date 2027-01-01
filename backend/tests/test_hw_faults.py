@@ -47,7 +47,7 @@ class HardwareFaultTests(SimpleTestCase):
     def test_the_floor_and_the_cluster_node_print_the_same_thing(self):
         k8s_engine.get_state(self.sid, NODE_LAB)
         floor = datacenter_engine.get_state(self.sid, NODE_LAB)
-        self.assertEqual([f["host"] for f in floor["hardware_faults"]], ["gpu-node-01"])
+        self.assertEqual([f["host"] for f in floor["state"]["hardware_faults"]], ["gpu-node-01"])
         over_ssh = k8s_engine.run_command(self.sid, "ssh gpu-worker-1 dmesg", NODE_LAB)["output"]
         console = datacenter_engine.apply_action(self.sid, "hw_shell", {"asset_id": "gpu-node-01", "command": "dmesg"})
         self.assertIn("79, GPU has fallen off the bus", over_ssh)
@@ -56,6 +56,7 @@ class HardwareFaultTests(SimpleTestCase):
         self.assertIn("GPU is lost", lost)
         node = k8s_engine.run_command(self.sid, "kubectl describe node gpu-worker-1", NODE_LAB)["output"]
         self.assertIn("GpuHealthy", node)
+        self.assertIn("H100", node)
 
     def test_the_floor_refuses_the_part_until_the_node_is_drained_and_a_change_is_approved(self):
         k8s_engine.get_state(self.sid, NODE_LAB)
@@ -74,21 +75,21 @@ class HardwareFaultTests(SimpleTestCase):
     def test_a_dead_hypervisor_takes_its_vms_to_the_other_host(self):
         engine.get_state(self.sid)
         datacenter_engine.get_state(self.sid)
-        before = engine.get_state(self.sid)
+        before = engine.get_state(self.sid)["inventory"]
         moved = [v["name"] for v in before["vms"] if v.get("host_id") == "host-01" and v.get("power") == "poweredOn"]
         self.assertTrue(moved)
         datacenter_engine.apply_action(self.sid, "bmc_power", {"asset_id": "srv-r01-u12", "mode": "off"})
-        after = engine.get_state(self.sid)
+        after = engine.get_state(self.sid)["inventory"]
         self.assertEqual(next(h for h in after["hosts"] if h["id"] == "host-01")["status"], "notResponding")
         self.assertEqual({v["host_id"] for v in after["vms"] if v["name"] in moved}, {"host-02"})
         datacenter_engine.apply_action(self.sid, "bmc_power", {"asset_id": "srv-r01-u12", "mode": "on"})
-        self.assertEqual(next(h for h in engine.get_state(self.sid)["hosts"] if h["id"] == "host-01")["status"],
+        self.assertEqual(next(h for h in engine.get_state(self.sid)["inventory"]["hosts"] if h["id"] == "host-01")["status"],
                          "connected")
 
     def test_esxcli_and_vcenter_report_the_same_failed_dimm(self):
         hw_faults.raise_fault(self.sid, "esxi-01", "dimm")
         datacenter_engine.get_state(self.sid)
-        host = next(h for h in engine.get_state(self.sid)["hosts"] if h["id"] == "host-01")
+        host = next(h for h in engine.get_state(self.sid)["inventory"]["hosts"] if h["id"] == "host-01")
         self.assertIn("uncorrectable", self.sh("esxi-01", "esxcli hardware memory get")[0])
         self.assertTrue(host["hardware_faults"])
 

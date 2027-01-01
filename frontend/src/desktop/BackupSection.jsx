@@ -38,7 +38,8 @@ export default function BackupSection() {
         Save your solved labs, scores, lab history, projects, tickets, workspace folders, tutorials, your interview
         setup, transcripts and reports, certificates, achievements, bookmarks, notes and preferences to a file.
         Restoring adds to what is here and never lowers your progress. Resume files and recorded video are not
-        included, and very large workspaces are only partly included.
+        included, and very large workspaces are only partly included. The file is not encrypted and holds what you typed
+        in lab terminals, so keep it private.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={exportBackup}>Export backup</button>

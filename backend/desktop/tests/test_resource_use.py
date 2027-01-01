@@ -1,10 +1,12 @@
 """Idle memory is given back, expired files do not pile up, and a start without migrations skips them."""
+import json
 import os
 import tempfile
 import time
 from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -81,6 +83,22 @@ class CachePruneTests(SimpleTestCase):
             self.assertEqual((cache.get("kept"), cache.get("forever")), (2, 3))
 
 
+    def test_a_full_cache_drops_the_oldest_not_a_random_third(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = LockedFileCache(folder, {"OPTIONS": {"MAX_ENTRIES": 4}})
+            for number in range(4):
+                cache.set(f"k{number}", number, None)
+                os.utime(cache._key_to_file(f"k{number}"), (1000 + number, 1000 + number))
+            cache.set("new", 4, None)
+            self.assertIsNone(cache.get("k0"))
+            self.assertEqual([cache.get(k) for k in ("k1", "k2", "k3", "new")], [1, 2, 3, 4])
+
+
+class ThrottleTests(SimpleTestCase):
+    def test_an_ordinary_request_keeps_no_history(self):
+        self.assertEqual(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"], [])
+
+
 class MigrateTests(TestCase):
     def test_nothing_pending_means_no_migrate(self):
         with mock.patch("django.core.management.call_command") as command:
@@ -90,7 +108,8 @@ class MigrateTests(TestCase):
 
 class CompiledModuleTests(SimpleTestCase):
     def test_copies_for_earlier_versions_are_removed(self):
-        import wasmtime
+        def compile_elsewhere(argv, **kwargs):  # the compiler runs in a process of its own
+            Path(json.loads(argv[-1])["target"]).write_bytes(b"compiled")
 
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "python.wasm").write_bytes(b"module")
@@ -99,8 +118,7 @@ class CompiledModuleTests(SimpleTestCase):
             (cache / "python-old.cwasm").write_bytes(b"x")
             (cache / "shell-old.cwasm").write_bytes(b"x")
             with mock.patch.dict(os.environ, {"FIXITLAB_DATA_DIR": folder, "FIXITLAB_WASM_DIR": folder}), \
-                    mock.patch.object(wasmtime.Module, "from_file") as compiled:
-                compiled.return_value.serialize.return_value = b"compiled"
+                    mock.patch.object(wasm_sandbox.subprocess, "run", side_effect=compile_elsewhere):
                 target = Path(wasm_sandbox._compiled(wasm_sandbox.PYTHON))
             self.assertEqual(sorted(p.name for p in cache.iterdir()), sorted([target.name, "shell-old.cwasm"]))
 

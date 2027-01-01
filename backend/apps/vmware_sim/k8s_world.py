@@ -469,6 +469,8 @@ def _cont_state(cs: dict | None) -> tuple[str, str]:
 def project(state: dict) -> None:
     """Regenerate the flat lists the console renders from the canonical objects."""
     st = state
+    st["ray_clusters"] = [{"name": M.name_of(o), "namespace": M.ns_of(o), **(o.get("status") or {})}
+                          for o in (st.get("objs", {}).get("RayCluster") or {}).values()]
     nodes = []
     for n in M.listing(st, "Node"):
         cpu_a, mem_a, _ = C._node_alloc(n)

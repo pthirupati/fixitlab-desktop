@@ -69,6 +69,47 @@ def priority_of(state: dict, pod: dict) -> int:
     return int(cls.get("value", 0)) if cls else 0
 
 
+# --------------------------------------------------------------------------- runtime classes
+
+def admit_runtime(state: dict, pod: dict) -> str | None:
+    """The RuntimeClass admission plugin: overhead, node selector and tolerations come from the class."""
+    spec = pod.get("spec") or {}
+    name = spec.get("runtimeClassName")
+    head = f'pods "{M.name_of(pod)}" is forbidden: '
+    cls = M.get(state, "RuntimeClass", "", name) if name else None
+    if name and cls is None:
+        return head + f'pod rejected: RuntimeClass "{name}" not found'
+    fixed = ((cls or {}).get("overhead") or {}).get("podFixed")
+    if spec.get("overhead") and spec["overhead"] != fixed:
+        return head + ("pod rejected: Pod's Overhead doesn't match RuntimeClass's defined Overhead" if fixed
+                       else "pod rejected: Pod Overhead set without corresponding RuntimeClass defined Overhead")
+    if cls is None:
+        return None
+    if fixed:
+        spec["overhead"] = dict(fixed)
+    wanted = cls.get("scheduling") or {}
+    selector = dict(spec.get("nodeSelector") or {})
+    for key, value in (wanted.get("nodeSelector") or {}).items():
+        if selector.setdefault(key, value) != value:
+            return head + f"conflict: runtimeClass.scheduling.nodeSelector[{key}] = {value}; pod.spec.nodeSelector[{key}] = {selector[key]}"
+    if selector:
+        spec["nodeSelector"] = selector
+    extra = [t for t in wanted.get("tolerations") or [] if t not in (spec.get("tolerations") or [])]
+    if extra:
+        spec["tolerations"] = list(spec.get("tolerations") or []) + extra
+    return None
+
+
+def sandbox_error(state: dict, pod: dict, node: dict) -> str | None:
+    """Why the kubelet cannot create this pod's sandbox: its runtime handler is not configured on the node."""
+    name = (pod.get("spec") or {}).get("runtimeClassName")
+    cls = M.get(state, "RuntimeClass", "", name) if name else None
+    if cls is None or cls.get("handler") in ("runc", *((node.get("_host") or {}).get("handlers") or [])):
+        return None
+    return (f"Failed to create pod sandbox: rpc error: code = Unknown desc = failed to get sandbox runtime: "
+            f'no runtime for "{cls.get("handler")}" is configured')
+
+
 # --------------------------------------------------------------------------- preemption
 
 def _violates_budget(state: dict, pod: dict) -> bool:
@@ -208,29 +249,33 @@ def _term_matches(labels: dict, term: dict) -> bool:
 
 def preference_penalty(state: dict, pod: dict, node: dict) -> float:
     """Added to the node's score, lower is better: preferred node affinity, PreferNoSchedule, ScheduleAnyway spread."""
+    return sum(preference_parts(state, pod, node).values())
+
+
+def preference_parts(state: dict, pod: dict, node: dict) -> dict[str, float]:
     from . import k8s_ctl as C
     spec = pod.get("spec") or {}
     labels = M.labels_of(node)
-    score = 0.0
+    affinity = taints = spread = 0.0
     for wanted in (((spec.get("affinity") or {}).get("nodeAffinity") or {})
                    .get("preferredDuringSchedulingIgnoredDuringExecution")) or []:
         if _term_matches(labels, wanted.get("preference") or {}):
-            score -= float(wanted.get("weight", 1)) / 25.0
+            affinity -= float(wanted.get("weight", 1)) / 25.0
     for taint in node["spec"].get("taints") or []:
         if taint.get("effect") == "PreferNoSchedule" and not C.tolerates(spec.get("tolerations") or [], taint):
-            score += 3.0
+            taints += 3.0
     for tsc in spec.get("topologySpreadConstraints") or []:
         if tsc.get("whenUnsatisfiable") != "ScheduleAnyway":
             continue
         key = tsc.get("topologyKey", "topology.kubernetes.io/zone")
         if key not in labels:
-            score += 3.0
+            spread += 3.0
             continue
         domain = {M.name_of(n) for n in M.listing(state, "Node") if M.labels_of(n).get(key) == labels[key]}
-        score += sum(1.0 for q in M.listing(state, "Pod", M.ns_of(pod))
+        spread += sum(1.0 for q in M.listing(state, "Pod", M.ns_of(pod))
                      if q is not pod and q["spec"].get("nodeName") in domain and not C.is_terminating(q)
                      and M.sel_match(tsc.get("labelSelector") or {}, M.labels_of(q)))
-    return score
+    return {"NodeAffinity": affinity, "TaintToleration": taints, "PodTopologySpread": spread}
 
 
 # --------------------------------------------------------------------------- scheduling gates

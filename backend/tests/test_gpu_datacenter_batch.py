@@ -174,3 +174,60 @@ class FloorGpuKubernetesTests(SimStoreTestCase):
         self.assertEqual(look(), ("7", "Failed"))
         floor("healthy")
         self.assertEqual(look(), ("8", "Failed"))
+
+
+class FloorGpuEventTests(SimStoreTestCase):
+    def test_one_floor_fault_reaches_the_bmc_log_the_node_and_the_metrics(self):
+        from apps.vmware_sim.gpu_fleet import events
+
+        sid = str(self._session().id)
+        slug = "k8s-gpu-feature-discovery-scheduling"
+        k8s_engine.get_state(sid, slug)
+        dc.get_state(sid)
+        stored = dc._load(sid)
+        server = next(s for s in stored["state"]["servers"] if s["hostname"] == "gpu-node-01")
+        server["components"]["gpu"] = "healthy"
+        for card in server["hardware"]["gpus"]:
+            card["status"] = "healthy"
+        dc._save(sid, stored)
+
+        def samples(name, **labels):
+            return [m["value"] for m in events.metrics(sid)
+                    if m["name"] == name and all(m["labels"].get(k) == v for k, v in labels.items())]
+
+        def node_gpus():
+            k8s_engine.get_state(sid, slug)
+            return samples("kube_node_status_allocatable", node="gpu-worker-1", resource="nvidia_com_gpu")
+
+        self.assertEqual(node_gpus(), [8])
+        dc.apply_action(sid, "inject_failure", {"preset": "gpu", "asset_id": "srv-r03-u08", "unit_id": "GPU2"})
+        sel = next(s for s in dc.get_state(sid)["state"]["servers"] if s["id"] == "srv-r03-u08")["bmc"]["sel"]
+        self.assertIn("GPU2: device not responding", sel[0]["message"])
+        self.assertEqual(node_gpus(), [7])
+        self.assertEqual(samples("DCGM_FI_DEV_XID_ERRORS", gpu="2", Hostname="gpu-node-01"), [79])
+        self.assertEqual(samples("DCGM_FI_DEV_XID_ERRORS", gpu="0", Hostname="gpu-node-01"), [0])
+        self.assertEqual(samples("DCGM_FI_DEV_COUNT", Hostname="gpu-node-01"), [3])
+        dc.apply_action(sid, "replace_gpu", {"asset_id": "srv-r03-u08", "unit_id": "GPU2"})
+        self.assertEqual(node_gpus(), [8])
+        sel = next(s for s in dc.get_state(sid)["state"]["servers"] if s["id"] == "srv-r03-u08")["bmc"]["sel"]
+        self.assertEqual(sel[0]["message"], "GPU2: device present and healthy")
+
+
+@override_settings(CACHES=LOCMEM)
+class RedfishTaskTests(SimpleTestCase):
+    def test_a_firmware_update_leaves_a_task_that_can_be_read_back(self):
+        from apps.vmware_sim.datacenter_ai_shell import _redfish
+
+        hall = hall_mod.ensure({})
+        dev = next(d for d in hall["devices"] if d.get("bmc_ip") and d["vendor"] == "Dell" and hall_mod.bmc_up(hall, d) and hall_mod.mgmt_ok(hall))
+        base = f"https://{dev['bmc_ip']}/redfish/v1"
+        auth = f"{hall_mod.BMC_USER}:{hall_mod.BMC_PASSWORD}"
+
+        def get(path, *extra):
+            return json.loads(_redfish(hall, ["-k", "-u", auth, *extra, base + path]))
+
+        self.assertEqual(get("/TaskService/Tasks")["Members@odata.count"], 0)
+        update = get("/UpdateService/Actions/UpdateService.SimpleUpdate", "-d", '{"ImageURI": "http://repo/bmc-7.20.bin"}')
+        task = get(update["@odata.id"][len("/redfish/v1"):])
+        self.assertEqual((task["TaskState"], task["PercentComplete"]), ("Completed", 100))
+        self.assertIn("404", get("/TaskService/Tasks/99")["error"]["message"])

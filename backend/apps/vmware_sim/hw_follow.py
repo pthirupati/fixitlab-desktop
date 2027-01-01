@@ -56,6 +56,11 @@ def floor(session_id: str, state: dict) -> bool:
         if fault["component"] and not fault["replaced"]:
             _set_part(server, fault, "failed")
             applied[fault["id"]] = [fault["host"], fault["component"]]
+        if "gpu" in fault and fault["vendor"] == "amd":  # the cards of this machine are AMD ones
+            hardware = server.get("hardware") or {}
+            for part in [*(hardware.get("gpus") or []), *(hardware.get("pcie") or [])]:
+                if str(part.get("model", "")).startswith("NVIDIA H100"):
+                    part["model"] = "AMD Instinct MI300X"
         sensors = server.setdefault("bmc", {}).setdefault("sensors", {})
         if fault["kind"] == "gpu_overheat":
             sensors["gpu_c"] = fault["temp_c"]

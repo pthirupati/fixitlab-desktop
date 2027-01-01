@@ -1,0 +1,182 @@
+title: Last month's margin report changes every time Harbor edits a price
+slug: fde-price-history-harbor
+technology: fde
+category: Data engineering
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Data engineering.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Prices are overwritten, so old sales are revalued at today''s price. Build the history
+  from the change log and the revenue view that uses it.
+
+
+  OBJECTIVE: Keep price history with validity ranges and join each sale to the price of its day.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: One currency and one change per article per day.
+
+  '
+objectives:
+- Give every price a from and to date with no gap or overlap
+- Value each sale at the price of its date
+- Keep the current price open ended
+initial_state: Prices are overwritten, so old sales are revalued at today's price. Build the history from the change
+  log and the revenue view that uses it.
+hints:
+- order: 1
+  cost: 0
+  content: solution.sql joins every sale to every price of the article. The history needs a real valid_to.
+- order: 2
+  cost: 10
+  content: LEAD(effective) OVER (PARTITION BY sku ORDER BY effective) is the next change date.
+- order: 3
+  cost: 25
+  content: Join with s.sold_on >= p.valid_from and, when valid_to is set, s.sold_on < p.valid_to.
+- order: 4
+  cost: 40
+  content: 'The end is exclusive: a sale on the change day gets the new price.'
+- order: 5
+  cost: 60
+  content: ON p.sku = s.sku AND s.sold_on >= p.valid_from AND (p.valid_to IS NULL OR s.sold_on < p.valid_to).
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Harbor Foods: Data engineering.
+
+    Ticket: Prices are overwritten, so old sales are revalued at today''s price. Build the history from the change
+    log and the revenue view that uses it.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: "CREATE TABLE price_changes (sku TEXT NOT NULL, effective TEXT NOT NULL, cents INTEGER NOT NULL);\n\
+      CREATE TABLE sales (id INTEGER PRIMARY KEY, sku TEXT NOT NULL, sold_on TEXT NOT NULL, qty INTEGER NOT NULL);\n\
+      INSERT INTO price_changes VALUES ('HF-1','2026-10-01',100), ('HF-1','2026-11-15',120), ('HF-1','2026-12-10',90),\n\
+      \  ('HF-2','2026-09-01',500);\nINSERT INTO sales VALUES (1,'HF-1','2026-10-20',2), (2,'HF-1','2026-11-15',1),\
+      \ (3,'HF-1','2026-12-28',3),\n  (4,'HF-2','2026-12-01',1);\n"
+    readonly: true
+  - path: solution.sql
+    content: '-- price_history(sku, valid_from, valid_to, cents): valid_to is the next change''s date (exclusive),
+      NULL for the
+
+      -- current price. revenue(id, cents): qty times the price valid on sold_on.
+
+      CREATE VIEW price_history AS SELECT sku, effective AS valid_from, NULL AS valid_to, cents FROM price_changes;
+
+      CREATE VIEW revenue AS SELECT s.id, s.qty * p.cents AS cents FROM sales s JOIN price_history p ON p.sku =
+      s.sku;
+
+      '
+    readonly: false
+  visible_tests:
+  - name: the current price is open ended
+    code: 'assert rows("SELECT cents FROM price_history WHERE sku = ''HF-2'' AND valid_to IS NULL") == [(500,)]
+
+      '
+  hidden_tests:
+  - name: ranges join end to start
+    code: 'got = rows("SELECT valid_from, valid_to, cents FROM price_history WHERE sku = ''HF-1'' ORDER BY valid_from")
+
+      assert got == [("2026-10-01", "2026-11-15", 100), ("2026-11-15", "2026-12-10", 120), ("2026-12-10", None,
+      90)], got
+
+      '
+  - name: each sale counts once at its day's price
+    code: 'assert rows("SELECT id, cents FROM revenue ORDER BY id") == [(1, 200), (2, 120), (3, 270), (4, 500)]
+
+      '
+  - name: a later price does not rewrite old revenue
+    code: 'rows("INSERT INTO price_changes VALUES (''HF-1'',''2027-01-01'',999)")
+
+      assert rows("SELECT id, cents FROM revenue ORDER BY id") == [(1, 200), (2, 120), (3, 270), (4, 500)]
+
+      '
+  timeout: 12
+summary: Keep price history with validity ranges and join each sale to the price of its day.
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- harbor
+- data-engineering
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Slowly changing dimensions
+- Window functions
+- Half open ranges
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Last month's margin report changes every time Harbor edits a price
+  description: Keep price history with validity ranges and join each sale to the price of its day.
+  background: Prices are overwritten, so old sales are revalued at today's price. Build the history from the change
+    log and the revenue view that uses it.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: 'History with half open validity ranges makes reports reproducible: each fact keeps the price
+  that applied to it.
+
+
+  One correct solution.sql (others pass too):
+
+
+  CREATE VIEW price_history AS
+
+  SELECT sku, effective AS valid_from, LEAD(effective) OVER (PARTITION BY sku ORDER BY effective) AS valid_to, cents
+
+  FROM price_changes;
+
+  CREATE VIEW revenue AS
+
+  SELECT s.id, s.qty * p.cents AS cents FROM sales s
+
+  JOIN price_history p ON p.sku = s.sku AND s.sold_on >= p.valid_from AND (p.valid_to IS NULL OR s.sold_on < p.valid_to);
+
+  '
+solution:
+  summary: 'History with half open validity ranges makes reports reproducible: each fact keeps the price that applied
+    to it. The change is in solution.sql.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

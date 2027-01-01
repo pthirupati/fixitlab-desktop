@@ -32,15 +32,15 @@ def build_motherboard(vendor: str = "Dell") -> dict:
     is_sm = v == "SUPERMICRO"
     is_cisco = v == "CISCO"
     if is_hpe:
-        model, socket, die, raid_dev = "ProLiant Gen10 System Board", "SP5", "EPYC 7543", "Smart Array P408i"
+        model, socket, die, raid_dev = "ProLiant Gen10 System Board", "SP3", "EPYC 7543", "Smart Array P408i"
     elif is_lenovo:
-        model, socket, die, raid_dev = "ThinkSystem SR650 System Board", "LGA4677", "Xeon Gold 6338", "ThinkSystem RAID 940-8i"
+        model, socket, die, raid_dev = "ThinkSystem SR650 System Board", "LGA4189", "Xeon Gold 6338", "ThinkSystem RAID 940-8i"
     elif is_sm:
         model, socket, die, raid_dev = "X13DEG-QT Dual Socket", "LGA4677", "Xeon Gold 6430", "Broadcom 9500-8i"
     elif is_cisco:
         model, socket, die, raid_dev = "UCS C240 M6 System Board", "LGA4189", "Xeon Gold 6338", "Cisco 12G SAS RAID"
     else:
-        model, socket, die, raid_dev = "PowerEdge R750 System Board", "LGA4677", "Xeon Gold 6338", "PERC H755"
+        model, socket, die, raid_dev = "PowerEdge R750 System Board", "LGA4189", "Xeon Gold 6338", "PERC H755"
     return {
         "model": model,
         "form_factor": "OCP 3.0 dual-socket",

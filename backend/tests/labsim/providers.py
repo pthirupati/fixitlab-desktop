@@ -171,6 +171,8 @@ def _engine_recipes():
                      lambda m, s, st: lambda sid: _helper(m, "run_steps").run_steps(sid, st, must_ok=False))
     yield from table("tests.test_datacenter_labs_facility", "FIX", "datacenter",
                      lambda m, s, st: lambda sid: _helper(m, "_run")._run(sid, st))
+    yield from table("tests.test_datacenter_labs_parts", "FIXES", "datacenter",
+                     lambda m, s, st: lambda sid: m.run_steps(sid, st))
     yield from table("tests.test_dcgpu", "FIXES", "datacenter", lambda m, s, st: lambda sid: m.play(sid, st))
     yield from table("tests.test_dcgpu_site", "FIXES", "datacenter", lambda m, s, st: lambda sid: m.play(sid, st))
 
@@ -404,7 +406,7 @@ def _terminal_recipes(scenarios):
 
     for slug, lab in L.LABS.items():
         yield slug, "apps.linux_labs", ("linux", lab)
-    for source in ("tests.gpu_lab_fixes", "tests.gpu_vendor_fixes"):
+    for source in ("tests.gpu_lab_fixes", "tests.gpu_vendor_fixes", "tests.aiplat_fixes"):
         for slug, lines in _mod(source).FIXES.items():
             yield slug, source, ("lines", lines)
     del S

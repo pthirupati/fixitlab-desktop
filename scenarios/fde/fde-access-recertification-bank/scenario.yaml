@@ -1,0 +1,179 @@
+title: The bank's quarterly access report misses the accounts that matter
+slug: fde-access-recertification-bank
+technology: fde
+category: Data and audit
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Meridian Bank engagement. Stage: Data and audit.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The auditors found a departed employee with admin rights that the report never listed,
+  and revoked grants that it did list. Write the recertification view.
+
+
+  OBJECTIVE: Write the query that finds privileged access to revoke: dormant, departed or expired, counting only
+  live grants.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: SQLite stands in for the bank''s warehouse; dates are ISO text.
+
+  '
+objectives:
+- Consider only privileged grants that are not revoked
+- Flag departed, expired and 90 day dormant users
+- Give one row per user and role with the first reason that applies
+initial_state: The auditors found a departed employee with admin rights that the report never listed, and revoked
+  grants that it did list. Write the recertification view.
+hints:
+- order: 1
+  cost: 0
+  content: solution.sql tests only last_login and ignores privileged, revoked_on, left_on and expires_on.
+- order: 2
+  cost: 10
+  content: 'Filter first: g.privileged = 1 AND g.revoked_on IS NULL.'
+- order: 3
+  cost: 25
+  content: A CASE expression returns the first matching branch, which gives the order of reasons.
+- order: 4
+  cost: 40
+  content: 'NULL < ''2026-09-29'' is not true: test last_login IS NULL explicitly.'
+- order: 5
+  cost: 60
+  content: Wrap the CASE query in a sub-select and keep the rows where reason IS NOT NULL. date('2026-12-28','-90
+    days') is the cut-off.
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Meridian Bank: Data and audit.
+
+    Ticket: The auditors found a departed employee with admin rights that the report never listed, and revoked grants
+    that it did list. Write the recertification view.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, left_on TEXT, last_login TEXT);\n\
+      CREATE TABLE grants (user_id INTEGER NOT NULL, role TEXT NOT NULL, privileged INTEGER NOT NULL,\n        \
+      \             expires_on TEXT, revoked_on TEXT);\nINSERT INTO users VALUES (1,'ines',NULL,'2026-12-20'), (2,'jon','2026-11-02','2026-11-01'),\
+      \ (3,'kim',NULL,'2026-06-01'),\n  (4,'lee',NULL,NULL), (5,'mo',NULL,'2026-12-24'), (6,'nia','2026-10-01','2026-09-01');\n\
+      INSERT INTO grants VALUES (1,'db_admin',1,'2026-12-01',NULL), (1,'viewer',0,'2026-01-01',NULL),\n  (2,'db_admin',1,NULL,NULL),\
+      \ (3,'payments_approver',1,'2027-03-01',NULL), (4,'db_admin',1,NULL,NULL),\n  (5,'db_admin',1,'2027-01-31',NULL),\
+      \ (6,'db_admin',1,NULL,'2026-10-02'), (2,'viewer',0,NULL,NULL);\n"
+    readonly: true
+  - path: solution.sql
+    content: '-- Create the view recertify(name, role, reason). Today is 2026-12-28.
+
+      -- Only privileged grants with no revoked_on. reason is the first that applies:
+
+      --   ''departed''  the user has a left_on date
+
+      --   ''expired''   expires_on is before today
+
+      --   ''dormant''   never logged in, or not since 90 days before today
+
+      -- Grants with no reason are not listed.
+
+      CREATE VIEW recertify AS
+
+      SELECT u.name, g.role, ''dormant'' AS reason FROM users u JOIN grants g ON g.user_id = u.id
+
+      WHERE u.last_login < ''2026-09-29'';
+
+      '
+    readonly: false
+  visible_tests:
+  - name: a departed admin is listed
+    code: 'assert ("jon", "db_admin", "departed") in rows("SELECT name, role, reason FROM recertify")
+
+      '
+  hidden_tests:
+  - name: exactly the privileged live grants with their first reason
+    code: "got = rows(\"SELECT name, role, reason FROM recertify ORDER BY name, role\")\nassert got == [(\"ines\"\
+      , \"db_admin\", \"expired\"), (\"jon\", \"db_admin\", \"departed\"),\n               (\"kim\", \"payments_approver\"\
+      , \"dormant\"), (\"lee\", \"db_admin\", \"dormant\")], got\n"
+  - name: the view follows the data
+    code: 'rows("UPDATE grants SET revoked_on = ''2026-12-28'' WHERE user_id = 2")
+
+      rows("UPDATE users SET left_on = ''2026-12-27'' WHERE id = 5")
+
+      got = rows("SELECT name, reason FROM recertify ORDER BY name")
+
+      assert got == [("ines", "expired"), ("kim", "dormant"), ("lee", "dormant"), ("mo", "departed")], got
+
+      '
+  timeout: 12
+summary: 'Write the query that finds privileged access to revoke: dormant, departed or expired, counting only live
+  grants.'
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- meridian
+- data-and-audit
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Access recertification
+- NULL in predicates
+- Ordered CASE reasons
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The bank's quarterly access report misses the accounts that matter
+  description: 'Write the query that finds privileged access to revoke: dormant, departed or expired, counting only
+    live grants.'
+  background: The auditors found a departed employee with admin rights that the report never listed, and revoked
+    grants that it did list. Write the recertification view.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "An access report is evidence: it has to include what is risky, exclude what is already revoked\
+  \ and say why.\n\nOne correct solution.sql (others pass too):\n\nCREATE VIEW recertify AS\nSELECT name, role,\
+  \ reason FROM (\n  SELECT u.name, g.role,\n         CASE WHEN u.left_on IS NOT NULL THEN 'departed'\n        \
+  \      WHEN g.expires_on < '2026-12-28' THEN 'expired'\n              WHEN u.last_login IS NULL OR u.last_login\
+  \ < date('2026-12-28', '-90 days') THEN 'dormant'\n         END AS reason\n  FROM users u JOIN grants g ON g.user_id\
+  \ = u.id\n  WHERE g.privileged = 1 AND g.revoked_on IS NULL\n) WHERE reason IS NOT NULL;\n"
+solution:
+  summary: 'An access report is evidence: it has to include what is risky, exclude what is already revoked and say
+    why. The change is in solution.sql.'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

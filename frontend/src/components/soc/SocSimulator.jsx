@@ -13,6 +13,7 @@ import {
 import { RuleTuning, LogSources } from './SocEngPages'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { renderSocV2Page } from './SocV2Panels'
+import { ReportTable, isReport, renderSocSurfacePage } from './SocSurfaces'
 import { AlertWorkPanel, CasesPanel, EvidenceTray, PlaybookRunner, renderSocCaseworkPage } from './SocCasework'
 import '../../styles/sim-products.css'
 import './soc.css'
@@ -29,6 +30,9 @@ const ACCENT = '#ef4444'
 
 const SIDEBAR = [
   { key: 'alerts', label: 'Alerts', icon: Siren },
+  { key: 'overview', label: 'Overview', icon: Gauge },
+  { key: 'correlation', label: 'Correlation', icon: ListChecks },
+  { key: 'ueba', label: 'UEBA', icon: UserX },
   { key: 'incidents', label: 'Incidents', icon: ShieldAlert },
   { key: 'log-search', label: 'Log Search', icon: Search },
   { key: 'playbooks', label: 'Playbooks', icon: ListChecks },
@@ -44,8 +48,8 @@ const SIDEBAR = [
   { key: 'pam', label: 'PAM Sessions', icon: KeyRound },
   { key: 'vulns', label: 'Vulnerabilities', icon: Bug },
   { key: 'firewall', label: 'Firewall', icon: BrickWall },
-  { key: 'pcap', label: 'Packet Capture', icon: Activity },
-  { key: 'compliance', label: 'Compliance', icon: Scale },
+  { key: 'ndr', label: 'Network and DNS', icon: Activity },
+  { key: 'cspm', label: 'Cloud compliance', icon: Scale },
   { key: 'activity', label: 'Activity', icon: Server },
 ]
 
@@ -160,6 +164,8 @@ export default function SocSimulator({
   }
 
   const renderContent = () => {
+    const surface = renderSocSurfacePage({ nav, st, sessionId, busy, run })
+    if (surface) return surface
     const v2 = renderSocV2Page({ nav, st, sessionId, busy, run })
     if (v2) return v2
     if (nav === 'log-sources') return <LogSources st={st} sessionId={sessionId} busy={busy} run={run} />
@@ -289,7 +295,8 @@ export default function SocSimulator({
           </form>
           {searchError && <div className="text-xs text-red-300" role="alert">{searchError}</div>}
           {st.graded && <EvidenceTray tray={tray} onRemove={toggleTray} onClear={() => setTray([])} />}
-          <div className="soc-log-panel" data-testid="soc-log-panel">
+          {isReport(searchResults) && <ReportTable rows={searchResults} />}
+          <div className="soc-log-panel" data-testid="soc-log-panel" hidden={isReport(searchResults)}>
             {(searchResults ?? st.log_index ?? []).length === 0 && <div className="text-xs text-slate-500 p-3">No matching log entries.</div>}
             {(searchResults ?? st.log_index ?? []).map((e, i) => (
               <div key={`${e.time}-${i}`} className="soc-log-row">

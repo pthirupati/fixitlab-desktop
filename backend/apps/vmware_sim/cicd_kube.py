@@ -296,13 +296,6 @@ def json6902(obj: dict, ops: list) -> tuple[dict | None, str]:
     return doc, ""
 
 
-def _kid(o: dict) -> str:
-    api = str(o.get("apiVersion", ""))
-    group, _, ver = api.rpartition("/")
-    ver = ver or "v1"
-    return f"{o.get('kind')}.{ver}{('.' + group) if group else ''}/{(o.get('metadata') or {}).get('name')}.[noNs]"
-
-
 def _kustomize_patches(files: dict[str, str], path: str, k: dict, objs: list[dict]) -> tuple[list[dict], str]:
     specs: list[tuple[str, object, dict]] = []     # (type, patch body, target)
     for p_ in k.get("patches") or []:

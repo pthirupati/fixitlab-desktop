@@ -1,0 +1,144 @@
+title: An AMD GPU Is Overheating Under a Failed Fan
+slug: xt-hw-amd-gpu-overheat
+technology: kubernetes
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 2400
+estimated_minutes: 40
+max_score: 100
+xp_reward: 250
+is_free: false
+infrastructure_type: simulation
+jira_priority: High
+graded_family: crosstech
+tags:
+- cross-technology
+- k8s
+- datacenter
+summary: gpu-worker-1 is drained and inference runs again elsewhere; gpu-worker-1 is healthy, offers all 8 amd.com/gpu
+  and is uncordoned; The work on gpu-node-01 has an approved change that was put into implementation; The fan of
+  gpu-node-01 is replaced and the fault has cleared.
+what_you_will_learn:
+- Follow one fault across two tools
+- Prove each half from that tool's own state
+description: 'TICKET: GpuTemperatureHigh on gpu-node-01 (R03-U08), the server under Kubernetes node gpu-worker-1:
+  the temperature is climbing and the card will throttle and then drop off the bus (amd-smi metric, ipmitool sensor,
+  dmesg). Drain the node, get a change approved, replace the failed fan on the datacenter floor, reset the GPU (amd-smi
+  reset --gpureset -g <index>, or power cycle from the BMC) and return the node to service.
+
+
+  TOOLS: kubectl in the Kubernetes lab and the Data Center Floor (BMC user root, password calvin).
+
+
+  HOW IT IS GRADED: every task in the checklist must be true in both tools, and nothing outside the ticket may be
+  disturbed. No marker file is read.
+
+
+  LIMITATIONS: Each tool is a training model: the fault, its temperatures, Xid codes and command output are computed,
+  not read from hardware. The change calendar''s CAB approves when you press approve. A change covers a machine
+  when its title or impact names the machine.'
+initial_state: 'GpuTemperatureHigh on gpu-node-01 (R03-U08), the server under Kubernetes node gpu-worker-1: the
+  temperature is climbing and the card will throttle and then drop off the bus (amd-smi metric, ipmitool sensor,
+  dmesg). Drain the node, get a change approved, replace the failed fan on the datacenter floor, reset the GPU (amd-smi
+  reset --gpureset -g <index>, or power cycle from the BMC) and return the node to service.'
+objectives:
+- gpu-worker-1 is drained and inference runs again elsewhere
+- gpu-worker-1 is healthy, offers all 8 amd.com/gpu and is uncordoned
+- The work on gpu-node-01 has an approved change that was put into implementation
+- The fan of gpu-node-01 is replaced and the fault has cleared
+hints:
+- order: 1
+  cost: 0
+  content: 'A hot card is a symptom: look for what stopped cooling it.'
+- order: 2
+  cost: 10
+  content: '`ssh gpu-worker-1 amd-smi metric` shows the temperature; `ssh gpu-worker-1 ipmitool sensor` shows the
+    fan.'
+- order: 3
+  cost: 25
+  content: Drain first, then an approved change naming gpu-node-01, then the fan, then a GPU reset.
+- order: 4
+  cost: 40
+  content: You need kubectl in the Kubernetes lab and the Data Center Floor (BMC user root, password calvin). Neither
+    tool alone passes the check.
+- order: 5
+  cost: 60
+  content: 'kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data. Floor change calendar: create
+    a change ''Replace fan in gpu-node-01'', submit, approve, implement. Floor: replace the fan of gpu-node-01.
+    ssh gpu-worker-1 amd-smi reset --gpureset -g 2. kubectl uncordon gpu-worker-1.'
+consoles:
+- k8s
+- datacenter
+datacenter_link: true
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: k8s:drain
+    command: '# task:k8s:drain'
+    next_on: task_check
+    title: gpu-worker-1 is drained and inference runs again elsewhere
+    instruction: kubectl describe node gpu-worker-1; kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data
+      Press Check this task when you are done.
+    expected_output: gpu-worker-1 is drained and inference runs again elsewhere
+  - step: 2
+    task: k8s:return
+    command: '# task:k8s:return'
+    next_on: task_check
+    title: gpu-worker-1 is healthy, offers all 8 amd.com/gpu and is uncordoned
+    instruction: 'After the repair and the reset: kubectl describe node gpu-worker-1, then kubectl uncordon gpu-worker-1
+      Press Check this task when you are done.'
+    expected_output: gpu-worker-1 is healthy, offers all 8 amd.com/gpu and is uncordoned
+  - step: 3
+    task: datacenter:change
+    command: '# task:datacenter:change'
+    next_on: task_check
+    title: The work on gpu-node-01 has an approved change that was put into implementation
+    instruction: 'Change calendar: create a change whose title names gpu-node-01, submit to CAB, approve, implement.
+      Press Check this task when you are done.'
+    expected_output: The work on gpu-node-01 has an approved change that was put into implementation
+  - step: 4
+    task: datacenter:repair
+    command: '# task:datacenter:repair'
+    next_on: task_check
+    title: The fan of gpu-node-01 is replaced and the fault has cleared
+    instruction: Drain first. Find the failed part (ipmitool sensor), replace the fan, then reset the GPU. Press
+      Check this task when you are done.
+    expected_output: The fan of gpu-node-01 is replaced and the fault has cleared
+tasks:
+- id: task_1
+  title: An AMD GPU Is Overheating Under a Failed Fan
+  description: gpu-worker-1 is drained and inference runs again elsewhere; gpu-worker-1 is healthy, offers all 8
+    amd.com/gpu and is uncordoned; The work on gpu-node-01 has an approved change that was put into implementation;
+    The fan of gpu-node-01 is replaced and the fault has cleared.
+  background: 'GpuTemperatureHigh on gpu-node-01 (R03-U08), the server under Kubernetes node gpu-worker-1: the temperature
+    is climbing and the card will throttle and then drop off the bus (amd-smi metric, ipmitool sensor, dmesg). Drain
+    the node, get a change approved, replace the failed fan on the datacenter floor, reset the GPU (amd-smi reset
+    --gpureset -g <index>, or power cycle from the BMC) and return the node to service.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'The ticket is not resolved yet: see the task checklist.'
+solution:
+  summary: 'kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data. Floor change calendar: create
+    a change ''Replace fan in gpu-node-01'', submit, approve, implement. Floor: replace the fan of gpu-node-01.
+    ssh gpu-worker-1 amd-smi reset --gpureset -g 2. kubectl uncordon gpu-worker-1.'
+  files_changed: []
+  commands_run: []
+  reference_docs: ''
+solution_explanation: 'kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data. Floor change calendar:
+  create a change ''Replace fan in gpu-node-01'', submit, approve, implement. Floor: replace the fan of gpu-node-01.
+  ssh gpu-worker-1 amd-smi reset --gpureset -g 2. kubectl uncordon gpu-worker-1.
+
+
+  Checked: gpu-worker-1 is drained and inference runs again elsewhere; gpu-worker-1 is healthy, offers all 8 amd.com/gpu
+  and is uncordoned; The work on gpu-node-01 has an approved change that was put into implementation; The fan of
+  gpu-node-01 is replaced and the fault has cleared.'
+limitations:
+- 'Each tool is a training model: the fault, its temperatures, Xid codes and command output are computed, not read
+  from hardware. The change calendar''s CAB approves when you press approve.'
+- A change covers a machine when its title or impact names the machine.

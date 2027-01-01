@@ -332,7 +332,7 @@ def _kubernetes(reg) -> None:
 
 
 def _clouds(reg) -> None:
-    from apps.vmware_sim import aws_engine, aws_v2_facades, azure_engine, azure_v2_facades
+    from apps.vmware_sim import aws_engine, aws_v2_facades, azure_engine, azure_services, azure_v2_facades
     from apps.vmware_sim import gcp_engine, gcp_v2_facades, openstack_engine, openstack_v2_facades
 
     def seeded(engine, facades):
@@ -361,6 +361,9 @@ def _clouds(reg) -> None:
     for v in azure["vms"]:
         add("azure", v["name"], "cloud_instance", ip=v.get("private_ip"), public_ip=v.get("public_ip"), os=v.get("os"),
             model=v.get("size"), region=v.get("location"))
+    azure_services.ensure(azure)
+    for m in azure["svc"]["machines"]:  # on-premises servers Azure Arc manages
+        add("azure", m["name"], "server", os=m.get("osName"), role="Azure Arc connected machine")
     for scale_set in azure.get("vmss") or []:
         for v in scale_set.get("instances") or []:
             add("azure", v["name"], "cloud_instance", ip=v.get("private_ip"), role=f"Member of {scale_set['name']}")

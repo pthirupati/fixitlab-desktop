@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 # A speech model holds hundreds of megabytes and takes a few seconds to load again.
 MODEL_IDLE_SECONDS = float(os.environ.get("FIXITLAB_MODEL_IDLE_SECONDS", "600"))
 CACHE_PRUNE_SECONDS = 60 * 60
+# What was typed and shown in lab terminals is kept this long; scores and progress are not touched.
+TRANSCRIPT_DAYS = 180
+TRANSCRIPT_PRUNE_SECONDS = 24 * 60 * 60
 SPEECH_MODULES = (
     "apps.interviews.services.local_whisper",
     "apps.interviews.services.speech.asr_indic",
@@ -25,6 +28,7 @@ SIM_SHELL = "apps.labs.provisioner.simulation.shell"
 PLAYGROUNDS = "apps.labs.playground_engine"
 
 _pruned_at: float | None = None
+_transcripts_at: float | None = None
 
 
 def _release_models() -> bool:
@@ -60,6 +64,23 @@ def _prune_cache() -> None:
         prune()
 
 
+def _prune_transcripts() -> None:
+    global _transcripts_at
+    now = time.monotonic()
+    if _transcripts_at is not None and now - _transcripts_at < TRANSCRIPT_PRUNE_SECONDS:
+        return
+    _transcripts_at = now
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.labs.models import CommandHistory, SessionRecording
+
+    cutoff = timezone.now() - timedelta(days=TRANSCRIPT_DAYS)
+    CommandHistory.objects.filter(timestamp__lt=cutoff).exclude(session__status="RUNNING").delete()
+    SessionRecording.objects.filter(created_at__lt=cutoff).exclude(session__status="RUNNING").delete()
+
+
 def _return_memory() -> None:
     gc.collect()
     if sys.platform == "linux":
@@ -73,7 +94,7 @@ def _return_memory() -> None:
 
 def run() -> None:
     released = False
-    for step in (_release_models, _evict_labs, _prune_cache):
+    for step in (_release_models, _evict_labs, _prune_cache, _prune_transcripts):
         try:
             released = bool(step()) or released
         except Exception:  # tidying up must never take the app down

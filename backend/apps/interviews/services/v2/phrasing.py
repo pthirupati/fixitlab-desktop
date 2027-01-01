@@ -63,6 +63,30 @@ def _verified_hook(move: Move, memory: Memory, u: Understanding | None) -> str:
     return h if _find_in(h, hay) else ""
 
 
+_SMALL_NUMBERS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+_SMALL_COUNT = re.compile(r"(?<![\w.,$-])([1-9]|10)(?=\s+[a-z])")
+
+
+def _spoken_numbers(hook: str) -> str:
+    """Speech repair turned "one team" into "1 team"; a small count is said as a word again."""
+    return _SMALL_COUNT.sub(lambda m: _SMALL_NUMBERS[int(m.group(1)) - 1], hook)
+
+
+def _quotable(hook: str) -> bool:
+    """True when the hook reads as part of a sentence: a verb phrase ("built the pipeline"), a gerund or a noun phrase. A clause with
+    its own subject and verb ("1 team had to wait a quarter") does not survive "You mentioned ..."."""
+    if not hook or _is_verb_phrase(hook):
+        return bool(hook)
+    first = hook.split()[0].lower()
+    if first[0].isdigit() or first in _SMALL_NUMBERS:
+        return False
+    return not re.search(r"\b(?:had|has|have|was|were|is|are)\b", hook, re.I)
+
+
+def _hook_key(hook: str) -> str:
+    return "hook:" + re.sub(r"\s+", " ", hook.strip().lower())
+
+
 def _is_verb_phrase(hook: str) -> bool:
     """A hook that starts with a past-tense verb ("built the pipeline") needs a subject ("you built ...") in the sentence."""
     w = (hook or "").strip().split(" ")[0].lower()
@@ -139,6 +163,9 @@ def _lead(move: Move, memory: Memory, persona: Persona, u: Understanding | None,
     st, lc = persona.style, persona.locale
     key = (seed, memory.turns, move.type)
     hook = _verified_hook(move, memory, u)
+    used_key = _hook_key(hook) if hook else ""
+    if used_key in memory.used_phrases or not _quotable(hook):
+        hook = ""  # each memory hook is quoted once, and only when it reads as part of a sentence
     refers = move.question is not None and bool(re.match(r"\s*(?:earlier )?you (?:mentioned|said|talked about)\b", move.question.text, re.I))
     if refers:
         hook = ""  # the question itself refers back to the candidate: a second reference in front of it would stack two
@@ -175,11 +202,16 @@ def _lead(move: Move, memory: Memory, persona: Persona, u: Understanding | None,
     if not tpl:
         return ""
     slots.append(tpl)
-    out = tpl.replace("{hook}", hook).replace("{sum}", summ)
+    spoken = _spoken_numbers(hook)
+    if tpl.startswith("{hook}"):
+        spoken = spoken[:1].upper() + spoken[1:]
+    out = tpl.replace("{hook}", spoken).replace("{sum}", summ)
     if "{" in out or ("  " in out):
         return ""
     if ("{hook}" in tpl and not hook) or ("{sum}" in tpl and not summ):
         return ""
+    if "{hook}" in tpl:
+        memory.used_phrases.append(used_key)
     return out
 
 
@@ -257,7 +289,8 @@ def _rule_text(move: Move, memory: Memory, persona: Persona, u: Understanding | 
             first = pk("smalltalk")
         else:
             first = pk("off_topic")
-        back = pk("redirect_back")
+        # the injection line already says it will carry on: a second opener after it sounds mechanical
+        back = "" if "injection" in reason else pk("redirect_back")
         return _fit(first, [qtext] if not back else [back, qtext]) if _words(" ".join([first, back, qtext])) <= MAX_WORDS \
             else _fit(first, [qtext]), True
 

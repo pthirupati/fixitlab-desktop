@@ -6,7 +6,7 @@ import {
   LogIn, Cloud, Server, Network, Shield, HardDrive, Plus, AlertTriangle,
   Terminal, Play, Square, RotateCw, Maximize2, Link2, Unlink, KeyRound,
   Database, Users, Activity, Layers, Box, Boxes, AppWindow, Zap, Container,
-  Flame, Globe2, ShieldAlert, IdCard, RefreshCw,
+  Flame, Globe2, ShieldAlert, IdCard, RefreshCw, Cpu,
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import {
@@ -18,6 +18,8 @@ import { renderAzureLabPage, GRADED_NAV } from './AzureLabPanels2'
 import CloudDeletePanel from '../sim/shared/CloudDeletePanel'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import CloudResourceDetail, { collectionOf } from '../sim/shared/CloudResourceDetail'
+import CloudServicePage from '../sim/shared/CloudServicePage'
+import { AZURE_SERVICE_NAV, azureServicePage } from './azureServicePages'
 import '../../styles/sim-products.css'
 import './azure.css'
 import MachineNetworkActions from '../sim/MachineNetworkActions'
@@ -59,6 +61,7 @@ const SIDEBAR = [
   { key: 'iam', label: 'Access control (IAM)', icon: Users },
   { key: 'sentinel', label: 'Microsoft Sentinel', icon: ShieldAlert },
   { key: 'activity', label: 'Activity log', icon: Activity },
+  ...AZURE_SERVICE_NAV.map(([key, label]) => ({ key, label, icon: Cpu })),
 ]
 
 const VM_SIZE_OPTIONS = [
@@ -800,6 +803,8 @@ export default function AzureConsole({
       nameLink,
     })
     if (v2) return v2
+    const service = azureServicePage(nav, st)
+    if (service) return <CloudServicePage key={nav} page={service} tool="az" api={azureApi} sessionId={sessionId} busy={busy} run={run} />
     if (nav === 'vms') return renderVms()
     if (nav === 'networking') return renderNetworking()
     if (nav === 'loadbalancers') return renderLoadBalancers()

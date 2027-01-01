@@ -200,11 +200,30 @@ def _help() -> str:
 
 
 def _git_init(git: GitSimState, state, rest: list[str]) -> str:
-    target = next((a for a in rest if not a.startswith("-")), "")
-    root = state.resolve_path(target) if target else state.cwd
+    branch, quiet, targets, i = "main", False, [], 0
+    while i < len(rest):
+        arg = rest[i]
+        if arg in ("-b", "--initial-branch") and i + 1 < len(rest):
+            branch, i = rest[i + 1], i + 2
+            continue
+        if arg.startswith("--initial-branch="):
+            branch = arg.partition("=")[2]
+        elif arg in ("-q", "--quiet"):
+            quiet = True
+        elif arg.startswith("-"):
+            return _fail(state, f"error: unknown option `{arg.lstrip('-')}'\nusage: git init [-q | --quiet] [-b <branch-name>] [<directory>]", 129)
+        else:
+            targets.append(arg)
+        i += 1
+    root = state.resolve_path(targets[0]) if targets else state.cwd
     state._mkdir(root)
-    git.init_repo(root)
-    return f"Initialized empty Git repository in {root}/.git/"
+    existed = root in git.repos
+    repo = git.init_repo(root)
+    if not existed:
+        repo.head, repo.branches = branch, {branch: []}
+    if quiet:
+        return ""
+    return f"{'Reinitialized existing' if existed else 'Initialized empty'} Git repository in {root}/.git/"
 
 
 def _git_clone(git: GitSimState, state, rest: list[str]) -> str:
@@ -488,7 +507,7 @@ def _git_log(repo: GitRepo, state, rest: list[str]) -> str:
     oneline = "--oneline" in rest
     graph = "--graph" in rest
     if oneline:
-        rows = [f"{c['hash'][:7]} {c['message']}" for c in commits]
+        rows = [f"{c['hash'][:7]} {c['message'].partition(chr(10))[0]}" for c in commits]  # the subject line only
         if graph:
             rows = [f"* {r}" for r in rows]
         return "\n".join(rows)
@@ -499,7 +518,7 @@ def _git_log(repo: GitRepo, state, rest: list[str]) -> str:
         out.append(f"Author: {c['author']} <{c['email']}>")
         out.append(f"Date:   {_fmt_date(c['ts'])}")
         out.append("")
-        out.append(f"    {c['message']}")
+        out.extend(f"    {line}" for line in c["message"].split("\n"))
         out.append("")
     return "\n".join(out).rstrip()
 
@@ -1036,7 +1055,7 @@ def _git_show(repo: GitRepo, state, rest: list[str]) -> str:
         f"commit {target['hash']}\n"
         f"Author: {target['author']} <{target['email']}>\n"
         f"Date:   {_fmt_date(target['ts'])}\n\n"
-        f"    {target['message']}\n\n"
+        + "".join(f"    {line}\n" for line in target["message"].split("\n")) + "\n"
     )
     names = sorted(set(before) | set(target["files"]))
     return (header + "\n".join(_patch((r, before.get(r), target["files"].get(r)) for r in names))).rstrip()

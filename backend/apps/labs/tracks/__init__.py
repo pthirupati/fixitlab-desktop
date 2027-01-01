@@ -1,0 +1,5 @@
+"""Technology tracks added after the Linux labs: each module builds graded labs on the simulated host and registers them
+into `linux_labs.LABS`, so provisioning, the per-task checks and grading are the ones those labs already use.
+Imported once from the end of linux_labs.py."""
+from . import git_labs  # noqa: F401
+from . import redis_labs  # noqa: F401

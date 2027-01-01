@@ -122,7 +122,8 @@ def allocate(state: dict, pod: dict, node: dict) -> None:
     if not wanted:
         return
     taken = {i for p in _live(state, M.name_of(node), pod) for i in p["metadata"].get("_devices") or []}
-    free = [i for i, g in enumerate(gpu["record"]["gpus"]) if i not in taken and "floor_failed" not in g]
+    sick = set((gpu.get("unhealthy") or {}).get("cards") or [])
+    free = [i for i, g in enumerate(gpu["record"]["gpus"]) if i not in taken and "floor_failed" not in g and i not in sick]
     if len(free) >= wanted:
         pod["metadata"]["_devices"] = free[:wanted]
 
@@ -196,12 +197,94 @@ def sync(state: dict) -> None:
         status = node["status"]
         healthy = _ready_on(state, M.name_of(node), _PLUGIN[vendor]) and driver_loaded(state, node)
         if healthy:
-            count = str(len(_usable(node["_host"]["gpu"]["record"])))
-            status["capacity"][resource] = status["allocatable"][resource] = count
+            usable = _usable(node["_host"]["gpu"]["record"])
+            status["capacity"][resource] = str(len(usable))
+            status["allocatable"][resource] = str(len(usable) - len(_unhealthy(state, node, _PLUGIN[vendor])))
         elif resource in status["capacity"]:
             status["capacity"][resource] = status["allocatable"][resource] = "0"
         for pod in _live(state, M.name_of(node)):
             allocate(state, pod, node)
+
+
+# --------------------------------------------------------------------------- run-time fault injection (nvml-mock-ctl)
+
+FAULT_MODES = ("healthy", "lost", "fallen_off_bus", "ecc_uncorrectable")
+APPLICATION_XIDS = (13, 31, 43, 45, 68, 109)  # the device plugin's health check ignores these
+
+
+def _marks_unhealthy(fault: dict | None) -> bool:
+    if not fault:
+        return False
+    xid = fault.get("xid")
+    return fault["mode"] in ("lost", "fallen_off_bus") or (xid is not None and xid not in APPLICATION_XIDS)
+
+
+def _unhealthy(state: dict, node: dict, plugin_image: tuple[str, str]) -> set[int]:
+    """Cards the running device plugin has marked Unhealthy. As in the real plugin the mark stays for the life of
+    that plugin pod: clearing the fault is not enough, the plugin has to be restarted."""
+    gpu = node["_host"]["gpu"]
+    now = {i for i, g in enumerate(gpu["record"]["gpus"]) if _marks_unhealthy(g.get("mock_fault"))}
+    plugin = sorted(p["metadata"]["uid"] for p in _live(state, M.name_of(node)) if plugin_image in _images(p))
+    latch = gpu.get("unhealthy")
+    if not latch or latch["plugin"] != plugin:
+        latch = {"plugin": plugin, "cards": []}
+    latch["cards"] = sorted(set(latch["cards"]) | now)
+    if latch["cards"]:
+        gpu["unhealthy"] = latch
+    else:
+        gpu.pop("unhealthy", None)
+    return set(latch["cards"])
+
+
+def nvml_mock_ctl(record: dict, args: list[str]) -> tuple[str, int]:
+    """`nvml-mock-ctl fail|status|reset` from NVIDIA's k8s-test-infra mock NVML. The other subcommands are refused."""
+    if not args or args[0] in ("-h", "--help", "help"):
+        return "Usage: nvml-mock-ctl fail --gpu <idx|all|uuid> --mode <mode> [--xid CODE] | status [--gpu <t>] | reset --gpu <t>", 0 if args else 1
+    sub_, rest, flags = args[0], list(args[1:]), {}
+    if sub_ not in ("fail", "status", "reset"):
+        return f'nvml-mock-ctl: "{sub_}" is not modelled in this simulator (only fail, status and reset)', 1
+    while rest:
+        word = rest.pop(0)
+        name, eq, value = word.partition("=")
+        if name not in ("--gpu", "--mode", "--xid") or (sub_ != "fail" and name != "--gpu"):
+            return f"nvml-mock-ctl: unknown or unmodelled argument: {word}", 1
+        if not eq:
+            if not rest:
+                return f"nvml-mock-ctl: flag needs an argument: {name}", 1
+            value = rest.pop(0)
+        flags[name] = value
+    cards = record["gpus"]
+    target = flags.get("--gpu")
+    if target is None and sub_ != "status":
+        return "nvml-mock-ctl: --gpu <idx|all|uuid> is required", 1
+    chosen = [i for i, g in enumerate(cards) if target in (None, "all", str(i), g.get("uuid"))]
+    if not chosen:
+        return f"nvml-mock-ctl: no such GPU: {target}", 1
+    if sub_ == "status":
+        lines = [f"gpu {i}: failure.mode={f['mode']}" + (f" failure.xid.code={f['xid']}" if f.get("xid") is not None else "")
+                 for i in chosen if (f := cards[i].get("mock_fault"))]
+        return "\n".join(lines) or "no active overrides", 0
+    if sub_ == "reset":
+        for i in chosen:
+            cards[i].pop("mock_fault", None)
+        return "", 0
+    mode, xid = flags.get("--mode"), flags.get("--xid")
+    if mode not in FAULT_MODES:
+        return "nvml-mock-ctl: --mode must be one of " + ", ".join(FAULT_MODES), 1
+    if xid is not None and not xid.isdigit():
+        return f"nvml-mock-ctl: invalid --xid: {xid}", 1
+    for i in chosen:
+        if mode == "healthy":
+            cards[i].pop("mock_fault", None)
+        else:
+            cards[i]["mock_fault"] = {"mode": mode, "xid": int(xid) if xid is not None else None}
+    return "", 0
+
+
+def _xid_log(record: dict) -> str:
+    return "\n".join(f"NVRM: Xid (PCI:{g['bus'][4:-2].lower()}): {g['mock_fault']['xid']}, "
+                     + ("GPU has fallen off the bus." if g["mock_fault"]["xid"] == 79 else "injected by nvml-mock")
+                     for g in record["gpus"] if (g.get("mock_fault") or {}).get("xid") is not None)
 
 
 def _usable(record: dict) -> list[dict]:
@@ -310,10 +393,17 @@ def _workload_procs(state: dict, record: dict, view: dict, devices: list[int]) -
 
 def _run_tool(state: dict, record: dict, vendor: str, devices: list[int], cmd: list[str]) -> tuple[str, int]:
     prog, args = cmd[0], list(cmd[1:])
+    lost = next((record["gpus"][i] for i in devices
+                 if (record["gpus"][i].get("mock_fault") or {}).get("mode") in ("lost", "fallen_off_bus")), None)
+    if lost is not None and vendor == "nvidia":
+        return f"Unable to determine the device handle for GPU{lost['bus'][4:]}: Unknown Error", 15
     view = copy.deepcopy(record)
     view["gpus"] = [view["gpus"][i] for i in devices]
     for n, g in enumerate(view["gpus"]):
         g["idx"] = n
+        if (g.get("mock_fault") or {}).get("mode") == "ecc_uncorrectable":
+            g["ecc_c"]["vol_dbe"] += 1
+            g["ecc_c"]["agg_dbe"] += 1
     if vendor == "nvidia":
         view["procs"] = list(view.get("procs") or [])
         _workload_procs(state, record, view, devices)
@@ -370,9 +460,13 @@ def exec_tool(state: dict, pod: dict, container: dict, cmd: list[str]) -> tuple[
 def host_command(state: dict, node: dict, cmd: list[str]) -> tuple[str, int] | None:
     """GPU commands run over ssh on a node. None when `cmd` is not one of them."""
     prog = cmd[0]
+    gpu = (node.get("_host") or {}).get("gpu")
+    if gpu and gpu["vendor"] == "nvidia" and prog == "nvml-mock-ctl":
+        return nvml_mock_ctl(gpu["record"], cmd[1:])
+    if gpu and gpu["vendor"] == "nvidia" and prog == "dmesg" and _xid_log(gpu["record"]):
+        return _xid_log(gpu["record"]), 0
     if prog != "lspci" and prog not in TOOLS:
         return None
-    gpu = (node.get("_host") or {}).get("gpu")
     if prog == "lspci":
         lines = ["00:00.0 Host bridge: Intel Corporation Device 09a2"]
         if gpu and gpu["vendor"] == "nvidia":

@@ -14,7 +14,7 @@ from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_api as A
 from . import k8s_identity
-from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_kubeadm, k8s_starters, k8s_world
+from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_kubeadm, k8s_openshift, k8s_starters, k8s_world
 from . import k8s_ctl as C
 from . import k8s_engine
 from . import k8s_kubectl
@@ -29,6 +29,7 @@ PROFILES = {
     "standard": {"label": "1 control plane and 3 workers", "workers": 3},
     "small": {"label": "1 control plane and 2 workers", "workers": 2},
     "single": {"label": "Single node (the control plane runs workloads)", "workers": 0},
+    "openshift": {"label": "OpenShift style (simulated): oc, projects, routes and SCCs, 2 workers", "workers": 2, "platform": "openshift"},
     "nvidia-gpu": {"label": "NVIDIA GPUs (simulated): 1 CPU worker and 2 nodes with 8 x A100", "workers": 1, "accel": "nvidia", "gpu_nodes": 2},
     "amd-gpu": {"label": "AMD GPUs (simulated): 1 CPU worker and 2 nodes with 8 x MI300X", "workers": 1, "accel": "amd", "gpu_nodes": 2},
 }
@@ -48,7 +49,10 @@ LIMITATIONS = [
     "reset (spare-1 is a server outside the cluster), certificate renewal, the control plane's static pod manifests and etcd "
     "snapshot/restore. Control plane processes are not real, and a single control plane node is modelled.",
     "GPU clusters have no real GPUs: devices, nvidia-smi / amd-smi readings and GPU workloads are modelled. MIG, time-slicing, "
-    "DCGM metrics and GPU faults are not part of these clusters yet.",
+    "DCGM metrics are not part of these clusters yet. Faults are injected with `ssh <node> nvml-mock-ctl` (NVIDIA only; "
+    "fail, status, reset).",
+    "OpenShift-style clusters: `oc` project commands, Routes and SCC admission are modelled. There is no router (a route's "
+    "host name is not reachable), and builds, image streams, `oc new-app` and operators from OperatorHub are not modelled.",
 ]
 
 
@@ -87,6 +91,8 @@ def _new_cluster(env: str, name: str, version: str, profile: str) -> dict:
         k8s_kubeadm.add_machine(state, "spare-1", 20)
     k8s_world._namespace_defaults(state)
     C.reconcile(state)
+    if shape.get("platform") == "openshift":
+        k8s_openshift.install(state)
     state["_setup"] = False
     state["workspace"] = True
     state["registry"][k8s_build.REGISTRY] = {"private": False, "repos": {}}  # reachable before the first push

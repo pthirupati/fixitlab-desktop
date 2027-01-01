@@ -11,6 +11,7 @@ import ScrollReveal from '../ui/ScrollReveal'
 import { fadeUp, staggerContainer } from '../ui/motion'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useIsInterest } from '../desktop/useInterests'
+import SecurityPath from './SecurityPath'
 
 export default function Technologies() {
   usePageTitle('Technologies', 'Every technology track on FixitLab — Linux, Kubernetes, Docker, AWS, VMware, networking, databases and AI infrastructure.')
@@ -66,6 +67,8 @@ export default function Technologies() {
           <TechCardGrid technologies={technologies} linkTo={linkTo} isChosen={(t) => isInterest(t.slug)} heading="h2" className="!grid-cols-1 sm:!grid-cols-2 xl:!grid-cols-3" />
         </ScrollReveal>
       )}
+
+      {!loading && <SecurityPath technologies={technologies} />}
 
       <ScrollReveal>
         <div className="relative overflow-hidden rounded-[18px] p-6 sm:p-8 border border-white/[0.08] bg-gradient-to-br from-accent-cyan/[0.06] via-transparent to-accent-purple/[0.05]">
