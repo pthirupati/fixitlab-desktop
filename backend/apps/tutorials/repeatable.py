@@ -66,6 +66,7 @@ def repeatable():
     _ticks = itertools.count()
     rng = random.Random(0)
     real_datetime, real_date, gmtime, localtime, strftime = _datetime, _date, time.gmtime, time.localtime, time.strftime
+    real_time = time.time
     now = _now
 
     def token_bytes(n=None):
@@ -86,7 +87,7 @@ def repeatable():
         mock.patch.object(dt, "datetime", Clock),
         mock.patch.object(dt, "date", Day),
     ]
-    # Modules that imported the classes by name hold their own reference.
+    # Modules that imported the classes or the clock by name hold their own reference.
     for name, module in list(sys.modules.items()):
         if module is None or not (name.startswith("apps.") or name == "django.utils.timezone"):
             continue
@@ -95,6 +96,8 @@ def repeatable():
                 patches.append(mock.patch.object(module, attr, Clock))
             elif value is real_date:
                 patches.append(mock.patch.object(module, attr, Day))
+            elif value is real_time:
+                patches.append(mock.patch.object(module, attr, now))
     state = random.getstate()
     random.seed(0)
     for patch in patches:
