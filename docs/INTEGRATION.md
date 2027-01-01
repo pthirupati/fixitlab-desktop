@@ -40,6 +40,11 @@ target on it are the same hardware, so a fault is kept once, in `simulation/hw_f
 A floor opened from a lab of another technology has every server in service, as vCenter shows it. The data center
 labs' own seeded faults stay in their lab.
 
+A GPU lab's node, `gpu-node-07`, is racked on the same floor. Faults raised there reach the node, its small cluster and
+its shell; a fault the lab starts with shows on the floor. `kubectl` and the mesh tools on a lab terminal of another
+technology read the same cluster as that lab's Kubernetes console (mesh, OpenTelemetry and GKE labs read their own
+lab's cluster).
+
 The Git and Redis technologies and the platform commands added with them run in the lab terminal; they publish no
 rows and take part through their host, like other terminal labs.
 
@@ -190,6 +195,11 @@ changes only if a patched one was waiting.
 - **Roles** are a command level (read, operate, administer), not IAM policy documents or Kubernetes RBAC objects. The
   cluster console inside a graded lab only gates directory sign-ins.
 - **SOC quarantine.** Quarantining an asset shows as maintenance; it does not cut the machine off.
+- **The GPU lab node** is not one of the company cluster's three nodes: the Kubernetes console in a GPU lab shows the
+  company cluster, and `kubectl` on `gpu-node-07` shows its own. Powering it off from the floor's BMC does not stop its
+  shell; a power cycle or reset does reboot it.
+- **Lesson machines, CI/CD and GitOps labs, and the `oc`, `cilium` and cluster add-on labs** each plant a small cluster
+  of their own: a pipeline target or a separate platform, not the company cluster.
 - **Kubernetes nodes** follow the machine they are placed on, with their own uptime and container restarts, but have
   no full guest.
 - **Physical data centre servers** have no snapshot revert, and their only NIC fault is an unplugged cable.
