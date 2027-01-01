@@ -32,7 +32,8 @@ STANDARD = {
 }
 ALL = tuple(NORMAL) + tuple(STANDARD)
 
-_DB_SERVICES = r"(postgresql[\w@.-]*|mysqld?|mariadb|mongod)(\.service)?"
+_DB_SERVICES = r"(postgresql[\w@.-]*|mysqld?|mariadb|mongod|redis(-server)?)(\.service)?"
+_REDIS = r"redis-cli ((-[hpan]|--user|--pass) \S+ |--\S+ )*"
 _SQL = r"(drop|truncate|alter)\s+(table|database|schema|index|user|role)\b|delete\s+from\b"
 
 # Matched against one simple command: program basename and arguments, quotes removed. First match wins.
@@ -44,7 +45,8 @@ _COMMANDS: list[tuple[str, str]] = [(kind, rx) for kind, rx in (
     ("reboot", r"(init|telinit) 6\b"),
     ("reboot", r"ipmitool .*power (reset|cycle)\b"),
     ("reboot", r"(restart-computer)\b"),
-    ("reboot", r"(kubectl|oc|k) drain\b"),
+    ("reboot", r"(kubectl|oc|k) (adm )?drain\b"),
+    ("reboot", r"docker node update .*--availability[= ]drain\b"),
     ("reboot", r"reload( in \S+)?$"),
     ("reboot", r"(virsh reboot|govc vm\.power -(r|reset))\b"),
     ("reboot", r"(aws ec2 reboot-instances|az vm restart|gcloud compute instances reset|openstack server reboot)\b"),
@@ -72,7 +74,12 @@ _COMMANDS: list[tuple[str, str]] = [(kind, rx) for kind, rx in (
     ("delete", r"docker (volume (rm|remove|prune)|system prune .*--volumes)\b"),
     ("delete", r"(helm (uninstall|delete))\b"),
     ("delete", r"(write erase|erase startup-config|clear-disk|remove-vm)\b"),
+    ("delete", r"oc delete (project|projects)\b"),
+    ("delete", r"docker (service|stack|node) (rm|remove)\b|docker swarm leave\b"),
+    ("delete", r"aiplat deploy delete\b|bq (-\S+ )*rm\b"),
+    ("delete", _REDIS + r"(flushall|flushdb)\b"),
     # firewall
+    ("firewall", r"az (redis|postgres|sql) .*firewall-rules? (create|delete|update)\b"),
     ("firewall", r"firewall-cmd (?!.*--(list|get|query|info|state|help|reload|check))(.*--(add|remove|set|change|new|delete)-)"),
     ("firewall", r"ufw (--force )?(allow|deny|reject|delete|enable|disable|insert)\b"),
     ("firewall", r"(iptables|ip6tables) (-t \S+ )?(-A|-I|-D|-F|-P|-R|--append|--insert|--delete|--flush|--policy)\b"),
@@ -81,6 +88,7 @@ _COMMANDS: list[tuple[str, str]] = [(kind, rx) for kind, rx in (
     ("firewall", r"aws ec2 (authorize|revoke|modify)-security-group"),
     ("firewall", r"(az network nsg|gcloud compute firewall-rules|openstack security group)( rule)? (create|delete|update|add|remove)\b"),
     ("firewall", r"(kubectl|oc|k) delete (networkpolicy|netpol|networkpolicies)\b"),
+    ("network", r"aiplat gateway route set\b"),
     # network (network devices: entering configuration mode is the change)
     ("network", r"(configure( terminal| private| exclusive)?|conf t\S*|config t\S*)$"),
     ("network", r"config (firewall|router|system|vpn)\b"),
@@ -97,17 +105,23 @@ _COMMANDS: list[tuple[str, str]] = [(kind, rx) for kind, rx in (
     ("access", r"(az role assignment (create|delete)|gcloud .*(add|remove)-iam-policy-binding|openstack role (add|remove))\b"),
     ("access", r"(kubectl|oc|k) (create|delete) (rolebinding|clusterrolebinding|role|clusterrole)\b"),
     ("access", r"(add|remove)-adgroupmember|(remove|disable)-ad(user|account)\b"),
+    ("access", r"oc adm policy (add|remove)-\S+"),
+    ("access", r"aiplat gateway key revoke\b"),
+    ("access", _REDIS + r"acl (setuser|deluser|save|load)\b"),
     # database
+    ("database", _REDIS + r"(config (set|rewrite)|replicaof|slaveof)\b"),
     ("database", rf"(mysql|mariadb|psql|sqlcmd) .*({_SQL})"),
     ("database", rf"({_SQL})"),
     ("database", rf"(systemctl (-\S+ )*(restart|stop)|service) {_DB_SERVICES}( restart| stop)?$"),
     # storage
     ("storage", r"(storage failover (takeover|giveback)|snapmirror (break|delete)|lvreduce)\b"),
+    ("storage", r"az (site-recovery|redis|postgres|sql) .*failover\b"),
     # pre-approved routine work (logged, never refused)
     ("restart", r"(systemctl (-\S+ )*(restart|reload|stop|try-restart|reload-or-restart)|service \S+ (restart|reload|stop)|restart-service|stop-service)\b"),
     ("rollback", r"((kubectl|oc|k) rollout undo|helm rollback|argocd app rollback)\b"),
     ("deploy", r"((kubectl|oc|k) rollout restart|helm (upgrade|install)|argocd app sync|ansible-playbook(?! .*(--check|--syntax-check)))\b"),
-    ("capacity", r"((kubectl|oc|k) scale|lvextend|vgextend)\b"),
+    ("deploy", r"docker (stack deploy|service update)\b|aiplat deploy create\b|gcloud (app deploy|deploy releases create)\b"),
+    ("capacity", r"((kubectl|oc|k) scale|lvextend|vgextend|docker service scale|aiplat deploy (scale|autoscale))\b"),
 )]
 _COMPILED = [(kind, re.compile(rx, re.I)) for kind, rx in _COMMANDS]
 _SKIP = {"sudo", "nohup", "time", "exec", "command", "then", "do", "else", "if", "while", "!", "{", "}"}
@@ -217,6 +231,8 @@ def classify_action(console: str, action: str, payload: dict | None = None) -> l
     """The classes of a console action. ``console`` is its name in the URL ("" for vSphere)."""
     payload = payload or {}
     action = str(action or "")
+    if action == "panos_cli":  # the candidate configuration changes nothing until it is committed
+        return ["firewall"] if str(payload.get("line") or "").strip().lower().startswith("commit") else []
     if console in _TOOLS:
         return []
     if action in _CLI_ACTIONS:

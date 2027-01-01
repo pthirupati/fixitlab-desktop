@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 ACTIONS = policy.ALL
 # Technologies whose labs are the learner's own sandbox (code, queries, packet analysis): nothing there is the company's.
 SANDBOX_TECHNOLOGIES = {"shell-script", "python", "javascript", "java", "html", "react", "nodejs", "sqlite",
-                        "prompt-engineering", "data-science", "ai-ml", "wireshark"}
+                        "prompt-engineering", "data-science", "ai-ml", "wireshark", "git"}  # git: the learner's own repository
 SCOPE_TTL = 3600
 GATE_TTL = 12 * 3600
 
