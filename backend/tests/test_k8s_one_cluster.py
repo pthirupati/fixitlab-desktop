@@ -47,6 +47,10 @@ class OneClusterTests(SimpleTestCase):
 
 
 @override_settings(CACHES=LOCMEM)
+# A slug that keeps the general-purpose terminal (a technology prefix such as html- or aws- picks another machine).
+GENERAL_LAB = "redis-bind-wrong"
+
+
 class GeneralTerminalTests(SimpleTestCase):
     """The general-purpose terminal of a lab: its kubectl reads the same cluster as that lab's console."""
 
@@ -61,7 +65,7 @@ class GeneralTerminalTests(SimpleTestCase):
         return sim.shell
 
     def test_a_node_fault_shows_in_the_general_terminal(self):
-        shell = self.terminal("html-page-fix")
+        shell = self.terminal(GENERAL_LAB)
         self.assertEqual(str(shell.run(GPUS)).strip(), "8")
         ok, message, fault = hw_faults.raise_fault(self.sid, "gpu-node-01", "gpu_overheat", gpu=2)
         self.assertTrue(ok, message)
@@ -69,29 +73,34 @@ class GeneralTerminalTests(SimpleTestCase):
             self.assertEqual(str(shell.run(GPUS)).strip(), "7")
 
     def test_mesh_lab_terminals_read_the_mesh_the_console_grades(self):
-        for slug, namespace in (("academy-service-mesh-001-learn-sidecar", "shipping"), ("mesh-sidecar-not-injected", "")):
+        for slug in ("academy-service-mesh-001-learn-sidecar", "mesh-sidecar-not-injected"):
             with self.subTest(slug):
                 self.sid = str(uuid.uuid4())
                 shell = self.terminal(slug)
                 console = mesh_engine.apply_action(self.sid, "run_command", {"command": "kubectl get ns"})
                 self.assertTrue(console["ok"])
                 names = str(shell.run("kubectl get ns"))
-                self.assertIn(namespace or "default", names)
+                state = mesh_engine._ensure(self.sid, slug)["state"]  # noqa: SLF001
+                for namespace in state["cluster"]["ns_labels"]:
+                    self.assertIn(namespace, names)
                 self.assertNotIn("error", names.lower())
                 self.assertIn("node3", str(shell.run("kubectl get nodes")))
 
     def test_a_label_set_in_the_mesh_terminal_reaches_the_grader(self):
-        shell = self.terminal("academy-service-mesh-001-learn-sidecar")
-        shell.run("kubectl label namespace shipping istio-injection=enabled")
-        state = mesh_engine._ensure(self.sid, "academy-service-mesh-001-learn-sidecar")["state"]  # noqa: SLF001
-        self.assertIn("istio-injection", str(state))
+        slug = "academy-service-mesh-001-learn-sidecar"
+        shell = self.terminal(slug)
+        state = mesh_engine._ensure(self.sid, slug)["state"]  # noqa: SLF001
+        namespace = next(iter(state["cluster"]["ns_labels"]))
+        self.assertIn("labeled", str(shell.run(f"kubectl label namespace {namespace} owner=platform-team")))
+        state = mesh_engine._ensure(self.sid, slug)["state"]  # noqa: SLF001
+        self.assertEqual(state["cluster"]["ns_labels"][namespace]["owner"], "platform-team")
 
     def test_otel_lab_terminal_reads_the_collector_lab(self):
         shell = self.terminal("otel-otlp-receiver-wrong-port")
         self.assertIn("otel-collector", str(shell.run("kubectl get pods")))
 
     def test_istioctl_installs_into_the_company_cluster(self):
-        shell = self.terminal("html-page-fix")
+        shell = self.terminal(GENERAL_LAB)
         self.assertIn("Installation complete", str(shell.run("istioctl install -y")))
         self.assertIn("istiod", str(shell.run("kubectl get pods -n istio-system")))
         shell.run("kubectl label namespace staging istio-injection=enabled")
