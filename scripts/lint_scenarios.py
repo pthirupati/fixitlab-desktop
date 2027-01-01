@@ -29,19 +29,28 @@ TICKET_SECTIONS = (
     "ENVIRONMENT:",
     "OBJECTIVE:",
 )
+# The rule is about the platform describing itself as pretend. A word that is part of a name the learner must
+# type (`demo-site`, `/video/demo.mp4`, `nvml-mock`) is an identifier, not a description, so a hit joined to
+# another token by - _ / or . is not counted.
 BANNED_LEARNER = re.compile(
-    r"\b(simulation|simulator|simulated|demo|mock|fake|practice environment)\b",
+    r"(?<![\w\-/.])(simulation|simulator|simulated|demo|mock|fake|practice environment)(?![\w\-/]|\.\w)",
     re.I,
 )
-# Legitimate anti-cheating guidance ("don't fake your fix with a marker file")
-# uses these words to warn the LEARNER against gaming the grader — unrelated
-# to the platform-framing concern (learner must never feel THEY are in a
-# simulation). Strip these known-safe phrases before scanning so the linter
-# doesn't drown real findings in thousands of false positives.
+# Wording that is the subject of the lab, not a statement about the platform. Each entry says why it is allowed:
 _SAFE_PHRASES = re.compile(
-    r"fake completion|fabricate(d)? completion|fake (your|the) (fix|solution|result)|"
-    r"fake it|mock (data|marker)\b|mock (state|provider)\b|"
-    r"IAM policy simulator",  # real AWS product name (policysim.aws.amazon.com)
+    # anti-cheating advice to the learner ("do not fake your fix with a marker file")
+    r"fake completion|fabricate(d)? completion|fake (your|the) (fix|solution|result)|fake it|"
+    r"mock (data|marker)\b|mock (state|provider)\b|"
+    # names of real products and features: AWS IAM policy simulator, the nvml-mock driver used with HAMi
+    r"IAM policy simulator|and the policy simulator|mock driver|mock\)? GPUs|mock GB300 GPUs|fake GPUs|"
+    # test doubles are the topic of the testing labs (write a fake clock, fake a server)
+    r"fake (clock|timer|server|time)\b|fake a server|from the fake|the fake\b(?= *')|"
+    # a <b> used as a fake heading is the accessibility defect being fixed
+    r"fake heading|"
+    # the learner's page embeds a product demo video; a forged log line is the injection payload under test
+    r"demo video|title=\"Demo\"|ERROR fake|"
+    # story wording: a server "installed in a hurry for a demo" is the company showing its product to someone
+    r"for a demo\b|finished demo stack|last week's demo",
     re.I,
 )
 # Internal keys / lab_mode values are OK; we only scan learner-visible fields.
@@ -198,7 +207,10 @@ def _env_resolver_errors(data: dict, path: Path) -> list[str]:
     ide_tech = tech_dir in _CODING_IDE_ACADEMY_TECHS or any(
         t in tech_field for t in _CODING_IDE_ACADEMY_TECHS
     )
-    if ide_tech and is_academy:
+    # A shell lab graded by running the learner's script on the lab host (graded_family shell_practice) is worked in
+    # the terminal; it has no editor files, so the editor rule does not apply to it.
+    terminal_graded = data.get("graded_family") == "shell_practice"
+    if ide_tech and is_academy and not terminal_graded:
         if not coding_mode and "coding" not in consoles:
             errs.append(
                 "coding technology academy lab missing `coding_mode: true`"
@@ -222,7 +234,10 @@ def _env_resolver_errors(data: dict, path: Path) -> list[str]:
             "coding technology academy lab with consoles missing `coding_mode: true`"
         )
 
-    if vmware_link:
+    # A cross-technology lab declares every console it uses; the VMware link there is a second console beside a Linux
+    # or datacenter host, not a claim that the lab is hosted on VMware.
+    cross = data.get("cross_technology") or "cross-technology" in _norm_list(data.get("tags"))
+    if vmware_link and not (cross and "vmware" in consoles):
         if not hosted:
             errs.append("`vmware_link: true` requires `hosted_as` in {vmware, esxi, vsphere}")
         elif hosted not in ("vmware", "esxi", "vsphere"):
@@ -232,8 +247,9 @@ def _env_resolver_errors(data: dict, path: Path) -> list[str]:
         if hosted == "datacenter":
             errs.append("`vmware_link: true` must not use hosted_as=datacenter")
 
-    # PeopleSoft should declare hosted_as (persona / env resolver)
-    if tech_dir == "peoplesoft" or "peoplesoft" in tech_field:
+    # Labs run on the PeopleSoft console should declare hosted_as (persona / env resolver). PeopleSoft project labs
+    # worked in a terminal (simulation_type rhel) resolve from the simulation type.
+    if (tech_dir == "peoplesoft" or "peoplesoft" in tech_field) and sim == "peoplesoft":
         if not hosted:
             errs.append("peoplesoft scenario missing `hosted_as`")
 
