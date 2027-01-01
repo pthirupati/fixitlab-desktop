@@ -69,7 +69,7 @@ def _docs() -> list[dict]:
 
 
 def _gpu_daemons() -> list[dict]:
-    """The driver and device plugin of the GPU node: without both, the node advertises no `nvidia.com/gpu`."""
+    """The GPU node's driver, container toolkit and device plugin: without all three it advertises no `nvidia.com/gpu`."""
     return [{"apiVersion": "apps/v1", "kind": "DaemonSet",
              "metadata": {"name": name, "namespace": "kube-system", "labels": {"name": name}},
              "spec": {"selector": {"matchLabels": {"name": name}},
@@ -77,6 +77,7 @@ def _gpu_daemons() -> list[dict]:
                                    "spec": {"nodeSelector": {"kubernetes.io/hostname": GPU_NODE},
                                             "containers": [{"name": "main", "image": image}]}}}}
             for name, image in (("nvidia-driver-daemonset", f"nvcr.io/nvidia/driver:{k8s_gpu.NVIDIA_DRIVER}-ubuntu22.04"),
+                                ("nvidia-container-toolkit-daemonset", "nvcr.io/nvidia/k8s/container-toolkit:v1.18.0"),
                                 ("nvidia-device-plugin", "nvcr.io/nvidia/k8s-device-plugin:v0.18.0"))]
 
 

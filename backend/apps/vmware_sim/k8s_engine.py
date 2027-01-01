@@ -49,7 +49,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
         else:
             state = k8s_company.new_world(key)
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state,
-                 "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                 "created_at": _now_iso()}
         _save_session(key, entry)
     return entry
 
@@ -183,6 +183,10 @@ def object_summary(view: dict) -> dict:
         "deployments_healthy": sum(1 for d in view["deployments"] if d["readyReplicas"] == d["replicas"]),
         "deployments_total": len(view["deployments"]), "namespaces": len(view["namespaces"]),
     }
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _state_view(session_id: str, entry: dict, scenario_slug: str) -> dict:

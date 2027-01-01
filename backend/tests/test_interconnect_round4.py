@@ -9,7 +9,7 @@ from apps.itsm.engine import run_team_action
 from apps.labs.provisioner.simulation import company_env, company_machines, sim_store
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.labs.provisioner.simulation.server_identity import upsert_server
-from apps.vmware_sim import cicd_cmds, dcgpu_engine, fabric_k8s, monitoring_engine
+from apps.vmware_sim import cicd_cmds, dcgpu_engine, fabric_k8s, k8s_company, k8s_ctl, k8s_world, monitoring_engine
 from apps.vmware_sim.dcgpu_labs import LABS as DCGPU_LABS
 
 from .test_interconnect import EnvironmentCase
@@ -110,14 +110,22 @@ class DeploymentReachTests(Case):
         self.assertIn("mesh", {r["engine"] for r in sim_store.resources(self.sid)})
 
     def test_a_workload_that_starts_broken_is_not_carried_and_one_that_breaks_later_shows_it(self):
-        state = {"nodes": [{"name": "node1", "status": "Ready"}], "deployments": [], "pods": [], "namespaces": []}
-        work = {"name": "api", "namespace": "production", "replicas": 2, "ready": 0, "healthy": False,
+        state = k8s_company.new_world("mirror-test")
+
+        def carried():
+            k8s_ctl.reconcile(state)
+            k8s_world.project(state)
+            found = [d for d in state["deployments"] if (d["namespace"], d["name"]) == ("production", "orders")]
+            return found[0] if found else None
+
+        work = {"name": "orders", "namespace": "production", "replicas": 2, "ready": 0, "healthy": False,
                 "image": "app:1", "source": "cicd"}
         self.assertFalse(fabric_k8s._apply(state, work))  # noqa: SLF001
+        self.assertIsNone(carried())
         self.assertTrue(fabric_k8s._apply(state, {**work, "ready": 2, "healthy": True}))  # noqa: SLF001
+        self.assertEqual(carried()["readyReplicas"], 2)
         self.assertTrue(fabric_k8s._apply(state, work))  # noqa: SLF001
-        self.assertEqual(state["deployments"][0]["readyReplicas"], 0)
-        self.assertEqual([p["phase"] for p in state["pods"]], ["Pending", "Pending"])
+        self.assertEqual(carried()["readyReplicas"], 0)
 
 
 @override_settings(CACHES=LOCMEM)

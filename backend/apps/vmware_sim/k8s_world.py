@@ -517,7 +517,9 @@ def project(state: dict) -> None:
                             "selector": (d["spec"].get("selector") or {}).get("matchLabels") or {}, "strategy": (d["spec"].get("strategy") or {}).get("type", "RollingUpdate"),
                             "maxSurge": ru.get("maxSurge", "25%"), "maxUnavailable": ru.get("maxUnavailable", "25%"),
                             "creationTimestamp": d["metadata"].get("creationTimestamp"),
-                            "resources": tspec["containers"][0].get("resources") or {}})
+                            "resources": tspec["containers"][0].get("resources") or {},
+                            # which other console deployed it (fabric_k8s), "" for the cluster's own
+                            "source": (d["metadata"].get("annotations") or {}).get("fixitlab.io/deployed-by", "")})
     services = []
     for s in M.listing(st, "Service"):
         ing = ((s.get("status") or {}).get("loadBalancer") or {}).get("ingress") or []
