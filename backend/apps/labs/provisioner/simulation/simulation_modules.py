@@ -2045,6 +2045,13 @@ def _graded_k8s_command(engine: "UnifiedSimulationEngine", shell: RHELShell, par
     return res["output"] if res["output"] else ""
 
 
+def _is_managed_cluster_command(parts: list[str]) -> bool:
+    """`aws eks ...`, `az aks ...`, `gcloud container ...`: the provider's commands for the lab's own cluster."""
+    from apps.vmware_sim.k8s_managed_console import SHELL_PREFIXES
+
+    return any(tuple(parts[:len(prefix)]) == prefix for prefixes in SHELL_PREFIXES.values() for prefix in prefixes)
+
+
 def _register_k8s(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
     sid = getattr(getattr(shell, "state", None), "session_id", "") or ""
     if not engine.cluster:
@@ -2064,7 +2071,8 @@ def _register_k8s(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
         engine.cluster.session_id = sid
 
     def handler(parts, line):
-        if parts and parts[0] in ("kubectl", "ssh") and _is_graded_k8s_lab(engine.scenario_slug):
+        if parts and parts[0] in ("kubectl", "ssh", "aws", "az", "gcloud") and _is_graded_k8s_lab(engine.scenario_slug) \
+                and (parts[0] in ("kubectl", "ssh") or _is_managed_cluster_command(parts)):
             return _graded_k8s_command(engine, shell, parts, line)
         if not parts or parts[0] != "kubectl":
             return None
@@ -4145,7 +4153,31 @@ def _docker_update(d, args: list[str]) -> str:
     return CmdOut("\n".join(results), 1 if any(getattr(r, "code", 0) for r in results) else 0)
 
 
+def _graded_docker_command(engine, parts: list[str], line: str, shell: RHELShell):
+    """A graded Docker lab has ONE daemon: the one the Docker console shows and the checker reads. None otherwise."""
+    from apps.vmware_sim.docker_labs import LABS
+
+    slug = getattr(engine, "scenario_slug", "") or getattr(shell.state, "scenario_slug", "") or ""
+    sid = str(getattr(engine, "lab_session_id", "") or getattr(shell.state, "session_id", "") or "")
+    if not sid or not LABS.has_lab(slug):
+        return None
+    from apps.vmware_sim import docker_engine
+
+    docker_engine._ensure_session(sid, slug)  # noqa: SLF001
+    res = docker_engine.apply_action(sid, "cli", {"line": line})
+    return CmdOut((res.get("output") or res.get("error") or "").rstrip("\n"), int(res.get("exit", 0 if res.get("ok") else 1)))
+
+
 def _handle_docker(engine: "UnifiedSimulationEngine", parts: list[str], line: str, shell: RHELShell) -> str:
+    graded = _graded_docker_command(engine, parts, line, shell)
+    if graded is not None:
+        return graded
+    # `docker container|image|builder prune` and `docker container <verb>` are the same commands as the short forms.
+    if parts[0] == "docker" and len(parts) > 2 and parts[1] in ("container", "image", "builder"):
+        if parts[2] == "prune":
+            parts = [parts[0], "system", "prune", *parts[3:]]
+        elif parts[1] == "container":
+            parts = [parts[0], {"ls": "ps", "list": "ps", "remove": "rm"}.get(parts[2], parts[2]), *parts[3:]]
     d = engine.docker
 
     def sync_flag() -> None:
