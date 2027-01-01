@@ -1,0 +1,156 @@
+title: Stop the Application From Being Able to Flush Redis
+slug: kv-acl-least-privilege
+technology: redis
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: A bug in the shop application ran FLUSHALL with the admin password. Create the ACL user shop-app:
+  a password of its own, keys shop:* only, enough to get, set, del and expire, and no dangerous commands. Switch
+  /etc/webapp/redis.env to it and make the user permanent. The admin password is lab-only-admin-5521.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: The application signs in as the default user, which may run every command.
+
+
+  OBJECTIVE: Give the application its own ACL user that can only touch its keys with the commands it needs.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- A shop-app user limited to shop:*
+- Only the commands the shop needs
+- The app uses it and it survives a restart
+initial_state: The application signs in as the default user, which may run every command.
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli -a lab-only-admin-5521 acl list` shows the users and their rules.'
+- order: 2
+  cost: 10
+  content: 'ACL SETUSER rules: on, >password, ~pattern, +command. A new user starts with nothing.'
+- order: 3
+  cost: 25
+  content: 'Quote the rules that the shell would otherwise read: ''>...'' and ''~shop:*''.'
+- order: 4
+  cost: 40
+  content: After creating it, `config rewrite` puts the user line into redis.conf; then edit REDIS_USER and REDIS_PASSWORD.
+- order: 5
+  cost: 60
+  content: redis-cli -a <admin> acl setuser shop-app on '>lab-only-shop-77aa' '~shop:*' +get +set +del +expire +ping;
+    config rewrite; edit redis.env.
+summary: Give the application its own ACL user that can only touch its keys with the commands it needs.
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- security
+- acl
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- ACL users, key patterns and command rules
+- Least privilege
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Stop the Application From Being Able to Flush Redis
+  description: Give the application its own ACL user that can only touch its keys with the commands it needs.
+  background: The application signs in as the default user, which may run every command.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: ACL SETUSER shop-app with its own password, the shop:* pattern and four commands; CONFIG REWRITE; point
+    the app at it.
+  files_changed: []
+  commands_run:
+  - redis-cli -a lab-only-admin-5521 --no-auth-warning acl setuser shop-app on '>lab-only-shop-77aa' '~shop:*' +get
+    +set +del +expire +ping
+  - redis-cli -a lab-only-admin-5521 --no-auth-warning config rewrite
+  - sed -i 's/^REDIS_USER=.*/REDIS_USER=shop-app/; s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=lab-only-shop-77aa/' /etc/webapp/redis.env
+  - redis-cli --user shop-app --pass lab-only-shop-77aa get shop:1
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: shop-app exists, enabled, limited to shop:*
+    instruction: shop-app exists, enabled, limited to shop:*. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: shop-app exists, enabled, limited to shop:*
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: It can do the shop's work and nothing dangerous
+    instruction: It can do the shop's work and nothing dangerous. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: It can do the shop's work and nothing dangerous
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The application uses it and it is persisted
+    instruction: The application uses it and it is persisted. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The application uses it and it is persisted
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.
+solution_explanation: 'ACL SETUSER shop-app with its own password, the shop:* pattern and four commands; CONFIG
+  REWRITE; point the app at it.
+
+
+  Commands:
+
+  redis-cli -a lab-only-admin-5521 --no-auth-warning acl setuser shop-app on ''>lab-only-shop-77aa'' ''~shop:*''
+  +get +set +del +expire +ping
+
+  redis-cli -a lab-only-admin-5521 --no-auth-warning config rewrite
+
+  sed -i ''s/^REDIS_USER=.*/REDIS_USER=shop-app/; s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=lab-only-shop-77aa/'' /etc/webapp/redis.env
+
+  redis-cli --user shop-app --pass lab-only-shop-77aa get shop:1'

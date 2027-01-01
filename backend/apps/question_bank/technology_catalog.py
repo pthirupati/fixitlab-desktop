@@ -128,6 +128,8 @@ TECH_TO_TUTORIAL_TOPICS: dict[str, list[str]] = {
     "wireshark": ["Wireshark"],
     "peoplesoft": ["PeopleSoft"],
     "simulation": ["Simulation"],
+    "git": ["Git"],
+    "redis": ["Redis"],
 }
 
 LEARNING_PATH_LIMIT = 30
