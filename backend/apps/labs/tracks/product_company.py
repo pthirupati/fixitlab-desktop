@@ -1,12 +1,13 @@
-"""Where the product labs sit in the company: their configuration items and the change class of each of their commands.
+"""Where the product and topic labs sit in the company: their configuration items and the changes their work needs.
 
-Derived from the lab declarations (``product_kit`` and ``windows_product``), so a new lab joins the CMDB, monitoring,
-the incident queue and change control without a list to edit.  No database here.
+Derived from the lab declarations (``product_kit``, ``windows_product`` and ``devkit``), so a new lab joins the CMDB,
+monitoring, the incident queue and change control without a list to edit.  No database here.
 """
 from __future__ import annotations
 
 import re
 
+from . import devkit
 from . import product_kit as kit
 
 # (technology or "*", object kind) -> (CMDB kind, physical). The object's name is a host name.
@@ -26,16 +27,20 @@ ASSETS = {
 OWNERS = {"vmware": "Virtualization", "aws": "Platform", "azure": "Platform", "gcp": "Platform", "openstack": "Platform", "terraform": "Platform",
           "windows": "Platform", "commvault": "Backup", "netapp": "Storage", "dellemc": "Storage", "networking": "Network", "linux": "Linux",
           "rhel-linux": "Linux", "gpu": "AI Platform", "amd": "AI Platform", "ai-infra": "AI Platform", "ai-ml": "AI Platform",
-          "baremetal": "Datacenter Operations"}
+          "baremetal": "Datacenter Operations", "mysql": "Database", "postgresql": "Database", "prometheus": "Monitoring",
+          "grafana": "Monitoring", "opentelemetry": "Monitoring", "security": "Security", "soc": "Security", "nmap": "Security",
+          "wireshark": "Network", "devsecops-supplychain": "Security", "peoplesoft": "Application", "java": "Application",
+          "shell-script": "Linux", "ansible": "Platform", "devops": "Application", "docker": "Platform", "gitops": "Platform",
+          "service-mesh": "Platform"}
 
 
 def declarations() -> dict:
-    """{slug: {tech, world, verbs, symptom, text, fix}} for every product lab, terminal and Windows."""
+    """{slug: {tech, world, verbs, symptom, text, fix}} for every product lab (terminal and Windows) and topic lab."""
     from apps.labs.provisioner.simulation import linux_labs  # registers the tracks
     from apps.vmware_sim.windows_product import WLABS
 
     out = {slug: kit.SPECS[slug] for slug in kit.OWN & kit.SPECS.keys()}
-    for slug in kit.OWN - kit.SPECS.keys():  # labs graded on configuration files: no product objects or subcommands
+    for slug in file_labs():  # labs graded on files: no product objects or subcommands
         lab = linux_labs.LABS[slug]
         out[slug] = {"tech": lab.tech, "world": {}, "verbs": [], "symptom": lab.symptom, "text": " ".join((lab.ticket, lab.symptom, lab.summary)),
                      "fix": list(lab.fix)}
@@ -43,6 +48,11 @@ def declarations() -> dict:
         out[slug] = {"tech": "windows", "world": d["world"], "verbs": d["verbs"], "symptom": d["symptom"],
                      "text": " ".join((d["ticket"], d["symptom"], d["goal"])), "fix": d["fix"]}
     return out
+
+
+def file_labs() -> set[str]:
+    """The labs graded on files alone: the topic labs, and the product labs without product objects."""
+    return (kit.OWN - kit.SPECS.keys()) | devkit.SLUGS.keys()
 
 
 def objects(decl: dict) -> list[tuple[str, str, dict]]:

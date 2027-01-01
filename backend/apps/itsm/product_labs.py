@@ -1,4 +1,5 @@
-"""Product labs in the company: alert, incident and change control for a lab declared with ``product_kit``.
+"""Product and topic labs in the company: alert, incident and change control for a lab declared with ``product_kit``,
+``windows_product`` or ``devkit``.
 
 The lab's incident (raised when it starts, like any scored lab's) names the configuration item the fault is on, and the
 event bus holds that item degraded until the lab's own tasks and constraint are all true.  The fault stays in the lab's
@@ -9,10 +10,10 @@ from __future__ import annotations
 import logging
 
 from apps.labs.provisioner.simulation import event_bus
-from apps.labs.tracks import product_company, product_kit
+from apps.labs.tracks import devkit, product_company, product_kit
 
+from . import config_changes, inventory, policy
 from . import constants as C
-from . import inventory, policy
 from .models import ItsmTicket, ItsmWorkNote
 
 logger = logging.getLogger(__name__)
@@ -27,13 +28,49 @@ def _world(state) -> dict | None:
     return lx(state).get("track", {}).get(product_kit.KEY) if state is not None else None
 
 
+def _topic(state) -> dict | None:
+    """The declaration of the topic lab this terminal runs (``devkit``), or None."""
+    from apps.labs.provisioner.simulation.lw_core import lx
+
+    data = lx(state).get("track", {}).get("dev") if state is not None else None
+    return devkit.INFO.get(data["lab"]) if data else None
+
+
 # ── change control ───────────────────────────────────────────────────────
 
+def save_classes(state, path: str) -> list[str]:
+    """The change a topic lab needs to write this file: it is the live setting of a running system."""
+    info = _topic(state)
+    if not info or not info["change"] or info["apply"] or path not in info["live"]:
+        return []
+    return [info["change"]]
+
+
+def _topic_classes(state, line: str) -> list[str]:
+    """The change a typed line needs in a topic lab: it writes a live file, or runs the command that applies it."""
+    info = _topic(state)
+    if not info or not info["change"]:
+        return []
+    cwd = getattr(state, "cwd", "") or "/root"
+    for segment in policy._segments(line):
+        words = segment[1:] if segment[0] == "sudo" else segment
+        if not words:
+            continue
+        words = [words[0].rsplit("/", 1)[-1], *words[1:]]
+        if words[0] == "cd" and len(words) > 1:
+            cwd = config_changes.resolve(words[1], cwd)
+        elif info["apply"]:
+            if words[0] == info["apply"]:
+                return [info["change"]]
+        elif any(save_classes(state, config_changes.resolve(p, cwd)) for p in config_changes.written(words)):
+            return [info["change"]]
+    return []
+
 def terminal_classes(state, line: str) -> list[str]:
-    """The classes of the product subcommands in a typed line that the change policy does not name itself."""
+    """The classes of the lab's own changes in a typed line that the change policy does not name itself."""
     data = _world(state)
     if not data:
-        return []
+        return _topic_classes(state, line)
     verbs = sorted(product_kit.SPECS[data["slug"]]["verbs"], key=lambda v: -len(v[1].split()))
     found: list[str] = []
     for segment in policy._segments(line):
@@ -135,8 +172,8 @@ def observe(state, *, force: bool = False) -> None:
     try:
         data = _world(state)
         slug = data["slug"] if data else getattr(state, "scenario_slug", "")
-        # A lab graded on configuration files has no product objects: it is looked at after every line.
-        files = not data and slug in product_kit.OWN and slug not in product_kit.SPECS
+        # A lab graded on files has no product objects: it is looked at after every line.
+        files = not data and slug in product_company.file_labs()
         if not files and not (data and (data.pop("dirty", False) or force)):
             return
         results = lab_task_results(state, slug) or []

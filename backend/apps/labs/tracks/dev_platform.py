@@ -73,7 +73,7 @@ dlab("docker", "docker-buildkit-secret-mount", "medium", "The Registry Token Can
      hints=["Build once with --build-arg and read `docker history orders-web:2.0`.", "ARG values are kept in the image metadata, even if the file they wrote is removed.",
             "RUN --mount=type=secret,id=npmrc makes a file available during one step only.",
             "Use RUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci, then build with --secret id=npmrc,src=.npmrc."],
-     learn=["Why build arguments leak", "BuildKit secret mounts"], limits=_DOCKER_LIMITS)
+     learn=["Why build arguments leak", "BuildKit secret mounts"], change="", limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: registry mirror
 
@@ -114,7 +114,7 @@ dlab("docker", "docker-registry-mirror-pull", "easy", "CI Runners Hit the Public
      partial=[[wr("daemon.json", _DAEMON_GOOD)]],
      hints=["`docker pull python:3.12-slim` shows the error.", "mirror-notice.txt says where the mirror is now.",
             "Change registry-mirrors; do not weaken TLS.", "Set registry-mirrors to [\"https://mirror.company.internal\"], then pull."],
-     learn=["Registry mirrors in daemon.json", "Why insecure registries are a poor fix"], limits=_DOCKER_LIMITS)
+     learn=["Registry mirrors in daemon.json", "Why insecure registries are a poor fix"], change="config", limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: compose watch
 
@@ -180,7 +180,7 @@ dlab("docker", "docker-compose-watch-sync", "easy", "Every Saved File Rebuilds t
      hints=["`docker compose watch --dry-run` shows what each changed file triggers.", "watch has the actions sync and rebuild.",
             "Sync copies files into the running container; rebuild is for what is baked into the image.",
             "Add action: sync, path: ./src, target: /app/src and limit rebuild to package.json."],
-     learn=["develop.watch actions", "What needs a rebuild"], limits=_DOCKER_LIMITS + " The dry run lists the action per changed file of changes.txt.")
+     learn=["develop.watch actions", "What needs a rebuild"], change="", limits=_DOCKER_LIMITS + " The dry run lists the action per changed file of changes.txt.")
 
 # ------------------------------------------------------------------------------------------------ Docker: distroless runtime
 
@@ -242,7 +242,7 @@ dlab("docker", "docker-distroless-runtime", "hard", "The Price API Image Ships a
      hints=["`docker run --rm priceapi:1.0` shows size and contents today.", "A distroless image has no shell and no package manager.",
             "Without a shell CMD must be in exec (JSON) form, and the binary must be static.",
             "CGO_ENABLED=0 in the build stage; FROM gcr.io/distroless/static-debian12:nonroot; USER nonroot:nonroot; CMD [\"/priceapi\", \"--port\", \"8080\"]."],
-     learn=["Multi-stage builds with distroless", "Exec form and static linking"], limits=_DOCKER_LIMITS)
+     learn=["Multi-stage builds with distroless", "Exec form and static linking"], change="", limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: Scout and SBOM
 
@@ -288,7 +288,7 @@ dlab("docker", "docker-sbom-scout-triage", "medium", "The Release Gate Blocks sh
      hints=["`docker scout cves shop/report:1.4` lists what is vulnerable and where it is fixed.", "approved-bases.txt lists the base images you may use.",
             "One finding comes from the base image, one from requirements.txt.",
             "Use python:3.12.8-slim-bookworm, jinja2==3.1.4, then docker build --sbom=true."],
-     learn=["Reading a Scout report", "Shipping an SBOM"], limits=_DOCKER_LIMITS + " The advisory list is invented for the lab.")
+     learn=["Reading a Scout report", "Shipping an SBOM"], change="", limits=_DOCKER_LIMITS + " The advisory list is invented for the lab.")
 
 # ------------------------------------------------------------------------------------------------ Docker: cosign
 
@@ -322,7 +322,7 @@ dlab("docker", "docker-cosign-verify-deploy", "medium", "An Image Signed by an U
             "Sign with the private key, verify and enforce with the public key.",
             "cosign sign --key cosign.key analytics:3.0; set verify_signature: true and key: cosign.pub."],
      learn=["Signing and verifying images with cosign", "Enforcing signatures at deploy time"],
-     limits="cosign is modelled over the lab registry; keys and signatures are identifiers, not cryptography.")
+     change="config", limits="cosign is modelled over the lab registry; keys and signatures are identifiers, not cryptography.")
 
 # ------------------------------------------------------------------------------------------------ Docker: writable layer
 
@@ -370,7 +370,7 @@ dlab("docker", "docker-overlay2-writable-layer", "easy", "A Container's Writable
      hints=["`docker ps -s` and `docker diff api-1` show what is growing.", "Files written in a container live in its overlay2 upper directory.",
             "notes.txt says the cache must survive a restart, so tmpfs is not enough.",
             "Mount a named volume at /var/cache/api, declare it, and run docker compose up -d."],
-     learn=["The overlay2 writable layer", "Volumes for data a container writes"], limits=_DOCKER_LIMITS)
+     learn=["The overlay2 writable layer", "Volumes for data a container writes"], change="config", limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Grafana: Tempo
 
@@ -442,7 +442,7 @@ dlab("grafana", "graf-tempo-trace-to-logs", "medium", "Slow Traces Cannot Be Fol
             "The trace-to-logs link is configured under jsonData.tracesToLogsV2 of the Tempo data source.",
             "datasourceUid: loki-main, tags: service.name to service, filterByTraceID: true, url port 3200."],
      learn=["Provisioning a Tempo data source", "Trace to logs correlation"],
-     limits="Grafana is modelled for this ticket: grafana-ctl stands for Save & test and the trace view of the provisioned data sources.")
+     change="config", limits="Grafana is modelled for this ticket: grafana-ctl stands for Save & test and the trace view of the provisioned data sources.")
 
 # ------------------------------------------------------------------------------------------------ Grafana: transformations
 
@@ -496,7 +496,7 @@ dlab("grafana", "graf-transformations-join", "medium", "The Host Table Shows Two
      hints=["`grafana-ctl panel render` shows the table as it is.", "Transformations run in order on the query results.",
             "joinByField, organize and sortBy are the three you need.",
             "joinByField on host; organize renaming cpu_pct to CPU % and excluding job; sortBy CPU % with desc true."],
-     learn=["Join, organize and sort transformations"], limits="Only the joinByField, organize and sortBy transformations are modelled, on fixed query results.")
+     learn=["Join, organize and sort transformations"], change="", limits="Only the joinByField, organize and sortBy transformations are modelled, on fixed query results.")
 
 # ------------------------------------------------------------------------------------------------ Java: virtual threads
 
@@ -565,7 +565,7 @@ dlab("java", "java-virtual-thread-pinning", "hard", "Virtual Threads Made the Qu
      hints=["Enable virtual threads, run `load-test`, then `jcmd 4121 JFR.dump`.", "A virtual thread that blocks inside synchronized cannot leave its carrier in Java 21.",
             "The method guards nothing shared: HttpCalls is thread safe.", "Set spring.threads.virtual.enabled=true and remove synchronized from quote()."],
      learn=["Virtual threads and carrier threads", "Finding pinning in a recording"],
-     limits="No JVM runs: load-test and jcmd report what Java 21 would do for these two settings of this class.")
+     change="", limits="No JVM runs: load-test and jcmd report what Java 21 would do for these two settings of this class.")
 
 # ------------------------------------------------------------------------------------------------ OpenTelemetry: k8sattributes
 
@@ -632,7 +632,7 @@ dlab("opentelemetry", "otel-k8sattributes-missing", "medium", "Spans Do Not Say 
             "Declare it, say which metadata to extract and how to associate the pod, and put it in the traces pipeline before batch.",
             "extract.metadata: the three k8s names; pod_association from connection; processors: [k8sattributes, batch]."],
      learn=["The k8sattributes processor", "Processor order"],
-     limits="The collector is modelled for this one processor: trace-query shows the attributes the pipeline would add; no cluster API is called.")
+     change="config", limits="The collector is modelled for this one processor: trace-query shows the attributes the pipeline would add; no cluster API is called.")
 
 # ------------------------------------------------------------------------------------------------ Shell: jq
 
@@ -661,7 +661,7 @@ dlab("shell-script", "sh-jq-inventory-filter", "easy", "The Patch List Includes 
      hints=["Run `patch-list` and compare what it prints with what the ticket wants.", "Each host has env, role and patched.",
             "`select` takes one condition; several selects in a row narrow the list.",
             "Pipe through select(.env == \"prod\"), select(.role == \"web\") and select(.patched == false), then .name."],
-     learn=["Filtering JSON with jq select"], limits="The jq filter really runs on the inventory file; patching itself is not performed.")
+     learn=["Filtering JSON with jq select"], change="", limits="The jq filter really runs on the inventory file; patching itself is not performed.")
 
 # ------------------------------------------------------------------------------------------------ Shell: flock
 
@@ -699,7 +699,7 @@ dlab("shell-script", "sh-flock-cron-overlap", "medium", "Two Copies of the Repor
      hints=["`overlap-test` starts two runs close together.", "A lock file that is only checked leaves a gap between check and create.",
             "Open a file descriptor on the lock file and lock it with `flock -n`.",
             "Before the work: exec 9>/var/lock/report.lock and flock -n 9 || exit 0."],
-     learn=["Locking a cron job with flock"], limits="overlap-test reads the script's locking lines and reports what two close runs would do; the script is not executed.")
+     learn=["Locking a cron job with flock"], change="", limits="overlap-test reads the script's locking lines and reports what two close runs would do; the script is not executed.")
 
 # ------------------------------------------------------------------------------------------------ Shell: shellcheck
 
@@ -746,7 +746,7 @@ dlab("shell-script", "sh-shellcheck-cleanup-script", "medium", "The Cleanup Scri
             "Check cd, quote expansions, loop over a glob and use $( ) instead of backticks.",
             "cd \"$SPOOL\" || exit 1; for f in ./*.tmp; do rm -f \"$f\"; done; echo \"done at $(date)\"."],
      learn=["Reading shellcheck findings", "Safe deletion in scripts"],
-     limits="shellcheck in this terminal covers a subset of the real checks.")
+     change="", limits="shellcheck in this terminal covers a subset of the real checks.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: ambient waypoint
 
@@ -819,7 +819,7 @@ dlab("service-mesh", "mesh-ambient-waypoint-l7", "hard", "An HTTP Method Policy 
      hints=["`mesh-probe DELETE` succeeds; `mesh-probe ztunnel-log` shows what ztunnel can see.", "L7 rules in ambient mode are enforced by a waypoint proxy.",
             "A waypoint is a Gateway of class istio-waypoint; the namespace opts in with a label.",
             "Create the Gateway (HBONE, port 15008) in waypoint.yaml and label the namespace istio.io/use-waypoint: waypoint."],
-     learn=["ztunnel and waypoint roles in ambient mesh"], limits="The mesh is modelled: mesh-probe applies the policy only when a waypoint is declared and used.")
+     learn=["ztunnel and waypoint roles in ambient mesh"], change="config", limits="The mesh is modelled: mesh-probe applies the policy only when a waypoint is declared and used.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: Consul intentions
 
@@ -849,7 +849,7 @@ dlab("service-mesh", "mesh-consul-intentions-open", "medium", "Any Service in th
      partial=[["sed -i 's/\"allow\"/\"deny\"/' /root/work/payments.hcl"]],
      hints=["`consul intention check reporting payments` shows the decision.", "An exact source name wins over the wildcard.",
             "Allow the one caller, deny `*`.", "Sources: checkout allow, and * deny."],
-     learn=["Consul service intentions and precedence"], limits="Only intention matching by source name is modelled; no Consul agent or proxy runs.")
+     learn=["Consul service intentions and precedence"], change="access", limits="Only intention matching by source name is modelled; no Consul agent or proxy runs.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: Gateway API
 
@@ -931,4 +931,4 @@ dlab("service-mesh", "mesh-gateway-api-httproute", "medium", "The New API Versio
      hints=["`gwctl route /api/orders` shows where a request goes.", "A parentRef without a namespace means the route's own namespace.",
             "Add a rule matching PathPrefix /api with two weighted backendRefs.",
             "parentRefs namespace: infra; /api to api-v1 weight 90 and api-v2 weight 10; keep the default rule to web."],
-     learn=["Gateway API parentRefs, matches and weights"], limits="Only HTTPRoute attachment, path prefixes and weights are modelled.")
+     learn=["Gateway API parentRefs, matches and weights"], change="network", limits="Only HTTPRoute attachment, path prefixes and weights are modelled.")

@@ -68,7 +68,7 @@ dlab("mysql", "mysql-stored-procedure-transaction", "hard", "A Failed Transfer L
             "A procedure needs START TRANSACTION, COMMIT and DECLARE EXIT HANDLER FOR SQLEXCEPTION to ROLLBACK.",
             "Also SELECT balance INTO a variable FOR UPDATE and SIGNAL SQLSTATE 45000 when it is below amount."],
      learn=["Transactions and handlers in a stored procedure", "Row locks before a check"],
-     limits="No MySQL server runs the procedure: procedure-test reads these statements and their order.")
+     change="database", limits="No MySQL server runs the procedure: procedure-test reads these statements and their order.")
 
 # ------------------------------------------------------------------------------------------------ MySQL: ProxySQL
 
@@ -110,7 +110,7 @@ dlab("mysql", "mysql-proxysql-read-write-split", "medium", "ProxySQL Sends Write
      partial=[["sed -i 's/^default_hostgroup: 20/default_hostgroup: 10/' /root/work/proxysql.yaml"]],
      hints=["`proxysql-admin route` with an UPDATE, then with SELECT ... FOR UPDATE.", "Rules are tried by rule_id; apply: 1 stops at the first match.",
             "Put the narrower rule first and make the writer the default.", "FOR UPDATE rule as rule_id 1 to 10, ^SELECT as rule_id 2 to 20, default_hostgroup 10."],
-     learn=["ProxySQL query rules and hostgroups"], limits="Only query routing by rule_id, match and default hostgroup is modelled.")
+     learn=["ProxySQL query rules and hostgroups"], change="config", limits="Only query routing by rule_id, match and default hostgroup is modelled.")
 
 # ------------------------------------------------------------------------------------------------ PostgreSQL: row level security
 
@@ -153,7 +153,7 @@ dlab("postgresql", "pg-row-level-security-tenants", "hard", "One Tenant Can Read
      hints=["`rls-test` shows what each role can see.", "Row level security must be enabled on the table before a policy applies.",
             "CREATE POLICY ... USING (tenant_id = current_setting($$app.tenant$$)::int) WITH CHECK the same.",
             "ENABLE and FORCE ROW LEVEL SECURITY, then the policy."],
-     learn=["Row level security policies", "Why owners need FORCE"], limits="No PostgreSQL server runs: rls-test reads the statements of policy.sql.")
+     learn=["Row level security policies", "Why owners need FORCE"], change="database", limits="No PostgreSQL server runs: rls-test reads the statements of policy.sql.")
 
 # ------------------------------------------------------------------------------------------------ PostgreSQL: pg_upgrade
 
@@ -196,7 +196,7 @@ dlab("postgresql", "pg-upgrade-check-plan", "medium", "The PostgreSQL 13 to 16 U
      hints=["`pg_upgrade_plan --check` lists the blockers.", "extensions.txt gives the extensions and the free space.",
             "Link mode needs little space; every extension library must exist for the new version.",
             "mode: link, both extensions, run_check_first: true, analyze_after: true, then --check."],
-     learn=["pg_upgrade --check and --link", "What to do after an upgrade"], limits="The upgrade is modelled as a plan check; no data directory is touched.")
+     learn=["pg_upgrade --check and --link", "What to do after an upgrade"], change="", limits="The upgrade is modelled as a plan check; no data directory is touched.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: Thanos
 
@@ -232,7 +232,7 @@ dlab("prometheus", "prom-thanos-dedup-replicas", "medium", "The Global View Show
      partial=[["sed -i 's/stores: \\[sidecar-a:10901\\]/stores: [sidecar-a:10901, sidecar-b:10901]/' /root/work/thanos.yaml"]],
      hints=["`thanos-query up` shows what the global view returns.", "Each replica adds the external label replica.",
             "Query needs every sidecar as a store and the replica label name.", "stores: both sidecars; replica_labels: [replica]."],
-     learn=["Thanos Query stores and deduplication"], limits="Thanos Query is modelled for store selection and replica deduplication only.")
+     learn=["Thanos Query stores and deduplication"], change="config", limits="Thanos Query is modelled for store selection and replica deduplication only.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: Mimir
 
@@ -277,7 +277,7 @@ dlab("prometheus", "prom-mimir-tenant-limits", "hard", "Payments Metrics Are Rej
      partial=[[wr("prometheus.yml", _RW_GOOD)]],
      hints=["`remote-write-test` returns the status Mimir gives.", "Mimir is multi-tenant: the tenant travels in the X-Scope-OrgID header.",
             "Per-tenant limits go under overrides, by tenant id.", "Add the header payments and overrides.payments.max_global_series_per_user: 400000."],
-     learn=["Mimir tenants and per-tenant limits"], limits="Mimir is modelled for the tenant header and the series limit only.")
+     learn=["Mimir tenants and per-tenant limits"], change="config", limits="Mimir is modelled for the tenant header and the series limit only.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: kube-state-metrics
 
@@ -315,7 +315,7 @@ dlab("prometheus", "prom-kube-state-deployment-alert", "medium", "Checkout Had N
      partial=[["sed -i 's/status_replicas$/status_replicas_available/' /root/work/rules.yml"]],
      hints=["Read metrics.txt: which series shows the outage?", "kube-state-metrics exports replicas that exist and replicas that are available.",
             "Compare spec with available and require it to last.", "expr spec_replicas != status_replicas_available, for: 10m."],
-     learn=["kube-state-metrics deployment series", "The for clause"], limits="rules-test recognises the usual forms of this expression; it is not a PromQL engine.")
+     learn=["kube-state-metrics deployment series", "The for clause"], change="config", limits="rules-test recognises the usual forms of this expression; it is not a PromQL engine.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: native histograms
 
@@ -355,7 +355,7 @@ dlab("prometheus", "prom-native-histograms", "medium", "The Latency Panel Is Emp
      partial=[[wr("p99.promql", _QUERY_GOOD)]],
      hints=["`query-test` runs p99.promql.", "Native histograms are behind a feature flag in Prometheus 2.x and travel in protobuf.",
             "The query takes the histogram series itself: no _bucket and no le.", "feature_flags: [native-histograms], scrape_protocols PrometheusProto first, rate(http_request_duration_seconds[5m])."],
-     learn=["Native histograms and their queries"], limits="The flag is written in the file here (a real server takes --enable-feature); only this query shape is evaluated.")
+     learn=["Native histograms and their queries"], change="config", limits="The flag is written in the file here (a real server takes --enable-feature); only this query shape is evaluated.")
 
 # ------------------------------------------------------------------------------------------------ PeopleSoft
 
@@ -395,7 +395,7 @@ dlab("peoplesoft", "psft-component-interface-load", "hard", "The Department Chan
      partial=[["sed -i 's/get_keys: \\[NAME\\]/get_keys: [EMPLID]/' /root/work/ci_load.yaml"]],
      hints=["`ci-run ci_load.yaml` reports the first problem.", "A component interface is opened with the component's search keys.",
             "Updates of existing rows use Get, not Create, and a batch runs non-interactive.", "get_keys [EMPLID], mode update, interactive_mode false, save_per_row and log_errors true."],
-     learn=["Component interface keys and modes"], limits=_PS_LIMITS)
+     learn=["Component interface keys and modes"], change="database", apply="ci-run", limits=_PS_LIMITS)
 
 
 def _bip(state):
@@ -428,7 +428,7 @@ dlab("peoplesoft", "psft-bi-publisher-template", "medium", "The BI Publisher Emp
      hints=["`bip-run report.yaml` shows what stops it.", "queries.txt and templates.txt list what exists.",
             "A report definition needs a data source, an active template and, for one file per group, a bursting field.",
             "PSQuery:HR_ACTIVE_EMPL, template_active true, output_formats [PDF], burst_by DEPTID."],
-     learn=["BI Publisher report definitions and bursting"], limits=_PS_LIMITS)
+     learn=["BI Publisher report definitions and bursting"], change="config", limits=_PS_LIMITS)
 
 
 def _es(state):
@@ -461,7 +461,7 @@ dlab("peoplesoft", "psft-search-elasticsearch-index", "medium", "Global Search F
      hints=["`ptsf-test search.yaml` runs one search.", "instances.txt says which node is live.",
             "Search needs three things: a reachable instance, a deployed definition and a built index.",
             "https://es-prod-01:9200, definition_deployed true, schedule_indexing full, callback_url_active true."],
-     learn=["PeopleSoft Search Framework and Elasticsearch"], limits=_PS_LIMITS)
+     learn=["PeopleSoft Search Framework and Elasticsearch"], change="config", limits=_PS_LIMITS)
 
 
 def _fluid(state):
@@ -494,7 +494,7 @@ dlab("peoplesoft", "psft-fluid-tile-homepage", "easy", "Managers Do Not See the 
      hints=["`fluid-view manager1` shows the homepage.", "A tile is shown only to users whose permission lists reach its content reference.",
             "Fluid mode, the right homepage, security and a dynamic data source for the count.",
             "fluid_mode true, homepage Manager Self Service, permission_lists [HC_MANAGER], dynamic_data PENDING_APPROVALS."],
-     learn=["Fluid tiles, homepages and security"], limits=_PS_LIMITS)
+     learn=["Fluid tiles, homepages and security"], change="access", limits=_PS_LIMITS)
 
 _DMS_BAD = "SET INPUT dept_old.dat;\nSET LOG dept.log;\nIMPORT *;\n"
 _DMS_GOOD = "SET INPUT dept.dat;\nSET LOG dept.log;\nSET UPDATE_DUPS;\nIMPORT DEPT_TBL WHERE SETID = \"SHARE\";\n"
@@ -528,7 +528,7 @@ dlab("peoplesoft", "psft-data-mover-script", "medium", "The Data Mover Script Wo
      hints=["`psdmtx dept.dms` shows what the run would do.", "IMPORT * loads every record and row in the file.",
             "Name the record and restrict the rows; SET UPDATE_DUPS updates existing keys.",
             "SET INPUT dept.dat; SET UPDATE_DUPS; IMPORT DEPT_TBL WHERE SETID = \"SHARE\";"],
-     learn=["Data Mover import scripts"], limits=_PS_LIMITS)
+     learn=["Data Mover import scripts"], change="database", apply="psdmtx", limits=_PS_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Nmap: fragmentation and IPv6 (isolated range)
 
@@ -564,7 +564,7 @@ dlab("nmap", "nmap-fragmented-scan-detection", "medium", "Does the Range IDS See
      partial=[["sed -i 's/defrag: false/defrag: true/' /root/work/ids.yaml"]],
      hints=["Scan the range host with -f and read the sensor line.", "-f splits the probe into small IP fragments.",
             "A sensor that inspects fragments one by one cannot see the TCP header; turn reassembly on.", "Set defrag: true in ids.yaml and rescan with -f."],
-     learn=["IP fragmentation with nmap -f", "Verifying a detection control"], limits="nmap and the sensor are modelled for one isolated range address; no packets are sent.")
+     learn=["IP fragmentation with nmap -f", "Verifying a detection control"], change="config", limits="nmap and the sensor are modelled for one isolated range address; no packets are sent.")
 
 _FW6_BAD = "table ip filter {\n  chain input { policy drop; tcp dport { 22, 443 } accept; }\n}\ntable ip6 filter {\n  chain input { policy accept; }\n}\n"
 _FW6_GOOD = _FW6_BAD.replace("chain input { policy accept; }", "chain input { policy drop; icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept; tcp dport { 22, 443 } accept; }")
@@ -603,4 +603,4 @@ dlab("nmap", "nmap-ipv6-firewall-gap", "hard", "Telnet Is Closed on IPv4 and Ope
      hints=["`nmap -6 -sS fd00:99::10` shows what IPv6 exposes.", "IPv4 rules do not apply to IPv6 traffic.",
             "Give the ip6 table a drop policy, and remember ICMPv6 neighbour discovery.",
             "In table ip6: policy drop; accept nd-neighbor-solicit and nd-neighbor-advert and tcp dport 22, 443."],
-     learn=["Scanning over IPv6 with -6", "Filtering both address families"], limits="nmap and nftables are modelled for this ruleset and one isolated range address.")
+     learn=["Scanning over IPv6 with -6", "Filtering both address families"], change="firewall", limits="nmap and nftables are modelled for this ruleset and one isolated range address.")

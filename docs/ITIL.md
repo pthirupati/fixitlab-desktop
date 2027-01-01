@@ -78,6 +78,14 @@ maintenance are `reboot`; upgrades and remediation are `patch`; security rules, 
 their own classes; restart, scale and rollback are pre-approved; everything else is `config`. The terminal door and the
 Windows console ask for it like any other class.
 
+## Topic labs
+
+A topic lab (`labs/tracks/dev_*.py`) works on a project folder, so its commands are not what changes the company. Each
+declares its work (`change=` on the lab): the class of change its editable files are the live settings of (database
+objects, proxy, monitoring, identity, firewall, mesh, Vault ...), or none for code, analysis and plans, which change no
+running system until a pipeline releases them. Writing a live file, by a command, a redirect or the editor, needs that
+change; for the two data loads (`apply=`) running the load does. A script that writes the file is not read for this.
+
 ## Lab text
 
 `apps/itsm/lab_changes.json` lists the labs whose own solution needs a change; their solution, hints and walkthrough

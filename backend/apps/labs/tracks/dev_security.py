@@ -46,7 +46,7 @@ dlab("security", "sec-apparmor-profile-confine", "medium", "The Report API's App
      partial=[["sed -i 's/ flags=(complain)//' /root/work/report-api.apparmor"]],
      hints=["`aa-exec-test` shows what the profile allows.", "Complain mode only logs; nothing is blocked.", "Remove /** rw and write the two paths needs.txt gives.",
             "Drop flags=(complain); keep /opt/report/** r and add /var/lib/report/** rw."],
-     learn=["AppArmor modes and path rules"], limits="AppArmor is modelled: path globs with r and w, complain or enforce.")
+     learn=["AppArmor modes and path rules"], change="config", limits="AppArmor is modelled: path globs with r and w, complain or enforce.")
 
 # ------------------------------------------------------------------------------------------------ SBOM matching
 
@@ -76,7 +76,7 @@ dlab("security", "sec-sbom-vulnerability-match", "easy", "Which Advisories Apply
      partial=[["echo FXL-2026-0102 > /root/work/affected.txt"]],
      hints=["`jq . sbom.cdx.json` shows the shipped versions.", "An advisory applies when the shipped version is older than its fixed version.",
             "Compare the three entries of advisories.json with the SBOM.", "jlog-core and openssl are older than their fixes; zlib is newer."],
-     learn=["Matching an SBOM against advisories"], limits="The advisories and versions are invented for the lab.")
+     learn=["Matching an SBOM against advisories"], change="", limits="The advisories and versions are invented for the lab.")
 
 # ------------------------------------------------------------------------------------------------ Vault policy
 
@@ -112,7 +112,7 @@ dlab("security", "sec-vault-policy-least-privilege", "medium", "The Billing App'
      partial=[["sed -i 's/\\[\"create\".*\\]/[\"read\"]/' /root/work/billing.hcl"]],
      hints=["`vault token capabilities secret/data/payroll/db` shows the reach.", "KV version 2 reads go to secret/data/<path>.",
             "Narrow the path to billing and the capabilities to read.", "path \"secret/data/billing/*\" with capabilities [\"read\"]."],
-     learn=["Vault policy paths and capabilities"], limits="Only path matching and capabilities of one policy are modelled.")
+     learn=["Vault policy paths and capabilities"], change="access", limits="Only path matching and capabilities of one policy are modelled.")
 
 # ------------------------------------------------------------------------------------------------ OIDC validation
 
@@ -146,7 +146,7 @@ dlab("security", "sec-oidc-token-validation", "hard", "The Expenses App Accepts 
      partial=[["sed -i 's/RS256, none/RS256/' /root/work/oidc.yaml"]],
      hints=["`token-test` tries five tokens.", "provider.txt names issuer, client id and algorithm.",
             "Pin the algorithm, verify the signature and compare issuer and audience.", "verify_signature true, issuer and audience from provider.txt, algorithms [RS256]."],
-     learn=["What an OIDC relying party must check"], limits="Tokens are described by their claims; no cryptography is performed.")
+     learn=["What an OIDC relying party must check"], change="access", limits="Tokens are described by their claims; no cryptography is performed.")
 
 # ------------------------------------------------------------------------------------------------ SAML
 
@@ -183,7 +183,7 @@ dlab("security", "sec-saml-assertion-checks", "medium", "The HR Portal Accepts R
      partial=[["sed -i 's/want_assertions_signed: false/want_assertions_signed: true/' /root/work/sp.yaml"]],
      hints=["`saml-test` tries five assertions.", "idp.txt gives the entity id.", "Require signature and audience, allow little clock skew, remember used ids.",
             "want_assertions_signed true, expected_audience from idp.txt, max_clock_skew_seconds 120, reject_replayed_ids true."],
-     learn=["SAML service provider checks"], limits="Assertions are described by their properties; no XML or signature is processed.")
+     learn=["SAML service provider checks"], change="access", limits="Assertions are described by their properties; no XML or signature is processed.")
 
 # ------------------------------------------------------------------------------------------------ WAF
 
@@ -222,7 +222,7 @@ dlab("security", "sec-waf-rule-tuning", "hard", "The WAF Logs Attacks and Blocks
      partial=[["sed -i 's/detection_only/blocking/' /root/work/waf.yaml"]],
      hints=["`waf-replay` sends the recorded requests.", "Match the attack shape, not a single word.", "Restrict the SQL rule to the q parameter.",
             "mode blocking; (union[ ]+select|or[ ]+1=1) on q; <script on any."],
-     learn=["Tuning WAF rules before blocking"], limits="The WAF replays five recorded requests; its rules are regular expressions on one field.")
+     learn=["Tuning WAF rules before blocking"], change="firewall", limits="The WAF replays five recorded requests; its rules are regular expressions on one field.")
 
 # ------------------------------------------------------------------------------------------------ Kubernetes RBAC
 
@@ -274,7 +274,7 @@ dlab("security", "sec-k8s-rbac-ci-deployer", "medium", "The CI Deployer Is Clust
      partial=[["sed -i 's/verbs: \\[\"\\*\"\\]/verbs: [\"get\", \"list\", \"watch\", \"patch\"]/' /root/work/role.yaml"]],
      hints=["`kubectl auth can-i get secrets -n shop` should say no.", "pipeline.txt shows what the job really does.", "A Role is limited to its namespace; name group, resource and verbs.",
             "kind Role in shop, apiGroups [apps], resources [deployments], verbs get, list, watch, patch, update."],
-     learn=["Role versus ClusterRole", "kubectl auth can-i"], limits="RBAC is modelled for this one role document.")
+     learn=["Role versus ClusterRole", "kubectl auth can-i"], change="access", limits="RBAC is modelled for this one role document.")
 
 # ------------------------------------------------------------------------------------------------ Secret rotation
 
@@ -315,7 +315,7 @@ dlab("security", "sec-secret-rotation-overlap", "medium", "Rotate a Leaked Datab
      partial=[["sed -i 's/revoked: \\[\\]/revoked: [billing_a]/' /root/work/rotation.yaml"]],
      hints=["`healthcheck` tells you whether the app can sign in.", "Two users let old and new credentials overlap.", "Add billing_b, move the app, check, then revoke billing_a.",
             "database_users [billing_a, billing_b]; app_credential billing_b; healthcheck; revoked [billing_a]; rotation_days 60."],
-     learn=["Two-user rotation"], limits="The database and app are modelled by rotation.yaml; no password is stored.")
+     learn=["Two-user rotation"], change="access", limits="The database and app are modelled by rotation.yaml; no password is stored.")
 
 # ------------------------------------------------------------------------------------------------ SOC: search languages
 
@@ -385,7 +385,7 @@ def _spray_lab(slug, title, style, tool, path, bad, good, language, extra_hint):
          partial=[[f"sed -i 's/by user/by ip/' /root/work/{path}"]],
          hints=[f"Run `{tool} {path}` and look at what it groups by.", "A spray is one source, many users, few tries each.", extra_hint,
                 "Filter failures, count distinct users AS users by ip, keep users above 5."],
-         learn=[f"Aggregating sign-ins with {language}"], limits=f"A small subset of {language} is evaluated: a filter, one distinct count by a field and a threshold.")
+         learn=[f"Aggregating sign-ins with {language}"], change="", limits=f"A small subset of {language} is evaluated: a filter, one distinct count by a field and a threshold.")
 
 
 _spray_lab("soc-splunk-spl-password-spray", "The Splunk Hunt Misses a Password Spray", "spl", "splunk", "hunt.spl",
@@ -447,7 +447,7 @@ dlab("soc", "soc-yara-loader-rule", "medium", "The YARA Rule Flags Every Admin S
      partial=[["sed -i 's/\\$a = \"powershell\"/$a = \"DownloadString\"/' /root/work/loader.yar"]],
      hints=["`yara loader.yar samples/` lists the matches.", "Read the two bad samples: what do they do that the backup does not?",
             "Add a download and an encoded-command string and combine them.", "$a and ($b or $c) with DownloadString and -EncodedCommand."],
-     learn=["YARA strings and conditions"], limits="Only literal strings with and, or, not and any/all of them are evaluated; the samples are harmless text files.")
+     learn=["YARA strings and conditions"], change="config", limits="Only literal strings with and, or, not and any/all of them are evaluated; the samples are harmless text files.")
 
 # ------------------------------------------------------------------------------------------------ SOC: SOAR
 
@@ -490,7 +490,7 @@ dlab("soc", "soc-soar-phishing-playbook", "medium", "The Phishing Playbook Delet
      partial=[[wr("playbook.yaml", "name: phishing-triage\nsteps:\n  - extract_indicators\n  - enrich_indicators\n  - analyst_approval\n  - purge_mail")]],
      hints=["`soar-run playbook.yaml` stops at the first step that cannot run.", "requirements.txt lists what each step needs.", "Order: extract, enrich, approve, contain, notify, close.",
             "extract_indicators, enrich_indicators, analyst_approval, block_sender, purge_mail, notify_users, close_case."],
-     learn=["Ordering a SOAR playbook with an approval gate"], limits="The SOAR engine is modelled: each step only checks that the steps it needs have run.")
+     learn=["Ordering a SOAR playbook with an approval gate"], change="config", limits="The SOAR engine is modelled: each step only checks that the steps it needs have run.")
 
 # ------------------------------------------------------------------------------------------------ SOC: memory forensics
 
@@ -521,7 +521,7 @@ dlab("soc", "soc-memory-forensics-injected-process", "hard", "Find the Injected 
      partial=[["echo 'pid=4188' > /root/work/findings.txt"]],
      hints=["Start with `vol -f mem.raw windows.malfind`.", "A genuine svchost.exe is started by services.exe.", "netscan links connections to process ids.",
             "pid=4188, its parent from pslist, and the foreign address of that pid."],
-     learn=["pslist, netscan and malfind together"], limits="vol prints prepared results of three plugins; no memory image is parsed.")
+     learn=["pslist, netscan and malfind together"], change="", limits="vol prints prepared results of three plugins; no memory image is parsed.")
 
 # ------------------------------------------------------------------------------------------------ Wireshark: tshark on prepared captures
 
@@ -598,7 +598,7 @@ def _cap_lab(slug, title, difficulty, *, ticket, packets, frames, filter_, quest
                 ("The finding is recorded", lambda s: check(text(s, "answer.txt").strip() == answer, "answer.txt is not the value asked for"))],
          fix=["cd /root/work", "tshark -r capture.json -V", f"echo '{filter_}' > filter.txt", f"tshark -r capture.json -Y \"$(cat filter.txt)\"", f"echo '{answer}' > answer.txt"],
          partial=[[f"echo '{answer}' > /root/work/answer.txt"]], hints=hints, learn=learn,
-         limits="The capture is a prepared packet list with the fields shown by -V; tshark evaluates a subset of display filters on it." + tools_note)
+         change="", limits="The capture is a prepared packet list with the fields shown by -V; tshark evaluates a subset of display filters on it." + tools_note)
 
 
 _cap_lab("ws-tshark-http2-reset", "Which HTTP/2 Stream Was Reset?", "medium", ticket="Some calls through the API gateway fail while others on the same TCP connection succeed: find the reset stream.",
