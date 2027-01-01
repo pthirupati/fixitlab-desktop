@@ -21,6 +21,7 @@ from common import wasm_sandbox
 
 ROOT = Path(settings.BASE_DIR).parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import dev_coding_common  # noqa: E402
 from build_coding_labs import load, reference_files  # noqa: E402
 
 RUNTIMES = {"react": "react", "nodejs": "node-api"}
@@ -47,7 +48,7 @@ class FrameworkLabContent(SimpleTestCase):
     def test_every_lab_is_covered_and_matches_its_table(self):
         for tech, runtime in RUNTIMES.items():
             shipped = {p.parent.name for p in (ROOT / "scenarios" / tech).glob("*/scenario.yaml")}
-            self.assertEqual(shipped, {x["slug"] for x in load(tech)}, tech)
+            self.assertEqual(shipped - set(dev_coding_common.references()), {x["slug"] for x in load(tech)}, tech)  # topic labs: test_topic_code_labs
             for lab, data in _labs(tech):
                 with self.subTest(lab=lab["slug"]):
                     spec = data["coding_spec"]

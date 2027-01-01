@@ -81,4 +81,4 @@ class RetirementTests(SimpleTestCase):
         rows = audit.audit(["shell-script"], run_sim=False)
         self.assertEqual({r["verdict"] for r in rows}, {"registry"})
         self.assertEqual(sorted(r["slug"] for r in rows), sorted(s for s, lab in L.LABS.items() if lab.tech == "shell-script"))
-        self.assertEqual(len(rows), 180)
+        self.assertEqual(len(rows), 183)

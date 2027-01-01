@@ -1,0 +1,160 @@
+title: The API Trusts Any JWT
+slug: node-jwt-verify-hs256
+technology: nodejs
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: nodejs
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: Changing the role inside a token gives admin rights on the internal API.
+
+
+  ENVIRONMENT: Node-style JavaScript in the editor, with in-memory core modules; no network, account or API key
+  is needed.
+
+
+  SYMPTOM / STARTING STATE: Changing the role inside a token gives admin rights on the internal API.
+
+
+  OBJECTIVE: Write verify(token, secret, now) for HS256 JSON Web Tokens: check there are three parts, header.alg
+  is HS256, the base64url HMAC-SHA256 of ''header.payload'' equals the signature, and exp (seconds) is after now.
+  Return the payload, or throw an Error. Export it.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Any correct solution passes.
+
+
+  LIMITATIONS: Write the check yourself to learn it; in production use a maintained JWT library.
+
+  '
+objectives:
+- 'Write verify(token, secret, now) for HS256 JSON Web Tokens: check there are three parts, header.alg is HS256,
+  the base64url HMAC-SHA256 of ''header.payload'' equals the signature, and exp (seconds) is after now.'
+- Pass the visible checks with Run
+- Pass the hidden checks with Check Solution
+initial_state: Changing the role inside a token gives admin rights on the internal API.
+hints:
+- order: 1
+  cost: 0
+  content: Decoding is not verifying.
+- order: 2
+  cost: 10
+  content: Recompute the HMAC over the first two parts.
+- order: 3
+  cost: 25
+  content: base64url replaces + and / and drops the padding.
+- order: 4
+  cost: 40
+  content: Check alg, signature, then exp.
+- order: 5
+  cost: 60
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\nconst url = (s) => s.replace(/\\+/g,\
+    \ '-').replace(/\\//g, '_').replace(/=+$/, '');\nconst read = (s) => JSON.parse(Buffer.from(s.replace(/-/g,\
+    \ '+').replace(/_/g, '/'), 'base64').toString());\n\nfunction verify(token, secret, now) {\n  const parts =\
+    \ token.split('.');\n  if (parts.length !== 3) throw new Error('malformed');\n  const [head, body, sig] = parts;\n\
+    \  if (read(head).alg !== 'HS256') throw new Error('algorithm');\n  const want = url(crypto.createHmac('sha256',\
+    \ secret).update(head + '.' + body).digest('base64'));\n  if (sig !== want) throw new Error('signature');\n\
+    \  const payload = read(body);\n  if (!(payload.exp > now)) throw new Error('expired');\n  return payload;\n\
+    }\nmodule.exports = { verify };"
+coding_spec:
+  language: javascript
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Write verify(token, secret, now) for HS256 JSON Web Tokens: check there are three parts, header.alg
+    is HS256, the base64url HMAC-SHA256 of ''header.payload'' equals the signature, and exp (seconds) is after now.
+    Return the payload, or throw an Error. Export it.
+
+
+    Edit app.js. Your code runs for real against visible and hidden behaviour checks. Then press Check Solution.
+
+    '
+  files:
+  - path: app.js
+    content: "function verify(token, secret, now) {\n  return JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());\n\
+      }\nmodule.exports = { verify };\n"
+    readonly: false
+  visible_tests:
+  - name: a good token
+    code: "const c = require('crypto');\nconst url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/,\
+      \ '');\nconst part = (o) => url(Buffer.from(JSON.stringify(o)).toString('base64'));\nconst make = (payload,\
+      \ secret = 's3cret-lab', alg = 'HS256') => {\n  const head = part({ alg, typ: 'JWT' }) + '.' + part(payload);\n\
+      \  return head + '.' + url(c.createHmac('sha256', secret).update(head).digest('base64'));\n};\nconst fails\
+      \ = (t) => { try { m.verify(t, 's3cret-lab', 1000); } catch (e) { return true; } return false; };\neq(m.verify(make({\
+      \ sub: 'kim', exp: 2000 }), 's3cret-lab', 1000).sub, 'kim');\n"
+  hidden_tests:
+  - name: changed payload
+    code: "const c = require('crypto');\nconst url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/,\
+      \ '');\nconst part = (o) => url(Buffer.from(JSON.stringify(o)).toString('base64'));\nconst make = (payload,\
+      \ secret = 's3cret-lab', alg = 'HS256') => {\n  const head = part({ alg, typ: 'JWT' }) + '.' + part(payload);\n\
+      \  return head + '.' + url(c.createHmac('sha256', secret).update(head).digest('base64'));\n};\nconst fails\
+      \ = (t) => { try { m.verify(t, 's3cret-lab', 1000); } catch (e) { return true; } return false; };\nconst [h,\
+      \ , s] = make({ sub: 'kim', exp: 2000 }).split('.');\nassert(fails(h + '.' + part({ sub: 'kim', role: 'admin',\
+      \ exp: 2000 }) + '.' + s));\n"
+  - name: wrong key and none
+    code: "const c = require('crypto');\nconst url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/,\
+      \ '');\nconst part = (o) => url(Buffer.from(JSON.stringify(o)).toString('base64'));\nconst make = (payload,\
+      \ secret = 's3cret-lab', alg = 'HS256') => {\n  const head = part({ alg, typ: 'JWT' }) + '.' + part(payload);\n\
+      \  return head + '.' + url(c.createHmac('sha256', secret).update(head).digest('base64'));\n};\nconst fails\
+      \ = (t) => { try { m.verify(t, 's3cret-lab', 1000); } catch (e) { return true; } return false; };\nassert(fails(make({\
+      \ exp: 2000 }, 'other')));\nassert(fails(part({ alg: 'none' }) + '.' + part({ exp: 2000 }) + '.'));\n"
+  - name: expired or without exp
+    code: "const c = require('crypto');\nconst url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/,\
+      \ '');\nconst part = (o) => url(Buffer.from(JSON.stringify(o)).toString('base64'));\nconst make = (payload,\
+      \ secret = 's3cret-lab', alg = 'HS256') => {\n  const head = part({ alg, typ: 'JWT' }) + '.' + part(payload);\n\
+      \  return head + '.' + url(c.createHmac('sha256', secret).update(head).digest('base64'));\n};\nconst fails\
+      \ = (t) => { try { m.verify(t, 's3cret-lab', 1000); } catch (e) { return true; } return false; };\nassert(fails(make({\
+      \ exp: 999 })));\nassert(fails(make({ sub: 'x' })));\n"
+  timeout: 15
+  runtime: node-api
+summary: The API Trusts Any JWT
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic nodejs literacy
+tags:
+- nodejs
+- jwt
+- verify
+linked_tutorial: nodejs-zero-hero
+what_you_will_learn:
+- Verifying a JWT
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - node
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The API Trusts Any JWT
+  description: 'Write verify(token, secret, now) for HS256 JSON Web Tokens: check there are three parts, header.alg
+    is HS256, the base64url HMAC-SHA256 of ''header.payload'' equals the signature, and exp (seconds) is after now'
+  background: Changing the role inside a token gives admin rights on the internal API.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the task with what your code does.'
+solution_explanation: "Reference solution (app.js):\nconst crypto = require('crypto');\nconst url = (s) => s.replace(/\\\
+  +/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\nconst read = (s) => JSON.parse(Buffer.from(s.replace(/-/g,\
+  \ '+').replace(/_/g, '/'), 'base64').toString());\n\nfunction verify(token, secret, now) {\n  const parts = token.split('.');\n\
+  \  if (parts.length !== 3) throw new Error('malformed');\n  const [head, body, sig] = parts;\n  if (read(head).alg\
+  \ !== 'HS256') throw new Error('algorithm');\n  const want = url(crypto.createHmac('sha256', secret).update(head\
+  \ + '.' + body).digest('base64'));\n  if (sig !== want) throw new Error('signature');\n  const payload = read(body);\n\
+  \  if (!(payload.exp > now)) throw new Error('expired');\n  return payload;\n}\nmodule.exports = { verify };\n"
+solution:
+  summary: 'The change is in app.js: Check alg, signature, then exp.'
+  files_changed:
+  - app.js
+  commands_run: []
+  reference_docs: ''

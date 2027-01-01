@@ -24,3 +24,7 @@ from . import prod_openstack  # noqa: F401
 from . import prod_rhel  # noqa: F401
 from . import prod_terraform  # noqa: F401
 from . import prod_vmware  # noqa: F401
+from . import dev_data  # noqa: F401
+from . import dev_delivery  # noqa: F401
+from . import dev_platform  # noqa: F401
+from . import dev_security  # noqa: F401

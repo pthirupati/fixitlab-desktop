@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from apps.labs.code_exec import grade_submission
+from apps.labs.code_exec import grade_submission, resolve_runtime
 from apps.labs.models import LabSession
 from apps.question_bank.models import Scenario, Technology
 
@@ -383,6 +383,10 @@ def _reference_solutions_by_slug():
     refs = {}
     for scn in list(scenarios_python.S) + list(scenarios_javascript.S):
         refs[scn.slug] = scn.reference
+    sys.path.insert(0, os.path.join(_REPO_ROOT, "scripts"))
+    import dev_coding_common  # noqa: WPS433 - the topic coding labs
+    for slug, files in dev_coding_common.references().items():
+        refs[slug] = next(iter(files.values()))
     return refs
 
 
@@ -430,7 +434,7 @@ class GeneratedCodingScenarioIntegrityTests(TestCase):
                 continue  # can't grade JS without node; covered where available
             tests = _spec_tests(spec)
             broken_src = _graded_source_from_spec(spec)
-            res = grade_submission(lang, broken_src, tests,
+            res = grade_submission(resolve_runtime(spec), broken_src, tests,
                                    timeout=int(spec.get("timeout", 8)))
             if res.all_passed:
                 offenders.append(slug)
@@ -454,7 +458,7 @@ class GeneratedCodingScenarioIntegrityTests(TestCase):
                 continue
             tests = _spec_tests(spec)
             ref_src = _graded_source_from_spec(spec, body_for_entrypoint=ref)
-            res = grade_submission(lang, ref_src, tests,
+            res = grade_submission(resolve_runtime(spec), ref_src, tests,
                                    timeout=int(spec.get("timeout", 8)))
             if not res.all_passed:
                 bad = [o.name for o in res.outcomes if not o.passed]

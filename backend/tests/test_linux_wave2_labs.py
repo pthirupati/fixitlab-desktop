@@ -17,6 +17,7 @@ from apps.labs.provisioner.simulation.sim_types import boot_console_for
 from apps.labs.provisioner.simulation.sim_persistence import restore_engine, snapshot_engine
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.labs.tracks.product_kit import OWN as PRODUCT_LABS, TECHS as PRODUCT_TECHS
+from apps.labs.tracks.devkit import SLUGS as TOPIC_SLUGS
 
 TRACK_TECHS = ("git", "redis", "platform-ops", "k8s-platform", "web-identity", "sec-engineering", "hpc-storage")
 ORIGINAL_14 = {"lx-unit-bad-execstart", "lx-unit-user-and-dependency", "lx-disk-full-var-log", "lx-inode-exhaustion-spool", "lx-selinux-web-denied",
@@ -61,15 +62,16 @@ class Wave2LabContract(SimpleTestCase):
     def test_structure(self):
         for slug in WAVE2:
             lab = L.LABS[slug]
-            self.assertIn(lab.tech, ("linux", "rhel-linux", "fde", *TRACK_TECHS, *PRODUCT_TECHS), slug)
-            self.assertGreaterEqual(len(lab.tasks), 3, slug)
-            self.assertGreaterEqual(len(lab.objectives), 3, slug)
+            self.assertIn(lab.tech, ("linux", "rhel-linux", "fde", *TRACK_TECHS, *PRODUCT_TECHS, *set(TOPIC_SLUGS.values())), slug)
+            fewest = 2 if slug in TOPIC_SLUGS else 3  # a single-topic lab may have two things to prove
+            self.assertGreaterEqual(len(lab.tasks), fewest, slug)
+            self.assertGreaterEqual(len(lab.objectives), fewest, slug)
             self.assertEqual(len(lab.hints), 5, slug)
             costs = [c for c, _ in lab.hints]
             self.assertEqual(costs, sorted(costs), slug)
             self.assertEqual(costs[0], 0, slug)
             self.assertTrue(lab.limits and lab.constraint_text and lab.partial and lab.damage and lab.fix, slug)
-            if slug not in PRACTICE and slug not in PRODUCT_LABS and lab.tech not in ("fde", *TRACK_TECHS):  # practice, FDE and track labs keep their own slug prefix
+            if slug not in PRACTICE and slug not in PRODUCT_LABS and slug not in TOPIC_SLUGS and lab.tech not in ("fde", *TRACK_TECHS):  # practice, topic, FDE and track labs keep their own slug prefix
                 self.assertTrue(slug.startswith("lx-"), slug)
 
     def test_untouched_fails_with_reasons_and_constraint_holds(self):
