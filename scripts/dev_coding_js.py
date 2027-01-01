@@ -63,7 +63,98 @@ add("javascript", "js-abortcontroller-timeout", "medium", "Give Up on a Hung Hea
     hints=["fetch accepts a signal; so does this check.", "Race the check against a promise that rejects on a timer.", "Abort in the timer callback.", "clearTimeout in finally."],
     learn=["AbortController", "Promise.race with cleanup"])
 
+add("nodejs", "node-jwt-verify-hs256", "hard", "The API Trusts Any JWT",
+    ticket="Changing the role inside a token gives admin rights on the internal API.",
+    task="Write verify(token, secret, now) for HS256 JSON Web Tokens: check there are three parts, header.alg is HS256, the base64url HMAC-SHA256 of 'header.payload' equals the signature, and exp (seconds) is after now. Return the payload, or throw an Error. Export it.",
+    starter="""
+    function verify(token, secret, now) {
+      return JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
+    }
+    module.exports = { verify };
+    """,
+    solution="""
+    const crypto = require('crypto');
+    const url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+    const read = (s) => JSON.parse(Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString());
 
+    function verify(token, secret, now) {
+      const parts = token.split('.');
+      if (parts.length !== 3) throw new Error('malformed');
+      const [head, body, sig] = parts;
+      if (read(head).alg !== 'HS256') throw new Error('algorithm');
+      const want = url(crypto.createHmac('sha256', secret).update(head + '.' + body).digest('base64'));
+      if (sig !== want) throw new Error('signature');
+      const payload = read(body);
+      if (!(payload.exp > now)) throw new Error('expired');
+      return payload;
+    }
+    module.exports = { verify };
+    """,
+    prelude="""
+    const c = require('crypto');
+    const url = (s) => s.replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+    const part = (o) => url(Buffer.from(JSON.stringify(o)).toString('base64'));
+    const make = (payload, secret = 's3cret-lab', alg = 'HS256') => {
+      const head = part({ alg, typ: 'JWT' }) + '.' + part(payload);
+      return head + '.' + url(c.createHmac('sha256', secret).update(head).digest('base64'));
+    };
+    const fails = (t) => { try { m.verify(t, 's3cret-lab', 1000); } catch (e) { return true; } return false; };
+    """,
+    visible=[("a good token", "eq(m.verify(make({ sub: 'kim', exp: 2000 }), 's3cret-lab', 1000).sub, 'kim');")],
+    hidden=[("changed payload", "const [h, , s] = make({ sub: 'kim', exp: 2000 }).split('.');\nassert(fails(h + '.' + part({ sub: 'kim', role: 'admin', exp: 2000 }) + '.' + s));"),
+            ("wrong key and none", "assert(fails(make({ exp: 2000 }, 'other')));\nassert(fails(part({ alg: 'none' }) + '.' + part({ exp: 2000 }) + '.'));"),
+            ("expired or without exp", "assert(fails(make({ exp: 999 })));\nassert(fails(make({ sub: 'x' })));")],
+    hints=["Decoding is not verifying.", "Recompute the HMAC over the first two parts.", "base64url replaces + and / and drops the padding.", "Check alg, signature, then exp."],
+    learn=["Verifying a JWT"], limits="Write the check yourself to learn it; in production use a maintained JWT library.")
 
+add("nodejs", "node-esm-named-exports", "easy", "Move the Config Module to ES Modules",
+    ticket="The new service imports { loadConfig } and a default export from the config module, which still uses neither.",
+    task="Rewrite the module with ES module syntax: a named export loadConfig(env) that returns {port, host} with port as a number (default 8080) and host default '0.0.0.0', and a default export with the object {loadConfig}.",
+    starter="""
+    function loadConfig(env) {
+      return { port: env.PORT, host: env.HOST };
+    }
+    module.exports = loadConfig;
+    """,
+    solution="""
+    export function loadConfig(env) {
+      return { port: Number(env.PORT || 8080), host: env.HOST || '0.0.0.0' };
+    }
+    export default { loadConfig };
+    """,
+    visible=[("named export", "eq(m.loadConfig({ PORT: '9000', HOST: 'a' }), { port: 9000, host: 'a' });")],
+    hidden=[("default export", "eq(m.default.loadConfig({}), { port: 8080, host: '0.0.0.0' });"), ("no CommonJS function export", "assert(typeof m !== 'function' && typeof m.loadConfig === 'function');")],
+    hints=["ES modules use export, not module.exports.", "A module can have named exports and one default.", "Environment variables are strings.", "export function loadConfig ... ; export default { loadConfig }."],
+    learn=["Named and default exports"], limits="The sandbox compiles import and export to CommonJS; Node's module resolution rules (file extensions, package type) are not exercised.")
+
+add("nodejs", "node-fastify-style-hooks", "medium", "Reject Requests Before They Reach the Handler",
+    ticket="The internal API creates orders for requests with no API key and no quantity.",
+    task="Write handle(request, handler): first an onRequest hook: no header 'x-api-key' equal to 'lab-key' gives {status: 401}. Then body validation: body.qty must be a positive integer, else {status: 400, field: 'qty'}. Only then await handler(body) and return {status: 201, data}. An error thrown by the handler gives {status: 500} without its message. Export it.",
+    starter="""
+    async function handle(request, handler) {
+      return { status: 201, data: await handler(request.body) };
+    }
+    module.exports = { handle };
+    """,
+    solution="""
+    async function handle(request, handler) {
+      if ((request.headers || {})['x-api-key'] !== 'lab-key') return { status: 401 };
+      const qty = (request.body || {}).qty;
+      if (!Number.isInteger(qty) || qty < 1) return { status: 400, field: 'qty' };
+      try {
+        return { status: 201, data: await handler(request.body) };
+      } catch (e) {
+        return { status: 500 };
+      }
+    }
+    module.exports = { handle };
+    """,
+    prelude="const req = (qty, key = 'lab-key') => ({ headers: { 'x-api-key': key }, body: { qty } });",
+    visible=[("creates", "eq(await m.handle(req(2), async (b) => b.qty * 10), { status: 201, data: 20 });")],
+    hidden=[("auth first", "let ran = 0;\neq(await m.handle(req(-1, 'no'), () => { ran++; }), { status: 401 });\neq(ran, 0);"),
+            ("schema", "let ran = 0;\nfor (const q of [0, 1.5, '2', undefined]) eq(await m.handle(req(q), () => { ran++; }), { status: 400, field: 'qty' });\neq(ran, 0);"),
+            ("errors are not leaked", "eq(await m.handle(req(1), async () => { throw new Error('db password'); }), { status: 500 });")],
+    hints=["Order matters: who is it, is the body valid, then do the work.", "Return early from each check.", "Number.isInteger rejects strings and fractions.", "Catch around the awaited handler."],
+    learn=["Request hooks and schema validation"], limits="Fastify is not installed; the function follows its hook then validation then handler order.")
 
 
