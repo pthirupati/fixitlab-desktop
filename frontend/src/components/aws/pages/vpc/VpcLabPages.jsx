@@ -141,6 +141,8 @@ export function RouteTableDetail() {
   const igws = scoped(useAwsStore((s) => s.internetGateways), region)
   const nats = scoped(useAwsStore((s) => s.natGateways) || [], region)
   const subnets = scoped(useAwsStore((s) => s.subnets), region)
+  const peerings = scoped(useAwsStore((s) => s.vpcPeeringConnections) || [], region)
+  const transits = scoped(useAwsStore((s) => s.transitGateways) || [], region)
   const createRoute = useAwsStore((s) => s.createRoute)
   const associate = useAwsStore((s) => s.associateRouteTable)
   const pushFlash = useAwsStore((s) => s.pushFlash)
@@ -153,11 +155,15 @@ export function RouteTableDetail() {
   const targets = [
     ...igws.map((g) => ({ id: g.id, label: `Internet Gateway: ${g.id} (${g.state})` })),
     ...nats.map((n) => ({ id: n.id, label: `NAT Gateway: ${n.id} (${n.state}) in ${n.subnetId}` })),
+    ...peerings.map((p) => ({ id: p.id, label: `Peering Connection: ${p.id} (${p.status})` })),
+    ...transits.map((t) => ({ id: t.id, label: `Transit Gateway: ${t.id} (${t.state}) ${t.name || ''}` })),
   ]
   const status = (r) => {
     if (r.target === 'local') return 'active'
     if (r.target.startsWith('nat-')) { const n = nats.find((x) => x.id === r.target); return n && n.state === 'available' ? 'active' : 'blackhole' }
     if (r.target.startsWith('igw-')) { const g = igws.find((x) => x.id === r.target); return g && g.state === 'attached' ? 'active' : 'blackhole' }
+    if (r.target.startsWith('pcx-')) return peerings.find((x) => x.id === r.target)?.status === 'active' ? 'active' : 'blackhole'
+    if (r.target.startsWith('tgw-')) return transits.find((x) => x.id === r.target)?.state === 'available' ? 'active' : 'blackhole'
     return 'active'
   }
   const addRoute = () => {

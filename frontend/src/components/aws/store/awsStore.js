@@ -545,6 +545,7 @@ const HYDRATE_KEYS = [
   'instances', 'volumes', 'snapshots', 'securityGroups', 'subnets', 'vpcs', 'internetGateways', 'routeTables',
   'networkAcls', 'natGateways', 'elasticIps', 's3Buckets', 'iamUsers', 'iamGroups', 'iamRoles', 'iamPolicies',
   'cwAlarms', 'cwDashboards', 'loadBalancers', 'targetGroups', 'autoScalingGroups',
+  'vpcPeeringConnections', 'transitGateways', 'vpcEndpoints',
 ]
 let _lastServerHash = ''
 
