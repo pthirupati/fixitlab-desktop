@@ -13,6 +13,7 @@ import zlib
 from django.conf import settings
 from django.utils import timezone
 
+from .. import question_stats
 from . import brain, talk
 
 log = logging.getLogger(__name__)
@@ -105,8 +106,12 @@ def start(round_obj) -> dict:
     round_obj.save(update_fields=["persona_name", "persona_voice_id"])
     techs = _tech_names(round_obj)
     minutes = round_obj.duration_minutes or 30
+    # Questions the learner has answered weakly may come back, and the first two of them lead.
+    weak = question_stats.weak_ids(round_obj.campaign.user_id)
     pool = brain.build_pool(lang=lang, round_type=round_obj.round_type, level=_level(round_obj), tech_names=techs,
-                            seed=str(round_obj.id), exclude=_already_asked(round_obj))
+                            seed=str(round_obj.id), exclude=_already_asked(round_obj) - weak)
+    first = [e for e in pool if e["id"] in weak][:2]
+    pool = first + [e for e in pool if e not in first]
     target = max(3, min(10, round(minutes / 4)))
     state = {
         "lang": lang, "stage": "smalltalk", "pool": pool[: target + 8], "asked": [], "target": target, "count": 0,
@@ -407,7 +412,8 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
         cand = record(answer, None, message_type="question", input_type="question")
         reply = f"{answer_them()} {brain.phrase(state, 'back_to_q')} {state['on_table']}"
     elif said in ("repeat", "rephrase", "think") or meta.get("input_type") == "question":
-        cand = record(answer, None, message_type="question", input_type="question")
+        cand = record(answer, None, message_type="question", input_type="question",
+                      **({} if said == "think" else {"asked_again": f"dialogue:{state['current']['id']}"}))
         if said == "think":
             reply = brain.phrase(state, "take_time")
         elif said == "rephrase":
