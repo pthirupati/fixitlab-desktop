@@ -497,6 +497,17 @@ def poke(app: App) -> None:
             page.pump(0.4)
 
 
+def vmmap(app: App) -> list[str]:
+    """Where the engine's memory is, by macOS region type (for finding what grows)."""
+    for p, k in app.tree.members():
+        if k == "engine":
+            done = subprocess.run(["/usr/bin/vmmap", "-summary", str(p.pid)], capture_output=True, text=True, timeout=120)
+            lines = (done.stdout or done.stderr).splitlines()
+            print("\n".join(lines), flush=True)
+            return lines
+    return []
+
+
 def disk(folder: Path) -> dict:
     size = files = cache_files = 0
     by: dict[str, float] = {}
@@ -631,6 +642,8 @@ def run(args, app: App, report: dict) -> None:
         report["after_soak_idle"] = {**app.tree.cpu(app.page, args.window), "intervals": app.intervals()}
         app.page.pump(args.settle_after)
         report["after_soak_settled"] = {**app.tree.memory(), **app.counters()}
+        if sys.platform == "darwin":
+            report["engine_vmmap"] = vmmap(app)
 
     log = app.work / "data" / "logs" / "fixitlab.log"
     if log.exists():

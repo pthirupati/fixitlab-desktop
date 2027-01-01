@@ -88,13 +88,17 @@ def _prune_transcripts() -> None:
 
 def _return_memory() -> None:
     gc.collect()
-    if sys.platform == "linux":
-        try:
-            import ctypes
+    try:
+        import ctypes
 
+        if sys.platform == "linux":
             ctypes.CDLL(None).malloc_trim(0)  # glibc otherwise keeps freed blocks
-        except (OSError, AttributeError):
-            pass
+        elif sys.platform == "darwin":
+            relieve = ctypes.CDLL(None).malloc_zone_pressure_relief  # every zone, as much as it can
+            relieve.argtypes, relieve.restype = [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t
+            relieve(None, 0)
+    except (OSError, AttributeError):
+        pass
 
 
 def run() -> None:
@@ -104,7 +108,9 @@ def run() -> None:
             released = bool(step()) or released
         except Exception:  # tidying up must never take the app down
             logger.exception("Housekeeping step %s failed", step.__name__)
-    if released:
+    # macOS keeps the pages of freed blocks until told otherwise, so lab sessions that already ended would still
+    # count against the app.
+    if released or sys.platform == "darwin":
         _return_memory()
     from django.db import close_old_connections
 
