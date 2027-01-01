@@ -344,7 +344,9 @@ def localise_report(round_obj, report) -> None:
     report.summary, report.strengths, report.improvements = text["summary"], text["strengths"], text["improvements"]
     report.confidence_analysis = {k: v for k, v in (report.confidence_analysis or {}).items()
                                   if k not in ("phrase_coaching", "round_narrative", "summary")}
-    report.save(update_fields=["summary", "strengths", "improvements", "confidence_analysis"])
+    # The per-competency notes are English sentences; the names and ratings are translated on screen.
+    report.competency_ratings = [{**c, "note": ""} for c in report.competency_ratings or []]
+    report.save(update_fields=["summary", "strengths", "improvements", "confidence_analysis", "competency_ratings"])
 
 
 def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
