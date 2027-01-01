@@ -329,7 +329,7 @@ class Command(BaseCommand):
                             Scenario._meta.get_field("subtitle").max_length),
                         "technology": technology,
                         "category": data.get("category", "General"),
-                        "difficulty": data.get("difficulty", "easy"),
+                        "difficulty": catalog_rules.difficulty(data),
                         "description": data.get("description", ""),
                         "objectives": catalog_rules.objectives(data),
                         "initial_state": data.get("initial_state", ""),

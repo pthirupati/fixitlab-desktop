@@ -28,3 +28,35 @@ class OwnObjectiveTest(SimpleTestCase):
     def test_output_text_never_ticks_it_alone(self):
         ticks = build_acceptance_checklist(rules.objectives(LAB), output="a fault and another fault")
         self.assertFalse(ticks[0]["done"])
+
+
+class DifficultyTest(SimpleTestCase):
+    def lab(self, count, **extra):
+        steps = [{"task": f"t{i}"} for i in range(count)]
+        return {"slug": "academy-x-002-operate-thing", "difficulty": "hard", "guided_mode": {"steps": steps}, **extra}
+
+    def test_the_table(self):
+        self.assertEqual(rules.difficulty(self.lab(3)), "medium")
+        self.assertEqual(rules.difficulty(self.lab(4)), "hard")
+        self.assertEqual(rules.difficulty(self.lab(3, category="Learn")), "easy")
+        self.assertEqual(rules.difficulty(self.lab(6, category="Learn")), "medium")
+        self.assertEqual(rules.difficulty(self.lab(4, graded_family="crosstech")), "hard")
+        self.assertEqual(rules.difficulty(self.lab(3, graded_family="crosstech")), "hard")
+
+    def test_the_author_rates_single_exercises_expert_labs_and_hand_written_labs(self):
+        self.assertEqual(rules.difficulty(self.lab(1)), "hard")
+        self.assertEqual(rules.difficulty(self.lab(3, difficulty="expert")), "expert")
+        self.assertEqual(rules.difficulty(self.lab(3, slug="nginx-502")), "hard")
+
+    def test_no_learn_series_lab_in_the_catalogue_is_rated_hard(self):
+        from pathlib import Path
+
+        import yaml
+
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        hard = []
+        for path in (Path(__file__).resolve().parents[2] / "scenarios").glob("*/academy-*-learn-*/scenario.yaml"):
+            data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+            if rules.difficulty(data) == "hard":
+                hard.append(data["slug"])
+        self.assertEqual(hard, [])
