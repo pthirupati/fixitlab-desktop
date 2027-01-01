@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, override_settings
 from apps.itsm import change, company, operations, policy, service_mgmt
 from apps.itsm.models import ItsmTicket
 from apps.labs.provisioner.simulation import sim_store
-from apps.vmware_sim import company_net, company_segment, docker_engine, fabric
+from apps.vmware_sim import company_gate, company_segment, docker_engine, fabric
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import netapp_engine
 
@@ -34,10 +34,14 @@ class ConfigClassTests(SimpleTestCase):
 
 @override_settings(CACHES=LOCMEM, ITSM_CHANGE_CONTROL=True)
 class CompanyChangeTests(SimStoreTestCase):
+    def implement(self, ci):
+        raised = change.submit_company(self.user, {"cis": [ci], "actions": ["reboot"]})
+        change.advance(raised, "start", user=self.user)
+
     def test_a_drill_needs_a_change_that_names_the_item(self):
         with self.assertRaisesMessage(ValueError, "company change"):
             operations.drill(self.user, "esxi-02", "down")
-        change.submit_company(self.user, {"cis": ["esxi-02"], "actions": ["reboot"]})
+        self.implement("esxi-02")
         operations.drill(self.user, "esxi-02", "down")
         operations.drill(self.user, "esxi-02", "up")  # putting it back is never held
         self.assertEqual(len(change.company_changes(self.user)), 1)
@@ -52,7 +56,7 @@ class CompanyChangeTests(SimStoreTestCase):
         self.assertIn("Collides with", " ".join(n.body for n in second.notes.all()))
 
     def test_repeated_incidents_suggest_a_problem(self):
-        change.submit_company(self.user, {"cis": ["esxi-02"], "actions": ["reboot"]})
+        self.implement("esxi-02")
         for _ in range(2):
             operations.drill(self.user, "esxi-02", "down")
             operations.drill(self.user, "esxi-02", "up")
@@ -77,11 +81,11 @@ class JoinedConsoleTests(SimStoreTestCase):
         vmw.get_state(sid)
         netapp_engine.get_state(sid)
         self.assertTrue(fabric.linked("sim-store-lab", sid))
-        self.assertIn(fabric.ARRAY_ID, {ds.get("array") for ds in vmw.get_state(sid)["datastores"]})
+        self.assertIn(fabric.ARRAY_ID, {ds.get("array") for ds in vmw.get_state(sid)["inventory"]["datastores"]})
 
     def test_the_standalone_consoles_run_on_company_machines(self):
         for app in ("aiml", "datascience", "netlab", "vyos", "gpu"):
-            self.assertIn(app, company_net.HOSTED)
+            self.assertIn(app, company_gate.HOSTED)
         sid = str(self._session().id)
         self.assertIn("web-prod-01", {m["name"] for m in company_segment.machines(sid)})
         self.assertTrue(company_segment.wire(sid, 1, 0.0, lambda *a, **k: {}))

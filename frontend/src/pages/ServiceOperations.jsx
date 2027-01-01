@@ -132,8 +132,8 @@ function Changes({ data, act }) {
   const [ci, setCi] = useState('')
   const [action, setAction] = useState('reboot')
   const [why, setWhy] = useState('')
-  const [window, setWindow] = useState({ planned_start: '', planned_end: '' })
-  const raise = () => act(() => itsmApi.raiseCompanyChange({ cis: [ci], actions: [action], justification: why, ...window }))
+  const [when, setWhen] = useState({ planned_start: '', planned_end: '' })
+  const raise = () => act(() => itsmApi.raiseCompanyChange({ cis: [ci], actions: [action], justification: why, ...when }))
   return (
     <Card title="Company changes">
       <p className="text-surface-400">
@@ -151,7 +151,7 @@ function Changes({ data, act }) {
         <Field label="Justification (optional)" value={why} onChange={setWhy} wide />
         {['planned_start', 'planned_end'].map((key) => (
           <input key={key} type="datetime-local" aria-label={key.replace('_', ' ')} className="input-field text-xs py-1 w-48"
-            value={window[key]} onChange={(e) => setWindow({ ...window, [key]: e.target.value })} />
+            value={when[key]} onChange={(e) => setWhen({ ...when, [key]: e.target.value })} />
         ))}
         <Button primary disabled={!ci} onClick={raise}>Raise change</Button>
       </div>
