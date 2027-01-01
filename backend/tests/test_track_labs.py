@@ -14,7 +14,7 @@ from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.question_bank.models import Scenario, Technology
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TRACKS = ("git", "redis")
+TRACKS = ("git", "redis", "platform-ops", "k8s-platform", "web-identity", "sec-engineering", "hpc-storage")
 SLUGS = sorted(s for s, lab in L.LABS.items() if lab.tech in TRACKS)
 
 
