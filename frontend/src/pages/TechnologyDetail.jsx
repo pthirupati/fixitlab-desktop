@@ -53,6 +53,17 @@ const TECH_TUTORIAL_TOPICS = {
   html: ['HTML', 'CSS'],
   git: ['Git', 'GitHub', 'GitLab', 'Bitbucket'],
   redis: ['Redis'],
+  messaging: ['Messaging (Kafka & RabbitMQ)'],
+  'web-tls': ['Web Front Ends, TLS & Vault'],
+  hpc: ['HPC (Slurm & InfiniBand)'],
+  'storage-open': ['Open Storage (Ceph & ZFS)'],
+  detection: ['Detection Engineering (Sigma)'],
+  policy: ['Policy as Code'],
+  identity: ['Identity (Kerberos, LDAP & SSO)'],
+  cilium: ['Cilium & eBPF Networking'],
+  'cluster-addons': ['Kubernetes Add-ons & Operators'],
+  openshift: ['OpenShift'],
+  ci: ['CI Pipelines (GitLab CI & Jenkins)'],
   // §C6 — join courses whose playground_slug diverges from Technology.slug
   // (github/gitlab/git → devops; aiml → ai-ml; monitoring → prometheus/grafana).
   devops: ['DevOps', 'Jenkins', 'Packer', 'GitHub', 'GitLab', 'Bitbucket', 'Git'],
