@@ -14,9 +14,6 @@ from apps.question_bank.technology_catalog import TECH_TO_TUTORIAL_TOPICS
 SCENARIOS_DIR = Path(settings.BASE_DIR).parent / "scenarios"
 
 NO_TECH_META = {"openstack", "terraform"}          # described fully by their technology.yaml
-NO_TUTORIAL_TOPICS = {"ai-infra", "amd", "aws", "azure", "commvault", "cybersecurity", "datacenter", "dellemc",
-                      "devsecops-supplychain", "fde", "gcp", "gitops", "netapp", "opentelemetry", "openstack",
-                      "service-mesh", "soc", "terraform"}
 
 
 def _technologies() -> dict[str, dict]:
@@ -38,5 +35,5 @@ class TechnologyRegistrationTest(SimpleTestCase):
     def test_no_new_registration_gap(self):
         slugs = set(_technologies())
         self.assertEqual(slugs - set(TECH_META) - NO_TECH_META, set(), "add to seed_scenarios.TECH_META")
-        self.assertEqual(slugs - set(TECH_TO_TUTORIAL_TOPICS) - NO_TUTORIAL_TOPICS, set(),
+        self.assertEqual(slugs - set(TECH_TO_TUTORIAL_TOPICS), set(),
                          "add to technology_catalog.TECH_TO_TUTORIAL_TOPICS")

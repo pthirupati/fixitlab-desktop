@@ -43,6 +43,12 @@ TECHNOLOGIES: dict[str, tuple[str, str, str]] = {
     "Azure": ("Azure", "azure", ""),
     "GCP": ("GCP", "gcp", ""),
     "Terraform": ("Terraform", "terraform", "terraform"),
+    "GitOps": ("GitOps", "gitops", ""),
+    "DevSecOps": ("DevSecOps", "devsecops", ""),
+    "SOC": ("SOC", "soc", ""),
+    "OpenTelemetry": ("OpenTelemetry", "opentelemetry", ""),
+    "Service mesh": ("Service Mesh", "service-mesh", "kubernetes"),
+    "Forward deployed engineering": ("Forward Deployed Engineering", "fde", ""),
 }
 
 # Lesson level -> (difficulty, level track)
