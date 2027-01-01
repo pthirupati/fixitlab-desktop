@@ -429,6 +429,20 @@ def grafana_tempo(state, args):
     return command_fail("usage: grafana-ctl test Tempo  |  grafana-ctl trace 4bf92f35")
 
 
+dlab("grafana", "graf-tempo-trace-to-logs", "medium", "Slow Traces Cannot Be Followed to Their Logs",
+     ticket="On-call cannot get from a slow checkout trace to its log lines. Tempo serves its HTTP API on port 3200.",
+     symptom="The Tempo data source does not connect and has no trace-to-logs settings.",
+     files={"datasources.yaml": _DS_BAD, "collector-notes.txt": "Spans carry service.name; Loki streams carry the label service. Log lines include the trace id.\n"},
+     editable=("datasources.yaml",), tools={"grafana-ctl": grafana_tempo},
+     tasks=[("The Tempo data source connects", lambda s: check(_tempo_up(s), "Save & test still fails")),
+            ("Spans link to Loki, matched by service and trace id", lambda s: check(_logs_link(s), "tracesToLogsV2 is missing or does not map service.name to service"))],
+     fix=[wr("datasources.yaml", _DS_GOOD), "grafana-ctl test Tempo", "grafana-ctl trace 4bf92f35"],
+     partial=[["sed -i 's#tempo.mon:3100#tempo.mon:3200#' /root/work/datasources.yaml"]],
+     hints=["`grafana-ctl test Tempo` shows why the data source fails.", "Port 3100 belongs to Loki.",
+            "The trace-to-logs link is configured under jsonData.tracesToLogsV2 of the Tempo data source.",
+            "datasourceUid: loki-main, tags: service.name to service, filterByTraceID: true, url port 3200."],
+     learn=["Provisioning a Tempo data source", "Trace to logs correlation"],
+     limits="Grafana is modelled for this ticket: grafana-ctl stands for Save & test and the trace view of the provisioned data sources.")
 
 # ------------------------------------------------------------------------------------------------ Grafana: transformations
 
@@ -470,6 +484,19 @@ def grafana_panel(state, args):
     return ok("\n".join([" | ".join(cols)] + [" | ".join(str(r.get(c, "-")) for c in cols) for r in rows]))
 
 
+dlab("grafana", "graf-transformations-join", "medium", "The Host Table Shows Two Half-Empty Rows per Server",
+     ticket="The operations table should show one row per host with its CPU and owning team.",
+     symptom="Two queries are stacked instead of joined, with raw column names and no order.",
+     files={"frames.json": _FRAMES, "panel.json": _PANEL_BAD}, editable=("panel.json",), tools={"grafana-ctl": grafana_panel},
+     tasks=[("One row per host, joined on host", lambda s: check(len(_table(s)) == 2 and all("team" in r and ("cpu_pct" in r or "CPU %" in r) for r in _table(s)), "rows are not joined")),
+            ("The CPU column is called CPU % and job is hidden", lambda s: check(_table(s) and all("CPU %" in r and "job" not in r for r in _table(s)), "rename cpu_pct and hide job")),
+            ("The busiest host is first", lambda s: check(_table(s) and len(_table(s)) == 2 and _table(s)[0].get("CPU %") == 93, "sort by CPU % descending"))],
+     fix=[wr("panel.json", _PANEL_GOOD.rstrip()), "grafana-ctl panel render"],
+     partial=[[wr("panel.json", '{"title": "Hosts", "queries": ["cpu", "owner"], "transformations": [{"id": "joinByField", "options": {"byField": "host"}}]}')]],
+     hints=["`grafana-ctl panel render` shows the table as it is.", "Transformations run in order on the query results.",
+            "joinByField, organize and sortBy are the three you need.",
+            "joinByField on host; organize renaming cpu_pct to CPU % and excluding job; sortBy CPU % with desc true."],
+     learn=["Join, organize and sort transformations"], limits="Only the joinByField, organize and sortBy transformations are modelled, on fixed query results.")
 
 # ------------------------------------------------------------------------------------------------ Java: virtual threads
 
