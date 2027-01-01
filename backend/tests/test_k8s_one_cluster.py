@@ -46,11 +46,11 @@ class OneClusterTests(SimpleTestCase):
             self.assertEqual(str(shell.run(GPUS)).strip(), "7")
 
 
-@override_settings(CACHES=LOCMEM)
 # A slug that keeps the general-purpose terminal (a technology prefix such as html- or aws- picks another machine).
 GENERAL_LAB = "redis-bind-wrong"
 
 
+@override_settings(CACHES=LOCMEM)
 class GeneralTerminalTests(SimpleTestCase):
     """The general-purpose terminal of a lab: its kubectl reads the same cluster as that lab's console."""
 
