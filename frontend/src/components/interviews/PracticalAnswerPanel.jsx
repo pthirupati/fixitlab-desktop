@@ -29,6 +29,7 @@ import { labApi } from '../../api/labs'
  *   labSession                         { session_id, lab_url, scenario_title } | null
  *   onStartLab()  -> Promise<labInfo>  start the practical lab session inline
  *   onOpenLab()                        open the full lab in a new tab (secondary)
+ *   onNarrate(afterId) -> Promise<{ last_id, note }>   what the interviewer says about commands typed since
  *   disabled
  */
 export default function PracticalAnswerPanel({
@@ -38,6 +39,7 @@ export default function PracticalAnswerPanel({
   labSession,
   onStartLab,
   onOpenLab,
+  onNarrate,
   disabled,
 }) {
   const kind = practicalConfig?.kind === 'command' ? 'command' : 'code'
@@ -97,6 +99,34 @@ export default function PracticalAnswerPanel({
     })
     return () => { cancelled = true; clearPoll() }
   }, [kind, sessionId, refreshSession])
+
+  // The interviewer remarks on commands as they are typed. Asked only while a lab terminal is on screen and visible.
+  const [note, setNote] = useState('')
+  const seenRef = useRef(0)
+  const narrateRef = useRef(onNarrate)
+  narrateRef.current = onNarrate
+  const running = kind === 'command' && session?.status === 'RUNNING'
+  useEffect(() => {
+    if (!running || disabled) return
+    let cancelled = false
+    let busy = false
+    const timer = setInterval(async () => {
+      if (busy || document.hidden || !narrateRef.current) return
+      busy = true
+      try {
+        const res = await narrateRef.current(seenRef.current)
+        if (!cancelled && res) {
+          seenRef.current = res.last_id || seenRef.current
+          if (res.note) setNote(res.note)
+        }
+      } catch {
+        // A missed remark is not worth an error in the middle of an interview.
+      } finally {
+        busy = false
+      }
+    }, 5000)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [running, disabled])
 
   // Start the practical-lab session inline when we don't have one yet.
   const startLab = async () => {
@@ -169,6 +199,8 @@ export default function PracticalAnswerPanel({
           </button>
         )}
       </div>
+
+      {note && <p role="status" className="text-xs text-indigo-200 m-0">Interviewer: {note}</p>}
 
       {isCommand ? (
         <>

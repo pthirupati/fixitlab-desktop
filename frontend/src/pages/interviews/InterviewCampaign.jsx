@@ -69,6 +69,15 @@ export default function InterviewCampaign() {
     }
   }
 
+  const setTypedTask = async (roundId, typed) => {
+    try {
+      const saved = await interviewsApi.setRoundTypedTask(roundId, typed)
+      setCampaign(prev => ({ ...prev, rounds: prev.rounds.map(r => (r.id === roundId ? { ...r, typed_task: saved.typed_task } : r)) }))
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Could not change the hands-on task')
+    }
+  }
+
   const cancelCampaign = async () => {
     if (!await confirm({ message: 'Cancel this entire interview campaign?', danger: true, confirmLabel: 'Cancel campaign' })) return
     try {
@@ -205,6 +214,12 @@ export default function InterviewCampaign() {
                   >
                     {ROUND_STYLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
+                </label>
+              )}
+              {round.round_type === 'technical' && ['locked', 'schedulable', 'scheduled', 'ready'].includes(round.status) && !isSample && (
+                <label className="flex items-center gap-2 mt-2 text-xs text-surface-400">
+                  <input type="checkbox" checked={!!round.typed_task} onChange={e => setTypedTask(round.id, e.target.checked)} />
+                  Include a typed hands-on task (English; spoken answers otherwise)
                 </label>
               )}
               <div className="flex flex-wrap gap-2 mt-3">

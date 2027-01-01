@@ -2762,6 +2762,7 @@ function InterviewRoom() {
           {practicalMode && (
             <PracticalAnswerPanel
               onValidate={validatePracticalAnswer}
+              onNarrate={(after) => interviewsApi.practicalNarration(roundId, after)}
               disabled={observerMode}
               practicalConfig={activePracticalConfig}
               labSession={practicalLab}

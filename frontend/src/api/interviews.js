@@ -83,6 +83,12 @@ export const interviewsApi = {
   setRoundStyle(id, style) {
     return api.patch(`/interviews/rounds/${id}/`, { v2_kind: style }).then(r => r.data)
   },
+  setRoundTypedTask(id, typed) {
+    return api.patch(`/interviews/rounds/${id}/`, { typed_task: typed }).then(r => r.data)
+  },
+  practicalNarration(id, after) {
+    return api.get(`/interviews/rounds/${id}/practical-narration/`, { params: { after } }).then(r => r.data)
+  },
   sendMessage(id, answer, extra = {}) {
     return api.post(`/interviews/rounds/${id}/message/`, { answer, ...extra }).then(r => r.data)
   },

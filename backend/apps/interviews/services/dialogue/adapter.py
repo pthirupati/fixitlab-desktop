@@ -175,7 +175,8 @@ def _advance(round_obj, state: dict, lead: list[str], *, after_intro_answer: str
     if state["stage"] in ("warmup", "core") and elapsed < 0.85 and state["count"] < state["target"] and state["pool"]:
         state["stage"] = "core"
         # The interview is spoken. A typed hands-on task appears only where someone has asked for it.
-        if (getattr(settings, "INTERVIEW_TYPED_PRACTICAL", False) and state["lang"] == "en"
+        if ((getattr(settings, "INTERVIEW_TYPED_PRACTICAL", False) or (round_obj.metadata or {}).get("typed_task"))
+                and state["lang"] == "en"
                 and round_obj.round_type == "technical" and not state["practical_done"] and state["count"] >= PRACTICAL_AFTER):
             state["practical_done"] = True
             msg = _practical_message(round_obj, state)
