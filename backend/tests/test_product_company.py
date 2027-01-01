@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from apps.itsm import chg, company, inventory, lab_steps, product_labs
 from apps.itsm import constants as C
 from apps.itsm.models import ItsmTicket
-from apps.labs.provisioner.simulation import linux_labs
+from apps.labs.provisioner.simulation import linux_labs, linux_world
 from apps.labs.provisioner.simulation.rhel_os import RHELOSState
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.labs.tracks import product_company as pc
@@ -19,7 +19,9 @@ def shell_for(slug: str, session_id: str = "") -> RHELShell:
     state = RHELOSState(hostname="build-host-01", scenario_slug=slug)
     assert linux_labs.apply_lab(slug, state)
     state.session_id = session_id
-    return RHELShell(state=state, scenario_slug=slug, hostname="build-host-01")
+    shell = RHELShell(state=state, scenario_slug=slug, hostname=state.hostname)
+    linux_world.install(shell)  # as the lab provisioner does, so the product's commands answer
+    return shell
 
 
 def solution_classes(slug: str) -> set[str]:
