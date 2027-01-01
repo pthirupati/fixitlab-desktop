@@ -26,7 +26,37 @@ def _wanted(slug: str) -> tuple[int, str, str, str] | None:
     return None
 
 
+# Console labs whose preset lives in `baremetal_engine._apply_preset`: graded on engine state, never on a marker file.
+CONSOLE_SLUGS = frozenset({
+    "ai-infra-maas-rescue-mode", "ai-infra-maas-rescue-exit", "ai-infra-maas-settings-ntp",
+    "ai-infra-imagedev-matrix-h100-h200-b300-mi300", "academy-ai-infra-007-automation-pxe",
+})
+
+
+def _console_unmet(state: dict) -> str | None:
+    slug = state.get("console_slug") or ""
+    maas = state.get("maas") or {}
+    if slug in ("ai-infra-maas-rescue-mode", "ai-infra-maas-rescue-exit"):
+        node = next((m for m in maas.get("machines") or [] if m.get("id") == 2), None)
+        if node is None:
+            return "gpu-node-02 is no longer enlisted"
+        if node.get("status") != "Deployed":
+            return f"gpu-node-02 is {node.get('status')}; it must be back to Deployed"
+        if slug.endswith("rescue-mode") and not any(
+                "Exiting rescue mode" in str(e) for e in (node.get("events") or []) + (node.get("log") or [])):
+            return "gpu-node-02 has not been through rescue mode yet"
+    if slug == "ai-infra-maas-settings-ntp":
+        settings = maas.get("settings") or {}
+        if "." not in str(settings.get("ntp_servers") or ""):
+            return "the NTP servers setting does not name a server"
+        if str(settings.get("commissioning_distro_series") or "").strip().lower() != "jammy":
+            return "the default commissioning release must be jammy"
+    return None
+
+
 def setup(state: dict, slug: str) -> bool:
+    if slug in CONSOLE_SLUGS:
+        state["console_slug"] = slug
     want = _wanted(slug)
     if not want:
         return False
@@ -56,7 +86,7 @@ def setup(state: dict, slug: str) -> bool:
 def unmet(state: dict) -> str | None:
     goal = state.get("maas_goal")
     if not goal:
-        return None
+        return _console_unmet(state)
     machine = next((m for m in state["maas"]["machines"] if m["id"] == goal["machine_id"]), None)
     if machine is None:
         return f"machine {goal['machine_id']} is no longer enlisted"

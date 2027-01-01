@@ -1997,7 +1997,8 @@ class SimulationProvisioner:
             except LabSession.DoesNotExist:
                 _raw_bm_type = ""
         from apps.vmware_sim.baremetal_labs import LABS as _BM_LABS
-        if _raw_bm_type == "baremetal" and (_BM_LABS.has_lab(low_slug)
+        from apps.vmware_sim.baremetal_maas_goals import CONSOLE_SLUGS as _BM_CONSOLE
+        if _raw_bm_type == "baremetal" and (_BM_LABS.has_lab(low_slug) or low_slug in _BM_CONSOLE
                                             or any(k in low_slug for k in ("maas", "lxd", "lxc", "kvm", "virsh", "ipmi"))):
             from apps.labs.models import LabSession
             from apps.vmware_sim.baremetal_engine import validate_baremetal_lab, _ensure as bm_ensure

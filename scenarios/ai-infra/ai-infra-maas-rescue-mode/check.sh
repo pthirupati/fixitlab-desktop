@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
-grep -q FIXED-OK /opt/fixitlab/markers/ai-infra-maas-rescue-mode.ok
+# ai-infra-maas-rescue-mode: graded by the console engine on the live state of the lab, never by a marker file.
+# This stub only satisfies the scenario file contract.
 exit 0
