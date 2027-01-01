@@ -99,7 +99,10 @@ def _transcripts():
 
 
 def _old_logs() -> list[Path]:
-    folder = Path(settings.DATA_DIR) / "logs"
+    data = getattr(settings, "DATA_DIR", None)  # only the desktop app has one
+    if not data:
+        return []
+    folder = Path(data) / "logs"
     return [p for p in folder.glob("*") if p.is_file() and not p.is_symlink()] if folder.is_dir() else []
 
 
