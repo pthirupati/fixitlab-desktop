@@ -107,7 +107,7 @@ def start(round_obj) -> dict:
     techs = _tech_names(round_obj)
     minutes = round_obj.duration_minutes or 30
     # Questions the learner has answered weakly may come back, and the first two of them lead.
-    weak = question_stats.weak_ids(round_obj.campaign.user_id)
+    weak = question_stats.weak_ids(round_obj.campaign.user_id, round_obj.campaign_id)
     pool = brain.build_pool(lang=lang, round_type=round_obj.round_type, level=_level(round_obj), tech_names=techs,
                             seed=str(round_obj.id), exclude=_already_asked(round_obj) - weak)
     first = [e for e in pool if e["id"] in weak][:2]
