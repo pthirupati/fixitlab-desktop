@@ -95,6 +95,10 @@ def ensure_seed(env_id, slug: str) -> None:
         for host, kind, gpu, age in seed["faults"]:
             _append(state, host, kind, gpu, seed["vendor"], now() - age, "lab")
         _save(env_id, state)
+    from apps.itsm import hardware_incidents
+
+    for fault in state["faults"]:  # a hardware lab starts with its incident already on the queue
+        hardware_incidents.open_for(env_id, fault["host"], fault)
 
 
 def _append(state: dict, host: str, kind: str, gpu, vendor: str, raised_at: float, source: str) -> dict:

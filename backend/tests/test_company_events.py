@@ -4,7 +4,7 @@ from django.test import override_settings
 
 from apps.itsm import assets, company, operations, service_mgmt
 from apps.itsm.models import ItsmTicket
-from apps.labs.provisioner.simulation import company_env, event_bus, hw_faults, sim_store
+from apps.labs.provisioner.simulation import company_env, event_bus, hw_faults, hw_shell, sim_store
 from apps.labs.provisioner.simulation.rhel_os import RHELOSState
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.vmware_sim import engine as vmw
@@ -266,3 +266,32 @@ class CrossConsoleTests(_Case):
         fabric_k8s.mirror(sid)
         world = sim_store.load(sid, "mesh")["state"]["world"]
         self.assertEqual(world["deploys"][f"{dep['namespace']}/{dep['name']}"]["replicas"], dep["replicas"])
+
+
+class HardwareEndToEndTests(_Case):
+    def test_a_hardware_lab_opens_its_incident_raises_its_alert_and_clears_after_repair(self):
+        from apps.vmware_sim import datacenter_engine as dc
+
+        self.scenario.slug = "xt-hw-esxi-dimm"
+        self.scenario.save(update_fields=["slug"])
+        sid = str(self._session().id)
+        dc.get_state(sid, self.scenario.slug)
+
+        [ticket] = self.incidents()
+        self.assertEqual(ticket.action_params["ci"], "esxi-01")
+        rules = monitoring.get_state(sid)["prometheus"]["alerting_rules"]
+        self.assertIn("MemoryErrors", [r["name"] for r in rules])
+
+        hw_faults.part_replaced(sid, "esxi-01", "dimm")
+        hw_faults.reset_done(sid, "esxi-01")
+        rules = monitoring.get_state(sid)["prometheus"]["alerting_rules"]
+        self.assertNotIn("MemoryErrors", [r["name"] for r in rules])
+        self.assertEqual(self.items()["esxi-01"]["faults"], [])
+
+    def test_the_lab_terminal_reads_the_same_fault_record(self):
+        sid = str(self._session().id)
+        hw_faults.raise_fault(sid, "gpu-node-01", "gpu_missing", gpu=3)
+        state = RHELOSState(hostname="gpu-node-01")
+        state.session_id = sid
+        self.assertEqual(RHELShell(state=state).run("nvidia-smi"),
+                         hw_shell.run(sid, "gpu-node-01", ["nvidia-smi"])[0])
