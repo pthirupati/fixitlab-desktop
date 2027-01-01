@@ -47,12 +47,10 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 | `@xterm/addon-web-links` | 0.12.0 | MIT |
 | `@xterm/xterm` | 5.5.0 | MIT |
 | `axios` | 1.23.0 | MIT |
-| `dompurify` | 3.5.2 | (MPL-2.0 OR Apache-2.0) |
 | `framer-motion` | 11.18.2 | MIT |
 | `lucide-react` | 0.577.0 | ISC |
 | `mermaid` | 11.17.2 | MIT |
 | `pyodide` | 0.26.2 | Apache-2.0 |
-| `qrcode` | 1.5.4 | MIT |
 | `react` | 18.3.1 | MIT |
 | `react-dom` | 18.3.1 | MIT |
 | `react-hot-toast` | 2.6.1 | MIT |

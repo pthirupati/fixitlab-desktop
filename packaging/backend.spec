@@ -75,12 +75,27 @@ if BUNDLE_WASM:
             raise SystemExit(f"build/wasm/{built} is missing: {how}")
     datas += [(WASM, "wasm")]
 
+def wanted(name):
+    """Twisted's own test suite is not part of the app."""
+    return not (name.startswith("twisted.") and "test" in name.split("."))
+
+
+def wanted_file(source):
+    """The app is in English only: the other translations of Django and its add-ons are dead weight. So are tests."""
+    parts = source.replace("\\", "/").split("/")
+    if "locale" in parts:
+        language = parts[parts.index("locale") + 1:][:1]
+        # Python files (date formats) and the package markers stay.
+        return source.endswith(".py") or language in (["en"], ["en_US"], ["__init__.py"], [])
+    return not ("twisted" in parts and "test" in parts)
+
+
 # Third-party packages with dynamic discovery / bundled data / templates.
 for pkg in ("rest_framework", "rest_framework_simplejwt", "drf_spectacular", "django_filters", "corsheaders",
             "channels", "daphne", "django_celery_beat", "django_celery_results", "whitenoise", "celery",
             "kombu", "argon2", "twisted", "django"):
-    d, b, h = collect_all(pkg)
-    datas += d; binaries += b; hiddenimports += h
+    d, b, h = collect_all(pkg, filter_submodules=wanted)
+    datas += [entry for entry in d if wanted_file(entry[0])]; binaries += b; hiddenimports += h
 hiddenimports += ["django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
                   "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
                   "django.contrib.sitemaps", "rest_framework.authtoken", "rest_framework_simplejwt.token_blacklist",
@@ -120,12 +135,14 @@ hiddenimports += [m for m in sys.stdlib_module_names
 excludes = ["spacy", "thinc", "sklearn", "scipy", "pandas", "matplotlib", "googleapiclient",
             "av", "hf_xet", "sympy", "torch", "transformers",
             "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor",
-            # The hosted service's cloud, secrets and error-reporting clients. The app imports them only where a
-            # server is configured (desktop/tests/test_app_shell_features.py starts it without them).
+            # The hosted service's cloud, secrets and error-reporting clients (boto3 alone is 20 MB). The app imports
+            # them only where a server is configured (desktop/tests/test_app_shell_features.py starts it without them).
             "boto3", "botocore", "s3transfer", "paramiko", "hvac", "sentry_sdk",
             # Unused, and on Linux each pulls a GPL or LGPL system library into the installer (readline, gdbm,
             # keyutils through libtirpc).
-            "readline", "_gdbm", "_dbm", "dbm.gnu", "dbm.ndbm", "nis"]
+            "readline", "_gdbm", "_dbm", "dbm.gnu", "dbm.ndbm", "nis",
+            # Image and compression back ends nothing uses, and the Windows GUI toolkit with its 5 MB MFC library.
+            "PIL._avif", "PIL.AvifImagePlugin", "zstandard._cffi", "zstandard.backend_cffi", "win32ui", "Pythonwin"]
 if not BUNDLE_WASM:
     excludes.append("wasmtime")
 

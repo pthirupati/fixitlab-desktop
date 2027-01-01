@@ -268,6 +268,9 @@ REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
     scope: None for scope in [*REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}), "interview_stt", "interview_tts"]
 }
+# No blanket throttle: it rewrote a request history in the file cache on every request, under one lock, for one person
+# on their own computer. Views that name a throttle of their own keep it.
+REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] = []
 # A body that is not a JSON object is a 400 on every endpoint, not a 500.
 
 # --------------------------------------------------

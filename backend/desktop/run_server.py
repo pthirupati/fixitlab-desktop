@@ -61,6 +61,19 @@ def serve(listener: socket.socket) -> None:
     CommandLineInterface().run(["-b", "127.0.0.1", "-p", str(port), "config.asgi:application"])
 
 
+def exit_soon(delay: float = 0.3) -> None:
+    """Stop the web server in a moment, which ends the program in the ordinary way."""
+    from twisted.internet import reactor
+
+    def stop():
+        if reactor.running:
+            reactor.stop()
+
+    timer = threading.Timer(delay, reactor.callFromThread, [stop])
+    timer.daemon = True
+    timer.start()
+
+
 def limit_native_memory_and_threads() -> None:
     """Keep the maths libraries and the C allocator sized for one learner. Must run before they are first used."""
     # numpy would start a thread, with its own buffer, on every core; idle OpenMP threads would spin.
@@ -100,9 +113,9 @@ def prepare_database() -> bool:
         recovery.apply_choice(choice)
         recovery.check_database(choice)
         # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
-        seed.install_bundled_catalog()
+        fresh = seed.install_bundled_catalog()
         lifecycle.refuse_newer_database()  # before anything writes to it
-        lifecycle.backup_before_upgrade()
+        lifecycle.backup_before_upgrade(fresh=fresh)
         # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
         migrate_if_needed()
 
