@@ -1707,7 +1707,7 @@ def _step_failure_message(step, output="", exit_code=None):
         what += f" (command exited {exit_code})"
 
     parts = [f"{what}."]
-    if expected:
+    if expected and expected.casefold() != title.casefold():
         # Truncated: expected_output is a short human phrase in every seeded
         # scenario, but nothing enforces that, and this string lands in a toast.
         parts.append(f"Still looking for: {expected[:200]}.")
