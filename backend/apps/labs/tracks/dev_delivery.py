@@ -592,3 +592,20 @@ def argocd(state, args):
     return ok("payments  Synced  Healthy")
 
 
+dlab("gitops", "gitops-sealed-secret-plaintext", "medium", "A Database Password Sits in Plain Text in the GitOps Repository",
+     ticket="Security found the payments database password in the deployment repository; Argo CD refuses to sync it.",
+     symptom="The Secret manifest is committed unencrypted and the password in it has to be treated as leaked.",
+     files={"repo/secret.yaml": _SECRET, "repo/kustomization.yaml": "resources:\n  - sealedsecret.yaml\n"},
+     editable=("repo/secret.yaml",), tools={"kubeseal": kubeseal, "argocd": argocd},
+     tasks=[("A SealedSecret for payments/payments-db is in the repo", lambda s: check((_sealed(s).get("metadata") or {}) == {"name": "payments-db", "namespace": "payments"}, "sealedsecret.yaml is missing or sealed for the wrong name or namespace")),
+            ("It seals a new password, not the leaked one", lambda s: check(_sealed(s).get("spec", {}).get("encryptedData", {}).get("password") not in (None, _leaked_digest()), "the leaked password is still the one in use: change it before sealing")),
+            ("The plain Secret file is gone", lambda s: check(not text(s, "repo/secret.yaml"), "secret.yaml is still in the repository"))],
+     fix=["cd /root/work/repo", "sed -i 's/password: .*/password: Rotated-9f3k-2027/' secret.yaml",  # SIMULATED-CREDENTIAL
+          "kubeseal -f secret.yaml -w sealedsecret.yaml", "rm secret.yaml", "argocd app sync payments"],
+     partial=[["cd /root/work/repo", "kubeseal -f secret.yaml -w sealedsecret.yaml", "rm secret.yaml"]],
+     hints=["Try `argocd app sync payments` and read why it refuses.", "A leaked password must be replaced, not only hidden.",
+            "`kubeseal -f secret.yaml -w sealedsecret.yaml` encrypts for the cluster; only the sealed file belongs in git.",
+            "Change the password, seal, delete secret.yaml, then sync."],
+     learn=["Sealed Secrets and their name and namespace scope", "Rotating a secret that reached git"],
+     limits="kubeseal and Argo CD are modelled; sealed values are digests that stand in for ciphertext, and git history is not modelled (a real leak also stays in history).",
+     damage=[["sed -i 's/sealedsecret.yaml/secret.yaml/' /root/work/repo/kustomization.yaml"]])
