@@ -76,7 +76,7 @@ def wlab(slug: str, title: str, *, difficulty: str, ticket: str, symptom: str, g
          keep: tuple, fix: list, damage: list, hints: list, learn: list, events: tuple = (), limits: tuple = ()):
     """`tasks` is [(text, what to do, condition)], `keep` is (text, condition), `hints` three strings."""
     WLABS[slug] = {"title": title, "difficulty": difficulty, "ticket": ticket, "symptom": symptom, "goal": goal, "verbs": verbs,
-                   "tasks": tasks, "keep": keep, "fix": fix, "damage": damage, "hints": hints, "learn": learn}
+                   "tasks": tasks, "keep": keep, "fix": fix, "damage": damage, "hints": hints, "learn": learn, "world": world}
     for verb in verbs:
         _register(verb)
 
