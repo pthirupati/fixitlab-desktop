@@ -866,13 +866,13 @@ def _rack_cluster_hosts(session_id: str, state: dict) -> bool:
     gets it, so the floor's power and capacity exercises are as they were."""
     cluster = (sim_store.load(str(session_id), "kubernetes") or {}).get("state") or {}
     servers = state.get("servers") or []
-    if not cluster.get("graded") or any(s.get("hostname") == "gpu-node-02" for s in servers):
+    if not cluster.get("graded") or any(s.get("hostname") == "gpu-h100-02" for s in servers):
         return False
     from . import k8s_model
 
     if "gpu-worker-2" not in (k8s_model.name_of(n) for n in k8s_model.listing(cluster, "Node")):
         return False
-    server = _server("srv-r06-u12", "R06", 12, "gpu-node-02", role="gpu_node", vendor="Supermicro")
+    server = _server("srv-r06-u12", "R06", 12, "gpu-h100-02", role="gpu_node", vendor="Supermicro")
     servers.append(server)
     for rack in state.get("racks") or []:
         if rack["id"] == server["rack"]:

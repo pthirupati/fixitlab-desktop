@@ -23,7 +23,7 @@ touch a lab. Everything is simulated.
 
 ## Hardware faults
 
-A physical machine is the floor's server (`esxi-01`, `esxi-02`, `gpu-node-01`, and `gpu-node-02` once the
+A physical machine is the floor's server (`esxi-01`, `esxi-02`, `gpu-node-01`, and `gpu-h100-02` once the
 environment's cluster has `gpu-worker-2`). The Kubernetes node, the ESXi host, the CMDB record and the monitoring
 target on it are the same hardware, so a fault is kept once, in `simulation/hw_faults.py`, and each of them reads it.
 
