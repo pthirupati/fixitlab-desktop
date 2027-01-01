@@ -35,6 +35,18 @@ def _aa(want: bool, why: str):
     return lambda s: check(all(_aa_allows(s, p, m) == want for p, m, expect in _AA_ACCESS if expect == want), why)
 
 
+dlab("security", "sec-apparmor-profile-confine", "medium", "The Report API's AppArmor Profile Confines Nothing",
+     ticket="A test showed the report API could read /etc/shadow although it has an AppArmor profile.",
+     symptom="The profile is in complain mode and allows read and write everywhere.",
+     files={"report-api.apparmor": _AA_BAD, "needs.txt": "reads /opt/report/**, writes /var/lib/report/**, nothing else\n"},
+     editable=("report-api.apparmor",), tools={"aa-exec-test": aa_test},
+     tasks=[("The API can still read its files and write its reports", lambda s: check("flags=(complain)" not in code(s, "report-api.apparmor") and _aa_allows(s, "/var/lib/report/out.pdf", "w") and _aa_allows(s, "/opt/report/templates/a.html", "r"), "enforce the profile and keep the two needed rules")),
+            ("Everything else is denied", _aa(False, "some access outside the needed paths is still allowed"))],
+     fix=[wr("report-api.apparmor", _AA_GOOD), "aa-exec-test"],
+     partial=[["sed -i 's/ flags=(complain)//' /root/work/report-api.apparmor"]],
+     hints=["`aa-exec-test` shows what the profile allows.", "Complain mode only logs.", "Remove /** rw and write the two paths needs.txt gives.",
+            "Drop flags=(complain); keep /opt/report/** r and add /var/lib/report/** rw."],
+     learn=["AppArmor modes and path rules"], limits="AppArmor is modelled: path globs with r and w, complain or enforce.")
 
 # ------------------------------------------------------------------------------------------------ SBOM matching
 
@@ -54,6 +66,17 @@ def _report(state) -> list:
     return sorted(text(state, "affected.txt").split())
 
 
+dlab("security", "sec-sbom-vulnerability-match", "easy", "Which Advisories Apply to the Billing Service?",
+     ticket="Three new advisories arrived. Write the ids that affect billing into affected.txt, one per line, from its SBOM.",
+     symptom="The response team does not know which of the advisories apply to the shipped versions.",
+     files={"sbom.cdx.json": _SBOM, "advisories.json": _ADVS, "affected.txt": ""}, editable=("affected.txt",), tools={},
+     tasks=[("Every affected advisory is listed", lambda s: check(set(_affected(s)) <= set(_report(s)), "an advisory that applies is missing")),
+            ("Nothing that does not apply is listed", lambda s: check(_report(s) == _affected(s), "the list holds an advisory whose fixed version is already shipped, or is empty"))],
+     fix=["cd /root/work", "jq -r '.components[] | .name' sbom.cdx.json", "echo 'FXL-2026-0102' > affected.txt", "echo 'FXL-2026-0101' >> affected.txt"],
+     partial=[["echo FXL-2026-0102 > /root/work/affected.txt"]],
+     hints=["`jq . sbom.cdx.json` shows the shipped versions.", "An advisory applies when the shipped version is older than its fixed version.",
+            "Compare the three entries of advisories.json with the SBOM.", "jlog-core and openssl are older than their fixes; zlib is newer."],
+     learn=["Matching an SBOM against advisories"], limits="The advisories and versions are invented for the lab.")
 
 # ------------------------------------------------------------------------------------------------ Vault policy
 
@@ -77,6 +100,19 @@ def vault_cli(state, args):
     return command_fail("usage: vault token capabilities PATH")
 
 
+dlab("security", "sec-vault-policy-least-privilege", "medium", "The Billing App's Vault Token Can Read and Delete Every Secret",
+     ticket="The billing application only reads its own database credential at secret/data/billing/db.",
+     symptom="Its policy grants every capability on the whole KV mount.",
+     files={"billing.hcl": _POL_BAD, "paths.txt": "secret/data/billing/db (needed), secret/data/payroll/db (not), secret/metadata/payroll (not)\n"},
+     editable=("billing.hcl",), tools={"vault": vault_cli},
+     tasks=[("The app can read its credential", lambda s: check(_vault(s, "read", "secret/data/billing/db") and not _vault(s, "read", "secret/data/payroll/db"), "billing must be readable and payroll not")),
+            ("It cannot change or delete anything", lambda s: check(not any(_vault(s, c, "secret/data/billing/db") for c in ("create", "update", "delete")), "write capabilities remain")),
+            ("It cannot see other teams' paths", lambda s: check(not any(_vault(s, c, p) for c in ("read", "list") for p in ("secret/data/payroll/db", "secret/metadata/payroll")), "other paths are still visible"))],
+     fix=[wr("billing.hcl", _POL_GOOD), "vault token capabilities secret/data/payroll/db"],
+     partial=[["sed -i 's/\\[\"create\".*\\]/[\"read\"]/' /root/work/billing.hcl"]],
+     hints=["`vault token capabilities secret/data/payroll/db` shows the reach.", "KV version 2 reads go to secret/data/<path>.",
+            "Narrow the path to billing and the capabilities to read.", "path \"secret/data/billing/*\" with capabilities [\"read\"]."],
+     learn=["Vault policy paths and capabilities"], limits="Only path matching and capabilities of one policy are modelled.")
 
 # ------------------------------------------------------------------------------------------------ OIDC validation
 
@@ -98,6 +134,19 @@ def oidc_test(state, args):
     return ok("\n".join(f"{'accepted' if _oidc(state, n) else 'rejected'}  {n}" for n in _TOKENS))
 
 
+dlab("security", "sec-oidc-token-validation", "hard", "The Expenses App Accepts Tokens Nobody Signed",
+     ticket="A tester signed in to the expenses app with a token they wrote themselves.",
+     symptom="The relying party checks neither signature, issuer nor audience, and allows the none algorithm.",
+     files={"provider.txt": "issuer https://login.company.internal, client id expenses-app, signs with RS256\n", "oidc.yaml": _OIDC_BAD},
+     editable=("oidc.yaml",), tools={"token-test": oidc_test},
+     tasks=[("A genuine employee token is accepted", lambda s: check(_oidc(s, "employee") and not _oidc(s, "unsigned"), "genuine tokens in, unsigned tokens out")),
+            ("Tokens of another issuer or another app are refused", lambda s: check(_oidc(s, "employee") and not _oidc(s, "other-issuer") and not _oidc(s, "other-app"), "check issuer and audience")),
+            ("Unsigned and expired tokens are refused", lambda s: check(_oidc(s, "employee") and not _oidc(s, "unsigned") and not _oidc(s, "expired"), "unsigned or expired tokens still pass"))],
+     fix=[wr("oidc.yaml", _OIDC_GOOD), "token-test"],
+     partial=[["sed -i 's/RS256, none/RS256/' /root/work/oidc.yaml"]],
+     hints=["`token-test` tries five tokens.", "provider.txt names issuer, client id and algorithm.",
+            "Pin the algorithm, verify the signature and compare issuer and audience.", "verify_signature true, issuer and audience from provider.txt, algorithms [RS256]."],
+     learn=["What an OIDC relying party must check"], limits="Tokens are described by their claims; no cryptography is performed.")
 
 # ------------------------------------------------------------------------------------------------ SAML
 
@@ -123,6 +172,18 @@ def _saml_rejects(*names):
     return lambda s: check(_saml(s, "valid") and not any(_saml(s, n) for n in names), "still accepted: " + ", ".join(n for n in names if _saml(s, n)))
 
 
+dlab("security", "sec-saml-assertion-checks", "medium", "The HR Portal Accepts Replayed SAML Assertions",
+     ticket="A captured sign-in response to the HR portal worked again two hours later.",
+     symptom="The service provider does not require signatures, an audience, a short validity window or one-time use.",
+     files={"idp.txt": "SP entity id https://hr.company.internal/sp; the IdP signs every assertion\n", "sp.yaml": _SAML_BAD},
+     editable=("sp.yaml",), tools={"saml-test": saml_test},
+     tasks=[("Unsigned assertions and ones for another service are refused", _saml_rejects("unsigned", "wrong-audience")),
+            ("Old and replayed assertions are refused", _saml_rejects("hours-old", "replayed"))],
+     fix=[wr("sp.yaml", _SAML_GOOD), "saml-test"],
+     partial=[["sed -i 's/want_assertions_signed: false/want_assertions_signed: true/' /root/work/sp.yaml"]],
+     hints=["`saml-test` tries five assertions.", "idp.txt gives the entity id.", "Require signature and audience, allow little clock skew, remember used ids.",
+            "want_assertions_signed true, expected_audience from idp.txt, max_clock_skew_seconds 120, reject_replayed_ids true."],
+     learn=["SAML service provider checks"], limits="Assertions are described by their properties; no XML or signature is processed.")
 
 # ------------------------------------------------------------------------------------------------ WAF
 
@@ -151,6 +212,17 @@ def waf_replay(state, args):
     return ok("\n".join(f"{'403' if blocked else '200'}  {r[1]}={r[2]}" for r, (_, blocked) in zip(_REQUESTS, got, strict=False))) if got else command_fail("waf.yaml is not usable")
 
 
+dlab("security", "sec-waf-rule-tuning", "hard", "The WAF Logs Attacks and Blocks Nothing",
+     ticket="The shop's WAF has been in detection mode since it was installed, because its rules also match customers.",
+     symptom="Blocking is off and the rules fire on ordinary words such as 'select' and 'description'.",
+     files={"traffic.txt": "".join(f"{k}: {f}={v}\n" for k, f, v in _REQUESTS), "waf.yaml": _WAF_BAD}, editable=("waf.yaml",), tools={"waf-replay": waf_replay},
+     tasks=[("Every attack request is blocked", lambda s: check(_waf(s) and all(b for k, b in _waf(s) if k == "attack"), "an attack still gets 200")),
+            ("No normal request is blocked", lambda s: check(_waf(s) and any(b for _, b in _waf(s)) and not any(b for k, b in _waf(s) if k == "normal"), "a customer request gets 403, or nothing is blocked"))],
+     fix=[wr("waf.yaml", _WAF_GOOD), "waf-replay"],
+     partial=[["sed -i 's/detection_only/blocking/' /root/work/waf.yaml"]],
+     hints=["`waf-replay` sends the recorded requests.", "Match the attack shape, not a single word.", "Restrict the SQL rule to the q parameter.",
+            "mode blocking; (union[ ]+select|or[ ]+1=1) on q; <script on any."],
+     learn=["Tuning WAF rules before blocking"], limits="The WAF replays five recorded requests; its rules are regular expressions on one field.")
 
 # ------------------------------------------------------------------------------------------------ Kubernetes RBAC
 
@@ -190,6 +262,19 @@ def kube_can(state, args):
     return ok("yes") if _can(state, args[2], args[3], ns) else command_fail("no")
 
 
+dlab("security", "sec-k8s-rbac-ci-deployer", "medium", "The CI Deployer Is Cluster Administrator in All but Name",
+     ticket="The pipeline only updates Deployments in namespace shop, yet its token can read every Secret in the cluster.",
+     symptom="A ClusterRole with wildcards is bound to the CI service account.",
+     files={"pipeline.txt": "kubectl -n shop set image deployment/web web=...; kubectl -n shop rollout status deployment/web\n", "role.yaml": _RBAC_BAD},
+     editable=("role.yaml",), tools={"kubectl": kube_can},
+     tasks=[("The pipeline can still update deployments in shop", lambda s: check(all(_can(s, v, "deployments", "shop") for v in ("get", "list", "watch", "patch")) and not _can(s, "get", "secrets", "shop"), "deploying must work without Secret access")),
+            ("Nothing outside namespace shop", lambda s: check(not _can(s, "get", "deployments", "kube-system") and _can(s, "patch", "deployments", "shop"), "the role still reaches other namespaces")),
+            ("It cannot delete deployments", lambda s: check(not _can(s, "delete", "deployments", "shop") and _can(s, "patch", "deployments", "shop"), "delete is not needed"))],
+     fix=[wr("role.yaml", _RBAC_GOOD), "kubectl auth can-i patch deployments -n shop"],
+     partial=[["sed -i 's/verbs: \\[\"\\*\"\\]/verbs: [\"get\", \"list\", \"watch\", \"patch\"]/' /root/work/role.yaml"]],
+     hints=["`kubectl auth can-i get secrets -n shop` should say no.", "pipeline.txt shows what the job really does.", "A Role is limited to its namespace; name group, resource and verbs.",
+            "kind Role in shop, apiGroups [apps], resources [deployments], verbs get, list, watch, patch, update."],
+     learn=["Role versus ClusterRole", "kubectl auth can-i"], limits="RBAC is modelled for this one role document.")
 
 # ------------------------------------------------------------------------------------------------ Secret rotation
 
@@ -217,6 +302,20 @@ def _overlap(state):
     return check(["ok", "billing_b", False] in seen and _rotation(state)["revoked"], "verify the app on the new credential before the old one is revoked")
 
 
+dlab("security", "sec-secret-rotation-overlap", "medium", "Rotate a Leaked Database Password Without an Outage",
+     ticket="The billing_a password appeared in a log. Rotate it: the app must keep answering the whole time.",
+     symptom="There is only one database user, no rotation schedule, and changing its password in place would break the app.",
+     files={"leak.txt": "billing_a password seen in application log on app-prod-01\n", "rotation.yaml": _ROT_BAD}, editable=("rotation.yaml",), tools={"healthcheck": rotation_check},
+     tasks=[("The application uses the new user billing_b", lambda s: check(_rotation(s)["moved"] and _rotation(s)["serving"], "create billing_b and point the app at it")),
+            ("It was verified on billing_b before billing_a was revoked", _overlap),
+            ("Rotation is scheduled at most every 90 days", lambda s: check(_rotation(s)["scheduled"] and _rotation(s)["moved"], "no rotation_days"))],
+     fix=["sed -i 's/database_users: \\[billing_a\\]/database_users: [billing_a, billing_b]/' /root/work/rotation.yaml",
+          "sed -i 's/app_credential: billing_a/app_credential: billing_b/' /root/work/rotation.yaml", "healthcheck",
+          "sed -i 's/revoked: \\[\\]/revoked: [billing_a]/' /root/work/rotation.yaml", "sed -i 's/rotation_days: 0/rotation_days: 60/' /root/work/rotation.yaml", "healthcheck"],
+     partial=[["sed -i 's/revoked: \\[\\]/revoked: [billing_a]/' /root/work/rotation.yaml"]],
+     hints=["`healthcheck` tells you whether the app can sign in.", "Two users let old and new credentials overlap.", "Add billing_b, move the app, check, then revoke billing_a.",
+            "database_users [billing_a, billing_b]; app_credential billing_b; healthcheck; revoked [billing_a]; rotation_days 60."],
+     learn=["Two-user rotation"], limits="The database and app are modelled by rotation.yaml; no password is stored.")
 
 # ------------------------------------------------------------------------------------------------ SOC: search languages
 
