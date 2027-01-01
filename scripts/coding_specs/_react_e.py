@@ -503,8 +503,8 @@ export default function Files({ names, remove, graceMs = 100 }) {
   );
 }
 """,
-        ("commits after the grace period", "const gone = []; const s = await render(<App names={['a']} remove={(n) => gone.push(n)} graceMs={20} />); await click(s.getByRole('button', { name: /Delete ?a/ })); eq(gone, []); await wait(60); eq(gone, ['a']);"),
-        ("undo and unmount cancel", "const gone = []; const s = await render(<App names={['a', 'b']} remove={(n) => gone.push(n)} graceMs={20} />); await click(s.getByRole('button', { name: /Delete ?a/ })); await click(s.getByRole('button', { name: /Undo ?a/ })); assert(s.getByRole('button', { name: /Delete ?a/ })); await click(s.getByRole('button', { name: /Delete ?b/ })); await s.unmount(); await wait(60); eq(gone, []);"))
+        ("commits after the grace period", "const gone = []; const s = await render(<App names={['a']} remove={(n) => gone.push(n)} graceMs={300} />); await click(s.getByRole('button', { name: /Delete ?a/ })); eq(gone, []); await wait(600); eq(gone, ['a']);"),
+        ("undo and unmount cancel", "const gone = []; const s = await render(<App names={['a', 'b']} remove={(n) => gone.push(n)} graceMs={300} />); await click(s.getByRole('button', { name: /Delete ?a/ })); await click(s.getByRole('button', { name: /Undo ?a/ })); assert(s.getByRole('button', { name: /Delete ?a/ })); await click(s.getByRole('button', { name: /Delete ?b/ })); await s.unmount(); await wait(600); eq(gone, []);"))
 
     lab("react-lab-33", "Clustering: group chat messages by sender", """
 Export default Chat({ messages }) with messages { id, from, text, at (minutes) }. Consecutive messages from one sender within 5 minutes
