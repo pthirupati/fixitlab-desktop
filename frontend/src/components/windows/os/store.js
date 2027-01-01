@@ -179,6 +179,11 @@ export const useOS = create((set, get) => ({
     services: s.services.map((sv) => sv.name === name ? { ...sv, ...patch } : sv),
   })),
   startService: (name) => { if (get().graded) return; get().setService(name, { status: 'Running' }); get().logEvent('System', { id: 7036, level: 'Information', src: 'Service Control Manager', msg: `The ${name} service entered the running state.` }) },
+  pauseService: (name) => { if (get().graded) return; get().setService(name, { status: 'Paused' }); get().logEvent('System', { id: 7036, level: 'Information', src: 'Service Control Manager', msg: `The ${name} service entered the paused state.` }) },
+  resumeService: (name) => { if (get().graded) return; get().setService(name, { status: 'Running' }); get().logEvent('System', { id: 7036, level: 'Information', src: 'Service Control Manager', msg: `The ${name} service entered the running state.` }) },
+  // Read-only and hidden, as set on a file or folder's Properties page.
+  fileAttrs: {},
+  setFileAttrs: (path, attrs) => set((s) => ({ fileAttrs: { ...s.fileAttrs, [path]: attrs } })),
   stopService: (name) => { if (get().graded) return; get().setService(name, { status: 'Stopped' }); get().logEvent('System', { id: 7036, level: 'Information', src: 'Service Control Manager', msg: `The ${name} service entered the stopped state.` }) },
 
   // ── processes ──
@@ -330,7 +335,7 @@ export const useOS = create((set, get) => ({
     if (get().backendSnapshotKey === snapshotKey) return
 
     set((s) => {
-    const serviceStatus = (v) => String(v || '').toLowerCase() === 'running' ? 'Running' : 'Stopped'
+    const serviceStatus = (v) => ({ running: 'Running', paused: 'Paused' }[String(v || '').toLowerCase()] || 'Stopped')
     const startup = (v) => {
       const raw = String(v || '').toLowerCase()
       if (raw.includes('disabled')) return 'Disabled'

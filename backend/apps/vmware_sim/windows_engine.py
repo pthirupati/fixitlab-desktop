@@ -1602,6 +1602,17 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
         return {"ok": True, "message": message, "started_dependencies":
                 [d["name"] for d in started_deps]}
 
+    if act in ("pause_service", "resume_service"):
+        svc = _find_service(world, payload.get("service") or payload.get("name"))
+        if not svc:
+            return {"ok": False, "error": "Service not found"}
+        before, after = ("running", "paused") if act == "pause_service" else ("paused", "running")
+        if svc.get("status") != before:
+            return {"ok": False, "error": f"{svc['display']} is not {before}"}
+        svc["status"] = after
+        _event(state, f"{'Paused' if after == 'paused' else 'Resumed'} service: {svc['display']}")
+        return {"ok": True, "message": f"{svc['display']} is {after}"}
+
     if act in ("stop_service",):
         svc = _find_service(world, payload.get("service") or payload.get("name"))
         if not svc:
@@ -1979,6 +1990,7 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
         else:
             disabled = bool(payload.get("disabled"))
         device["disabled"] = disabled
+        device.update({k: str(payload[k])[:40] for k in ("ver", "date", "prevVer", "prevDate") if k in payload})
         device["status"] = "Disabled" if disabled else (payload.get("status") or "OK")
         _event(state, f"{'Disabled' if disabled else 'Enabled'} device {name}")
         return {"ok": True, "message": f"Device {name} {'disabled' if disabled else 'enabled'}", "device": device}

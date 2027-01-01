@@ -104,7 +104,15 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
     return () => { live = false; clearInterval(id) }
   }, [panel.expr, panel.eval, sessionId, scenario])
 
-  const color = panel.eval?.color || (panel.type === 'gauge' ? '#f5c451' : '#56e0b0')
+  const override = Object.fromEntries((panel.overrides || []).map((o) => [o.property, o.value]))
+  const color = override.color || panel.eval?.color || (panel.type === 'gauge' ? '#f5c451' : '#56e0b0')
+  const shown = () => {
+    if (value == null) return '—'
+    if (override.decimals !== undefined && override.decimals !== '') return Number(value).toFixed(Math.min(Math.max(Number(override.decimals) || 0, 0), 6))
+    if (override.unit) return fmtVal(value, override.unit)
+    return panel.eval?.display || fmtVal(value, panel.unit)
+  }
+  const [openLink, setOpenLink] = useState(null)
   return (
     <div
       className={`mon-card transition-shadow ${editLayout ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'opacity-50 ring-2 ring-[#f7913b]/40' : ''} ${isDropTarget ? 'ring-2 ring-[#f7913b] shadow-lg' : ''}`}
@@ -136,7 +144,7 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
         ) : (
           <span className="mon-panel-title flex items-center gap-1.5 min-w-0">
             {editLayout && <GripVertical size={12} className="text-[#8a93b2] shrink-0" />}
-            <span className="truncate">{panel.title}</span>
+            <span className="truncate">{override.displayName || panel.title}</span>
           </span>
         )}
         <div className="flex items-center gap-1 shrink-0">
@@ -188,12 +196,22 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
           {panel.eval?.error && <span className="text-[10px] text-[#ffb4b4] text-center px-2">{panel.eval.error}</span>}
         </div>
       ) : panel.type === 'stat' || panel.type === 'gauge' ? (
-        <div className="mon-stat" style={{ color }}>{value == null ? '—' : (panel.eval?.display || fmtVal(value, panel.unit))}</div>
+        <div className="mon-stat" style={{ color }}>{shown()}</div>
       ) : (
         <>
           <Sparkline values={series} color={color} />
-          <div className="mon-panel-sub mt-1">{value == null ? '—' : (panel.eval?.display || fmtVal(value, panel.unit))}</div>
+          <div className="mon-panel-sub mt-1">{shown()}</div>
         </>
+      )}
+      {(panel.links || []).length > 0 && (
+        <div className="flex gap-1 flex-wrap mt-2">
+          {panel.links.map((l, i) => (
+            <button key={i} type="button" className="mon-tab !text-[10px]" onClick={() => setOpenLink(openLink === i ? null : i)}>{l.title}</button>
+          ))}
+          {openLink != null && panel.links[openLink] && (
+            <div className="mon-code w-full !text-[10px] break-all">{panel.links[openLink].url.replaceAll('${__value}', String(value ?? ''))}</div>
+          )}
+        </div>
       )}
       <div className="mon-code mt-2 !text-[10px] !py-1.5 opacity-80">
         {editing ? (
@@ -334,6 +352,8 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
     tooltip: 'All series',
     threshold: '80',
     transform: 'Reduce',
+    overrides: panel?.overrides || [],
+    links: panel?.links || [],
     alertName: `${panel?.title || 'Panel'} threshold`,
   }))
   const [saving, setSaving] = useState(false)
@@ -341,6 +361,8 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
 
   if (!panel) return null
 
+  const setRow = (key, i, patch) => setDraft((d) => ({ ...d, [key]: d[key].map((row, n) => (n === i ? { ...row, ...patch } : row)) }))
+  const dropRow = (key, i) => setDraft((d) => ({ ...d, [key]: d[key].filter((_, n) => n !== i) }))
   const save = async () => {
     setSaving(true)
     try {
@@ -351,6 +373,8 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
         expr: draft.expr,
         type: draft.type,
         unit: draft.unit,
+        overrides: draft.overrides,
+        links: draft.links,
       })
       onReload?.()
       onClose()
@@ -486,8 +510,28 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                     onChange={(e) => setDraft((d) => ({ ...d, threshold: e.target.value }))} />
                 </div>
               </div>
-              <button type="button" className="mon-tab w-full !justify-start opacity-60" disabled title="Not simulated in this lab"><Plus size={13} /> Add field override (not simulated)</button>
-              <button type="button" className="mon-tab w-full !justify-start opacity-60" disabled title="Not simulated in this lab"><Plus size={13} /> Add data link (not simulated)</button>
+              {draft.overrides.map((o, i) => (
+                <div key={i} className="flex items-center gap-1">
+                  <select aria-label="Override property" className="mon-input !py-1" value={o.property}
+                    onChange={(e) => setRow('overrides', i, { property: e.target.value })}>
+                    {['color', 'unit', 'decimals', 'displayName'].map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                  <input aria-label="Override value" className="mon-input flex-1 !py-1 min-w-0" value={o.value}
+                    onChange={(e) => setRow('overrides', i, { value: e.target.value })} />
+                  <button type="button" aria-label="Remove override" className="mon-btn !p-1" onClick={() => dropRow('overrides', i)}><X size={12} /></button>
+                </div>
+              ))}
+              <button type="button" className="mon-tab w-full !justify-start" onClick={() => setDraft((d) => ({ ...d, overrides: [...d.overrides, { property: 'color', value: '#f7913b' }] }))}><Plus size={13} /> Add field override</button>
+              {draft.links.map((l, i) => (
+                <div key={i} className="flex items-center gap-1">
+                  <input aria-label="Link title" placeholder="Title" className="mon-input !py-1 w-24" value={l.title}
+                    onChange={(e) => setRow('links', i, { title: e.target.value })} />
+                  <input aria-label="Link URL" placeholder="URL, may use ${__value}" className="mon-input flex-1 !py-1 min-w-0" value={l.url}
+                    onChange={(e) => setRow('links', i, { url: e.target.value })} />
+                  <button type="button" aria-label="Remove link" className="mon-btn !p-1" onClick={() => dropRow('links', i)}><X size={12} /></button>
+                </div>
+              ))}
+              <button type="button" className="mon-tab w-full !justify-start" onClick={() => setDraft((d) => ({ ...d, links: [...d.links, { title: '', url: '' }] }))}><Plus size={13} /> Add data link</button>
             </div>
           </div>
         </div>
@@ -948,6 +992,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
             scenario={scenario}
             sessionId={sessionId}
             admin={state.grafana_admin || {}}
+            preferences={state.grafana?.preferences || {}}
             onReload={onReload}
           />
         )}

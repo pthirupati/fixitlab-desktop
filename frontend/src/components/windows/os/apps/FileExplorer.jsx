@@ -288,10 +288,16 @@ export default function FileExplorer({ win }) {
 
 function PropertiesDialog({ entry, path, onClose }) {
   const [tab, setTab] = useState('General')
+  const key = `${path}\\${entry.name}`
+  const saved = useOS((s) => s.fileAttrs[key])
+  const setFileAttrs = useOS((s) => s.setFileAttrs)
+  const [attrs, setAttrs] = useState(saved || { readonly: false, hidden: false })
+  const dirty = attrs.readonly !== !!saved?.readonly || attrs.hidden !== !!saved?.hidden
+  const apply = () => { if (dirty) setFileAttrs(key, attrs) }
   const tabs = entry.dir ? ['General', 'Sharing', 'Security', 'Previous Versions'] : ['General', 'Security', 'Details', 'Previous Versions']
   return (
     <Dialog title={`${entry.name} Properties`} onClose={onClose} width={420}
-      footer={<><button className="winos-btn primary" onClick={onClose}>OK</button><button className="winos-btn" onClick={onClose}>Cancel</button><button className="winos-btn" disabled>Apply</button></>}>
+      footer={<><button className="winos-btn primary" onClick={() => { apply(); onClose() }}>OK</button><button className="winos-btn" onClick={onClose}>Cancel</button><button className="winos-btn" disabled={!dirty} onClick={apply}>Apply</button></>}>
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       <div style={{ paddingTop: 12, fontSize: 12.5 }}>
         {tab === 'General' && (
@@ -307,7 +313,7 @@ function PropertiesDialog({ entry, path, onClose }) {
             <span style={{ color: '#666' }}>Size on disk:</span><span>{entry.dir ? '—' : `${fmtBytes(Math.ceil(entry.size / 4096) * 4096)}`}</span>
             <span style={{ color: '#666' }}>Created:</span><span>{entry.created}</span>
             <span style={{ color: '#666' }}>Modified:</span><span>{entry.modified}</span>
-            <span style={{ color: '#666' }}>Attributes:</span><span><label><input type="checkbox" /> Read-only</label> &nbsp; <label><input type="checkbox" /> Hidden</label></span>
+            <span style={{ color: '#666' }}>Attributes:</span><span><label><input type="checkbox" checked={attrs.readonly} onChange={(e) => setAttrs({ ...attrs, readonly: e.target.checked })} /> Read-only</label> &nbsp; <label><input type="checkbox" checked={attrs.hidden} onChange={(e) => setAttrs({ ...attrs, hidden: e.target.checked })} /> Hidden</label></span>
           </div>
         )}
         {tab === 'Security' && (

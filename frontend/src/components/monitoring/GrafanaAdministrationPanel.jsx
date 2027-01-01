@@ -14,11 +14,11 @@ function RoleBadge({ role }) {
 }
 
 /* ── a labelled, visual-only select (does not drive any real state change) ── */
-function PrefSelect({ label, value, options }) {
+function PrefSelect({ label, value, options, onChange }) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="mon-panel-sub">{label}</span>
-      <select className="mon-input" defaultValue={value}>
+      <select className="mon-input" value={value} onChange={(e) => onChange(e.target.value)}>
         {(options || []).map(o => <option key={o} value={o}>{o}</option>)}
       </select>
     </label>
@@ -160,7 +160,15 @@ function ServiceAccountRow({ acct }) {
  *
  * Props: { scenario, sessionId, admin, onReload }
  */
-export default function GrafanaAdministrationPanel({ scenario, sessionId, admin = {}, onReload }) {
+const PREFERENCES = [
+  ['home_dashboard', 'Home dashboard', 'Cluster overview', ['Default', 'Cluster overview', 'Node exporter / Nodes', 'API latency (SLO)', 'Kubernetes / Pods']],
+  ['timezone', 'Timezone', 'Browser default', ['Browser default', 'Coordinated Universal Time', 'America/New_York', 'Europe/London', 'Asia/Kolkata']],
+  ['theme', 'Interface theme', 'Dark', ['Dark', 'Light', 'System preference']],
+  ['week_start', 'Week start', 'Monday', ['Browser default', 'Saturday', 'Sunday', 'Monday']],
+]
+
+export default function GrafanaAdministrationPanel({ scenario, sessionId, admin = {}, preferences = {}, onReload }) {
+  const [draftPrefs, setDraftPrefs] = useState({})
   const [sub, setSub] = useState('users')
   const [userFilter, setUserFilter] = useState('')
   const [busy, setBusy] = useState(false)
@@ -330,22 +338,18 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
             </div>
             <div className="mon-panel-sub mb-4">Org-wide defaults applied to users who have not set their own preferences.</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <PrefSelect label="Home dashboard"
-                          value="Cluster overview"
-                          options={['Default', 'Cluster overview', 'Node exporter / Nodes', 'API latency (SLO)', 'Kubernetes / Pods']} />
-              <PrefSelect label="Timezone"
-                          value="Browser default"
-                          options={['Browser default', 'Coordinated Universal Time', 'America/New_York', 'Europe/London', 'Asia/Kolkata']} />
-              <PrefSelect label="Interface theme"
-                          value="Dark"
-                          options={['Dark', 'Light', 'System preference']} />
-              <PrefSelect label="Week start"
-                          value="Monday"
-                          options={['Browser default', 'Saturday', 'Sunday', 'Monday']} />
+              {PREFERENCES.map(([key, label, fallback, options]) => (
+                <PrefSelect key={key} label={label} options={options} value={draftPrefs[key] ?? preferences[key] ?? fallback}
+                  onChange={(v) => setDraftPrefs((d) => ({ ...d, [key]: v }))} />
+              ))}
             </div>
             <div className="flex items-center gap-2 mt-5">
-              <button type="button" className="mon-btn-primary opacity-60" style={{ background: '#f7913b' }} disabled>Save</button>
-              <span className="mon-panel-sub">Organisation preferences are not simulated in this lab.</span>
+              <button type="button" className="mon-btn-primary" style={{ background: '#f7913b' }} disabled={!Object.keys(draftPrefs).length}
+                onClick={() => run(async () => {
+                  await monitoringApi.action(sessionId, 'update_preferences', { preferences: draftPrefs })
+                  setDraftPrefs({})
+                })}>Save</button>
+              <span className="mon-panel-sub">{Object.keys(draftPrefs).length ? 'Not saved yet.' : 'Saved for the organisation.'}</span>
             </div>
           </div>
         </div>

@@ -1557,12 +1557,30 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                             panel["title"] = new_title
                         if new_type in ("timeseries", "stat", "gauge", "table"):
                             panel["type"] = new_type
+                        if payload.get("unit"):
+                            panel["unit"] = str(payload["unit"])[:20]
+                        if isinstance(payload.get("overrides"), list):
+                            panel["overrides"] = [
+                                {"property": o["property"], "value": str(o.get("value") or "")[:80]}
+                                for o in payload["overrides"][:10]
+                                if isinstance(o, dict) and o.get("property") in ("color", "unit", "decimals", "displayName")]
+                        if isinstance(payload.get("links"), list):
+                            panel["links"] = [
+                                {"title": str(li.get("title") or li["url"])[:80], "url": str(li["url"])[:300]}
+                                for li in payload["links"][:10] if isinstance(li, dict) and li.get("url")]
                         no_data = broken.get("panels_no_data") or []
                         if panel_id in no_data and new_expr:
                             broken["panels_no_data"] = [p for p in no_data if p != panel_id]
                         _save_session(str(session_id), entry)
                         return {"ok": True, "message": "Panel updated", "panel": panel}
         return {"ok": False, "error": "panel not found"}
+
+    if action == "update_preferences":
+        allowed = ("home_dashboard", "timezone", "theme", "week_start")
+        prefs = state["grafana"].setdefault("preferences", {})
+        prefs.update({k: str(v)[:60] for k, v in (payload.get("preferences") or {}).items() if k in allowed})
+        _save_session(str(session_id), entry)
+        return {"ok": True, "message": "Preferences saved", "preferences": prefs}
 
     if action == "add_panel":
         dash_uid = payload.get("dashboard_uid")
