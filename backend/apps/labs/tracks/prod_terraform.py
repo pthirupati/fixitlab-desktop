@@ -28,7 +28,7 @@ def _lab(slug, difficulty, title, *, ticket, symptom, goal, files, tasks, keep, 
 
     OWN.add(slug)
     lab(slug, "terraform", difficulty, title, summary=goal, ticket=f"{ticket} The configuration is in {ROOT}.", symptom=symptom,
-        objectives=[t for t, _ in tasks], hints=[*full_hints(hints, "the ticket and the files under /opt/tf"), "Edit the files under /opt/tf with vi, sed or a redirect, then run the command again.",
+        objectives=[t for t, _ in tasks], hints=[*full_hints(hints, "the ticket and the files under /opt/tf"), f"Edit {', '.join(sorted(files))} under {ROOT} with vi, sed or a redirect, then run the command again.",
         "Commands: " + "; ".join(fix)], solution="Commands: " + "; ".join(fix), tags=["terraform", *slug.split("-")[1:3]], learn=learn, setup=setup,
         tasks=[(t, (lambda f: lambda s: (True, "") if f(s) else (False, "the files or the run do not show this yet"))(f)) for t, f in tasks],
         constraint=(keep[0], lambda s: (True, "") if keep[1](s) else (False, keep[0])), fix=fix, partial=partial, damage=damage, limits=LIMITS)

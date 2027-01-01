@@ -41,7 +41,7 @@ plab("rhel-linux", "rh-stratis-pool", "medium", "Provision Stratis Storage That 
      fix=["stratis-service enable --name stratisd --enabled true", "stratis pool create datapool --devices /dev/sdb,/dev/sdc", "stratis filesystem create appfs --pool datapool",
           "fstab set --name appfs --options x-systemd.requires=stratisd.service", "reboot-check"],
      damage=[["fstab set --name appfs --mountpoint /data"]],
-     hints=["`reboot-check` shows the boot problem.", "A Stratis mount must wait for the daemon.", "Use x-systemd.requires=stratisd.service."], learn=["Stratis pools", "Boot-safe mounts"], limits=("`stratis-service` and `fstab` stand in for systemctl and editing /etc/fstab for this one entry.",))
+     hints=["`reboot-check` shows the boot problem.", "A Stratis mount must wait for the daemon.", "Use x-systemd.requires=stratisd.service."], disks=("/dev/sdb", "/dev/sdc"), learn=["Stratis pools", "Boot-safe mounts"], limits=("`stratis-service` and `fstab` stand in for systemctl and editing /etc/fstab for this one entry.",))
 
 
 def _vdo(w):

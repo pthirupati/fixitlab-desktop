@@ -38,6 +38,7 @@ def build(lab) -> dict:
     host, tutorial = TECHS[lab.tech]
     base.TECH_BASE[lab.tech] = {"os": f"FixitLab {host}", "pre": ["bash"], "tutorial": tutorial, "prereq": "Basic Linux command-line literacy"}
     doc = base.build(lab)
+    doc["tags"] = [*doc["tags"], "terminal-lab"]  # LabRunner keeps the terminal as the primary surface
     graded = "on the configuration files and what they say" if lab.tech == "terraform" else "on the state of the product's own objects"
     doc["description"] = doc["description"].replace(GENERIC, graded)
     if not tutorial:

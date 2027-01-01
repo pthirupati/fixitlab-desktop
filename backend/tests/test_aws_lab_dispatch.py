@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 from django.test import TestCase
 
+from apps.labs.tracks import product_kit
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import aws_engine as ae
@@ -107,6 +108,6 @@ class AwsSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="aws", is_active=True).values_list("slug", flat=True))
         from apps.vmware_sim.aws_practice_map import MAP
 
-        self.assertEqual(active, set(SLUGS) | set(MAP))
+        self.assertEqual(active, set(SLUGS) | set(MAP) | product_kit.slugs("aws"))
         retired = Scenario.objects.filter(technology__slug="aws", is_active=False)
         self.assertEqual(sorted(retired.values_list("slug", flat=True)), [])

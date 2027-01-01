@@ -10,6 +10,7 @@ import yaml
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
+from apps.labs.tracks import product_kit
 from apps.vmware_sim import netlab_engine as ne
 from apps.vmware_sim import netlab_labs as nl
 from apps.vmware_sim import netlab_model as nm
@@ -266,7 +267,8 @@ class NetlabLabTests(SimpleTestCase):
         found = {}
         for f in SCEN.glob("net-*/scenario.yaml"):
             d = yaml.safe_load(f.read_text(encoding="utf-8"))
-            found[d["slug"]] = d
+            if d["slug"] not in product_kit.OWN:  # terminal labs, graded on the host rather than in the network console
+                found[d["slug"]] = d
         self.assertEqual(sorted(found), sorted(k for k in nl.LABS.labs if k.startswith("net-")))
         for slug, d in found.items():
             with self.subTest(slug=slug):
@@ -291,7 +293,7 @@ class NetlabLabTests(SimpleTestCase):
             else:
                 active.append(d["slug"])
                 composed += d.get("graded_family") == "netlab_practice"
-        self.assertEqual(sorted(s for s in active if not s.startswith("xt-")), sorted(nl.LABS.labs))  # xt-: cross-technology labs
+        self.assertEqual(sorted(s for s in active if not s.startswith("xt-") and s not in product_kit.OWN), sorted(nl.LABS.labs))  # xt-: cross-technology labs
         self.assertEqual(retired, 0)
         self.assertEqual(composed, 149)
 

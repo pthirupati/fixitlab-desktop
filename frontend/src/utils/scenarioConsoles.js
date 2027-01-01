@@ -154,3 +154,11 @@ export function managedCloudOf(scenario) {
   const provider = /^k8s-(eks|aks|gke)-/.exec(String(scenario?.slug || ''))?.[1]
   return { eks: 'aws', aks: 'azure', gke: 'gcp' }[provider] || ''
 }
+
+/**
+ * A lab that is solved and graded entirely in the terminal, in a technology that otherwise opens its own console. The
+ * lab-session payload has no `consoles`, so the scenario says so with a tag.
+ */
+export function isTerminalOnlyLab(scenario) {
+  return (scenario?.tags || []).some((t) => (typeof t === 'string' ? t : (t?.slug || t?.name)) === 'terminal-lab')
+}

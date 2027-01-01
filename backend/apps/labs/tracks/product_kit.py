@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import copy
 
-from apps.labs.provisioner.simulation import linux_world
-from apps.labs.provisioner.simulation.lw_core import fail, ok
+from apps.labs.provisioner.simulation import linux_labs, linux_world
+from apps.labs.provisioner.simulation.lw_core import fail, lx, ok
 
 from .common import lab
 from .kit import install, world
@@ -226,7 +226,8 @@ def full_hints(hints: list, start: str) -> list:
 
 
 def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symptom: str, goal: str, world: dict, verbs: list,
-         tasks: list, keep: tuple, fix: list, damage: list, hints: list, learn: list, partial: list | None = None, limits: tuple = ()):
+         tasks: list, keep: tuple, fix: list, damage: list, hints: list, learn: list, partial: list | None = None, limits: tuple = (),
+         disks: tuple = ()):
     """`tasks` is [(text, condition)], `keep` is (text, condition), `hints` three strings from a nudge to the object to change."""
     SPECS[slug] = {"tech": tech, "verbs": verbs, "world": world}
     OWN.add(slug)
@@ -238,6 +239,8 @@ def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symp
 
     def setup(state):
         install(state, KEY, {"slug": slug, "w": world}, bins=tuple(commands))
+        for dev in disks:  # blank disks the ticket names, so lsblk shows them
+            lx(state).setdefault("blk", {})[dev] = {"fstype": "", "size_kb": 100 * 1024 * 1024, "uuid": "", "label": "", "files": {}}
 
     def check(cond):
         def run(state):
@@ -259,6 +262,11 @@ def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symp
 
 
 _lookup = world  # `plab` has a parameter of the same name
+
+
+def slugs(tech: str) -> set:
+    """The product terminal labs of one technology (they live beside that technology's console labs)."""
+    return {s for s in OWN if linux_labs.LABS[s].tech == tech}
 
 
 def verdict(cond: bool, good: str, bad: str) -> tuple:
