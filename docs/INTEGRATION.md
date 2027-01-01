@@ -18,8 +18,28 @@ change the behaviour of another. A page that only lists another module's data is
 node and is down when all are). `itsm/operations.py` derives alerts from that view and keeps one incident per cause:
 priority from the business services lost, SLA clock, affected items, recovery order and runbook. A symptom gets no
 incident of its own. When every affected item is healthy the incident is resolved, unless someone has taken it up.
-A fault a lab was seeded with raises no incident. Failure drills are kept in the user's company environment and never
+A fault a lab was seeded with raises no incident (hardware labs excepted, below). Failure drills are kept in the user's company environment and never
 touch a lab. Everything is simulated.
+
+## Hardware faults
+
+A physical machine is the floor's server (`esxi-01`, `esxi-02`, `gpu-node-01`, and `gpu-node-02` once the
+environment's cluster has `gpu-worker-2`). The Kubernetes node, the ESXi host, the CMDB record and the monitoring
+target on it are the same hardware, so a fault is kept once, in `simulation/hw_faults.py`, and each of them reads it.
+
+| Where | What it shows |
+|---|---|
+| Data center floor | failed part, BMC sensors and event log; the part cannot be replaced until the machine is drained and a change is approved |
+| vCenter, Kubernetes | host alarm and HA restart; `GpuHealthy` condition, event and fewer GPUs |
+| Lab terminal, `ssh` to the node, BMC console | the same `nvidia-smi`, `amd-smi`, `dmesg`, `ipmitool`, `esxcli` output (`simulation/hw_shell.py`) |
+| Monitoring | a firing `hardware` alert rule until the repair |
+| ITSM | an incident on the machine's configuration item, both for a fault raised on the floor and for one a hardware lab (`xt-hw-*`) starts with; it can be resolved only after the repair |
+
+A floor opened from a lab of another technology has every server in service, as vCenter shows it. The data center
+labs' own seeded faults stay in their lab.
+
+The Git and Redis technologies and the platform commands added with them run in the lab terminal; they publish no
+rows and take part through their host, like other terminal labs.
 
 ## The shared mechanism
 
@@ -147,6 +167,8 @@ changes only if a patched one was waiting.
   them. `docker` typed in the lab terminal is not affected.
 - **Application rows.** The rows of the application consoles do not raise company alerts or incidents: their names are
   not configuration items.
+- **db-prod-01** is both a physical server on the data center floor and a virtual machine in vCenter. A power change
+  on either is carried by name to terminals and monitoring, but the other console does not show it.
 - **Arrays.** Datastores are array-backed only in the lab series named above, and bare metal (MAAS) uses no array.
 - **Names.** Consoles still seed machines of their own besides the company catalogue; only the catalogue names and
   their aliases are one record.
