@@ -768,6 +768,18 @@ def mesh_probe(state, args):
     return command_fail("usage: mesh-probe GET|DELETE  (request from web to orders)  |  mesh-probe ztunnel-log")
 
 
+dlab("service-mesh", "mesh-ambient-waypoint-l7", "hard", "An HTTP Method Policy Has No Effect in the Ambient Mesh",
+     ticket="orders in namespace shop should accept only GET from other services, yet DELETE still succeeds.",
+     symptom="The namespace uses ambient mode: ztunnel handles L4 only, and no waypoint exists to enforce an HTTP rule.",
+     files={"policy.yaml": _L7, "namespace.yaml": _NS_BAD, "waypoint.yaml": ""}, editable=("namespace.yaml", "waypoint.yaml"), tools={"mesh-probe": mesh_probe},
+     tasks=[("A waypoint exists for the namespace and shop uses it", lambda s: check(_waypoint(s), "no waypoint Gateway in shop, or the namespace does not use it")),
+            ("The mesh stays ambient, with no sidecars", lambda s: check(_waypoint(s) and _ambient(s), "keep istio.io/dataplane-mode: ambient"))],
+     fix=[wr("waypoint.yaml", _WAYPOINT), "echo '    istio.io/use-waypoint: waypoint' >> /root/work/namespace.yaml", "mesh-probe GET"],
+     partial=[[wr("waypoint.yaml", _WAYPOINT)]],
+     hints=["`mesh-probe DELETE` succeeds; `mesh-probe ztunnel-log` shows what ztunnel can see.", "L7 rules in ambient mode are enforced by a waypoint proxy.",
+            "A waypoint is a Gateway of class istio-waypoint; the namespace opts in with a label.",
+            "Create the Gateway (HBONE, port 15008) in waypoint.yaml and label the namespace istio.io/use-waypoint: waypoint."],
+     learn=["ztunnel and waypoint roles in ambient mesh"], limits="The mesh is modelled: mesh-probe applies the policy only when a waypoint is declared and used.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: Consul intentions
 
@@ -787,6 +799,17 @@ def consul(state, args):
     return command_fail("usage: consul intention check SOURCE payments")
 
 
+dlab("service-mesh", "mesh-consul-intentions-open", "medium", "Any Service in the Consul Mesh Can Call Payments",
+     ticket="An audit found that the reporting service can call payments. Only checkout should.",
+     symptom="The service intention for payments allows every source.",
+     files={"payments.hcl": _INT_BAD, "callers.txt": "checkout (needs access), reporting, web\n"}, editable=("payments.hcl",), tools={"consul": consul},
+     tasks=[("checkout may call payments", lambda s: check(_intent(s, "checkout") == "allow" and _intent(s, "reporting") == "deny", "checkout must be allowed while others are refused")),
+            ("reporting, web and any new service are refused", lambda s: check(all(_intent(s, x) == "deny" for x in ("reporting", "web", "newcomer")), "some source is still allowed"))],
+     fix=[wr("payments.hcl", _INT_GOOD), "consul intention check checkout payments"],
+     partial=[["sed -i 's/\"allow\"/\"deny\"/' /root/work/payments.hcl"]],
+     hints=["`consul intention check reporting payments` shows the decision.", "An exact source name wins over the wildcard.",
+            "Allow the one caller, deny `*`.", "Sources: checkout allow, and * deny."],
+     learn=["Consul service intentions and precedence"], limits="Only intention matching by source name is modelled; no Consul agent or proxy runs.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: Gateway API
 
@@ -855,3 +878,17 @@ def gwctl(state, args):
     return ok(", ".join(f"{k} {v}%" for k, v in got.items())) if got else command_fail("no route: the HTTPRoute is not Accepted by a Gateway")
 
 
+dlab("service-mesh", "mesh-gateway-api-httproute", "medium", "The New API Version Gets No Traffic Through the Gateway",
+     ticket="public-gateway lives in namespace infra. /api should reach api-v1, with 10% on api-v2; the rest goes to web.",
+     symptom="The HTTPRoute is not accepted by the gateway and has no path rule or weights.",
+     files={"gateway.txt": "Gateway infra/public-gateway, listener http :80, allowedRoutes: namespaces from All.\n", "httproute.yaml": _ROUTE_BAD},
+     editable=("httproute.yaml",), tools={"gwctl": gwctl},
+     tasks=[("The route attaches to the gateway in infra", lambda s: check(_route(s, "/"), "the parentRef does not name the gateway's namespace")),
+            ("/api is split 90/10 between api-v1 and api-v2", lambda s: check(_route(s, "/api/orders") == {"api-v1": 90, "api-v2": 10}, "the /api split is wrong")),
+            ("Other paths still go to web", lambda s: check(_route(s, "/cart") == {"web": 100}, "web no longer serves the rest"))],
+     fix=[wr("httproute.yaml", _ROUTE_GOOD), "gwctl route /api/orders"],
+     partial=[["sed -i 's/- name: public-gateway/- name: public-gateway\\n      namespace: infra/' /root/work/httproute.yaml"]],
+     hints=["`gwctl route /api/orders` shows where a request goes.", "A parentRef without a namespace means the route's own namespace.",
+            "Add a rule matching PathPrefix /api with two weighted backendRefs.",
+            "parentRefs namespace: infra; /api to api-v1 weight 90 and api-v2 weight 10; keep the default rule to web."],
+     learn=["Gateway API parentRefs, matches and weights"], limits="Only HTTPRoute attachment, path prefixes and weights are modelled.")
