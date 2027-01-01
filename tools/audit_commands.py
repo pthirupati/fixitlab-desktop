@@ -165,7 +165,8 @@ def from_text(text: str, split_commands) -> list[str]:
             if is_command(body) and not body.endswith(".") and "`" not in body:
                 found.append(body)
     # "there is no `docker rollout`" names a command to say it does not exist; "`kubectl describe` of the pod" names a verb
-    found += [t for t in _TICK.findall(re.sub(r"\bno `[^`\n]+`", "", text))
+    # ... and "the `audit` service" names a workload that happens to share a program's name
+    found += [t for t in _TICK.findall(re.sub(r"\bno `[^`\n]+`|`[\w.-]+`(?= (?:service|workload|deployment|namespace)\b)", "", text))
               if is_command(t) and not re.fullmatch(r"kubectl (describe|get|logs|apply|delete)", t.strip())]
     # "... CLI: volume modify ...; snapmirror initialize." after the GUI way of doing the same thing
     for tail in re.findall(r"\bCLI:[ \t]+([^\n]+)", _TICK.sub(" ", text)):
