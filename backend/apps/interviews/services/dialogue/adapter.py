@@ -13,7 +13,7 @@ import zlib
 from django.conf import settings
 from django.utils import timezone
 
-from .. import question_stats
+from .. import question_stats, semantic_judge
 from . import brain, talk
 
 log = logging.getLogger(__name__)
@@ -242,6 +242,8 @@ def _score(round_obj, state: dict, answer: str, meta: dict, last_q) -> dict:
             except Exception:  # noqa: BLE001 - the bonus lookup must not break scoring
                 log.exception("practical validation lookup failed")
         result = score_answer(banked, answer, smeta)
+        if not warmup and current["topic"] not in ("practical", "behaviour"):
+            result = semantic_judge.second_opinion(result, current["q"], answer, current["keywords"], str(round_obj.id))
     else:
         result = brain.score_indic(answer, current["keywords"], round_type=round_obj.round_type, lang=state["lang"])
     result.pop("expected_keywords", None)  # server side only
