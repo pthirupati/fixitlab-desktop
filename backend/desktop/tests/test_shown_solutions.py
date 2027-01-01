@@ -15,6 +15,7 @@ import yaml
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from apps.itsm import lab_steps
 from apps.labs import common_mistakes, expected_output, shown_solution
 from apps.labs.provisioner.simulation import linux_labs
 from apps.question_bank.models import Scenario
@@ -31,7 +32,8 @@ class ShownCommandsTests(SimpleTestCase):
                 lines, _note = shown_solution.fix_lines(fake)
                 self.assertTrue(lines)
                 text = shown_solution.render(fake, lab.solution)
-                self.assertEqual("\n".join(shown_solution.commands(text)), "\n".join(lines))
+                step = [lab_steps.command(slug)] if lab_steps.command(slug) else []  # the change comes first
+                self.assertEqual("\n".join(shown_solution.commands(text)), "\n".join([*step, *lines]))
                 self.assertNotRegex(text.split(shown_solution.HEADER)[0], r"Commands:")
                 self.assertEqual(shown_solution.render(fake, text), text)
 
@@ -79,7 +81,8 @@ class ShownSolutionSolvesTheLabTests(TestCase):
                 expected_output._section.cache_clear()
                 shown = common_mistakes.with_common_mistakes(scenario)
                 self.assertIn(common_mistakes.HEADING, shown)
-                lines = shown_solution.commands(shown)
+                # The host here is the bare shell; `chg` belongs to the terminal in front of it (test_change_policy).
+                lines = [c for c in shown_solution.commands(shown) if not c.startswith("chg ")]
                 self.assertTrue(lines)
                 host = expected_output._Host(scenario)
                 try:

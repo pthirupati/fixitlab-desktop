@@ -29,6 +29,26 @@ class ClassifyTests(SimpleTestCase):
         for line, expected in cases.items():
             self.assertEqual(policy.classify_command(line), expected, line)
 
+    def test_new_track_and_platform_commands(self):
+        for line, expected in (
+            ("redis-cli -a secret flushall", ["delete"]),
+            ("redis-cli config set maxmemory 1gb", ["database"]),
+            ("redis-cli config get maxmemory", []),
+            ("redis-cli --user admin --pass x acl setuser app on", ["access"]),
+            ("redis-cli replicaof no one", ["database"]),
+            ("systemctl restart redis", ["database"]),
+            ("docker service rm web", ["delete"]),
+            ("docker service scale web=3", ["capacity"]),
+            ("oc adm drain node1", ["reboot"]),
+            ("oc adm policy add-scc-to-user anyuid -z app", ["access"]),
+            ("az redis firewall-rules create --name r", ["firewall"]),
+            ("aiplat gateway key revoke team-a", ["access"]),
+            ("git push --force origin main", []),
+        ):
+            self.assertEqual(policy.classify_command(line), expected, line)
+        self.assertEqual(policy.classify_action("soc", "panos_cli", {"line": "commit"}), ["firewall"])
+        self.assertEqual(policy.classify_action("soc", "panos_cli", {"line": "show rules"}), [])
+
     def test_console_actions(self):
         self.assertEqual(policy.classify_action("vmware", "delete_snapshot"), [])
         self.assertEqual(policy.classify_action("vmware", "delete_vm"), ["delete"])
@@ -50,6 +70,7 @@ class ClassifyTests(SimpleTestCase):
         self.assertIn("Security", roles)
 
 
+@override_settings(ITSM_CHANGE_CONTROL=True)
 @override_settings(CACHES=_LOCMEM)
 class GateFlowTests(TestCase):
     def setUp(self):

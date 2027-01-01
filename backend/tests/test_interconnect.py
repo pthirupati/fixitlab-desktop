@@ -15,18 +15,6 @@ from apps.question_bank.models import Scenario
 from .test_sim_store import GRADED_SLUG, LOCMEM, SimStoreTestCase
 
 
-# These tests follow a change from one technology to another; change control has its own tests (test_change_policy).
-_UNGOVERNED = override_settings(ITSM_CHANGE_CONTROL=False)
-
-
-def setUpModule():
-    _UNGOVERNED.enable()
-
-
-def tearDownModule():
-    _UNGOVERNED.disable()
-
-
 @override_settings(CACHES=LOCMEM)
 class EnvironmentCase(SimStoreTestCase):
     slug = ""
