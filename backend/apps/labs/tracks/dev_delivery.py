@@ -300,6 +300,20 @@ def _small_first(state):
                  "start at 10% or less, end at 100%, and require at least 500 requests before judging a step")
 
 
+dlab("devops", "devops-canary-promote-gate", "medium", "The Canary Promoted a Release That Broke Checkout",
+     ticket="Release 2.5.0 of checkout on api-prod-01 reached all users although its error rate was ten times the stable one.",
+     symptom="The first canary step takes half the traffic and the analysis limits are too loose to fail anything.",
+     files={"metrics.json": _METRICS, "rollout.yaml": _ROLL_BAD}, editable=("rollout.yaml",), tools={"rollout": rollout},
+     tasks=[("Traffic rises in small steps with a minimum sample", _small_first),
+            ("Release 2.5.0 is aborted and rolled back", lambda s: check(_canary(s, "2.5.0")[0] == "aborted", "2.5.0 would still be promoted")),
+            ("The good release 2.5.1 is promoted", lambda s: check(_canary(s, "2.5.1")[0] == "promoted" and _canary(s, "2.5.0")[0] == "aborted", "the limits must pass the healthy release and still stop 2.5.0"))],
+     fix=[wr("rollout.yaml", _ROLL_GOOD), "rollout simulate-release 2.5.0", "rollout simulate-release 2.5.1"],
+     partial=[["sed -i 's/max_error_rate: 10/max_error_rate: 1/' /root/work/rollout.yaml"]],
+     hints=["Replay the bad release: `rollout simulate-release 2.5.0`.", "Compare metrics.json for 2.4.0, 2.5.0 and 2.5.1.",
+            "A gate needs a limit between healthy and broken, and enough requests to judge.",
+            "steps: [5, 25, 50, 100], max_error_rate: 1, max_p95_ms: 300, min_requests: 1000."],
+     learn=["Canary steps and analysis gates", "Choosing limits from a healthy baseline"],
+     limits="The rollout controller is modelled and replays recorded per-version metrics; no traffic is shifted.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: feature flag
 
@@ -343,6 +357,19 @@ def _ten_percent(state):
     return check(3 <= len(on) <= 20, "about 10% of the 100 eu users should be exposed")
 
 
+dlab("devops", "devops-feature-flag-rollout", "easy", "The New Checkout Flag Is On for Everyone",
+     ticket="The new checkout was meant for a 10% trial with EU users; every customer has it.",
+     symptom="The flag defaults to on, has no targeting rule and rolls out to 100%.",
+     files={"users.json": _USERS, "flags.json": _FLAG_BAD}, editable=("flags.json",), tools={"flagctl": flagctl},
+     tasks=[("Only EU users can see the new checkout", _eu_only), ("About one in ten EU users sees it", _ten_percent),
+            ("The flag stays switchable: turning `enabled` off removes it for all", lambda s: check(_eu_only(s)[0] and _exposed(s) and not _exposed(s, kill=True), "with only EU users exposed, the flag must stay enabled and switching it off must hide the feature"))],
+     fix=[wr("flags.json", _FLAG_GOOD.rstrip()), "flagctl report"],
+     partial=[["sed -i 's/\"rollout_percent\": 100/\"rollout_percent\": 10/' /root/work/flags.json"]],
+     hints=["`flagctl report` counts who sees the feature.", "Three settings matter: default, rules and rollout_percent.",
+            "A rule such as {\"region\": \"eu\"} targets users; `default` decides for everyone else.",
+            "default: false, rules: [{\"region\": \"eu\"}], rollout_percent: 10, enabled stays true."],
+     learn=["Targeting and percentage rollout", "Keeping a kill switch"],
+     limits="The flag service is modelled: users are bucketed by a hash, as real flag services do, over a list of 200 test users.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: DORA metrics
 
@@ -375,6 +402,20 @@ def dora(state, args):
     return ok(dumps(got).rstrip()) if got else command_fail("dora: no deployments match the configured environments")
 
 
+dlab("devops", "devops-dora-metrics-wrong", "medium", "The Delivery Dashboard Reports a 0% Change Failure Rate",
+     ticket="The quarterly delivery report claims no failed changes, yet production was rolled back last week.",
+     symptom="The DORA configuration mixes in staging, starts lead time at merge and reads a field no record has.",
+     files={"deploys.json": _DEPLOYS, "dora.yaml": _DORA_BAD}, editable=("dora.yaml",), tools={"dora": dora},
+     tasks=[("Only production deployments are counted", lambda s: check(_dora(s).get("deployments") == 4, "staging deployments are still counted")),
+            ("Lead time for changes runs from commit to production", lambda s: check(_dora(s).get("median_lead_time_h") == 40, "lead time is not measured from the commit")),
+            ("Rollbacks count as failed changes", lambda s: check(_dora(s).get("change_failure_rate") == 25.0, "the change failure rate is wrong"))],
+     fix=[wr("dora.yaml", _DORA_GOOD), "dora report"],
+     partial=[["sed -i 's/merge/commit/' /root/work/dora.yaml"]],
+     hints=["`dora report` prints the three figures; deploys.json holds the records.",
+            "Lead time for changes starts when the code is committed.", "Change failure rate is production changes that had to be undone.",
+            "environments: [production], lead_time_from: commit, failure_field: rolled_back."],
+     learn=["What the DORA measures count", "Checking a metric against its records"],
+     limits="The metric job is modelled over a small deployment export; only these three figures are computed.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: semantic versioning
 
@@ -408,6 +449,20 @@ def _versions(state, commits, want):
     return check(got == want, f"for those commits the next version should be {want}, not {got}")
 
 
+dlab("devops", "devops-semver-release-bump", "easy", "A Breaking API Change Shipped as a Minor Release",
+     ticket="Partners broke when release 3.5.0 removed the v1 orders endpoint.",
+     symptom="The release rules map commit types to the wrong parts of the semantic version.",
+     files={"commits.log": _COMMITS, "release.yaml": _REL_BAD}, editable=("release.yaml",), tools={"release": release},
+     tasks=[("The pending breaking change plans a major release", lambda s: _versions(s, text(s, "commits.log"), "4.0.0")),
+            ("A feature alone plans a minor release", lambda s: _versions(s, "feat: x\nfix: y\n", "3.5.0")),
+            ("A fix alone plans a patch release", lambda s: _versions(s, "fix: y\n", "3.4.3"))],
+     fix=[wr("release.yaml", _REL_GOOD), "release plan"],
+     partial=[["sed -i 's/breaking: minor/breaking: major/' /root/work/release.yaml"]],
+     hints=["`release plan` shows the version the pipeline would publish.", "Semantic versioning is MAJOR.MINOR.PATCH.",
+            "Incompatible changes are major, new compatible features minor, fixes patch.",
+            "Set breaking: major, feat: minor, fix: patch."],
+     learn=["Semantic version rules", "Conventional commit messages"],
+     limits="The release tool is modelled and reads the commit subjects in commits.log.")
 
 # ------------------------------------------------------------------------------------------------ Supply chain: CodeQL
 
