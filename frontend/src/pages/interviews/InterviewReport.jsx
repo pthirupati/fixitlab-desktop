@@ -87,7 +87,7 @@ export default function InterviewReport() {
 
   const printReport = () => {
     const comp = (r.competency_ratings || [])
-      .map(c => `<tr><td>${escapeHtml(c.name)}</td><td style="text-align:right">${Math.round(c.score || 0)}</td><td>${escapeHtml(c.rating)}</td></tr>`)
+      .map(c => `<tr><td>${escapeHtml(t(c.name))}</td><td style="text-align:right">${Math.round(c.score || 0)}</td><td>${escapeHtml(t(c.rating))}</td></tr>`)
       .join('')
     const conf = r.confidence_analysis || {}
     const recLabel = escapeHtml(r.recommendation_label || '')

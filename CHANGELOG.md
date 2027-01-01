@@ -34,6 +34,15 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - Kubernetes workspaces and clusters of your own, EKS, AKS and GKE, NVIDIA and AMD GPU labs, AI infrastructure,
   Forward Deployed Engineering and cybersecurity labs. Clusters, GPUs and models are simulated.
 
+### Question banks, interviews and team chat
+- Question banks for each certification track, your own banks, import and export as plain data files, and a skill
+  map by exam objective.
+- Interview styles can be picked per round. A technical round can include a typed hands-on task, with remarks on the
+  commands you type. Questions answered weakly come back. Live captions while you speak. Hindi and Telugu scorecard
+  labels (not reviewed by a native speaker).
+- A Teams-style channel per open ticket with the same operations team bots (simulated).
+- Settings shows what takes disk space and can clear history.
+
 ### Terminals and editors
 - vi and vim open a real modal editor, with nano keys as well, in the lab terminals and most consoles.
 - Tabs and split panes are separate sessions. `top`, `watch`, `tail -f` and `ping` stop with Ctrl-C, pagers page,
