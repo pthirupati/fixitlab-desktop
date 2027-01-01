@@ -10,8 +10,10 @@ Everything here is a simulation.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.labs.provisioner.simulation import event_bus, sim_store
 
@@ -22,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 MONITOR = "Monitoring"
 # Business services by tier: what losing one costs. Priority and the availability target follow from it.
-TIERS = {"svc-web": 1, "svc-api": 1, "svc-db": 1, "svc-mon": 2, "svc-cicd": 2, "svc-psft": 2, "svc-mesh": 3}
+TIERS = {"svc-web": 1, "svc-api": 1, "svc-db": 1, "svc-mon": 2, "svc-cicd": 2, "svc-psft": 2, "svc-mesh": 3, "svc-ml": 3, "svc-netauto": 3}
 PRODUCTION = ("production", "dr")
 
 _RUNBOOKS = {
@@ -148,6 +150,11 @@ def _open(user, root: dict, affected: list[dict], items: dict[str, dict], episod
         lines.append(f"Depends on it: {_names(ids[:20], items)}{' and more' if len(ids) > 20 else ''}.")
     lines.append("Recovery order: " + " -> ".join(items[i]["name"] for i in order[:12]) + ".")
     lines += [f"{n}. {step}" for n, step in enumerate(runbook, 1)]
+    earlier = [t.number for t in ItsmTicket.objects.filter(
+        user=user, scenario__isnull=True, ticket_type=C.TYPE_INCIDENT, action_params__ci=root["id"],
+        opened_at__gte=timezone.now() - timedelta(days=30)).exclude(state=C.STATE_CANCELLED)]
+    if earlier:
+        lines.append(f"Repeated: {', '.join(earlier[:5])} also hit {root['name']}. Raise a problem to find the root cause.")
     lines.append("Raised automatically by event correlation (simulation).")
     return open_ticket(
         user=user, short_description=f"{root['name']} is {root['status']}", description="\n".join(lines),
@@ -265,9 +272,20 @@ def on_change(env_id: str) -> None:
 
 # ── failure drills ───────────────────────────────────────────────────────
 
+def _practice_envs(user) -> list[str]:
+    """The user's running environments that are not graded: a drill reaches their terminals and consoles too."""
+    from apps.labs.models import LabSession
+
+    from .change import scope
+
+    live = LabSession.objects.filter(user=user, status__in=sim_store.ACTIVE_LAB_STATUSES)
+    return [str(s.id) for s in live if not scope(s.id)["controlled"]]
+
+
 def drill(user, ci_id: str, status: str) -> None:
     """Break (``down``/``degraded``) or restore (``up``) one company item in the user's own drill environment."""
     from . import company
+    from .change import require_company
 
     if status not in ("down", "degraded", "up"):
         raise ValueError("A drill sets an item down, degraded or up.")
@@ -276,15 +294,26 @@ def drill(user, ci_id: str, status: str) -> None:
         raise ValueError("No such configuration item.")
     env = event_bus.company_env_id(user)
     name = item["name"].lower()
+    if status != "up":
+        require_company(user, item, "run a failure drill on")
+    reached = _practice_envs(user) if item["kind"] != "service" else []
+    for other in reached:  # a new state replaces the last one there as well
+        for f in event_bus.faults(other):
+            if f.get("ci") == ci_id and f["source"] == "injected" and f["status"] != status:
+                event_bus.emit(other, f["name"], "up", source="injected", user=user)
     if status == "up":
-        if not any(f.get("ci") == ci_id for f in event_bus.faults(env)):
+        running = [f for f in event_bus.faults(env) if f.get("ci") == ci_id]
+        if not running:
             raise ValueError(f"No drill is running on {item['name']}. Restore it in the console that broke it.")
+        for f in running:
+            event_bus.emit(env, f["name"], "up", source="injected", user=user)
     else:
         for f in event_bus.faults(env):  # one drill per item: a new one replaces it
             if f.get("ci") == ci_id and f["status"] != status:
                 event_bus.emit(env, f["name"], "up", source="injected", user=user)
-    event_bus.emit(env, name, status, source="injected", kind="power" if status == "down" else "state", ci=ci_id,
-                   reason=f"Failure drill (simulated): {item['name']} {status}", user=user)
+    for target in [] if status == "up" else [env, *reached]:
+        event_bus.emit(target, name, status, source="injected", kind="power" if status == "down" else "state",
+                       ci=ci_id, reason=f"Failure drill (simulated): {item['name']} {status}", user=user)
     reconcile(user)  # the drill environment may have no saved owner yet when the bus calls back
 
 

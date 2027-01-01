@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from . import company
 from . import constants as C
-from .change import data_of
+from .change import company_changes, data_of
 from .models import ItsmTicket, ItsmWorkNote
 from .operations import TIERS, upstream_map
 from .services import add_note, open_ticket
@@ -68,6 +68,36 @@ def service_levels(user, items: list[dict], incidents: list[ItsmTicket]) -> dict
             "resolution_compliance": round(100 * met / len(done), 1) if done else None,
             "open": sum(1 for t in incidents if t.is_active),
             "open_breached": sum(1 for t in incidents if t.is_active and t.sla_breached)}
+
+
+def problem_suggestions(items: list[dict], incidents: list[ItsmTicket]) -> list[dict]:
+    """Items hit by more than one incident with no problem investigating it: a problem record is the next step,
+    raised from the latest of those incidents."""
+    names = {i["id"]: i["name"] for i in items}
+    by_ci: dict[str, list[ItsmTicket]] = {}
+    for t in sorted(incidents, key=lambda t: t.opened_at):
+        ci = (t.action_params or {}).get("ci")
+        if ci in names:
+            by_ci.setdefault(ci, []).append(t)
+    investigated = set(ItsmTicket.objects.filter(
+        parent_id__in=[t.pk for t in incidents], ticket_type=C.TYPE_PROBLEM,
+    ).exclude(state=C.STATE_CANCELLED).values_list("parent_id", flat=True))
+    out = []
+    for ci, hits in sorted(by_ci.items(), key=lambda kv: -len(kv[1])):
+        if len(hits) < 2 or any(t.pk in investigated for t in hits):
+            continue
+        out.append({"ci": ci, "name": names[ci], "count": len(hits), "incidents": [t.number for t in hits][-10:],
+                    "ticket_id": str(hits[-1].pk)})
+    return out[:20]
+
+
+def lab_incidents(user) -> list[ItsmTicket]:
+    """The incidents of the running labs: the fault each lab starts with, on record."""
+    from apps.labs.provisioner.simulation import sim_store
+
+    return list(ItsmTicket.objects.filter(
+        user=user, scenario__isnull=False, parent__isnull=True, session__status__in=sim_store.ACTIVE_LAB_STATUSES,
+    ).exclude(state__in=list(C.TERMINAL_STATES)).select_related("scenario").order_by("-opened_at")[:20])
 
 
 def suggestions(items: list[dict], incidents: list[ItsmTicket], levels: dict) -> list[dict]:
@@ -252,4 +282,8 @@ def overview(user) -> dict:
                      for t in records(C.TYPE_RELEASE)],
         "improvements": [serialize_ticket(t, include_notes=True) for t in records(C.TYPE_IMPROVEMENT)],
         "suggestions": suggestions(items, incidents, levels),
+        "problem_suggestions": problem_suggestions(items, incidents),
+        "changes": [serialize_ticket(c, include_notes=True) for c in company_changes(user)],
+        "lab_incidents": [{**serialize_ticket(t), "lab": t.scenario.title, "lab_slug": t.scenario.slug,
+                           "session_id": str(t.session_id)} for t in lab_incidents(user)],
     }

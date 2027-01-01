@@ -68,6 +68,7 @@ export default function ChangeBar({ sessionId }) {
                   <li key={a.role}>{a.role}: {a.name} (simulated) · {a.decision}</li>
                 ))}
               </ul>
+              {(current.change.warnings || []).map((w) => <p key={w} className="text-amber-300">{w}</p>)}
               {stage === 'rejected' && (
                 <ul className="list-disc pl-4 text-[#FF8F73]">
                   {(current.change.cab_reasons || []).map((r) => <li key={r}>{r}</li>)}

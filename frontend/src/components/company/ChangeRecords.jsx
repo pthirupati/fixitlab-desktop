@@ -24,6 +24,7 @@ export default function ChangeRecords() {
             <span className="text-surface-500 ml-2">
               {[c.change?.change_type, c.change?.stage, c.change?.risk && `risk ${c.change.risk}`].filter(Boolean).join(' · ')}
             </span>
+            {(c.change?.warnings || []).map((w) => <span key={w} className="block text-xs text-accent-amber">{w}</span>)}
           </p>
         ))}
         {!changes.length && <p className="text-surface-500">No changes yet.</p>}

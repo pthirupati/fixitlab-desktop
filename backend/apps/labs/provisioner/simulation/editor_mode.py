@@ -53,6 +53,18 @@ def _after_save(shell) -> None:
         logger.warning("state refresh after an editor write failed", exc_info=True)
 
 
+def _change_refusal(state, path: str, content: str, node: dict | None) -> str:
+    """Change control: saving a changed configuration file in a scored lab needs an approved change."""
+    sid = getattr(state, "session_id", None)
+    if not sid or (node and node.get("content") == content):
+        return ""
+    from apps.itsm import change, config_changes
+
+    if not config_changes.is_config(path):
+        return ""
+    return (change.require(sid, ["config"]) or "").replace("\n", " ")
+
+
 def write_as(shell, user: str, path: str, content: str, force: bool) -> str:
     """Write `content` for `user`; "" or the message vim shows."""
     state = shell.state
@@ -69,6 +81,9 @@ def write_as(shell, user: str, path: str, content: str, force: bool) -> str:
         return f"E212: Can't open file for writing: {path}"
     elif not _can_create(state, user, _parent(p)):
         return f"E212: Can't open file for writing: {path}"
+    refusal = _change_refusal(state, p, content, node if exists else None)
+    if refusal:
+        return refusal
     keep = {k: node[k] for k in ("mode", "owner", "group") if k in node} if exists else {}
     previous = state.current_user
     state.current_user = user
