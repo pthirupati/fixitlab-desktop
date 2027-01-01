@@ -79,6 +79,52 @@ class GitFidelityTests(SimpleTestCase):
                     self.assertEqual(read(shell.run(command)), read(real), f"{name}: `{command}`")
 
 
+# Text tools every lab uses, against GNU coreutils, grep, sed and awk. name -> (files to create, commands).
+TEXT_SETUP = ["printf 'web01 10.0.0.5 500\\nweb02 10.0.0.6 200\\ndb01 10.0.0.9 200\\nweb01 10.0.0.5 200\\n' > access.log",
+              "mkdir -p conf/sub", "printf 'a=1\\nb=2\\n' > conf/app.conf", "touch conf/sub/empty.conf"]
+TEXT_CASES = {
+    "grep": ["grep web access.log", "grep -c 200 access.log", "grep -v web access.log", "grep -n db01 access.log",
+             "grep -i WEB02 access.log", "grep nothing access.log", "grep -E 'web0[12] ' access.log", "grep -o '10\\.0\\.0\\.[0-9]*' access.log",
+             "grep -r b=2 conf", "grep -l a=1 conf/app.conf", "grep -w web access.log", "grep x no-such-file"],
+    "pipelines": ["cut -d' ' -f1 access.log | sort | uniq -c", "awk '{print $1}' access.log | sort -u", "sort -k3 -n access.log",
+                  "sort -r access.log", "wc -l access.log", "wc -l < access.log", "head -n 2 access.log", "tail -n 1 access.log",
+                  "tail -n +2 access.log", "awk '$3 == 500 {print $2}' access.log", "awk '{s += $3} END {print s}' access.log",
+                  "cat access.log | tr a-z A-Z", "cut -d' ' -f2 access.log | sort | uniq -d"],
+    "sed": ["sed 's/200/201/' access.log", "sed -n '2p' access.log", "sed '/db01/d' access.log", "sed -E 's/(web)0/\\1-/' access.log",
+            "sed -i 's/a=1/a=3/' conf/app.conf", "cat conf/app.conf", "sed -n '/web02/,$p' access.log"],
+    "files": ["find conf -name '*.conf' | sort", "find conf -type d | sort", "find conf -type f -empty", "ls conf", "ls no-such-dir",
+              "cp conf/app.conf conf/app.bak", "diff conf/app.conf conf/app.bak", "echo c=3 >> conf/app.bak",
+              "diff conf/app.conf conf/app.bak", "mv conf/app.bak conf/sub/", "ls conf/sub", "rm conf/sub", "rm -r conf/sub",
+              "ls conf", "chmod 640 conf/app.conf", "stat -c '%a %n' conf/app.conf", "basename /etc/hosts .txt", "dirname /var/log/x/y"],
+    "shell": ["x=5; echo $((x * 3))", "for i in 1 2 3; do echo n$i; done", "if [ -f access.log ]; then echo yes; else echo no; fi",
+              "false || echo fallback", "true && echo then", "echo ${HOME:+set} ${NOPE:-default}", "name=web01; echo ${name%01}-${name#web}",
+              "echo 'a b  c' | wc -w", "seq 1 4 | paste -sd+ | bc", "printf '%05d|%-4s|\\n' 42 ab", "test -d conf; echo $?",
+              "case web01 in web*) echo web;; *) echo other;; esac", "echo $(ls conf | wc -l)"],
+}
+
+
+@unittest.skipUnless(shutil.which("bash") and os.name == "posix" and os.uname().sysname == "Linux", "needs GNU tools")
+class ShellFidelityTests(SimpleTestCase):
+    def test_same_commands_same_output_and_status(self):
+        different = []
+        for name, commands in TEXT_CASES.items():
+            with tempfile.TemporaryDirectory() as folder:
+                env = {"PATH": os.environ["PATH"], "HOME": folder, "LC_ALL": "C"}
+                shell = UnifiedSimulationEngine("vcs-rejected-push", "rhel").shell
+                shell.run("mkdir -p /root/fidelity")
+                shell.run("cd /root/fidelity")
+                for command in TEXT_SETUP + commands:
+                    real = subprocess.run(["bash", "-c", command], cwd=folder, env=env, stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, text=True, timeout=30)
+                    ours, code = shell.run(command), shell.state.last_exit_code
+                    # Error wording differs between tool versions: for a failing command only the status is compared.
+                    same = code == real.returncode and (real.returncode > 1 or "No such" in real.stdout
+                                                        or plain(ours) == plain(real.stdout))
+                    if not same:
+                        different.append(f"{name}: `{command}`\n    real {real.returncode}: {real.stdout[:200]!r}\n    lab  {code}: {ours[:200]!r}")
+        self.assertEqual(different, [], "\n" + "\n".join(different))
+
+
 REDIS_STEPS = [
     "ping", "set greeting hello", "get greeting", "get missing", "exists greeting missing", "ttl greeting", "ttl missing",
     "expire greeting 100", "ttl greeting", "persist greeting", "type greeting", "set counter 41", "incr counter", "incr greeting",
