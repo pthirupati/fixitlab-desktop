@@ -95,6 +95,10 @@ def _gke_command(sid: str, slug: str, line: str) -> tuple[bool, str]:
     from . import gcp_cli_ext, gcp_engine
 
     state = gcp_engine._ensure(sid, slug)["state"]  # noqa: SLF001
+    if not state.get("session", {}).get("logged_in"):
+        # The lab terminal comes with gcloud already authenticated, so it does not depend on the console's sign-in.
+        gcp_engine.apply_action(sid, "login", {})
+        state = gcp_engine._ensure(sid, slug)["state"]  # noqa: SLF001
     positionals, opts = gcp_engine._gc_parse(line.split()[1:])  # noqa: SLF001
     res = gcp_cli_ext.kubectl(state, sid, gcp_engine.apply_action, positionals, opts)
     return res["ok"], res["stdout"] or res["stderr"]
@@ -140,10 +144,10 @@ class MeshLab:
             out.append(SimpleNamespace(name=p["name"], namespace=p["ns"], status="Running", labels=p["labels"], owner=p["deploy"],
                                        containers=containers, ready=f"{len(containers)}/{len(containers)}", ip=mesh_cli.pod_ip(p["name"])))
         namespace, names = self._control_plane
-        known = {p.namespace for p in out}
-        if namespace not in known:
-            out += [SimpleNamespace(name=f"{n}-7f9c6d8b5-q2xvn", namespace=namespace, status="Running", labels={"app": n}, owner=n,
-                                    containers=[n], ready="1/1", ip=mesh_cli.pod_ip(n)) for n in names]
+        # The engine lists the workloads and gateways; the control plane itself is added here.
+        missing = [n for n in names if not any(p.namespace == namespace and p.name.startswith(n) for p in out)]
+        out += [SimpleNamespace(name=f"{n}-7f9c6d8b5-q2xvn", namespace=namespace, status="Running", labels={"app": n}, owner=n,
+                                containers=[n], ready="1/1", ip=mesh_cli.pod_ip(n)) for n in missing]
         return out
 
     @property
