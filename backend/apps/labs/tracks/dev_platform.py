@@ -620,6 +620,19 @@ def _has_attrs(*names):
     return lambda s: check(set(names) <= _span_attrs(s), "spans do not carry " + ", ".join(names))
 
 
+dlab("opentelemetry", "otel-k8sattributes-missing", "medium", "Spans Do Not Say Which Pod or Namespace Sent Them",
+     ticket="During an incident nobody could tell which checkout pod produced the failing spans.",
+     symptom="The collector adds no Kubernetes metadata to traces.",
+     files={"collector.yaml": _COL_BAD, "rbac.txt": _RBAC_NOTE}, editable=("collector.yaml",), tools={"trace-query": otel_spans},
+     tasks=[("Spans carry the namespace and pod name", _has_attrs("k8s.namespace.name", "k8s.pod.name")),
+            ("Spans carry the deployment name", _has_attrs("k8s.deployment.name"))],
+     fix=[wr("collector.yaml", _COL_GOOD), "trace-query last-span"],
+     partial=[["sed -i 's/processors: \\[batch\\]/processors: [k8sattributes, batch]/' /root/work/collector.yaml"]],
+     hints=["`trace-query last-span` shows the resource attributes that arrive.", "The k8sattributes processor looks up the sending pod.",
+            "Declare it, say which metadata to extract and how to associate the pod, and put it in the traces pipeline before batch.",
+            "extract.metadata: the three k8s names; pod_association from connection; processors: [k8sattributes, batch]."],
+     learn=["The k8sattributes processor", "Processor order"],
+     limits="The collector is modelled for this one processor: trace-query shows the attributes the pipeline would add; no cluster API is called.")
 
 # ------------------------------------------------------------------------------------------------ Shell: jq
 
