@@ -11,8 +11,8 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Sum
-from django.db.models.functions import Length
+from django.db.models import Sum, TextField
+from django.db.models.functions import Cast, Length
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def _old_logs() -> list[Path]:
 
 
 def history() -> list[dict]:
-    text = lambda qs, *fields: sum((qs.aggregate(n=Sum(Length(f)))["n"] or 0) for f in fields)  # noqa: E731
+    text = lambda qs, *fields: sum((qs.aggregate(n=Sum(Length(Cast(f, TextField()))))["n"] or 0) for f in fields)  # noqa: E731
     return [
         {"id": "commands", "label": "Terminal commands and their output from finished labs",
          "count": _commands().count(), "bytes": text(_commands(), "command", "output"),
