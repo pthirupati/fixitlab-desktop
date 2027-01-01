@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, override_settings
 
 from apps.labs.provisioner.simulation import hw_faults
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
-from apps.vmware_sim import datacenter_engine, k8s_engine
+from apps.vmware_sim import datacenter_engine, k8s_engine, mesh_engine
 
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "k8s-one-cluster"}}
 GPUS = "kubectl get node node3 -o jsonpath='{.status.allocatable.nvidia\\.com/gpu}'"
@@ -44,3 +44,59 @@ class OneClusterTests(SimpleTestCase):
             self.assertEqual([(f["host"], f["stage"]) for f in floor], [("gpu-node-01", "off the bus")])
             self.assertEqual(str(self.console_node("node3")["allocatable"]["nvidia.com/gpu"]), "7")
             self.assertEqual(str(shell.run(GPUS)).strip(), "7")
+
+
+@override_settings(CACHES=LOCMEM)
+class GeneralTerminalTests(SimpleTestCase):
+    """The general-purpose terminal of a lab: its kubectl reads the same cluster as that lab's console."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.sid = str(uuid.uuid4())
+
+    def terminal(self, slug):
+        sim = UnifiedSimulationEngine(scenario_slug=slug, simulation_type="generic")
+        sim.shell.state.session_id = sim.lab_session_id = self.sid
+        return sim.shell
+
+    def test_a_node_fault_shows_in_the_general_terminal(self):
+        shell = self.terminal("html-page-fix")
+        self.assertEqual(str(shell.run(GPUS)).strip(), "8")
+        ok, message, fault = hw_faults.raise_fault(self.sid, "gpu-node-01", "gpu_overheat", gpu=2)
+        self.assertTrue(ok, message)
+        with mock.patch.object(hw_faults, "now", return_value=fault["raised_at"] + 200):
+            self.assertEqual(str(shell.run(GPUS)).strip(), "7")
+
+    def test_mesh_lab_terminals_read_the_mesh_the_console_grades(self):
+        for slug, namespace in (("academy-service-mesh-001-learn-sidecar", "shipping"), ("mesh-sidecar-not-injected", "")):
+            with self.subTest(slug):
+                self.sid = str(uuid.uuid4())
+                shell = self.terminal(slug)
+                console = mesh_engine.apply_action(self.sid, "run_command", {"command": "kubectl get ns"})
+                self.assertTrue(console["ok"])
+                names = str(shell.run("kubectl get ns"))
+                self.assertIn(namespace or "default", names)
+                self.assertNotIn("error", names.lower())
+                self.assertIn("node3", str(shell.run("kubectl get nodes")))
+
+    def test_a_label_set_in_the_mesh_terminal_reaches_the_grader(self):
+        shell = self.terminal("academy-service-mesh-001-learn-sidecar")
+        shell.run("kubectl label namespace shipping istio-injection=enabled")
+        state = mesh_engine._ensure(self.sid, "academy-service-mesh-001-learn-sidecar")["state"]  # noqa: SLF001
+        self.assertIn("istio-injection", str(state))
+
+    def test_otel_lab_terminal_reads_the_collector_lab(self):
+        shell = self.terminal("otel-otlp-receiver-wrong-port")
+        self.assertIn("otel-collector", str(shell.run("kubectl get pods")))
+
+    def test_istioctl_installs_into_the_company_cluster(self):
+        shell = self.terminal("html-page-fix")
+        self.assertIn("Installation complete", str(shell.run("istioctl install -y")))
+        self.assertIn("istiod", str(shell.run("kubectl get pods -n istio-system")))
+        shell.run("kubectl label namespace staging istio-injection=enabled")
+        shell.run("kubectl rollout restart deployment/storefront -n staging")
+        self.assertIn("istio-proxy", str(shell.run("kubectl get pods -n staging -o jsonpath={.items[*].spec.containers[*].name}")))
+        self.assertIn("SYNCED", str(shell.run("istioctl proxy-status")))
+        shell.run("istioctl uninstall --purge -y")
+        self.assertNotIn("istiod", str(shell.run("kubectl get pods -A")))

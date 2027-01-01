@@ -4914,6 +4914,11 @@ class RHELShell:
         from .k8s_cluster import K8sCluster
 
         engine = getattr(self, "_engine", None)
+        if getattr(engine, "simulation_type", "") == "generic" and getattr(engine, "lab_session_id", None):
+            from apps.vmware_sim import k8s_terminal
+
+            if k8s_terminal.own_engine(engine.scenario_slug) != "mesh":
+                return k8s_terminal.CompanyMesh(str(engine.lab_session_id), engine.scenario_slug)
         if getattr(engine, "cluster", None) is not None:
             return engine.cluster
         if not hasattr(self, "_k8s_cluster"):

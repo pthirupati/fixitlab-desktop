@@ -155,6 +155,8 @@ def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
                or k8s_sched.admit_runtime(state, pod))
     if refused:
         return refused
+    if state.get("company"):
+        _inject_mesh_sidecar(state, ns, pod)
     apply_vpa(state, ns, pod)
     apply_limitrange_defaults(state, ns, pod["spec"])
     errs = limitrange_violations(state, ns, pod["spec"])
@@ -164,6 +166,18 @@ def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
     if miss:
         return miss
     return C._quota_check(state, ns, pod)
+
+
+def _inject_mesh_sidecar(state: dict, ns: str, pod: dict) -> None:
+    """What Istio's admission webhook does on the company cluster once `istioctl install` has run."""
+    space = M.get(state, "Namespace", "", ns)
+    if space is None or M.labels_of(space).get("istio-injection") != "enabled":
+        return
+    images = [c["image"] for p in M.listing(state, "Pod", "istio-system") if M.name_of(p).startswith("istiod")
+              for c in p["spec"]["containers"]]
+    if not images or any(c["name"] == "istio-proxy" for c in pod["spec"]["containers"]):
+        return
+    pod["spec"]["containers"].append({"name": "istio-proxy", "image": images[0].replace("/pilot:", "/proxyv2:")})
 
 
 def admit_pvc(state: dict, pvc: dict) -> str | None:
