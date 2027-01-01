@@ -15,6 +15,7 @@ import contextlib
 import importlib
 import json
 import re
+import time
 import traceback
 
 from asgiref.sync import sync_to_async
@@ -121,6 +122,9 @@ def actions_over_http(client, sid):
             module.apply_action = real
 
 
+COMMAND_SECONDS = 30
+
+
 class Terminal:
     """The terminal websocket, exactly as the lab page uses it."""
 
@@ -141,7 +145,10 @@ class Terminal:
 
     async def _read(self, until, quiet=8.0):
         out = ""
+        stop_at = time.monotonic() + COMMAND_SECONDS   # a program that keeps printing is never "quiet"
         for _ in range(3000):
+            if time.monotonic() > stop_at:
+                break
             try:  # not receive_from(): its timeout cancels the whole consumer
                 message = await asyncio.wait_for(self.ws.output_queue.get(), quiet)
             except asyncio.TimeoutError:
@@ -165,7 +172,13 @@ class Terminal:
         for part in str(line).split("\n"):
             await self.ws.send_json_to({"input": part + "\r"})
         await self.ws.send_json_to({"input": f"echo FXL''-{self.n}-END\r"})
-        out = await self._read(f"FXL-{self.n}-END")
+        marker = f"FXL-{self.n}-END"
+        out = await self._read(marker)
+        if marker not in out and POWERED_OFF not in out:
+            # still running (ping without -c, tail -f): press Ctrl-C, as the learner would
+            await self.ws.send_json_to({"input": "\x03"})
+            await self.ws.send_json_to({"input": f"echo FXL''-{self.n}-END\r"})
+            out += await self._read(marker)
         return out.split("echo FXL''-")[0]
 
     async def close(self):

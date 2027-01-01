@@ -147,7 +147,7 @@ _power_module("userdisabled", "kafka-03", "disabled BMC account",
               _disabled_user, None,
               "Run ipmitool user list against kafka-03's BMC as admin and look at the Callin / enabled columns.",
               "Enable user id 3 on the BMC with the admin account (ipmitool ... -L ADMINISTRATOR user enable 3).",
-              "ipmitool as admin: user enable 3; then commission kafka-03.", "Managing BMC users with ipmitool",
+              "As the BMC admin account: user enable 3; then commission kafka-03.", "Managing BMC users with ipmitool",
               fixsteps=lambda mid: [_ipmi(mid, "user enable 3", "admin", VAULT_ADMIN, "ADMINISTRATOR")])
 
 

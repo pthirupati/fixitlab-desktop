@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import faulthandler
 import json
 import os
 import re
@@ -301,6 +302,9 @@ def guest_takes(runner, sid, data, line: str) -> bool:
     return code == 200 and bool(body.get("handled")) and not NOT_UNDERSTOOD.search(said)
 
 
+LAB_SECONDS = 600
+
+
 def audit(runner, scenario, data) -> dict:
     from apps.labs.shown_solution import split_commands
     from tests.labsim import practice
@@ -388,7 +392,14 @@ def worker(args) -> int:
         for slug in mine:
             if slug not in rows:
                 continue
-            fh.write(json.dumps(audit(runner, rows[slug], scenarios[slug])) + "\n")
+            # a command that never returns must name its lab and line, not run the job into its time limit
+            print("lab", slug, flush=True)
+            faulthandler.dump_traceback_later(LAB_SECONDS, exit=True)
+            began = time.monotonic()
+            row = audit(runner, rows[slug], scenarios[slug])
+            faulthandler.cancel_dump_traceback_later()
+            row["seconds"] = round(time.monotonic() - began, 1)
+            fh.write(json.dumps(row) + "\n")
             fh.flush()
     return 0
 
@@ -471,6 +482,10 @@ def main() -> int:
     print(f"done in {time.time() - began:.0f}s; full results: {args.work / 'results.json'}")
     if any(codes) or len(results) != len(wanted):
         print("some workers did not finish; see", args.work / "worker*.log")
+        for i, code in enumerate(codes):
+            if code:
+                lines = (args.work / f"worker{i}.log").read_text(encoding="utf-8", errors="replace").splitlines()
+                print(f"--- worker {i} (exit {code})", *lines[-60:], sep="\n")
         return 2
     now = {key(r["slug"], c) for r in results for c in r["failures"]}
     if args.write_baseline:
