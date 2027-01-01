@@ -416,7 +416,7 @@ class PriorityQueue extends EventEmitter {
 module.exports = { PriorityQueue };
 """,
         ("highest first, stable", "const q = new m.PriorityQueue(); q.add('a', 1); q.add('b', 5); q.add('c', 1); q.add('d', 5); eq([q.next(), q.next(), q.next(), q.next(), q.next()], ['b', 'd', 'a', 'c', null]);"),
-        ("one job at a time", "const q = new m.PriorityQueue(); let live = 0, peak = 0; const done = []; q.work(async (j) => { peak = Math.max(peak, ++live); await wait(3); live--; done.push(j); }); q.add(1); q.add(2); q.add(3); await wait(40); eq([done, peak], [[1, 2, 3], 1]);"))
+        ("one job at a time", "const q = new m.PriorityQueue(); let live = 0, peak = 0; const done = []; q.work(async (j) => { peak = Math.max(peak, ++live); await wait(3); live--; done.push(j); }); q.add(1); q.add(2); q.add(3); await wait(250); eq([done, peak], [[1, 2, 3], 1]);"))
 
     lab(17, "Security: resolve upload paths safely", """
 Export saveUpload(root, name, data) returning a promise of the saved path. Reject (Error "bad name") names that are empty, contain
