@@ -22,6 +22,7 @@ from apps.vmware_sim import nmap_model as nm
 from apps.vmware_sim import nmap_scan
 from apps.vmware_sim.nmap_labs import LABS
 from apps.vmware_sim.nmap_labs_practice import MAP as COMPOSED
+from apps.labs.tracks.devkit import SLUGS as TOPIC_SLUGS
 
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "nmap-labs"}}
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -513,7 +514,7 @@ class ScenarioFilesTests(SimpleTestCase):
 
     def test_every_other_scenario_is_a_composed_lab(self):
         for d in SCENARIOS.iterdir():
-            if not d.is_dir() or d.name in SLUGS:
+            if not d.is_dir() or d.name in SLUGS or d.name in TOPIC_SLUGS:  # topic labs run on the simulated host
                 continue
             with self.subTest(slug=d.name):
                 data = yaml.safe_load((d / "scenario.yaml").read_text(encoding="utf-8"))

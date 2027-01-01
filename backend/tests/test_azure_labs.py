@@ -9,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 
+from apps.labs.tracks import product_kit
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.question_bank.models import Scenario, Technology
@@ -904,7 +905,7 @@ class ScenarioFilesTests(SimpleTestCase):
     def test_active_scenarios_are_exactly_the_registered_labs(self):
         al.LABS._load()
         active = {s for s, d in self.scenarios().items() if d.get("is_active", True)}
-        self.assertEqual(active, set(al.LABS.labs))
+        self.assertEqual(active, set(al.LABS.labs) | product_kit.slugs("azure"))
 
     def test_academy_labs_are_graded_and_keep_their_content(self):
         academy = {s: d for s, d in self.scenarios().items() if s.startswith("academy-azure-")}

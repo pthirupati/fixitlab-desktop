@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import RemoveDownloadsDialog from './RemoveDownloadsDialog'
 import { desktopApi } from '../../desktop/api'
@@ -21,7 +21,10 @@ describe('RemoveDownloadsDialog', () => {
     desktopApi.downloads.mockResolvedValue({ items, ask: true })
     desktopApi.removeDownloads.mockResolvedValue({ removed: ['llm:qwen2.5:1.5b'], failed: [], items: [] })
     render(<RemoveDownloadsDialog onceKey="r1" />)
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Telugu/ }))
+    const telugu = await screen.findByRole('checkbox', { name: /Telugu/ })
+    await act(async () => {}) // let the dialog's effects finish before touching it
+    fireEvent.click(telugu)
+    await waitFor(() => expect(telugu.checked).toBe(false))
     expect(desktopApi.removeDownloads).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /^Remove/ }))
     await waitFor(() => expect(desktopApi.removeDownloads).toHaveBeenCalledWith(['llm:qwen2.5:1.5b']))

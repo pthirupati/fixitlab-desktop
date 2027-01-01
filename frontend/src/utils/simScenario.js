@@ -1,3 +1,5 @@
+import { isTerminalOnlyLab } from './scenarioConsoles'
+
 /**
  * BADGE COPY for the "opens an in-app simulator" chip on ScenarioDetail.
  *
@@ -83,7 +85,7 @@ function slugHints(slug) {
 
 /** @returns {{ key: string, label: string, short: string, accent: string } | null} */
 export function getScenarioSimInfo(scenario) {
-  if (!scenario) return null
+  if (!scenario || isTerminalOnlyLab(scenario)) return null
   const simType = (scenario.simulation_type || '').toLowerCase()
   const tech = (scenario.technology?.slug || '').toLowerCase()
   const slug = scenario.slug || ''

@@ -43,6 +43,7 @@ import {
   hasDedicatedConsoleSlug,
   isKubernetesVmwareScenario,
   companionChipsFromConsoles,
+  isTerminalOnlyLab,
   managedCloudOf,
 } from '../utils/scenarioConsoles'
 import {
@@ -860,6 +861,7 @@ export default function LabRunner() {
           // terminal and merely surface an "Open VMware" link (handled below), since
           // the fix happens in the terminal after the VMware-side hardware change.
           const isCrossTech = Boolean(lab.scenario?.cross_technology) || crossTechConsoles(lab.scenario).length > 0
+            || isTerminalOnlyLab(lab.scenario)
           if (!isCrossTech && (lab.scenario?.simulation_type === 'vmware' || lab.scenario?.technology?.slug === 'vmware')) {
             // replace:false so browser Back can leave the fullscreen login gate
             // (audit §H1 — replace:true stranded learners who could not guess SSO).
@@ -1663,7 +1665,8 @@ export default function LabRunner() {
   const ticketConsoles = crossTechConsoles(scenario)
   // Such a lab has its own console list, so none of the single-console or companion heuristics below apply to it.
   const hasTicketConsoles = ticketConsoles.length > 0
-  const isCrossTech = Boolean(scenario?.cross_technology) || hasTicketConsoles
+  // A terminal-only lab takes none of the console heuristics either, whatever its technology or slug says.
+  const isCrossTech = Boolean(scenario?.cross_technology) || hasTicketConsoles || isTerminalOnlyLab(scenario)
   // Prefer YAML/API consoles when present; empty → keep slug heuristics below.
   const consolesKind = !isCrossTech ? resolvePrimarySimFromConsoles(scenario?.consoles) : null
   const isVmwareLab = !isCrossTech && (

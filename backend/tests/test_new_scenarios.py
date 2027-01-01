@@ -364,6 +364,8 @@ class JavaScenarioCatalogTests(SimpleTestCase):
 
         import yaml as _yaml
 
+        from apps.labs.provisioner.simulation.linux_labs import LABS as LINUX_LABS
+
         offenders = []
         for f in glob.glob(str(SCENARIOS_ROOT / "java" / "*" / "scenario.yaml")):
             data = _yaml.safe_load(open(f))
@@ -373,6 +375,8 @@ class JavaScenarioCatalogTests(SimpleTestCase):
                 continue  # Coding IDE — graded by coding_spec, not check.sh
             if data.get("graded_family"):
                 continue  # engine-graded in process; see tests/test_practice_java_labs.py
+            if data.get("slug") in LINUX_LABS:
+                continue  # graded on the simulated host; see tests/test_linux_lab_dispatch.py
             check_path = Path(f).with_name("check.sh")
             script = check_path.read_text() if check_path.exists() else ""
             if is_trivial_validation_script(script):

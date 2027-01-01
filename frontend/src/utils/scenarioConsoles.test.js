@@ -7,6 +7,7 @@ import {
   companionChipsFromConsoles,
   hasDedicatedConsoleSlug,
   isKubernetesVmwareScenario,
+  isTerminalOnlyLab,
 } from './scenarioConsoles'
 
 describe('scenarioConsoles', () => {
@@ -71,5 +72,14 @@ describe('Kubernetes labs with a VMware step', () => {
     expect(isKubernetesVmwareScenario({ ...lab, technology: { slug: 'linux' } })).toBe(false)
     expect(isKubernetesVmwareScenario({ ...lab, simulation_type: 'generic' })).toBe(false)
     expect(isKubernetesVmwareScenario(null)).toBe(false)
+  })
+})
+
+describe('isTerminalOnlyLab', () => {
+  it('reads the tag in either payload shape and ignores other labs', () => {
+    expect(isTerminalOnlyLab({ tags: [{ name: 'terminal-lab', slug: 'terminal-lab' }] })).toBe(true)
+    expect(isTerminalOnlyLab({ tags: ['aws', 'terminal-lab'] })).toBe(true)
+    expect(isTerminalOnlyLab({ tags: [{ name: 'aws' }] })).toBe(false)
+    expect(isTerminalOnlyLab(undefined)).toBe(false)
   })
 })

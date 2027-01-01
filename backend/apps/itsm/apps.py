@@ -36,6 +36,7 @@ def open_lab_incident(sender, instance, **kwargs) -> None:
 
         if not change.scope(instance.id)["controlled"]:
             return
+        opened = None
         with transaction.atomic():
             if ItsmTicket.objects.filter(session_id=instance.id, parent__isnull=True).exists():
                 return
@@ -46,5 +47,10 @@ def open_lab_incident(sender, instance, **kwargs) -> None:
             if (ticket.action_params or {}).get("ci") != (ci or {}).get("id"):
                 ticket.action_params = {**(ticket.action_params or {}), "ci": ci["id"] if ci else ""}
                 ticket.save(update_fields=["action_params", "updated_at"])
+            opened = ticket
+        if opened is not None:
+            from . import product_labs
+
+            product_labs.opened(opened)  # a product lab's incident is on its own configuration item, with an alert
     except Exception:  # noqa: BLE001 - the ticket follows the lab; it is not a condition of starting it
         logger.warning("no incident for lab session %s", instance.pk, exc_info=True)

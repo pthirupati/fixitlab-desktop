@@ -70,6 +70,14 @@ faults are on record. Two or more incidents on one item with no problem record a
 - `change.raise_for_session(session_id, payload, user=...)` raises a prefilled change.
 - `change.record_event(session_id, text)` writes to the incident's audit trail.
 
+## Product labs
+
+The subcommands of the product labs are not in the command patterns above. Each declares whether it reads or changes, and
+`labs/tracks/product_company.change_class` gives a changing one its class: removal is `delete`; reboot, drain and host
+maintenance are `reboot`; upgrades and remediation are `patch`; security rules, identity, network and failover commands
+their own classes; restart, scale and rollback are pre-approved; everything else is `config`. The terminal door and the
+Windows console ask for it like any other class.
+
 ## Lab text
 
 `apps/itsm/lab_changes.json` lists the labs whose own solution needs a change; their solution, hints and walkthrough

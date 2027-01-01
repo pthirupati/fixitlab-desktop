@@ -1125,6 +1125,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                           "disconnect_rdp", "disconnect_session"):
             _touch_session(world)
         _save_session(str(session_id), entry)
+        product = (world.get("win") or {}).get("product")
+        if product and action in ("powershell", "run_command", "ps"):
+            from apps.itsm.product_labs import observe_windows
+
+            observe_windows(session_id, product)
         try:
             from apps.labs.provisioner.simulation.server_identity import sync_windows_host
             sync_windows_host(session_id, world)

@@ -5,7 +5,7 @@ import logging
 import re
 import shlex
 
-from . import change, policy
+from . import change, policy, product_labs
 from . import constants as C
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,10 @@ def terminal_door(session, line: str, prompt: str = "", shell=None) -> str | Non
     words = line.split()
     try:
         if words[:1] == ["chg"] or words[:2] == ["sudo", "chg"]:
-            return run(session, line.split("chg", 1)[1])
+            said = run(session, line.split("chg", 1)[1])
+            if "close" in words:  # a product lab's incident waits for its change to be closed
+                product_labs.observe(getattr(shell, "state", None), force=True)
+            return said
         if not change.scope(session.id)["controlled"]:
             return None
         state = getattr(shell, "state", None)
@@ -42,6 +45,7 @@ def terminal_door(session, line: str, prompt: str = "", shell=None) -> str | Non
             return node.get("content") if isinstance(node, dict) and node.get("type") == "file" else None
 
         actions = policy.classify_command(line, getattr(state, "cwd", "") or "/root", read)
+        actions += [a for a in product_labs.terminal_classes(state, line) if a not in actions]
         if _RECOVERY_PROMPT.search(prompt or ""):
             actions = [a for a in actions if a not in ("reboot", "poweroff")]
         return change.require(session.id, actions)

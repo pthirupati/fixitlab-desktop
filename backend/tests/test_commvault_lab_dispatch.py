@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 from django.test import TestCase
 
 from tests.composite_labs import composites
+from apps.labs.tracks import product_kit
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.vmware_sim import commvault_engine as cv
@@ -100,9 +101,9 @@ class CommvaultSeedTests(TestCase):
         active = set(Scenario.objects.filter(technology__slug="commvault", is_active=True)
                      .values_list("slug", flat=True))
         self.assertEqual(active, set(FIXES) | set(VMWARE_FIXES) | set(OPS_FIXES) | composites("commvault")
-                         | {"cv-vm-backup-missing-client"})
+                         | {"cv-vm-backup-missing-client"} | product_kit.slugs("commvault"))
         retired = Scenario.objects.filter(technology__slug="commvault", is_active=False)
         self.assertEqual(retired.count(), 0)
         self.assertEqual(len(composites("commvault")), 149)
         # Progress rows reference scenarios by FK; retiring must not delete any.
-        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 180)
+        self.assertEqual(Scenario.objects.filter(technology__slug="commvault").count(), 180 + len(product_kit.slugs("commvault")))

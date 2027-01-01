@@ -21,6 +21,7 @@ PASS_THROUGH = {"login", "sign_in", "lock", "unlock", "unlock_session", "disconn
 
 def _load() -> None:
     from . import windows_ps_cmds, windows_ps_roles, windows_ps_util, windows_ps_sys, windows_ps_ops, windows_ps_host, windows_ps_dir  # noqa: F401  (registers cmdlets)
+    from . import windows_product  # noqa: F401  (labs and their cmdlets)
 
 
 def run_ps(world: dict, line: str, host: str | None = None) -> dict:

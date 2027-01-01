@@ -310,6 +310,7 @@ class RHELShell:
                 self._run_line_hooks()
                 svc_runtime.sync(self.state)
                 self._report_services(on, before)
+                self._follow_product_lab(self.state)
             self._depth -= 1
 
     @staticmethod
@@ -319,6 +320,14 @@ class RHELShell:
             event_bus.observe_services(state, before)
         except Exception:  # the company view must never break the terminal
             logger.warning("could not report service changes", exc_info=True)
+
+    @staticmethod
+    def _follow_product_lab(state) -> None:
+        """The alert and incident of a product lab follow what its commands changed."""
+        if getattr(state, "session_id", None):
+            from apps.itsm import product_labs
+
+            product_labs.observe(state)
 
     @staticmethod
     def _report_power(state, on: bool) -> None:

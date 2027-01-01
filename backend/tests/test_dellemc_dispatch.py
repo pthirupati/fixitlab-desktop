@@ -10,6 +10,7 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from tests.composite_labs import composites
+from apps.labs.tracks import product_kit
 from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 from apps.question_bank.scenario_copy import public_objectives
@@ -123,11 +124,11 @@ class DellSeedTests(TestCase):
         root = Path(settings.BASE_DIR).parent / "scenarios"
         call_command("seed_scenarios", dir=str(root), technologies="dellemc", verbosity=0)
         active = set(Scenario.objects.filter(technology__slug="dellemc", is_active=True).values_list("slug", flat=True))
-        self.assertEqual(active, set(LABS))
+        self.assertEqual(active, set(LABS) | product_kit.slugs("dellemc"))
         retired = Scenario.objects.filter(technology__slug="dellemc", is_active=False)
         self.assertEqual(retired.count(), 0)
         self.assertEqual(len(composites("dellemc")), 149)
-        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 183)
+        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 183 + len(product_kit.slugs("dellemc")))
         guided = Scenario.objects.get(slug="dellemc-port-offline").guided_mode
         self.assertTrue(guided["authored"])
         self.assertEqual([s["task"] for s in guided["steps"]], ["ports", "rescan"])
