@@ -4,10 +4,9 @@ Each entry is ``slug -> (console, steps)``; a step is ``(action, payload)`` or a
 what the console shows.  Cross-technology steps name their own console as ``(action, payload, console)``.
 """
 from __future__ import annotations
-import time
-
 
 import importlib
+import time
 
 from .providers import Solution
 
