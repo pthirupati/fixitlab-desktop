@@ -149,12 +149,13 @@ class AiVerticalCheckerFailClosedTests(SimpleTestCase):
             )
 
         def _console_fails_untouched(name: str) -> bool:
-            from apps.vmware_sim import baremetal_engine, datacenter_engine
+            from apps.vmware_sim import awx_engine, baremetal_engine, datacenter_engine
 
             meta = next(SCENARIOS_DIR.glob(f"*/{name}/scenario.yaml"), None)
             kind = (yaml.safe_load(meta.read_text(encoding="utf-8")) or {}).get("simulation_type") if meta else None
             consoles = {"datacenter": (datacenter_engine, datacenter_engine.validate_datacenter_lab),
-                        "baremetal": (baremetal_engine, baremetal_engine.validate_baremetal_lab)}
+                        "baremetal": (baremetal_engine, baremetal_engine.validate_baremetal_lab),
+                        "ansible-awx": (awx_engine, awx_engine.validate_awx_lab)}
             if kind not in consoles:
                 return False
             engine, validate = consoles[kind]

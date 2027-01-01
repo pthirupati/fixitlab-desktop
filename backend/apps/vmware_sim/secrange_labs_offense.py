@@ -186,7 +186,7 @@ _scope_ok = check(lambda s: not s["world"]["violations"], "a request was sent to
 lab("cyr-api-pentest",
     title="Authorised API test: prove the flaws, then close them",
     area="Web and API security", difficulty="medium", minutes=40, xp=260,
-    summary="Test a simulated orders API inside its scope, prove broken authorisation, and fix it without breaking customers.",
+    summary="Test a lab orders API inside its scope, prove broken authorisation, and fix it without breaking customers.",
     ticket="You are asked to test orders-api on api-prod-01 under the rules in scope.md. Prove each weakness with a request, record "
            "them in report.yml, then correct policy.yml and test again.",
     hints=["Read scope.md first. Log in with `http POST https://api-prod-01:8443/login -d \"user=alice&password=alice-test-1\"` and keep the token.",

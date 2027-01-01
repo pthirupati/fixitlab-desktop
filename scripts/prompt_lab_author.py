@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import author_lab_content as content  # noqa: E402
 import prompt_specs  # noqa: E402
+from lab_environment import ticket_sections  # noqa: E402
 from author_practice_content import DUMPER, LOADER, SCENARIOS, hint_list  # noqa: E402
 
 FOLDER = SCENARIOS / "prompt-engineering"
@@ -118,6 +119,7 @@ def apply(data: dict, lab: dict) -> dict:
     )
     content.statement(data)
     content.prompt_lab(data, {ex: lab["reference"]})
+    data["description"] = ticket_sections(data)
     return data
 
 

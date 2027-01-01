@@ -137,7 +137,7 @@ def _repl(s):
 
 LABS = {
     "dellemc-ps-restore-corrupted-volume": {"setup": _s_psrestore, "tasks": [
-        ("restore", "vol_orders holds the data from before the bad batch job", "Restore vol_orders from the newest snapshot taken before simulated hour 8",
+        ("restore", "vol_orders holds the data from before the bad batch job", "Restore vol_orders from the newest snapshot taken before modelled hour 8",
          lambda s: yes(_ps_clean(s), "vol_orders still holds the damaged data")),
         ("evidence", "A copy of the damaged state is kept for the investigation", "Keep the backup snapshot that the restore dialog offers",
          lambda s: yes(_kept_damaged(s), "there is no snapshot of the damaged state taken by a restore")),
@@ -156,7 +156,7 @@ LABS = {
          lambda s: yes(bool(_repl(s)), "/data/col1/backup has no replication context")),
         ("initialize", "The first copy has been started", "Initialize the replication context",
          lambda s: yes(bool(_repl(s)) and _repl(s)["status"] != "uninitialized", "the context has not been initialized, so nothing is copied")),
-        ("synced", "Nothing is left to send to dd9400-dr", "Let simulated time pass until the copy finishes",
+        ("synced", "Nothing is left to send to dd9400-dr", "Let modelled time pass until the copy finishes",
          lambda s: yes(bool(_repl(s)) and _repl(s)["status"] == "normal" and _repl(s)["remaining_gb"] == 0,
                        f"{_repl(s)['remaining_gb']:g} GB is still to be copied" if _repl(s) else "no replication context exists")),
     ], "constraints": [lambda s: yes(m.find(_dd(s)["mtrees"], "name", "/data/col1/archive")["lock"]["mode"] == "compliance", "the archive compliance lock must stay"),
@@ -239,7 +239,7 @@ TITLES = {
     "dellemc-idrac-fan-failure-thermal": "esxi-01 Is Throttling and iDRAC Shows Critical",
 }
 SYMPTOMS = {
-    "dellemc-ps-restore-corrupted-volume": "A batch job started at simulated hour 8 and overwrote order records. The application team reports wrong totals on vol_orders; the volume itself is online and mapped to ps-app01.",
+    "dellemc-ps-restore-corrupted-volume": "A batch job started at modelled hour 8 and overwrote order records. The application team reports wrong totals on vol_orders; the volume itself is online and mapped to ps-app01.",
     "dellemc-ps-dev-thin-clone": "Developers ask for a copy of the production orders data on ps-app02 to reproduce a defect. They must not touch the production volume, and ps-app02 has no storage today.",
     "dellemc-dd-replication-missing": "A DR audit found that /data/col1/backup exists only on the production Data Domain. The DR system dd9400-dr is reachable but holds none of the backups.",
     "dellemc-idrac-post-fan-cycle": "After last night's reboot esxi-01 reports POST 'complete with warnings'. The iDRAC event log says Fan2 is not spinning.",
