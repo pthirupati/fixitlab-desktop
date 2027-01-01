@@ -157,4 +157,86 @@ add("nodejs", "node-fastify-style-hooks", "medium", "Reject Requests Before They
     hints=["Order matters: who is it, is the body valid, then do the work.", "Return early from each check.", "Number.isInteger rejects strings and fractions.", "Catch around the awaited handler."],
     learn=["Request hooks and schema validation"], limits="Fastify is not installed; the function follows its hook then validation then handler order.")
 
+add("react", "react-server-component-data", "medium", "Keep the Database Row on the Server",
+    ticket="The product page sends the whole database row, including the supplier cost, to the browser.",
+    task="Write the async server component ProductPage({ id, db }): await db.find(id); when nothing is found render <p>Not found</p>; otherwise render <AddButton> with only the props id and name, inside <main> with an <h1> of the name. Export ProductPage as the default and AddButton as a named export.",
+    starter="""
+    export function AddButton(props) {
+      return <button>Add {props.name}</button>;
+    }
 
+    export default async function ProductPage({ id, db }) {
+      const row = await db.find(id);
+      return <main><h1>{row.name}</h1><AddButton {...row} /></main>;
+    }
+    """,
+    solution="""
+    export function AddButton(props) {
+      return <button>Add {props.name}</button>;
+    }
+
+    export default async function ProductPage({ id, db }) {
+      const row = await db.find(id);
+      if (!row) return <p>Not found</p>;
+      return <main><h1>{row.name}</h1><AddButton id={row.id} name={row.name} /></main>;
+    }
+    """,
+    prelude="""
+    const row = { id: 7, name: 'Cable', cost: 2, supplier: 'x' };
+    const db = { find: async (id) => (id === 7 ? row : null) };
+    """,
+    visible=[("renders the name", "const tree = await App({ id: 7, db });\nconst s = await render(tree);\nassert(s.getByRole('heading', { name: 'Cable' }));")],
+    hidden=[("only two props cross to the client", "const tree = await App({ id: 7, db });\nconst button = [].concat(tree.props.children).find((c) => c.type === m.AddButton);\neq(Object.keys(button.props).sort(), ['id', 'name']);"),
+            ("not found", "const tree = await App({ id: 1, db });\nconst s = await render(tree);\nassert(s.getByText('Not found'));")],
+    hints=["A server component can await its data.", "Everything passed to a client component is sent to the browser.", "Pass the fields one by one, never the row.", "Handle a missing row before reading it."],
+    learn=["Server components and the client boundary"], limits="No server or bundler runs: the component is called on its own and its element tree inspected, as a server render would produce it.")
+
+add("react", "react-query-cache", "hard", "Ten Widgets Send Ten Identical Requests",
+    ticket="The dashboard calls the host list once per widget and never refreshes after a change.",
+    task="Write createQueryCache(now) with fetch(key, fn, staleMs) and invalidate(key): concurrent fetches of one key share one call; a result is reused until staleMs have passed on now(); invalidate drops it; a failed call is not cached. Export it. App stays as it is.",
+    starter="""
+    export function createQueryCache(now) {
+      return {
+        fetch: (key, fn, staleMs) => fn(),
+        invalidate: (key) => {},
+      };
+    }
+
+    export default function App() {
+      return <p>dashboard</p>;
+    }
+    """,
+    solution="""
+    export function createQueryCache(now) {
+      const entries = new Map();
+      return {
+        fetch(key, fn, staleMs) {
+          const hit = entries.get(key);
+          if (hit && (hit.at === null || now() - hit.at < staleMs)) return hit.promise;
+          const entry = { at: null };
+          entry.promise = Promise.resolve().then(fn).then(
+            (value) => { entry.at = now(); return value; },
+            (error) => { if (entries.get(key) === entry) entries.delete(key); throw error; },
+          );
+          entries.set(key, entry);
+          return entry.promise;
+        },
+        invalidate: (key) => { entries.delete(key); },
+      };
+    }
+
+    export default function App() {
+      return <p>dashboard</p>;
+    }
+    """,
+    prelude="""
+    let t = 0, calls = 0;
+    const cache = m.createQueryCache(() => t);
+    const load = async () => { calls++; return calls; };
+    """,
+    visible=[("concurrent calls share one request", "const [a, b] = await Promise.all([cache.fetch('hosts', load, 100), cache.fetch('hosts', load, 100)]);\neq([a, b, calls], [1, 1, 1]);")],
+    hidden=[("fresh then stale", "await cache.fetch('h', load, 100); t = 99; eq(await cache.fetch('h', load, 100), 1); t = 100; eq(await cache.fetch('h', load, 100), 2);"),
+            ("invalidate", "await cache.fetch('h', load, 100); cache.invalidate('h'); eq(await cache.fetch('h', load, 100), 2);"),
+            ("errors are not cached", "await rejects(cache.fetch('e', async () => { throw new Error('boom'); }, 100), /boom/);\neq(await cache.fetch('e', load, 100), 1);")],
+    hints=["Cache the promise, not only the value.", "A pending entry is never stale.", "Stamp the time when the call succeeds.", "Delete the entry when the call fails."],
+    learn=["What a server-state library caches"], limits="TanStack Query is not installed; you build the caching rules it applies.")
