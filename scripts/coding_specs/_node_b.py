@@ -627,7 +627,7 @@ class Monitor extends EventEmitter {
 
 module.exports = { Monitor };
 """,
-        ("detects silence", "const mon = new m.Monitor(40); const got = []; mon.on('dead', (i) => got.push('dead ' + i)).on('back', (i) => got.push('back ' + i)); mon.beat('a'); mon.beat('b'); for (let i = 0; i < 6; i++) { await wait(10); mon.beat('a'); } eq(got, ['dead b']); mon.beat('b'); eq(got, ['dead b', 'back b']); mon.stop();"),
+        ("detects silence", "const mon = new m.Monitor(250); const got = []; mon.on('dead', (i) => got.push('dead ' + i)).on('back', (i) => got.push('back ' + i)); mon.beat('a'); mon.beat('b'); for (let i = 0; i < 8; i++) { await wait(50); mon.beat('a'); } eq(got, ['dead b']); mon.beat('b'); eq(got, ['dead b', 'back b']); mon.stop();"),
         ("stop silences", "const mon = new m.Monitor(10); let n = 0; mon.on('dead', () => n++); mon.beat('x'); mon.stop(); await wait(30); eq(n, 0);"))
 
     lab(47, "Security: verify signed cookies", """
