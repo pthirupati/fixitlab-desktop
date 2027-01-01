@@ -69,7 +69,7 @@ class ProductInventoryTests(TestCase):
         self.assertEqual(wrong, {})
 
 
-@override_settings(CACHES=LOCMEM)
+@override_settings(CACHES=LOCMEM, ITSM_CHANGE_CONTROL=True)
 class ProductIncidentTests(SimStoreTestCase):
     SLUG = "vm-fault-tolerance-enable"
 
