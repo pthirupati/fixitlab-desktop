@@ -13,18 +13,6 @@ from .test_platform_guest import GuestCase
 from .test_sim_store import LOCMEM
 
 
-# These tests follow a change from one technology to another; change control has its own tests (test_change_policy).
-_UNGOVERNED = override_settings(ITSM_CHANGE_CONTROL=False)
-
-
-def setUpModule():
-    _UNGOVERNED.enable()
-
-
-def tearDownModule():
-    _UNGOVERNED.disable()
-
-
 @override_settings(CACHES=LOCMEM)
 class OneMachineTests(GuestCase):
     def lab_server(self, instance: dict):

@@ -70,6 +70,7 @@ class ClassifyTests(SimpleTestCase):
         self.assertIn("Security", roles)
 
 
+@override_settings(ITSM_CHANGE_CONTROL=True)
 @override_settings(CACHES=_LOCMEM)
 class GateFlowTests(TestCase):
     def setUp(self):

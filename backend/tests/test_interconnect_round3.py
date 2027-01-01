@@ -20,18 +20,6 @@ from .test_sim_store import LOCMEM
 SCAN = 'echo "- - -" > /sys/class/scsi_host/host0/scan'
 
 
-# These tests follow a change from one technology to another; change control has its own tests (test_change_policy).
-_UNGOVERNED = override_settings(ITSM_CHANGE_CONTROL=False)
-
-
-def setUpModule():
-    _UNGOVERNED.enable()
-
-
-def tearDownModule():
-    _UNGOVERNED.disable()
-
-
 class Case(GuestCase):
     def refused(self, console: str, action: str, payload: dict | None = None, status: int = 403) -> str:
         response = self.client.post(self.url(console) + "action/", {"action": action, "payload": payload or {}},

@@ -165,3 +165,7 @@ LOGGING = {
     },
     "root": {"handlers": ["console"], "level": "WARNING"},
 }
+
+# Tests drive the engines directly; change control has its own tests and every lab is verified with it on
+# (tools/verify_labs.py runs the desktop settings).
+ITSM_CHANGE_CONTROL = False
