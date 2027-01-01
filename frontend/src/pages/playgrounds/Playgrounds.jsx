@@ -131,6 +131,7 @@ export default function Playgrounds() {
               <p className="text-sm text-surface-400">Read a short, hands-on tutorial first — then jump into the matching playground.</p>
             </div>
           </div>
+          <Link to="/real-linux" className="btn-secondary text-sm shrink-0">Real Linux machine</Link>
           <Link to="/tutorials" className="btn-secondary text-sm shrink-0">Browse Tutorials</Link>
         </FixitPanel>
       </MarketingPageShell>

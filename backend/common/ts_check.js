@@ -14,7 +14,8 @@ const options = {
   target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
   strict: true, types: [], skipLibCheck: true, moduleDetection: ts.ModuleDetectionKind.Legacy,
 }
-const isLib = (name) => path.dirname(name) === lib && name.endsWith('.d.ts')
+// The compiler writes Windows paths with forward slashes, so both sides are normalised before comparing.
+const isLib = (name) => path.resolve(path.dirname(name)) === path.resolve(lib) && name.endsWith('.d.ts')
 const read = (name) => (name === MAIN ? source : isLib(name) ? ts.sys.readFile(name) : undefined)
 let output = ''
 const host = {
@@ -32,8 +33,6 @@ const host = {
   fileExists: (name) => name === MAIN || (isLib(name) && ts.sys.fileExists(name)),
   readFile: read,
 }
-// lib names are given to the compiler as files inside its own folder.
-options.lib = options.lib.map((name) => name)
 const program = ts.createProgram([MAIN], options, host)
 const diagnostics = ts.getPreEmitDiagnostics(program).slice(0, 30).map((d) => {
   const text = ts.flattenDiagnosticMessageText(d.messageText, '\n')

@@ -371,6 +371,41 @@ def iam_create_role(c):
     return {"Role": _role(c, _find(c, "iamRoles", name, "role"))}
 
 
+def iam_create_group(c):
+    name = c.one("group-name", True)
+    c.act("create_iam_group", {"name": name}, "EntityAlreadyExists")
+    return {"Group": {"GroupName": name, "Arn": f"arn:aws:iam::{c.account}:group/{name}", "Path": "/"}}
+
+
+def _named(c, service, kind, param, code, message):
+    """The one resource of a generic service that --param names, refused with AWS's code when there is none."""
+    wanted = c.one(param, True)
+    row = next((r for r in c.generic(service, kind) if r.get("name") == wanted), None)
+    if row is None:
+        raise _api_error(code, c.operation, message.format(wanted))
+    return row
+
+
+def dynamodb_describe_table(c):
+    row = _named(c, "dynamodb", "tables", "table-name", "ResourceNotFoundException",
+                 "Requested resource not found: Table: {} not found")
+    return {"Table": {"TableName": row["name"], "TableStatus": str(row.get("status") or "ACTIVE").upper(),
+                      "TableArn": f"arn:aws:dynamodb:{c.region}:{c.account}:table/{row['name']}"}}
+
+
+def sqs_queue_url(c):
+    row = _named(c, "sqs", "queues", "queue-name", "AWS.SimpleQueueService.NonExistentQueue",
+                 "The specified queue does not exist.")
+    return {"QueueUrl": f"https://sqs.{c.region}.amazonaws.com/{c.account}/{row['name']}"}
+
+
+def lambda_get_function(c):
+    row = _named(c, "lambda", "functions", "function-name", "ResourceNotFoundException", "Function not found: {}")
+    return {"Configuration": {"FunctionName": row["name"], "Runtime": row.get("runtime"), "Handler": row.get("handler"),
+                              "MemorySize": row.get("memory"), "Timeout": row.get("timeout"),
+                              "FunctionArn": f"arn:aws:lambda:{c.region}:{c.account}:function:{row['name']}"}}
+
+
 def _document(c, name):
     raw = c.one(name, True)
     if raw.startswith(("file://", "fileb://")):
@@ -1049,7 +1084,9 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("iam", "get-user"): iam_get_user, ("iam", "create-user"): iam_create_user, ("iam", "delete-user"): iam_delete_user,
     ("iam", "list-roles"): _listing("Roles", lambda c: c.state.get("iamRoles") or [], _role),
     ("iam", "get-role"): lambda c: {"Role": _role(c, _find(c, "iamRoles", c.one("role-name", True), "role"))},
-    ("iam", "create-role"): iam_create_role,
+    ("iam", "create-role"): iam_create_role, ("iam", "create-group"): iam_create_group,
+    ("dynamodb", "describe-table"): dynamodb_describe_table, ("sqs", "get-queue-url"): sqs_queue_url,
+    ("lambda", "get-function"): lambda_get_function,
     ("iam", "list-groups"): _listing("Groups", lambda c: c.state.get("iamGroups") or [], lambda c, g: {
         "GroupName": g["name"], "GroupId": g.get("id"), "Arn": f"arn:aws:iam::{c.account}:group/{g['name']}"}),
     ("iam", "list-policies"): _listing("Policies", lambda c: c.state.get("iamPolicies") or [], lambda c, p: {
@@ -1158,7 +1195,9 @@ OPERATIONS: dict[tuple[str, str], object] = {
         "FunctionName": f["name"], "Runtime": f.get("runtime"), "Handler": f.get("handler"), "MemorySize": f.get("memory"),
         "Timeout": f.get("timeout"), "State": f.get("status"), "FunctionArn": f"arn:aws:lambda:{c.region}:{c.account}:function:{f['name']}"}),
     ("lambda", "invoke"): lambda_invoke, ("lambda", "list-event-source-mappings"): _empty("EventSourceMappings"),
-    ("rds", "describe-db-instances"): _listing("DBInstances", _generic("rds", "databases"), lambda c, d: {
+    ("rds", "describe-db-instances"): _listing("DBInstances", lambda c: c.pick(
+        c.generic("rds", "databases"), c.many("db-instance-identifier"), "name", "DBInstanceNotFound", "DB instance"),
+        lambda c, d: {
         "DBInstanceIdentifier": d["name"], "Engine": str(d.get("engine", "")).split()[0].lower(),
         "DBInstanceClass": d.get("class"), "DBInstanceStatus": d.get("status"), "AllocatedStorage": d.get("storage"),
         "Endpoint": {"Address": str(d.get("endpoint", "")).split(":")[0], "Port": int(str(d.get("endpoint", ":5432")).split(":")[-1] or 5432)}}),

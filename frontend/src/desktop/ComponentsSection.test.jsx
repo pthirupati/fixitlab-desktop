@@ -16,7 +16,7 @@ describe('optional components', () => {
     const install = vi.spyOn(desktopApi, 'installComponent').mockResolvedValue({ id: 'j1', state: 'done' })
     vi.spyOn(desktopApi, 'job').mockResolvedValue({ id: 'j1', state: 'done' })
     render(<MemoryRouter><ComponentsSection /></MemoryRouter>)
-    expect(await screen.findByText(/Download 70 MB, about 600 MB on disk/)).toBeTruthy()
+    expect((await screen.findAllByText(/Download 70 MB, about 600 MB on disk/)).length).toBe(2)
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/real-linux')
     expect(screen.getByText(/Not available on this computer. No build./)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Download PostgreSQL server' })).toBeNull()

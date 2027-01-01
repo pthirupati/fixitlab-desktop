@@ -13,6 +13,7 @@ vi.mock('./api', () => ({ desktopApi: api, errMsg: (e) => e?.message, waitForJob
 vi.mock('./ConnectionBadge', () => ({ default: () => null, useConnectivity: () => ({ online: true, recheck: vi.fn() }), connectionDetail: () => 'Online' }))
 vi.mock('./BackupSection', () => ({ default: () => null }))
 vi.mock('./StorageSection', () => ({ default: () => null }))
+vi.mock('./ComponentsSection', () => ({ default: () => null }))
 vi.mock('./OllamaPanel', () => ({ default: () => null }))
 
 const release = (version, latest = false) => ({ version, notes: `notes ${version}`, download_url: `https://example.invalid/${version}`, latest })
