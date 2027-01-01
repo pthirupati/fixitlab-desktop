@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 
 from . import (
     auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery,
-    self_update, ui_state, updater, version_report, workspaces,
+    self_update, storage, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
@@ -183,6 +183,22 @@ class DownloadsView(_LoopbackOnly):
             return Response({"error": "ids must be a list of downloads"}, status=status.HTTP_400_BAD_REQUEST)
         scope = "all" if request.data.get("scope") == "all" else "interviews"
         return Response(downloads.remove(ids, scope))
+
+
+class StorageView(_LoopbackOnly):
+    """GET: what takes room in the data folder. POST {"clear": [ids]}: remove that history."""
+
+    def get(self, request):
+        return Response(storage.breakdown())
+
+    def post(self, request):
+        ids = request.data.get("clear") if isinstance(request.data, dict) else None
+        if not (isinstance(ids, list) and 0 < len(ids) <= 10 and all(isinstance(i, str) for i in ids)):
+            return Response({"error": "clear must be a list of history kinds"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(storage.clear(ids))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class JobView(_LoopbackOnly):

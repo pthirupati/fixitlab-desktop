@@ -13,6 +13,7 @@ urlpatterns = [
     path("ollama/start/", views.OllamaStartView.as_view(), name="desktop-ollama-start"),
     path("ollama/pull/", views.OllamaPullView.as_view(), name="desktop-ollama-pull"),
     path("downloads/", views.DownloadsView.as_view(), name="desktop-downloads"),
+    path("storage/", views.StorageView.as_view(), name="desktop-storage"),
     path("jobs/<str:job_id>/", views.JobView.as_view(), name="desktop-job"),
     path("jobs/<str:job_id>/cancel/", views.JobCancelView.as_view(), name="desktop-job-cancel"),
     path("updates/", views.UpdateCheckView.as_view(), name="desktop-updates"),
