@@ -1058,9 +1058,9 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
 
 def _name_arrays(session_id: str, state: dict) -> None:
     """Outside scored labs the company's datastores name the array that holds them, so its faults reach them."""
-    from apps.itsm.change import scope
+    from apps.itsm.change import is_scored
 
-    if scope(session_id)["controlled"]:
+    if is_scored(session_id):
         return
     for ds in state.get("datastores", []):
         if ds.get("id") in (fabric.NFS_DATASTORE_ID, fabric.VMFS_DATASTORE_ID):

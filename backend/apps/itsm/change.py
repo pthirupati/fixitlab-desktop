@@ -109,9 +109,22 @@ def scope(session_id) -> dict:
     found = cache.get(key)
     if found is not None:
         return found
-    out = {"controlled": False, "strict": [], "slug": ""}
     if not getattr(settings, "ITSM_CHANGE_CONTROL", True):
-        return out
+        return {"controlled": False, "strict": [], "slug": ""}
+    out = _lab_scope(session_id)
+    if out["slug"]:
+        cache.set(key, out, SCOPE_TTL)
+    return out
+
+
+def is_scored(session_id) -> bool:
+    """A scored lab on company systems, whether or not change control is switched on: nothing from outside the lab
+    (drills, company traffic, a shared array) may reach it."""
+    return _lab_scope(session_id)["controlled"]
+
+
+def _lab_scope(session_id) -> dict:
+    out = {"controlled": False, "strict": [], "slug": ""}
     try:
         from apps.labs.models import LabSession
 
@@ -125,7 +138,6 @@ def scope(session_id) -> dict:
     out = {"controlled": bool(scenario.is_active and not scenario.is_practice and not scenario.coding_mode
                               and tech not in SANDBOX_TECHNOLOGIES),
            "strict": required_actions(scenario), "slug": scenario.slug}
-    cache.set(key, out, SCOPE_TTL)
     return out
 
 

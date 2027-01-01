@@ -62,10 +62,10 @@ def linked(slug: str | None, session_id=None) -> bool:
 def backed_by_array(session_id) -> bool:
     """Both consoles exist here, the lab is not a scored one and a datastore names the array. Nothing is created by
     asking."""
-    from apps.itsm.change import scope
+    from apps.itsm.change import is_scored
     from apps.labs.provisioner.simulation import sim_store
 
-    if scope(session_id)["controlled"]:
+    if is_scored(session_id):
         return False
     sim_store._load_engines()  # noqa: SLF001
     vm = (sim_store.load(str(session_id), "vmware") or {}).get("state") or {}

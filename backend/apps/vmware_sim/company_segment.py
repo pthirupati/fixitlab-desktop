@@ -8,7 +8,7 @@ Everything here is simulated: no packet is sent.
 """
 from __future__ import annotations
 
-from apps.labs.provisioner.simulation import company_env, event_bus
+from apps.labs.provisioner.simulation import company_env, event_bus, sim_store
 
 from . import company_net, nmap_model
 
@@ -43,9 +43,9 @@ def machines(env_id) -> list[dict]:
 
 def _scored(env_id) -> bool:
     """A scored lab sees only its own segment."""
-    from apps.itsm.change import scope
+    from apps.itsm.change import is_scored
 
-    return scope(env_id)["controlled"]
+    return is_scored(env_id)
 
 
 def join_nmap(env_id, state: dict) -> None:
@@ -68,7 +68,8 @@ def join_nmap(env_id, state: dict) -> None:
 
 def wire(env_id, first_no: int, first_time: float, packet) -> list[dict]:
     """One connection attempt to each company service, as the machines are now. ``packet`` builds one packet."""
-    if _scored(env_id):
+    # Only a real environment has the company on its wire; a bare console keeps its own capture.
+    if sim_store._uuid(env_id) is None or _scored(env_id):  # noqa: SLF001
         return []
     out: list[dict] = []
     number, at, client = first_no, first_time, "10.20.30.200"

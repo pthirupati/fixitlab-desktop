@@ -276,10 +276,10 @@ def _practice_envs(user) -> list[str]:
     """The user's running environments that are not graded: a drill reaches their terminals and consoles too."""
     from apps.labs.models import LabSession
 
-    from .change import scope
+    from .change import is_scored
 
     live = LabSession.objects.filter(user=user, status__in=sim_store.ACTIVE_LAB_STATUSES)
-    return [str(s.id) for s in live if not scope(s.id)["controlled"]]
+    return [str(s.id) for s in live if not is_scored(s.id)]
 
 
 def drill(user, ci_id: str, status: str) -> None:

@@ -4,8 +4,8 @@ from django.test import SimpleTestCase, override_settings
 
 from apps.itsm import change, company, operations, policy, service_mgmt
 from apps.itsm.models import ItsmTicket
-from apps.labs.provisioner.simulation import company_net, sim_store
-from apps.vmware_sim import company_segment, docker_engine, fabric
+from apps.labs.provisioner.simulation import sim_store
+from apps.vmware_sim import company_net, company_segment, docker_engine, fabric
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import netapp_engine
 
@@ -66,6 +66,11 @@ class CompanyChangeTests(SimStoreTestCase):
 
 @override_settings(CACHES=LOCMEM, ITSM_CHANGE_CONTROL=False)
 class JoinedConsoleTests(SimStoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.scenario.is_practice = True  # a scored lab sees nothing of the company around it
+        self.scenario.save(update_fields=["is_practice"])
+
     def test_a_datastore_finds_its_array_by_identity_outside_the_netapp_series(self):
         sid = str(self._session().id)
         self.assertFalse(fabric.linked("sim-store-lab", sid))
