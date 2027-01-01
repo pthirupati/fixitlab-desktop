@@ -161,6 +161,11 @@ function guidedCommandSet(scenario = {}) {
   return ['pwd', 'ls -la', 'systemctl status <service>', 'journalctl -xe --no-pager']
 }
 
+function repeatsTitle(step) {
+  const plain = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  return plain(step.expected_output) === plain(step.title)
+}
+
 function buildGuidedSteps(scenario = {}) {
   const authored = scenario.guided_mode?.enabled && Array.isArray(scenario.guided_mode?.steps)
     ? scenario.guided_mode.steps
@@ -174,7 +179,8 @@ function buildGuidedSteps(scenario = {}) {
       commands: s.command && !String(s.command).startsWith('#') ? [String(s.command)] : [],
       actions: [
         s.command && !String(s.command).startsWith('#') ? `Run: ${s.command}` : null,
-        s.expected_output ? (s.task ? `Done when: ${s.expected_output}` : `Expected evidence: ${s.expected_output}`) : null,
+        // Many generated steps carry their own title as the expected result; printing it again says nothing.
+        s.expected_output && !repeatsTitle(s) ? (s.task ? `Done when: ${s.expected_output}` : `Expected evidence: ${s.expected_output}`) : null,
         s.explanation || null,
       ].filter(Boolean),
       verifyLabel: s.task ? 'Check this task' : (s.expected_output ? 'I saw this evidence' : 'Mark step done'),

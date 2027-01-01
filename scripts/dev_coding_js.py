@@ -29,7 +29,7 @@ add("javascript", "js-iterator-paged-results", "medium", "Fetch Only the Pages Y
     """,
     visible=[("all records in order", "const out = [];\nfor await (const r of m.records(fetchPage)) out.push(r);\neq(out, ['a', 'b', 'c']);")],
     hidden=[("lazy", "for await (const r of m.records(fetchPage)) break;\neq(calls, [1]);"), ("empty page in the middle", "const it = m.records(fetchPage);\nawait it.next(); await it.next(); await it.next();\neq(calls, [1, 2, 3]);")],
-    hints=["A generator pauses at each yield.", "yield* yields the elements of an array one by one.", "Loop while next is not null.", "Fetch inside the loop, after the items of the previous page were consumed."],
+    hints=["A generator pauses at each yield. It fetches the next page only when the caller asks for more.", "yield* yields the elements of an array one by one.", "Loop while next is not null. Yield the items of each page before following the link.", "Fetch inside the loop, after the items of the previous page were consumed."],
     learn=["Async generators and lazy iteration"])
 
 add("javascript", "js-abortcontroller-timeout", "medium", "Give Up on a Hung Health Check",
@@ -60,7 +60,7 @@ add("javascript", "js-abortcontroller-timeout", "medium", "Give Up on a Hung Hea
     hidden=[("slow check is aborted", "let signal;\nawait rejects(m.checkWithTimeout((s) => { signal = s; return new Promise(() => {}); }, 20), /timeout/);\nassert(signal.aborted, 'signal not aborted');"),
             ("a finished check is not aborted", "let signal;\nawait m.checkWithTimeout(async (s) => { signal = s; return 1; }, 10);\nawait new Promise((r) => setTimeout(r, 40));\nassert(signal.aborted === false, 'timer left running');"),
             ("errors pass through", "await rejects(m.checkWithTimeout(async () => { throw new Error('refused'); }, 100), /refused/);")],
-    hints=["fetch accepts a signal; so does this check.", "Race the check against a promise that rejects on a timer.", "Abort in the timer callback.", "clearTimeout in finally."],
+    hints=["fetch accepts a signal; so does this check.", "Race the check against a promise that rejects on a timer.", "Abort in the timer callback. The request must be given the signal of that controller.", "clearTimeout in finally. Otherwise the timer stays pending after a fast reply."],
     learn=["AbortController", "Promise.race with cleanup"])
 
 add("nodejs", "node-jwt-verify-hs256", "hard", "The API Trusts Any JWT",
@@ -104,7 +104,7 @@ add("nodejs", "node-jwt-verify-hs256", "hard", "The API Trusts Any JWT",
     hidden=[("changed payload", "const [h, , s] = make({ sub: 'kim', exp: 2000 }).split('.');\nassert(fails(h + '.' + part({ sub: 'kim', role: 'admin', exp: 2000 }) + '.' + s));"),
             ("wrong key and none", "assert(fails(make({ exp: 2000 }, 'other')));\nassert(fails(part({ alg: 'none' }) + '.' + part({ exp: 2000 }) + '.'));"),
             ("expired or without exp", "assert(fails(make({ exp: 999 })));\nassert(fails(make({ sub: 'x' })));")],
-    hints=["Decoding is not verifying.", "Recompute the HMAC over the first two parts.", "base64url replaces + and / and drops the padding.", "Check alg, signature, then exp."],
+    hints=["Decoding is not verifying. Anyone can write a payload, so check the signature first.", "Recompute the HMAC over the first two parts.", "base64url replaces + and / and drops the padding.", "Check alg, signature, then exp. Reject at the first check that fails, in that order."],
     learn=["Verifying a JWT"], limits="Write the check yourself to learn it; in production use a maintained JWT library.")
 
 add("nodejs", "node-esm-named-exports", "easy", "Move the Config Module to ES Modules",
@@ -124,7 +124,7 @@ add("nodejs", "node-esm-named-exports", "easy", "Move the Config Module to ES Mo
     """,
     visible=[("named export", "eq(m.loadConfig({ PORT: '9000', HOST: 'a' }), { port: 9000, host: 'a' });")],
     hidden=[("default export", "eq(m.default.loadConfig({}), { port: 8080, host: '0.0.0.0' });"), ("no CommonJS function export", "assert(typeof m !== 'function' && typeof m.loadConfig === 'function');")],
-    hints=["ES modules use export, not module.exports.", "A module can have named exports and one default.", "Environment variables are strings.", "export function loadConfig ... ; export default { loadConfig }."],
+    hints=["ES modules use export, not module.exports.", "A module can have named exports and one default.", "Environment variables are strings. Convert them before using them as numbers or flags.", "export function loadConfig ... ; export default { loadConfig }."],
     learn=["Named and default exports"], limits="The sandbox compiles import and export to CommonJS; Node's module resolution rules (file extensions, package type) are not exercised.")
 
 add("nodejs", "node-fastify-style-hooks", "medium", "Reject Requests Before They Reach the Handler",
@@ -154,7 +154,7 @@ add("nodejs", "node-fastify-style-hooks", "medium", "Reject Requests Before They
     hidden=[("auth first", "let ran = 0;\neq(await m.handle(req(-1, 'no'), () => { ran++; }), { status: 401 });\neq(ran, 0);"),
             ("schema", "let ran = 0;\nfor (const q of [0, 1.5, '2', undefined]) eq(await m.handle(req(q), () => { ran++; }), { status: 400, field: 'qty' });\neq(ran, 0);"),
             ("errors are not leaked", "eq(await m.handle(req(1), async () => { throw new Error('db password'); }), { status: 500 });")],
-    hints=["Order matters: who is it, is the body valid, then do the work.", "Return early from each check.", "Number.isInteger rejects strings and fractions.", "Catch around the awaited handler."],
+    hints=["Order matters: who is it, is the body valid, then do the work.", "Return early from each check. A hook that has sent a reply must stop the chain.", "Number.isInteger rejects strings and fractions.", "Catch around the awaited handler. A rejected promise then becomes an error reply, not a crash."],
     learn=["Request hooks and schema validation"], limits="Fastify is not installed; the function follows its hook then validation then handler order.")
 
 add("react", "react-server-component-data", "medium", "Keep the Database Row on the Server",
@@ -188,7 +188,7 @@ add("react", "react-server-component-data", "medium", "Keep the Database Row on 
     visible=[("renders the name", "const tree = await App({ id: 7, db });\nconst s = await render(tree);\nassert(s.getByRole('heading', { name: 'Cable' }));")],
     hidden=[("only two props cross to the client", "const tree = await App({ id: 7, db });\nconst button = [].concat(tree.props.children).find((c) => c.type === m.AddButton);\neq(Object.keys(button.props).sort(), ['id', 'name']);"),
             ("not found", "const tree = await App({ id: 1, db });\nconst s = await render(tree);\nassert(s.getByText('Not found'));")],
-    hints=["A server component can await its data.", "Everything passed to a client component is sent to the browser.", "Pass the fields one by one, never the row.", "Handle a missing row before reading it."],
+    hints=["A server component can await its data. No effect or state hook is needed on the server.", "Everything passed to a client component is sent to the browser.", "Pass the fields one by one, never the row.", "Handle a missing row before reading it. Render a not found message for it."],
     learn=["Server components and the client boundary"], limits="No server or bundler runs: the component is called on its own and its element tree inspected, as a server render would produce it.")
 
 add("react", "react-query-cache", "hard", "Ten Widgets Send Ten Identical Requests",
@@ -238,5 +238,5 @@ add("react", "react-query-cache", "hard", "Ten Widgets Send Ten Identical Reques
     hidden=[("fresh then stale", "await cache.fetch('h', load, 100); t = 99; eq(await cache.fetch('h', load, 100), 1); t = 100; eq(await cache.fetch('h', load, 100), 2);"),
             ("invalidate", "await cache.fetch('h', load, 100); cache.invalidate('h'); eq(await cache.fetch('h', load, 100), 2);"),
             ("errors are not cached", "await rejects(cache.fetch('e', async () => { throw new Error('boom'); }, 100), /boom/);\neq(await cache.fetch('e', load, 100), 1);")],
-    hints=["Cache the promise, not only the value.", "A pending entry is never stale.", "Stamp the time when the call succeeds.", "Delete the entry when the call fails."],
+    hints=["Cache the promise, not only the value. Two callers who ask at once should share one request.", "A pending entry is never stale. Only a finished result can be too old to reuse.", "Stamp the time when the call succeeds. The age of the value starts when it arrived.", "Delete the entry when the call fails. The next caller can then try again."],
     learn=["What a server-state library caches"], limits="TanStack Query is not installed; you build the caching rules it applies.")

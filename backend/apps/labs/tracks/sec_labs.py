@@ -105,7 +105,7 @@ _sigma_lab("det-encoded-powershell", "Detection Misses Encoded PowerShell",
            _rule("  sel:", "    Image|endswith: powershell.exe", "    CommandLine|contains:", "      - \" -enc \"", "      - \" -e \"", "  condition: sel"),
            _rule("  sel:", "    CommandLine|contains: -enc", "  condition: sel"),
            ["`sigma test` shows what the rule matches.", "PowerShell accepts shortened switch names.",
-            "Also require the image to be powershell.exe.", "Match ' -enc ' and ' -e ' with spaces."], ["Switch abbreviation", "False positives"])
+            "Also require the image to be powershell.exe.", "Match ' -enc ' and ' -e ' with spaces. The spaces stop the short flag from matching longer options."], ["Switch abbreviation", "False positives"])
 
 _sigma_lab("det-noisy-admin-rule", "Account Discovery Rule Floods the SOC",
            "The rule for 'net group' also fires on the nightly audit script run by svc-audit. Filter that account without losing real use.",
@@ -115,7 +115,7 @@ _sigma_lab("det-noisy-admin-rule", "Account Discovery Rule Floods the SOC",
            {"e1", "e2"},
            _rule("  sel:", "    CommandLine|contains: net group", "  audit:", "    User: svc-audit", "    ParentImage: audit.cmd", "  condition: sel and not audit"),
            _rule("  sel:", "    CommandLine|contains: Domain Admins", "  condition: sel"),
-           ["Look at who runs the matching commands.", "Add a second selection for the audit job.", "Combine with `and not`.",
+           ["Look at who runs the matching commands. The false alerts share a user or a parent process.", "Add a second selection for the audit job.", "Combine with `and not`. Exclude only that known good case and keep the rest.",
             "Filter on both the account and the parent script."], ["Tuning with filters"])
 
 _sigma_lab("det-lsass-dump", "Credential Dumping Through a Signed Binary",
@@ -128,8 +128,8 @@ _sigma_lab("det-lsass-dump", "Credential Dumping Through a Signed Binary",
            _rule("  mimi:", "    Image|endswith: mimikatz.exe", "  mini:", "    CommandLine|contains: comsvcs.dll", "  dump:",
                  "    CommandLine|contains: MiniDump", "  condition: mimi or ( mini and dump )"),
            _rule("  sel:", "    Image|endswith: rundll32.exe", "  condition: sel"),
-           ["`sigma test` on the current rule.", "Keep the mimikatz selection.", "Add selections for comsvcs.dll and MiniDump.",
-            "condition: mimi or ( mini and dump )"], ["Living-off-the-land binaries"])
+           ["`sigma test` on the current rule. It shows which sample events the rule misses or wrongly flags.", "Keep the mimikatz selection. Add a second selection for the other way of dumping memory.", "Add selections for comsvcs.dll and MiniDump.",
+            "condition: mimi or ( mini and dump ) Either selection is then enough to raise the alert."], ["Living-off-the-land binaries"])
 
 _sigma_lab("det-office-child-shell", "Macro Attacks Start Shells From Office",
            "Alert whenever an Office program starts cmd or PowerShell. The current condition needs both parents at once, so it never fires.",
@@ -140,7 +140,7 @@ _sigma_lab("det-office-child-shell", "Macro Attacks Start Shells From Office",
            _rule("  parent:", "    ParentImage:", "      - winword.exe", "      - excel.exe", "  child:", "    Image:", "      - cmd.exe",
                  "      - powershell.exe", "  condition: parent and child"),
            _rule("  word:", "    ParentImage: winword.exe", "  excel:", "    ParentImage: excel.exe", "  condition: word or excel"),
-           ["A process has one parent.", "Use a list to mean 'any of'.", "Restrict the child images too.", "condition: parent and child"],
+           ["A process has one parent. Match on the parent image as well as the child image.", "Use a list to mean 'any of'. One field can then accept any of several program names.", "Restrict the child images too. An office program starting a normal helper is not an alert.", "condition: parent and child. Both selections must match the same event."],
            ["Conditions and lists"])
 
 # --------------------------------------------------------------------------- Policy as code
@@ -218,27 +218,27 @@ _policy_lab("pol-no-root-pods", "Root Containers Are Still Admitted",
             (["runAsNonRoot: true"], "Audit"), ["runAsNonRoot: true", "excludeNamespaces: [kube-system]"], (["runAsNonRoot: true"],),
             _pods(("web", "reg.corp/web:1", False, [], True, "shop"), ("api", "reg.corp/api:1", True, [], True, "shop"),
                   ("cni", "reg.corp/cni:1", False, [], True, "kube-system")), {"web"},
-            ["`policy test` shows each pod's verdict.", "Audit only records violations.", "System agents need root: exclude kube-system.",
-             "Use Enforce with excludeNamespaces."], "easy")
+            ["`policy test` shows each pod's verdict. Find the pods that run as root but are admitted.", "Audit only records violations. A policy in that mode blocks nothing.", "System agents need root: exclude kube-system.",
+             "Use Enforce with excludeNamespaces. The listed system namespaces then stay unaffected."], "easy")
 _policy_lab("pol-trusted-registry", "Images From Unknown Registries",
             "Only images from reg.corp/ and registry.k8s.io/ may run. The prefix in the policy also lets look-alike registries through.",
             (["allowedRegistries: [reg.corp]"],), ["allowedRegistries: [reg.corp/, registry.k8s.io/]"], (["allowedRegistries: [reg.corp/]"],),
             _pods(("web", "reg.corp/web:1", True, [], True, "shop"), ("evil", "reg.corp.evil.io/x:1", True, [], True, "shop"),
                   ("dns", "registry.k8s.io/coredns:1", True, [], True, "kube-system"), ("hub", "docker.io/library/nginx", True, [], True, "shop")), {"evil", "hub"},
-            ["Compare the prefixes with the image names.", "A prefix without a slash matches other domains.", "Two registries are allowed.",
-             "End each prefix with a slash."])
+            ["Compare the prefixes with the image names.", "A prefix without a slash matches other domains.", "Two registries are allowed. List both prefixes in the allowed list.",
+             "End each prefix with a slash. Otherwise a look-alike registry name would also match."])
 _policy_lab("pol-required-limits", "One Pod Starves the Node",
             "Require resource limits and an owner label on every workload.",
             (["requiredLabels: [owner]"],), ["requiredLabels: [owner]", "requireLimits: true"], (["requireLimits: true"],),
             _pods(("hog", "reg.corp/hog:1", True, ["owner"], False, "data"), ("orphan", "reg.corp/o:1", True, [], True, "data"),
                   ("ok", "reg.corp/ok:1", True, ["owner"], True, "data")), {"hog", "orphan"},
-            ["`policy test` first.", "The current rule checks labels only.", "Keep requiredLabels.", "Add requireLimits: true."])
+            ["`policy test` first. Pods without limits are the ones that should fail.", "The current rule checks labels only. Nothing in it looks at resources yet.", "Keep requiredLabels. Extend the policy rather than replacing the existing rule.", "Add requireLimits: true. Run the policy test again to confirm the verdicts."])
 _policy_lab("pol-blocks-everything", "New Policy Blocks the Whole Release",
             "A rule requiring label 'costcentre' rejects everything: the company label is 'owner'. Monitoring agents in 'monitoring' are exempt.",
             (["requiredLabels: [costcentre]"],), ["requiredLabels: [owner]", "excludeNamespaces: [monitoring]"], (["requiredLabels: [owner]"],),
             _pods(("web", "reg.corp/web:1", True, ["owner"], True, "shop"), ("tmp", "reg.corp/tmp:1", True, [], True, "shop"),
                   ("agent", "reg.corp/a:1", True, [], True, "monitoring")), {"tmp"},
-            ["`policy test` shows all pods failing.", "Check which labels the pods really carry.", "Agents carry no labels.",
+            ["`policy test` shows all pods failing. Read which rule rejects them and why.", "Check which labels the pods really carry.", "Agents carry no labels. A rule that demands a label from them can never pass.",
              "requiredLabels: [owner] and exclude monitoring."])
 
 # --------------------------------------------------------------------------- Identity
@@ -323,7 +323,7 @@ def _skew_setup(state):
 mk("identity", "idm-kerberos-clock-skew", "easy", "Kerberos Fails: Clock Skew Too Great",
    ticket="The web service cannot get a ticket (principal HTTP/app.corp.example). The corporate time server is ntp.corp.example.",
    symptom="kinit: Clock skew too great.",
-   hints=["`chronyc tracking` shows the offset.", "Kerberos allows 300 seconds.", "/etc/chrony.conf names an old server.",
+   hints=["`chronyc tracking` shows the offset. Compare it with the limit that Kerberos accepts.", "Kerberos allows 300 seconds. A larger difference makes every ticket request fail.", "/etc/chrony.conf names an old server. Point it at the time source that the domain uses.",
           "Fix the server line, then chronyc makestep and kinit -k.",
           "sed -i 's/ntp.old.example/ntp.corp.example/' /etc/chrony.conf; chronyc makestep; kinit -k HTTP/app.corp.example"],
    setup=_skew_setup,
@@ -338,8 +338,8 @@ mk("identity", "idm-kerberos-clock-skew", "easy", "Kerberos Fails: Clock Skew To
 mk("identity", "idm-keytab-old-kvno", "medium", "Single Sign-On Broke After a Password Rotation",
    ticket="The service account key was rotated. The web server still holds the old keytab. Refresh it and confirm a ticket.",
    symptom="kinit -k: Password incorrect.",
-   hints=["`klist -k` shows the keytab's key version.", "`kinit -k HTTP/app.corp.example` fails.", "The KDC has a newer key version.",
-          "ktpass exports the current key.", "ktpass -k /etc/httpd/http.keytab; kinit -k HTTP/app.corp.example"],
+   hints=["`klist -k` shows the keytab's key version.", "`kinit -k HTTP/app.corp.example` fails. The error shows that the stored key is no longer accepted.", "The KDC has a newer key version. The keytab still holds the key from before the change.",
+          "ktpass exports the current key. Install the new keytab where the service reads it.", "ktpass -k /etc/httpd/http.keytab; kinit -k HTTP/app.corp.example"],
    setup=lambda state: _identity(state, {"kvno": 5}),
    tasks=[("The keytab has the current key version", lambda s: (_id(s)["keytab"] == _id(s)["kvno"], "old key version")),
           ("A ticket was obtained", lambda s: (bool(_id(s)["ticket"]), "no ticket")),
@@ -351,7 +351,7 @@ mk("identity", "idm-keytab-old-kvno", "medium", "Single Sign-On Broke After a Pa
 mk("identity", "idm-leaver-still-admin", "medium", "A Leaver Still Has Admin Rights",
    ticket="bob left the company; alice takes over his administration duty. Disable bob, remove him from every group and make alice an app admin.",
    symptom="Audit finding: a departed employee can still sign in.",
-   hints=["`idm show bob`", "Disabling and removing groups are separate.", "alice needs app-admins.", "Use group-remove, disable and group-add.",
+   hints=["`idm show bob`. Check every group that the account still belongs to.", "Disabling and removing groups are separate.", "alice needs app-admins. Add that group before taking access away from anyone else.", "Use group-remove, disable and group-add.",
           "idm disable bob; idm group-remove app-users bob; idm group-add app-admins alice"],
    setup=lambda state: _identity(state),
    tasks=[("bob is disabled", lambda s: ("bob" in _id(s)["disabled"], "bob can sign in")),
@@ -365,7 +365,7 @@ mk("identity", "idm-leaver-still-admin", "medium", "A Leaver Still Has Admin Rig
 mk("identity", "idm-sso-redirect-mismatch", "easy", "Login Loops With redirect_uri Mismatch",
    ticket="The application moved to https://portal.corp.example and its callback is /oauth2/callback. Register exactly that URI.",
    symptom="invalid_request: redirect_uri does not match.",
-   hints=["`idm client show`", "The registered URI is the old host.", "It must match exactly, path included.", "idm client set-redirect URI",
+   hints=["`idm client show`. Compare the registered redirect URI with the one the app sends.", "The registered URI is the old host. Sign-in is refused when the two addresses differ.", "It must match exactly, path included. A trailing slash or a different scheme also counts.", "idm client set-redirect URI. Register the address of the new host with it.",
           "idm client set-redirect https://portal.corp.example/oauth2/callback"],
    setup=lambda state: _identity(state),
    tasks=[("The new host is registered", lambda s: (_id(s)["redirect"].startswith("https://portal.corp.example/"), "old host")),

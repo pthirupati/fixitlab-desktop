@@ -353,7 +353,7 @@ dlab("prometheus", "prom-native-histograms", "medium", "The Latency Panel Is Emp
             ("The p99 query reads the native histogram", lambda s: check(_native(s) and _native_query(s), "the query still uses _bucket and le"))],
      fix=[wr("prometheus.yml", _SCRAPE_GOOD), wr("p99.promql", _QUERY_GOOD), "query-test"],
      partial=[[wr("p99.promql", _QUERY_GOOD)]],
-     hints=["`query-test` runs p99.promql.", "Native histograms are behind a feature flag in Prometheus 2.x and travel in protobuf.",
+     hints=["`query-test` runs p99.promql. Compare the query with how a native histogram is stored.", "Native histograms are behind a feature flag in Prometheus 2.x and travel in protobuf.",
             "The query takes the histogram series itself: no _bucket and no le.", "feature_flags: [native-histograms], scrape_protocols PrometheusProto first, rate(http_request_duration_seconds[5m])."],
      learn=["Native histograms and their queries"], limits="The flag is written in the file here (a real server takes --enable-feature); only this query shape is evaluated.")
 
@@ -458,7 +458,7 @@ dlab("peoplesoft", "psft-search-elasticsearch-index", "medium", "Global Search F
             ("A full index has been built with attachments fetched", _all(_es, "indexed", "run a full index with the callback URL active"))],
      fix=[wr("search.yaml", "search_url: https://es-prod-01:9200\ndefinition_deployed: true\nschedule_indexing: full\ncallback_url_active: true"), "ptsf-test search.yaml"],
      partial=[["sed -i 's#http://es-old-01:9200#https://es-prod-01:9200#' /root/work/search.yaml"]],
-     hints=["`ptsf-test search.yaml` runs one search.", "instances.txt says which node is live.",
+     hints=["`ptsf-test search.yaml` runs one search.", "instances.txt says which node is live. Point the search instance at the node that is marked live.",
             "Search needs three things: a reachable instance, a deployed definition and a built index.",
             "https://es-prod-01:9200, definition_deployed true, schedule_indexing full, callback_url_active true."],
      learn=["PeopleSoft Search Framework and Elasticsearch"], limits=_PS_LIMITS)

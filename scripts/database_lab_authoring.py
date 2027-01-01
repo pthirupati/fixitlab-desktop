@@ -99,6 +99,20 @@ def _solution_block(lab: dict, entry: str) -> dict:
     return base
 
 
+def task_line(text: str) -> str:
+    """The task itself, from the OBJECTIVE paragraph of the description, as the first objective."""
+    m = re.search(r"OBJECTIVE:\s*(.*?)(?:\n\s*\n|\n\s*(?:1\.|[-*] )|\n(?:VERIFY|HOW IT|LIMITATIONS)|$)", text, re.S)
+    out = ""
+    for part in re.split(r"(?<=[.!?])\s+(?=[A-Z`])", " ".join(m.group(1).split())) if m else []:
+        if out and len(out) + len(part) > 220:
+            break
+        out = f"{out} {part}".strip()
+        if re.search(r"\w\(|`|\b(SELECT|view|table|query)\b", out) and len(out) >= 60:
+            break
+    out = out.rstrip(" :")
+    return out if 25 <= len(out) <= 320 else "Complete solution.sql so the visible tests pass"
+
+
 def build(lab: dict, free: bool) -> dict:
     label = TECHS[lab["tech"]][2]
     dialect = lab.get("dialect")
@@ -129,7 +143,7 @@ def build(lab: dict, free: bool) -> dict:
         "jira_priority": {"easy": "Low", "medium": "Medium", "hard": "High"}.get(lab["difficulty"], "Medium"),
         "description": description(lab, label),
         "objectives": [
-            "Complete solution.sql so the visible tests pass",
+            task_line(description(lab, label)),
             "Pass Check Solution: hidden tests run your SQL against data you have not seen",
         ] + [f"Learn to: {x[0].lower() + x[1:]}" for x in lab["learn"][:1]],
         "initial_state": lab["symptom"] + f" {entry} contains the starting point; the tests fail until you finish it.",

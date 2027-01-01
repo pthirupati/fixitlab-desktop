@@ -713,7 +713,7 @@ def jinja(row):
         "task": {"type": "template", "cases": rendered},
         "reference": template,
         "learn": f"Render a {subject} from variables with Jinja2",
-        "hints": [f"The variables are {', '.join(cases[0][1])}.",
+        "hints": [f"The variables are {', '.join(cases[0][1])}. Each is written in braces where its value belongs.",
                   note,
                   "Keep the fixed wording as written, insert values such as {{ " + next(iter(cases[0][1])) + " }} and use {% ... %} for flow."],
     }
