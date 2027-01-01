@@ -4017,8 +4017,8 @@ class RHELShell:
                 if entry and isinstance(entry.get("state"), dict):
                     cluster = entry["state"]
                 else:
-                    # Ensure a default cluster so curl labs aren't empty.
-                    cluster = ke.get_state(str(sid)).get("cluster") or {}
+                    ke.get_state(str(sid))  # the company's cluster, created on first use
+                    cluster = ke._load_session(str(sid))["state"]
             status, body = ke.kubernetes_http_api(url, cluster)
         except Exception:
             return "curl: (7) Failed to connect to localhost port 6443: Connection refused"

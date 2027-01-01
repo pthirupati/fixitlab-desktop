@@ -312,18 +312,20 @@ def apply_yaml(state: dict, text: str, ns: str = "default") -> list[str]:
 
 
 def new_world(seed: str = "k8s-lab", profile: dict | None = None) -> dict:
-    """A healthy cluster. `profile` ({name, version, workers}) is for the learner's own clusters; graded labs pass none
-    and always get the same world. With no workers the control plane takes workloads (no NoSchedule taint)."""
+    """A healthy cluster. `profile` ({name, version, workers, node_names}) is for the learner's own clusters and the
+    company cluster; graded labs pass none and always get the same world. With no workers the control plane takes
+    workloads (no NoSchedule taint)."""
     profile = profile or {}
     version = profile.get("version") or M.SERVER_VERSION
     workers = int(profile.get("workers", 3))
     state: dict = {"seed": seed, "clock": 90000, "objs": {}, "k_events": [], "files": {}, "audit": [], "registry": base_registry(),
                    "context": {"namespace": "default"}, "external_dns": {}, "_setup": True,
                    "cluster_version": version, "cluster_name": profile.get("name") or "lab-cluster", "session": {"logged_in": False, "user": ""}}
-    taints = [{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}] if workers else []
-    add_node(state, "cp-1", "4", "8Gi", roles=("control-plane",), taints=taints, idx=0)
-    for i in range(1, workers + 1):
-        add_node(state, f"worker-{i}", "4", "8Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=i)
+    names = profile.get("node_names") or ("cp-1", *[f"worker-{i}" for i in range(1, workers + 1)])
+    taints = [{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}] if len(names) > 1 else []
+    add_node(state, names[0], "4", "8Gi", roles=("control-plane",), taints=taints, idx=0)
+    for i, name in enumerate(names[1:], start=1):
+        add_node(state, name, "4", "8Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=i)
     if version != M.SERVER_VERSION:
         add_image(state, f"registry.k8s.io/kube-proxy:{version}")
     apply_yaml(state, BASE_YAML.replace(f"kube-proxy:{M.SERVER_VERSION}", f"kube-proxy:{version}"))

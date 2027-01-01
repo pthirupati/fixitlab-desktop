@@ -260,12 +260,16 @@ class CrossConsoleTests(_Case):
         fabric_k8s.note_deploy(sid, "mesh")
         fabric_k8s.mirror(sid)
         entry = sim_store.load(sid, "kubernetes")
-        dep = next(d for d in entry["state"]["deployments"] if d.get("source") == "mesh")
-        dep["replicas"] += 1
-        sim_store.save(sid, "kubernetes", entry)
+        dep = next(d for d in entry["state"]["objs"]["Deployment"].values()
+                   if (d["metadata"].get("annotations") or {}).get(fabric_k8s.SOURCE_KEY) == "mesh")
+        key = f"{dep['metadata']['namespace']}/{dep['metadata']['name']}"
+        replicas = dep["spec"]["replicas"] + 1
+        res = k8s_engine.run_command(sid, f"kubectl scale deployment/{dep['metadata']['name']} "
+                                          f"-n {dep['metadata']['namespace']} --replicas={replicas}")
+        self.assertEqual(res["exit_code"], 0, res)
         fabric_k8s.mirror(sid)
         world = sim_store.load(sid, "mesh")["state"]["world"]
-        self.assertEqual(world["deploys"][f"{dep['namespace']}/{dep['name']}"]["replicas"], dep["replicas"])
+        self.assertEqual(world["deploys"][key]["replicas"], replicas)
 
 
 class HardwareEndToEndTests(_Case):

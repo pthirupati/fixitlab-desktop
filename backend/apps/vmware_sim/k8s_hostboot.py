@@ -30,29 +30,18 @@ def follow(session_id: str, state: dict) -> bool:
     if not events:
         return gpus
     state["host_seq"] = events[-1]["seq"]
-    if state.get("graded"):
-        from . import k8s_model as M
+    from . import k8s_model as M
 
-        for node in M.listing(state, "Node"):
-            at = _boots(events, M.name_of(node))
-            if not at:
-                continue
-            node.setdefault("_host", {"units": {}})["booted_at"] = at
-            for pod in M.listing(state, "Pod", None):
-                if (pod.get("spec") or {}).get("nodeName") == M.name_of(node):
-                    for status in (pod.get("status") or {}).get("containerStatuses") or []:
-                        status["restartCount"] = status.get("restartCount", 0) + 1
-                        status["lastState"] = {"terminated": {"reason": "Unknown", "exitCode": 255}}
-    else:
-        for node in state.get("nodes") or []:
-            at = _boots(events, node["name"])
-            if not at:
-                continue
-            node["booted_at"] = at
-            for pod in state.get("pods") or []:
-                if pod.get("node") == node["name"]:
-                    for container in pod.get("containers") or []:
-                        container["restartCount"] = container.get("restartCount", 0) + 1
+    for node in M.listing(state, "Node"):
+        at = _boots(events, M.name_of(node))
+        if not at:
+            continue
+        node.setdefault("_host", {"units": {}})["booted_at"] = at
+        for pod in M.listing(state, "Pod", None):
+            if (pod.get("spec") or {}).get("nodeName") == M.name_of(node):
+                for status in (pod.get("status") or {}).get("containerStatuses") or []:
+                    status["restartCount"] = status.get("restartCount", 0) + 1
+                    status["lastState"] = {"terminated": {"reason": "Unknown", "exitCode": 255}}
     return True
 
 
@@ -60,8 +49,6 @@ def follow_floor_gpus(session_id: str, state: dict) -> bool:
     """While a GPU of the floor server is failed, the node on that server has that GPU less and the pods holding it fail.
     Replacing the part brings the card back. Servers with a recorded hardware fault are left to ``hw_follow``, which
     applies it per GPU and over time. True when the cluster changed."""
-    if not state.get("graded"):
-        return False
     from apps.vmware_sim.gpu_fleet import events
 
     from . import k8s_api, k8s_ctl, k8s_world

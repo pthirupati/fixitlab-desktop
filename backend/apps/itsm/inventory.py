@@ -323,10 +323,9 @@ def _monitoring(reg) -> None:
 
 def _kubernetes(reg) -> None:
     from apps.labs.provisioner.simulation.company_env import PLACEMENT
-    from apps.vmware_sim.k8s_engine import _base_cluster
+    from apps.vmware_sim.k8s_company import NODES
 
-    for n in _base_cluster()["nodes"]:
-        name = n["name"]
+    for name in NODES:
         host = PLACEMENT.get(name)
         reg.add(name, "k8s_node", "kubernetes", hosted_on=reg.names.get(host or ""), environment="production")
 

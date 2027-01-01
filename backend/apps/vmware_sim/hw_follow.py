@@ -163,7 +163,7 @@ def _fail_over(state: dict, lost: dict, off: set, events: list) -> None:
 def cluster(session_id: str, state: dict) -> bool:
     """A GpuHealthy condition, a warning event and fewer GPUs on the node that runs on a faulted server."""
     ledger = hw_faults.load(session_id)
-    if ledger is None or not state.get("graded"):
+    if ledger is None or "objs" not in state:
         return False
     from . import k8s_api, k8s_ctl, k8s_hostboot, k8s_world
     from . import k8s_model as M

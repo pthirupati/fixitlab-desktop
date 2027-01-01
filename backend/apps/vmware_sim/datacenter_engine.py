@@ -866,7 +866,7 @@ def _rack_cluster_hosts(session_id: str, state: dict) -> bool:
     gets it, so the floor's power and capacity exercises are as they were."""
     cluster = (sim_store.load(str(session_id), "kubernetes") or {}).get("state") or {}
     servers = state.get("servers") or []
-    if not cluster.get("graded") or any(s.get("hostname") == "gpu-h100-02" for s in servers):
+    if "objs" not in cluster or any(s.get("hostname") == "gpu-h100-02" for s in servers):
         return False
     from . import k8s_model
 
