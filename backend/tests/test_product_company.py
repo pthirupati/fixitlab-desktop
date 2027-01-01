@@ -97,7 +97,8 @@ class ProductIncidentTests(SimStoreTestCase):
         fix = pc.declarations()[self.SLUG]["fix"]
         refused = chg.terminal_door(session, fix[0], "", shell)
         self.assertIn("without an approved change", refused)
-        chg.terminal_door(session, "chg raise --wait actions=config,delete,reboot", "", shell)
+        actions = ",".join(sorted(solution_classes(self.SLUG)))
+        chg.terminal_door(session, f"chg raise --wait actions={actions}", "", shell)
         for line in fix:
             self.assertIsNone(chg.terminal_door(session, line, "", shell), line)
             shell.run(line)
