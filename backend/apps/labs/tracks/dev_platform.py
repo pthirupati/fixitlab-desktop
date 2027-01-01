@@ -648,6 +648,20 @@ def _jq(state) -> list:
         return []
 
 
+dlab("shell-script", "sh-jq-inventory-filter", "easy", "The Patch List Includes Staging and Database Hosts",
+     ticket="The patch script builds its host list with jq from inventory.json and would reboot db-prod-01.",
+     symptom="filter.jq selects every unpatched host, whatever its environment and role.",
+     files={"inventory.json": _INV, "filter.jq": ".hosts[] | select(.patched == false) | .name\n",
+            "patch.sh": "#!/bin/bash\n# patch-list prints the hosts that filter.jq selects from inventory.json\npatch-list\n"},
+     editable=("filter.jq",), tools={"patch-list": lambda state, args: ok("\n".join(str(x) for x in _jq(state)))},
+     tasks=[("Only production web hosts are listed", lambda s: check(_jq(s) and all(h.startswith("web-prod-") for h in _jq(s) if isinstance(h, str)), "the filter still returns other hosts")),
+            ("Exactly the unpatched ones, as plain names", lambda s: check(sorted(x for x in _jq(s) if isinstance(x, str)) == ["web-prod-01", "web-prod-03"] and len(_jq(s)) == 2, "the list is not web-prod-01 and web-prod-03"))],
+     fix=[wr("filter.jq", '.hosts[] | select(.env == "prod") | select(.role == "web") | select(.patched == false) | .name'), "cd /root/work", "patch-list"],
+     partial=[[wr("filter.jq", '.hosts[] | select(.role == "web") | select(.patched == false) | .name')]],
+     hints=["Run `patch-list` and compare what it prints with what the ticket wants.", "Each host has env, role and patched.",
+            "`select` takes one condition; several selects in a row narrow the list.",
+            "Pipe through select(.env == \"prod\"), select(.role == \"web\") and select(.patched == false), then .name."],
+     learn=["Filtering JSON with jq select"], limits="The jq filter really runs on the inventory file; patching itself is not performed.")
 
 # ------------------------------------------------------------------------------------------------ Shell: flock
 
@@ -673,6 +687,19 @@ def run_twice(state, args):
     return command_fail("run 1: working\nrun 2: working\nmv: cannot stat '/root/work/report.tmp': No such file or directory")
 
 
+dlab("shell-script", "sh-flock-cron-overlap", "medium", "Two Copies of the Report Job Run at Once",
+     ticket="The report cron job runs every minute but takes 90 seconds; runs collide and the report is sometimes missing.",
+     symptom="Nothing stops a second copy while the first is still writing.",
+     files={"report.sh": _REPORT, "sales.csv": "region,total\neu,120\n", "crontab.txt": "* * * * * /root/work/report.sh\n"},
+     editable=("report.sh",), tools={"overlap-test": run_twice},
+     tasks=[("A lock is held on a file descriptor for the whole run", lambda s: check(_lock(s)["held"] and not _lock(s)["released"], "no lock is taken before the work and kept until the script ends")),
+            ("The report is still produced", lambda s: check(_lock(s)["held"] and _lock(s)["work"] >= 2, "keep the copy and rename that build the report"))],
+     fix=["sed -i 's/^set -e$/set -e\\nexec 9>\\/var\\/lock\\/report.lock\\nflock -n 9 || exit 0/' /root/work/report.sh", "overlap-test"],
+     partial=[[wr("report.sh", _REPORT.replace("sleep 90", "touch /var/lock/report.lock\nsleep 90"))]],
+     hints=["`overlap-test` starts two runs close together.", "A lock file that is only checked leaves a gap between check and create.",
+            "Open a file descriptor on the lock file and lock it with `flock -n`.",
+            "Before the work: exec 9>/var/lock/report.lock and flock -n 9 || exit 0."],
+     learn=["Locking a cron job with flock"], limits="overlap-test reads the script's locking lines and reports what two close runs would do; the script is not executed.")
 
 # ------------------------------------------------------------------------------------------------ Shell: shellcheck
 
@@ -707,6 +734,19 @@ def _guarded(state):
     return check(re.search(r"(?m)^cd \"\$SPOOL\"\s*\|\|\s*exit", src) and "*.tmp" in src and "rm -f" in src, "the script must stop when cd fails, and still remove the .tmp files")
 
 
+dlab("shell-script", "sh-shellcheck-cleanup-script", "medium", "The Cleanup Script Deleted Files in the Wrong Directory",
+     ticket="cleanup.sh removed .tmp files from root's home: the spool path has a space and the cd failed unnoticed.",
+     symptom="Unquoted variables, an unchecked cd and a loop over `ls` output.",
+     files={"cleanup.sh": _CLEAN_BAD, "incident.txt": "Spool directory: /var/spool/acme exports\n"}, editable=("cleanup.sh",), tools={},
+     tasks=[("shellcheck reports nothing", lambda s: check(_lint(s), "run shellcheck cleanup.sh and fix what it lists")),
+            ("The script stops if it cannot enter the spool, and still cleans it", _guarded)],
+     fix=[wr("cleanup.sh", _CLEAN_GOOD), "cd /root/work", "shellcheck cleanup.sh"],
+     partial=[["sed -i 's/rm -f $f/rm -f \"$f\"/' /root/work/cleanup.sh"]],
+     hints=["Start with `shellcheck cleanup.sh`.", "A path with a space breaks into two words unless quoted.",
+            "Check cd, quote expansions, loop over a glob and use $( ) instead of backticks.",
+            "cd \"$SPOOL\" || exit 1; for f in ./*.tmp; do rm -f \"$f\"; done; echo \"done at $(date)\"."],
+     learn=["Reading shellcheck findings", "Safe deletion in scripts"],
+     limits="shellcheck in this terminal covers a subset of the real checks.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: ambient waypoint
 
