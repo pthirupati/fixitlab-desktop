@@ -74,11 +74,14 @@ def _join_continuation(text: str) -> str | None:
     quote = ""
     cmd = ""
     pending: list[str] = []     # here-document delimiters still open
+    bodies: list[tuple[int, int]] = []     # where their text sits in cmd: it is data, not shell code
     for idx, line in enumerate(lines):
         if pending:
-            cmd += "\n" + line
             if line.strip() == pending[0]:
                 pending.pop(0)
+            else:
+                bodies.append((len(cmd), len(cmd) + 1 + len(line)))
+            cmd += "\n" + line
             continue
         if idx:
             if quote:
@@ -122,7 +125,11 @@ def _join_continuation(text: str) -> str | None:
     if pending or quote:
         return None
     tail = cmd.rstrip()
-    if (len(cmd) - len(cmd.rstrip("\\"))) % 2 or tail.endswith(("|", "&&")) or _open_block(cmd):
+    code, done = "", 0
+    for start, end in bodies:
+        code += cmd[done:start]
+        done = end
+    if (len(cmd) - len(cmd.rstrip("\\"))) % 2 or tail.endswith(("|", "&&")) or _open_block(code + cmd[done:]):
         return None
     return cmd
 

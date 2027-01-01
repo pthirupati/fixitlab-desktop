@@ -93,6 +93,25 @@ class ContinuationTests(SimpleTestCase):
         self.assertIn("matched\r\n", send("esac\r"))
 
 
+    def test_a_here_document_body_is_data_not_an_unfinished_block(self):
+        h, send = typed(engine())
+        send("cat > /tmp/s.sh <<'EOF'\r")
+        for line in ("f() {", "  find . | while read -r x; do", "  echo 'it"):   # never closed: it is only text
+            send(line + "\r")
+        self.assertFalse(send("EOF\r").endswith("> "))
+        self.assertIn("while read -r x; do", h._shell.state.read_file("/tmp/s.sh"))
+
+    def test_every_script_lab_solution_can_be_written_with_one_here_document(self):
+        from apps.labs.provisioner.simulation import linux_labs
+        from apps.labs.provisioner.simulation.shell import _join_continuation
+
+        scripts = {slug: lab.script for slug, lab in linux_labs.LABS.items() if lab.script}
+        self.assertTrue(scripts)
+        stuck = [slug for slug, spec in scripts.items()
+                 if _join_continuation(f"cat > x <<'FXL_EOF'\n{spec.solution.rstrip(chr(10))}\nFXL_EOF") is None]
+        self.assertEqual(stuck, [])
+
+
 class CompletionTests(SimpleTestCase):
     def setUp(self):
         self.sh = engine().shell
