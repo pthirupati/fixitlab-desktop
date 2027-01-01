@@ -51,6 +51,11 @@ def _evict_labs() -> bool:
     return released
 
 
+def _stop_idle_postgres() -> bool:
+    server = sys.modules.get("desktop.pg_server")
+    return bool(server and server.stop_if_idle())
+
+
 def _prune_cache() -> None:
     global _pruned_at
     now = time.monotonic()
@@ -83,23 +88,29 @@ def _prune_transcripts() -> None:
 
 def _return_memory() -> None:
     gc.collect()
-    if sys.platform == "linux":
-        try:
-            import ctypes
+    try:
+        import ctypes
 
+        if sys.platform == "linux":
             ctypes.CDLL(None).malloc_trim(0)  # glibc otherwise keeps freed blocks
-        except (OSError, AttributeError):
-            pass
+        elif sys.platform == "darwin":
+            relieve = ctypes.CDLL(None).malloc_zone_pressure_relief  # every zone, as much as it can
+            relieve.argtypes, relieve.restype = [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t
+            relieve(None, 0)
+    except (OSError, AttributeError):
+        pass
 
 
 def run() -> None:
     released = False
-    for step in (_release_models, _evict_labs, _prune_cache, _prune_transcripts):
+    for step in (_release_models, _evict_labs, _stop_idle_postgres, _prune_cache, _prune_transcripts):
         try:
             released = bool(step()) or released
         except Exception:  # tidying up must never take the app down
             logger.exception("Housekeeping step %s failed", step.__name__)
-    if released:
+    # macOS keeps the pages of freed blocks until told otherwise, so lab sessions that already ended would still
+    # count against the app.
+    if released or sys.platform == "darwin":
         _return_memory()
     from django.db import close_old_connections
 

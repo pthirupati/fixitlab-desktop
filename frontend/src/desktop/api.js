@@ -31,6 +31,8 @@ export const desktopApi = {
   downloads: () => http.get('/downloads/', { timeout: 30000 }).then((r) => r.data),
   removeDownloads: (ids) => http.post('/downloads/', { ids }, { timeout: 90000 }).then((r) => r.data),
   allDownloads: () => http.get('/downloads/', { params: { scope: 'all' }, timeout: 30000 }).then((r) => r.data),
+  components: () => http.get('/components/', { timeout: 30000 }).then((r) => r.data),
+  installComponent: (id) => http.post('/components/', { id }).then((r) => r.data),
   storage: () => http.get('/storage/', { timeout: 60000 }).then((r) => r.data),
   clearHistory: (ids) => http.post('/storage/', { clear: ids }, { timeout: 180000 }).then((r) => r.data),
   removeFromAllDownloads: (ids) => http.post('/downloads/', { ids, scope: 'all' }, { timeout: 90000 }).then((r) => r.data),

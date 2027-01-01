@@ -1396,6 +1396,18 @@ def grade_submission(
             ran=False, all_passed=False, needs_review=True,
             error=f"{lang} submissions need manual review — not auto-graded.",
         )
+    if lang == "javascript" and auth_lang in ("typescript", "ts"):
+        from apps.labs import optional_runtimes
+
+        # With the optional compiler the types are really checked; without it the code runs as JavaScript, as before.
+        if optional_runtimes.typescript_installed():
+            try:
+                errors, emitted = optional_runtimes.check_typescript(user_code)
+            except RuntimeError as exc:
+                return GradeResult(ran=False, all_passed=False, error=str(exc))
+            if errors:
+                return GradeResult(ran=False, all_passed=False, error=errors[:2000])
+            user_code = emitted
     framework = lang if lang in FRAMEWORK_RUNTIMES else ""
     if framework:
         lang = "javascript"

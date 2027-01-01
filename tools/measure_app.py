@@ -497,6 +497,17 @@ def poke(app: App) -> None:
             page.pump(0.4)
 
 
+def vmmap(app: App) -> list[str]:
+    """Where the engine's memory is, by macOS region type (for finding what grows)."""
+    for p, k in app.tree.members():
+        if k == "engine":
+            done = subprocess.run(["/usr/bin/vmmap", "-summary", str(p.pid)], capture_output=True, text=True, timeout=120)
+            lines = (done.stdout or done.stderr).splitlines()
+            print("\n".join(lines), flush=True)
+            return lines
+    return []
+
+
 def disk(folder: Path) -> dict:
     size = files = cache_files = 0
     by: dict[str, float] = {}
@@ -542,6 +553,51 @@ def sizes(app_path: Path, installers: list[str]) -> dict:
 
 
 # ---------------------------------------------------------------- the run
+
+def components(app: App, report: dict) -> None:
+    """Download every optional component inside the packaged app and use it (needs the internet)."""
+    app.start()
+    app.watch()
+    app.first_run()
+    failed = []
+    for name in ("go", "typescript", "postgres", "linux"):
+        status, job = app.api("/api/desktop/components/", {"id": name})
+        for _ in range(900):
+            if status >= 400 or job.get("state") != "running":
+                break
+            time.sleep(1)
+            status, job = app.api(f"/api/desktop/jobs/{job['id']}/")
+        print("component", name, status, job.get("state"), job.get("error"), flush=True)
+        if job.get("state") != "done":
+            failed.append(name)
+    for slug, code, wanted in (
+            ("go", 'package main\nimport "fmt"\nfunc main() { fmt.Println("FXL", 6*7) }', "FXL 42"),
+            ("typescript", "const n: number = 42\nconsole.log(`FXL ${n}`)", "FXL 42"),
+            ("postgres", "SELECT 6*7 AS fxl", "42")):
+        status, result = app.api(f"/api/playgrounds/{slug}/run/", {"session": "packaged-smoke", "input": code})
+        print("playground", slug, status, json.dumps(result)[:1500], flush=True)
+        if not result.get("ok") or wanted not in json.dumps(result):
+            failed.append(slug)
+    app.goto("/real-linux")
+    start = "[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Start Linux' && !b.disabled)"
+    for _ in range(60):  # the page is loaded on demand and enables the button once it knows the component is there
+        app.page.pump(1)
+        if app.page.js(f"Boolean({start})"):
+            break
+    app.page.js(f"{start}?.click()")
+    booted = False
+    for _ in range(240):
+        app.page.pump(1)
+        if "fixitlab:~#" in (app.page.js("document.querySelector('.xterm-rows')?.innerText") or "").replace("\xa0", " "):
+            booted = True
+            break
+    print("real linux booted", booted, app.page.js("document.body.innerText")[-600:], flush=True)
+    if not booted:
+        failed.append("real-linux page")
+    report["components_failed"] = failed
+    if failed:
+        raise SystemExit(f"components failed: {failed}")
+
 
 def run(args, app: App, report: dict) -> None:
     ready = app.start()
@@ -631,6 +687,8 @@ def run(args, app: App, report: dict) -> None:
         report["after_soak_idle"] = {**app.tree.cpu(app.page, args.window), "intervals": app.intervals()}
         app.page.pump(args.settle_after)
         report["after_soak_settled"] = {**app.tree.memory(), **app.counters()}
+        if sys.platform == "darwin":
+            report["engine_vmmap"] = vmmap(app)
 
     log = app.work / "data" / "logs" / "fixitlab.log"
     if log.exists():
@@ -684,6 +742,7 @@ def main() -> int:
     ap.add_argument("--allow", action="append", default=[], help="text of an error that is expected")
     ap.add_argument("--smoke", action="store_true", help="only open every page and lab; fail on errors")
     ap.add_argument("--soak", type=int, default=0)
+    ap.add_argument("--components", action="store_true", help="only download and use the optional components")
     ap.add_argument("--settle", type=float, default=60)
     ap.add_argument("--settle-after", type=float, default=150)
     ap.add_argument("--window", type=float, default=30)
@@ -701,7 +760,10 @@ def main() -> int:
         print("size", json.dumps(report["size"]), flush=True)
     crashed = None
     try:
-        run(args, app, report)
+        if args.components:
+            components(app, report)
+        else:
+            run(args, app, report)
     except Exception as exc:
         crashed = f"the run did not finish: {exc}"
         traceback.print_exc()

@@ -45,11 +45,11 @@ def _split_flags(args: list[str], with_value: str = ""):
     while i < len(args):
         a = args[i]
         if a.startswith("-") and len(a) > 1:
-            if a[1] in with_value:
-                flags[a[1]] = a[2:] or (args[i + 1] if i + 1 < len(args) else "")
-                i += 1 if a[2:] else 2
-                continue
-            for ch in a[1:]:
+            for at, ch in enumerate(a[1:], 1):  # a value may follow other letters: -sd+
+                if ch in with_value:
+                    flags[ch] = a[at + 1:] or (args[i + 1] if i + 1 < len(args) else "")
+                    i += 0 if a[at + 1:] else 1
+                    break
                 flags[ch] = True
         else:
             operands.append(a)

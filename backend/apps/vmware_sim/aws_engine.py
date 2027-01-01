@@ -1445,7 +1445,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         sg_ident = payload.get("group_id") or payload.get("group_name")
         sg = next((g for g in state.get("securityGroups", []) if g.get("id") == sg_ident or g.get("name") == sg_ident), None)
         if not sg:
-            return {"ok": False, "error": f"The security group '{sg_ident}' does not exist"}
+            return {"ok": False, "error": f"InvalidGroup.NotFound: The security group '{sg_ident}' does not exist"}
         attached = [i for i in state.get("instances", []) if sg["id"] in (i.get("securityGroups") or []) and i.get("state") != "terminated"]
         if attached:
             return {"ok": False, "error": f"DependencyViolation: resource {sg['id']} has a dependent object"}
@@ -1471,7 +1471,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         vid = payload.get("vpc_id")
         vpc = next((v for v in state.get("vpcs", []) if v.get("id") == vid), None)
         if not vpc:
-            return {"ok": False, "error": f"The vpc ID '{vid}' does not exist"}
+            return {"ok": False, "error": f"InvalidVpcID.NotFound: The vpc ID '{vid}' does not exist"}
         deps = (
             [s for s in state.get("subnets", []) if s.get("vpcId") == vid]
             or [i for i in state.get("instances", []) if i.get("vpcId") == vid and i.get("state") != "terminated"]
@@ -1547,7 +1547,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         vol_id = payload.get("volume_id") or payload.get("id")
         vol = next((v for v in state.get("volumes", []) if v.get("id") == vol_id), None)
         if not vol:
-            return {"ok": False, "error": f"The volume '{vol_id}' does not exist."}
+            return {"ok": False, "error": f"InvalidVolume.NotFound: The volume '{vol_id}' does not exist."}
         if vol.get("state") == "in-use":
             return {"ok": False, "error": f"Volume '{vol_id}' is currently attached and cannot be deleted."}
         state["volumes"] = [v for v in state["volumes"] if v.get("id") != vol_id]
@@ -2853,11 +2853,24 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         rname = (payload.get("name") or "").strip()
         if not rname:
             return {"ok": False, "error": "Role name is required"}
+        if any(r.get("name") == rname for r in state.get("iamRoles", [])):
+            return {"ok": False, "error": f"EntityAlreadyExists: Role with name {rname} already exists."}
         role = {"id": new_iam_role_id(), "name": rname, "created": _now_iso(), "trustedEntity": payload.get("trusted_entity") or "ec2.amazonaws.com", "policies": list(payload.get("policies") or [])}
         state.setdefault("iamRoles", []).append(role)
         _event(state, f"IAM role {rname} created", "success")
         _save(session_id, entry)
         return {"ok": True, "message": "CreateRole succeeded", "role_id": role["id"]}
+
+    if action == "create_iam_group":
+        gname = (payload.get("name") or "").strip()
+        if not gname:
+            return {"ok": False, "error": "Group name is required"}
+        if any(g.get("name") == gname for g in state.get("iamGroups", [])):
+            return {"ok": False, "error": f"EntityAlreadyExists: Group with name {gname} already exists."}
+        state.setdefault("iamGroups", []).append({"name": gname, "policies": [], "users": [], "created": _now_iso()})
+        _event(state, f"IAM group {gname} created", "success")
+        _save(session_id, entry)
+        return {"ok": True, "message": "CreateGroup succeeded"}
 
     if action == "create_iam_policy":
         pname = (payload.get("name") or "").strip()

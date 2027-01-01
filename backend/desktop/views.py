@@ -6,13 +6,14 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import DataError, IntegrityError
+from django.http import FileResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, question_packs, recovery,
+    auto_backup, backup, components, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, question_packs, recovery,
     self_update, storage, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
@@ -183,6 +184,30 @@ class DownloadsView(_LoopbackOnly):
             return Response({"error": "ids must be a list of downloads"}, status=status.HTTP_400_BAD_REQUEST)
         scope = "all" if request.data.get("scope") == "all" else "interviews"
         return Response(downloads.remove(ids, scope))
+
+
+class ComponentsView(_LoopbackOnly):
+    """GET: the optional components and their state. POST {"id"}: download and install one."""
+
+    def get(self, request):
+        return Response({"components": components.listing()})
+
+    def post(self, request):
+        wanted = str(request.data.get("id", "")) if isinstance(request.data, dict) else ""
+        try:
+            return _job_response(components.request_install(wanted))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ComponentFileView(_LoopbackOnly):
+    """GET one file of the installed Linux machine, for the emulator in the window."""
+
+    def get(self, request, component_id, name):
+        installed = components.folder("linux") if component_id == "linux" else None
+        if installed is None or name not in components.LINUX_FILES:
+            return Response(status=status.HTTP_404_NOT_FOUND)
+        return FileResponse(open(installed / name, "rb"), content_type=components.LINUX_FILES[name])
 
 
 class StorageView(_LoopbackOnly):

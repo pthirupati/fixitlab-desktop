@@ -41,6 +41,19 @@ NOT_MODELLED = frozenset((
 ))
 
 
+def _trimmed(value: str, op: str, glob_: str) -> str:
+    """${var#glob} ${var##glob} (from the front) and ${var%glob} ${var%%glob} (from the end)."""
+    from fnmatch import fnmatchcase
+
+    cuts = range(len(value) + 1)
+    if op in ("##", "%"):
+        cuts = reversed(cuts)
+    for cut in cuts:
+        if fnmatchcase(value[:cut] if op[0] == "#" else value[cut:], glob_):
+            return value[cut:] if op[0] == "#" else value[:cut]
+    return value
+
+
 class RHELShell:
     """Full RHEL-like shell backed by RHELOSState."""
 
@@ -1349,7 +1362,13 @@ class RHELShell:
                     if j != -1:
                         body = line[i + 2:j]
                         pm = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)(:?)([-+=])(.*)", body)
-                        if pm:
+                        trim = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)(##|#|%%|%)(.*)", body)
+                        if trim:
+                            name, op, glob_ = trim.groups()
+                            out = bounded(out + put(_trimmed(lookup(name), op, glob_)))
+                        elif body.startswith("#") and len(body) > 1:
+                            out = bounded(out + str(len(lookup(body[1:]))))
+                        elif pm:
                             name, colon, op, word = pm.groups()
                             val = lookup(name)
                             unset = (val == "") if colon else (name not in env and name not in specials)
@@ -3055,7 +3074,7 @@ class RHELShell:
                     for fp in sorted(self.state.vfs):
                         node = self.state.vfs.get(fp)
                         if fp.startswith(prefix) and isinstance(node, dict) and node.get("type") == "file":
-                            files.append(fp)
+                            files.append(t.rstrip("/") + "/" + fp[len(prefix):])  # named as the operand was
                 # Non-recursive grep of a directory is an error in real grep, but
                 # we silently skip to stay lenient for validators.
             else:
@@ -3160,9 +3179,15 @@ class RHELShell:
 
     def _cmd_tail(self, p: list[str]) -> str:
         n = self._head_tail_count(p)
-        files = [a for a in p[1:] if not a.startswith("-")]
+        # `-n +N` starts at line N; `-n 2` takes the last two. Neither number is a file.
+        from_line = next((int(m[1]) for a in p[1:] if (m := re.fullmatch(r"(?:-n)?\+(\d+)", a))), 0)
+        files = [a for i, a in enumerate(p[1:], 1) if not a.startswith(("-", "+")) and p[i - 1] != "-n"]
+
+        def take(lines: list[str]) -> list[str]:
+            return lines[max(from_line - 1, 0):] if from_line else lines[-n:] if n else []
+
         if not files and self._stdin_lines() is not None:
-            return "\n".join(self._stdin_lines()[-n:])
+            return "\n".join(take(self._stdin_lines()))
         if not files:
             self.state.last_exit_code = 1
             return "tail: missing operand"
@@ -3171,24 +3196,39 @@ class RHELShell:
         if content is None:
             self.state.last_exit_code = 1
             return f"tail: cannot open '{f}' for reading: No such file or directory"
-        lines = content.splitlines()[-n:]
-        return "\n".join(lines)
+        return "\n".join(take(content.splitlines()))
 
     def _cmd_wc(self, p: list[str]) -> str:
-        files = [a for a in p[1:] if not a.startswith("-")]
-        if not files and self._stdin_lines() is not None:
-            content = (getattr(self, "_stdin", "") or "")
-            lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
-            if "-l" in p:
-                return f"      {lines}"
-            return f"  {lines}  {len(content.split())}  {len(content)}"
-        f = files[-1] if files else p[-1]
-        content = self.state.read_file(f) or ""
-        lines = content.count("\n")
-        words = len(content.split())
-        if "-l" in p:
-            return f"      {lines} {f}"
-        return f"  {lines}  {words}  {len(content)} {f}"
+        """Counts in GNU's order and widths: a single count is not padded."""
+        letters = "".join(a[1:] for a in p[1:] if a.startswith("-") and not a.startswith("--") and len(a) > 1)
+        wanted = [c for c in "lwmc" if c in letters] or ["l", "w", "c"]
+        names = [a for a in p[1:] if not a.startswith("-") or a == "-"]
+
+        def counts(text: str) -> list[int]:
+            have = {"l": text.count("\n"), "w": len(text.split()), "m": len(text), "c": len(text.encode())}
+            return [have[c] for c in wanted]
+
+        if not names and self._stdin_lines() is not None:
+            text = getattr(self, "_stdin", "") or ""
+            if text and not text.endswith("\n"):
+                text += "\n"  # piped command output is kept without its last newline
+            values = counts(text)
+            return str(values[0]) if len(values) == 1 else " ".join(f"{v:>7}" for v in values)
+        rows, errors = [], []
+        for name in names:
+            text = self.state.read_file(name)
+            if text is None:
+                self.state.last_exit_code = 1
+                errors.append(f"wc: {name}: No such file or directory")
+                continue
+            rows.append((counts(text), name, len(text.encode())))
+        if not names:
+            self.state.last_exit_code = 1
+            return "wc: missing operand"
+        if len(rows) > 1:
+            rows.append(([sum(column) for column in zip(*(r[0] for r in rows))], "total", sum(r[2] for r in rows)))
+        width = len(str(max((r[2] for r in rows), default=0))) if len(wanted) > 1 or len(rows) > 1 else 1
+        return "\n".join(errors + [" ".join(f"{v:>{width}}" for v in values) + f" {name}" for values, name, _ in rows])
 
     def _cmd_chmod(self, p: list[str]) -> str:
         from .lw_fs import parse_mode
@@ -5242,17 +5282,49 @@ class RHELShell:
         return "\n".join(out_lines)
 
     def _cmd_sort(self, p: list[str]) -> str:
-        reverse = "-r" in p
-        numeric = "-n" in p
-        files = [a for a in p[1:] if not a.startswith("-")]
+        letters, files, key_field, separator = "", [], 0, None
+        words = iter(p[1:])
+        for word in words:
+            if word.startswith("-k"):
+                spec = word[2:] or next(words, "")
+                found = re.match(r"(\d+)", spec)
+                key_field = int(found[1]) if found else 0
+                letters += "".join(c for c in spec if c in "nr")
+            elif word.startswith("-t"):
+                separator = word[2:] or next(words, "") or None
+            elif word.startswith("-") and len(word) > 1:
+                letters += word[1:]
+            else:
+                files.append(word)
         if files:
             lines = (self.state.read_file(files[-1]) or "").splitlines()
         elif self._stdin_lines() is not None:
             lines = self._stdin_lines()
         else:
             return ""
-        key = (lambda s: (float(re.match(r"-?\d+(\.\d+)?", s.strip()).group()) if re.match(r"-?\d+", s.strip()) else 0)) if numeric else None
-        return "\n".join(sorted(lines, key=key, reverse=reverse))
+
+        def key(line: str):
+            text = line
+            if key_field:
+                parts = line.split(separator)
+                text = (separator or " ").join(parts[key_field - 1:])
+            if "f" in letters:
+                text = text.upper()
+            if "n" in letters:
+                number = re.match(r"\s*-?\d+(\.\d+)?", text)
+                return (float(number[0]) if number else 0.0, line)  # equal numbers: the whole line decides, as GNU does
+            return (text, line)
+
+        ordered = sorted(lines, key=key, reverse="r" in letters)
+        if "u" in letters:
+            seen, unique = set(), []
+            for line in ordered:
+                mark = key(line)[0]
+                if mark not in seen:
+                    seen.add(mark)
+                    unique.append(line)
+            ordered = unique
+        return "\n".join(ordered)
 
     def _cmd_tar(self, p: list[str]) -> str:
         """Create/extract tar archives inside the VFS.
@@ -7269,12 +7341,21 @@ class RHELShell:
             return "\n".join(ud)
         # Default (normal) diff: emit a compact ed-style summary.
         alines, blines = a.splitlines(), b.splitlines()
+
+        def span(first: int, last: int) -> str:
+            return str(last) if last - first <= 1 else f"{first + 1},{last}"
+
         out = []
-        for k, (x, y) in enumerate(zip(alines, blines), 1):
-            if x != y:
-                out.append(f"{k}c{k}\n< {x}\n---\n> {y}")
-        if len(alines) != len(blines):
-            out.append(f"{min(len(alines), len(blines)) + 1}c: files differ in length")
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, alines, blines, autojunk=False).get_opcodes():
+            if tag == "equal":
+                continue
+            left = str(i1) if tag == "insert" else span(i1, i2)
+            right = str(j1) if tag == "delete" else span(j1, j2)
+            out.append(left + {"replace": "c", "delete": "d", "insert": "a"}[tag] + right)
+            out += [f"< {x}" for x in alines[i1:i2]]
+            if tag == "replace":
+                out.append("---")
+            out += [f"> {y}" for y in blines[j1:j2]]
         return "\n".join(out)
 
     def _hash_targets(self, p: list[str], algo, label: str) -> str:

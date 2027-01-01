@@ -4,6 +4,7 @@ import toast from 'react-hot-toast'
 import AutoBackupSection from './AutoBackupSection'
 import BackupSection from './BackupSection'
 import StorageSection from './StorageSection'
+import ComponentsSection from './ComponentsSection'
 import EraseSection from './EraseSection'
 import RemoveDownloadsDialog from '../components/interviews/RemoveDownloadsDialog'
 import { desktopApi, waitForJob, errMsg } from './api'
@@ -252,6 +253,8 @@ export default function DesktopSettings() {
         </button>
         {freeing && <RemoveDownloadsDialog manual onClose={async () => { setFreeing(false); await load(); setFreed((n) => n + 1) }} />}
       </Section>
+
+      <ComponentsSection key={`c${freed}`} onChanged={() => setFreed((n) => n + 1)} />
 
       <StorageSection key={freed} onRemoved={async () => { await load(); setFreed((n) => n + 1) }} />
 

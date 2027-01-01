@@ -17,7 +17,7 @@ from django.conf import settings
 from apps.interviews.services.speech import store
 from apps.interviews.services.speech.packs import PACKS
 
-from . import config_store, jobs, ollama, ollama_server, updater
+from . import components, config_store, jobs, ollama, ollama_server, updater
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ _STAYS_INSTALLER = "The installed app is not affected. An update downloads the i
 _STAYS_PARTIAL = "Nothing else changes. The next download of this file starts from the beginning."
 _STAYS_SERVER = ("Downloaded models stay (remove them first to free their space: the server is needed for that). "
                  "Interviews use the built-in engine until local AI is set up again.")
+_STAYS_COMPONENT = ("Nothing you installed yourself is affected. What needs it says so until it is downloaded again "
+                    "(Settings, Optional components).")
 _STAYS_TOOL = ("Downloaded models stay (remove them first to free their space: Ollama is needed for that). Interviews "
                "use the built-in engine until Ollama is installed again.")
 
@@ -83,6 +85,10 @@ def items(scope: str = "interviews") -> list[dict]:
         for name, path in updater.partial_downloads().items():
             out.append({"id": f"partial:{name}", "label": f"Unfinished download {name}", "bytes": _size(path),
                         "stays": _STAYS_PARTIAL})
+        for component_id, component in components.COMPONENTS.items():
+            if size := components.size_on_disk(component_id):
+                out.append({"id": f"component:{component_id}", "label": f"{component.name} {component.version}",
+                            "bytes": size, "stays": _STAYS_COMPONENT})
         if ollama_server.installed():
             out.append({"id": "tool:ollama-server", "label": "The local AI server FixItLab installed",
                         "bytes": ollama_server.size_on_disk(), "stays": _STAYS_SERVER})
@@ -141,7 +147,7 @@ def _remove_partial(name: str) -> None:
     path = updater.partial_downloads().get(name)
     if path is None:
         raise ValueError("Unknown download")
-    if _busy("app-download", "pack-install", "ai-setup"):
+    if _busy("app-download", "pack-install", "ai-setup", *(f"component-{c}" for c in components.COMPONENTS)):
         raise ValueError("A download is running. Try again when it has finished.")
     path.unlink()
 
@@ -163,6 +169,8 @@ def remove(ids: list[str], scope: str = "interviews") -> dict:
                 _remove_installer(name)
             elif kind == "partial":
                 _remove_partial(name)
+            elif kind == "component":
+                components.remove(name)
             elif kind == "tool" and name == "ollama":
                 ollama.uninstall()
             elif kind == "tool" and name == "ollama-server":

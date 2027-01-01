@@ -920,7 +920,9 @@ class Command(BaseCommand):
         specs = _filter_specs(specs)
         from apps.tutorials.track_tutorials import build_track_specs
 
-        tracks = build_track_specs()
+        from apps.tutorials.stack_tutorials import build_stack_specs
+
+        tracks = build_track_specs() + build_stack_specs()
         specs.extend(_normalize_playground(tracks))
         self.stdout.write(f"  + built {len(tracks)} tutorials from the lesson tracks")
         stale = Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).count()
