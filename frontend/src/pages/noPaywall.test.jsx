@@ -11,12 +11,12 @@ vi.hoisted(() => {
     matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
   }))
   const store = new Map()
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
     getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
     setItem: (k, v) => { store.set(String(k), String(v)) },
     removeItem: (k) => { store.delete(String(k)) },
     clear: () => store.clear(),
-  }
+  } })
 })
 
 import { render, screen, cleanup, waitFor } from '@testing-library/react'

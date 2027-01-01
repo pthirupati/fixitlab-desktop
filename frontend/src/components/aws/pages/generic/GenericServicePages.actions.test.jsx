@@ -5,12 +5,12 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 vi.hoisted(() => {
   const mem = new Map()
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
     getItem: (k) => (mem.has(String(k)) ? mem.get(String(k)) : null),
     setItem: (k, v) => { mem.set(String(k), String(v)) },
     removeItem: (k) => { mem.delete(String(k)) },
     clear: () => mem.clear(),
-  }
+  } })
 })
 vi.mock('../../../../api/awsSim', () => ({
   awsSimApi: { callAction: vi.fn(), getState: vi.fn(), syncAction: vi.fn(() => Promise.resolve(null)) },

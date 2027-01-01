@@ -6,12 +6,12 @@ import { render, screen, cleanup } from '@testing-library/react'
 // the shim in utils/userScopedStorage.test.js.
 vi.hoisted(() => {
   const store = new Map()
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
     getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
     setItem: (k, v) => { store.set(String(k), String(v)) },
     removeItem: (k) => { store.delete(String(k)) },
     clear: () => store.clear(),
-  }
+  } })
 })
 
 import { DataTable, readColumnPrefs, COLUMN_PREFS_VERSION } from './primitives'

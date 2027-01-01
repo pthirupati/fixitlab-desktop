@@ -7,12 +7,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 // middleware captures the storage object at module-evaluation time.
 vi.hoisted(() => {
   const store = new Map()
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
     getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
     setItem: (k, v) => { store.set(String(k), String(v)) },
     removeItem: (k) => { store.delete(String(k)) },
     clear: () => store.clear(),
-  }
+  } })
 })
 
 // CodingIDE pulls in CodeMirror/Pyodide-adjacent modules; we only exercise the

@@ -24,19 +24,13 @@ export default defineConfig({
     exclude: ['@dimforge/rapier3d-compat'],
   },
   test: {
-    // Default stays `node`: 7 existing .test.js suites read their own source
-    // via `new URL('./X.jsx', import.meta.url)`, and under jsdom import.meta.url
-    // is an http:// URL, so those fs.readFile calls throw "URL must be of
-    // scheme file". api/client.test.js also asserts on a raw window.location.href
-    // string that a real jsdom Location would resolve to an absolute URL.
-    environment: 'node',
-    // ...but a .test.jsx is rendering a component and needs a DOM. Defaulting
-    // those to jsdom stops a new .test.jsx from silently landing in `node` and
-    // failing on a missing `document`. Every .test.jsx today already carries an
-    // explicit jsdom pragma, so this changes no current behavior — it only sets
-    // the default for the next one. Per-file pragmas still win over this.
-    environmentMatchGlobs: [['**/*.test.jsx', 'jsdom']],
-    include: ['src/**/*.test.{js,jsx}'],
+    // A .test.js runs in `node`: several suites read their own source via `new URL('./X.jsx', import.meta.url)`,
+    // which under jsdom is an http:// URL. A .test.jsx renders a component and gets a DOM. A per-file
+    // `@vitest-environment` comment still wins. (Vitest 5 has no environmentMatchGlobs: two projects do it.)
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.js'] } },
+      { extends: true, test: { name: 'dom', environment: 'jsdom', include: ['src/**/*.test.jsx'] } },
+    ],
   },
 
   server: {

@@ -3,12 +3,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.hoisted(() => {
   const mem = new Map()
-  globalThis.localStorage = {
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: {
     getItem: (k) => (mem.has(String(k)) ? mem.get(String(k)) : null),
     setItem: (k, v) => { mem.set(String(k), String(v)) },
     removeItem: (k) => { mem.delete(String(k)) },
     clear: () => mem.clear(),
-  }
+  } })
 })
 
 const callAction = vi.fn()
