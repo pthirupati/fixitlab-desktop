@@ -72,8 +72,9 @@ class CompanyChangeTests(SimStoreTestCase):
 class JoinedConsoleTests(SimStoreTestCase):
     def setUp(self):
         super().setUp()
-        self.scenario.is_practice = True  # a scored lab sees nothing of the company around it
-        self.scenario.save(update_fields=["is_practice"])
+        # A scored lab sees nothing of the company around it; an active scenario cannot be a practice one.
+        self.scenario.is_active, self.scenario.is_practice = False, True
+        self.scenario.save(update_fields=["is_active", "is_practice"])
 
     def test_a_datastore_finds_its_array_by_identity_outside_the_netapp_series(self):
         sid = str(self._session().id)
