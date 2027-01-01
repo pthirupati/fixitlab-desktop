@@ -1,0 +1,167 @@
+title: Northwind's assistant quotes half a procedure
+slug: fde-chunking-northwind
+technology: fde
+category: Retrieval
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Northwind Freight engagement. Stage: Retrieval.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The pilot answers ''how do I release a held pallet'' with steps 1 and 2 and nothing
+  else: documents are cut every N characters, across headings. Chunk them by structure.
+
+
+  OBJECTIVE: Split documents by section, keep the heading with every chunk and overlap long sections so no step
+  is lost.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Chunks are counted in lines; a production pipeline counts model tokens.
+
+  '
+objectives:
+- Never mix two sections in one chunk
+- Keep the section heading on each chunk
+- Overlap consecutive chunks of a long section and lose no line
+initial_state: 'The pilot answers ''how do I release a held pallet'' with steps 1 and 2 and nothing else: documents
+  are cut every N characters, across headings. Chunk them by structure.'
+hints:
+- order: 1
+  cost: 0
+  content: solution.py cuts by line count only. First group the lines into (heading, body) sections.
+- order: 2
+  cost: 10
+  content: A line starting '## ' opens a new section; its heading is the rest of the line.
+- order: 3
+  cost: 25
+  content: Within a section step forward by max_lines - overlap, not by max_lines.
+- order: 4
+  cost: 40
+  content: Stop as soon as a chunk reaches the last line, or the tail is emitted twice.
+- order: 5
+  cost: 60
+  content: 'Loop: take body[start:start+max_lines]; break when start+max_lines >= len(body); else start += max_lines
+    - overlap.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Northwind Freight: Retrieval.
+
+    Ticket: The pilot answers ''how do I release a held pallet'' with steps 1 and 2 and nothing else: documents
+    are cut every N characters, across headings. Chunk them by structure.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "def chunk(text, max_lines=4, overlap=1):\n    \"\"\"Sections start at lines beginning \"## \". Each\
+      \ chunk is {\"heading\": str, \"lines\": [body lines]}.\n\n    A chunk holds at most max_lines non-empty body\
+      \ lines of one section; the next chunk of the same section repeats\n    the last `overlap` lines. A section\
+      \ with no body lines gives no chunk. Text before the first heading has\n    heading \"\". overlap must be\
+      \ smaller than max_lines (raise ValueError).\n    \"\"\"\n    lines = [l for l in text.splitlines() if l.strip()]\n\
+      \    return [{\"heading\": \"\", \"lines\": lines[i:i + max_lines]} for i in range(0, len(lines), max_lines)]\n"
+    readonly: false
+  visible_tests:
+  - name: a short section keeps its heading
+    code: 'out = chunk("## Release a pallet\nOpen the hold.\nPrint the label.")
+
+      assert out == [{"heading": "Release a pallet", "lines": ["Open the hold.", "Print the label."]}], out
+
+      '
+  hidden_tests:
+  - name: sections are never mixed
+    code: "out = chunk(\"intro\\n## A\\na1\\n\\n## Empty\\n## B\\nb1\")\nassert out == [{\"heading\": \"\", \"lines\"\
+      : [\"intro\"]}, {\"heading\": \"A\", \"lines\": [\"a1\"]},\n               {\"heading\": \"B\", \"lines\"\
+      : [\"b1\"]}], out\n"
+  - name: long sections overlap and lose nothing
+    code: 'out = chunk("## S\n" + "\n".join(f"s{i}" for i in range(1, 8)), max_lines=3, overlap=1)
+
+      assert [c["lines"] for c in out] == [["s1", "s2", "s3"], ["s3", "s4", "s5"], ["s5", "s6", "s7"]], out
+
+      assert all(c["heading"] == "S" for c in out)
+
+      '
+  - name: no chunk that only repeats the overlap
+    code: 'out = chunk("## S\n1\n2\n3\n4", max_lines=4, overlap=2)
+
+      assert [c["lines"] for c in out] == [["1", "2", "3", "4"]], out
+
+      '
+  - name: an overlap that cannot advance is rejected
+    code: "try:\n    chunk(\"## S\\na\", max_lines=2, overlap=2)\nexcept ValueError:\n    pass\nelse:\n    raise\
+      \ AssertionError(\"overlap >= max_lines must raise ValueError\")\n"
+  timeout: 12
+summary: Split documents by section, keep the heading with every chunk and overlap long sections so no step is lost.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- northwind
+- retrieval
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Structure aware chunking
+- Overlap
+- Edge cases that duplicate content
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Northwind's assistant quotes half a procedure
+  description: Split documents by section, keep the heading with every chunk and overlap long sections so no step
+    is lost.
+  background: 'The pilot answers ''how do I release a held pallet'' with steps 1 and 2 and nothing else: documents
+    are cut every N characters, across headings. Chunk them by structure.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Retrieval can only return what a chunk holds; structure-aware chunks keep a procedure and\
+  \ its title together.\n\nOne correct solution.py (others pass too):\n\ndef chunk(text, max_lines=4, overlap=1):\n\
+  \    if not 0 <= overlap < max_lines:\n        raise ValueError(\"overlap must be smaller than max_lines\")\n\
+  \    sections = [(\"\", [])]\n    for line in text.splitlines():\n        if line.startswith(\"## \"):\n     \
+  \       sections.append((line[3:].strip(), []))\n        elif line.strip():\n            sections[-1][1].append(line)\n\
+  \    out = []\n    for heading, body in sections:\n        start = 0\n        while body:\n            out.append({\"\
+  heading\": heading, \"lines\": body[start:start + max_lines]})\n            if start + max_lines >= len(body):\n\
+  \                break\n            start += max_lines - overlap\n    return out\n"
+solution:
+  summary: Retrieval can only return what a chunk holds; structure-aware chunks keep a procedure and its title together.
+    The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

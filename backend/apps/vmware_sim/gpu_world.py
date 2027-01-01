@@ -14,6 +14,7 @@ from . import gpu_smi  # noqa: F401
 from . import gpu_stack as stack
 from . import gpu_ext  # noqa: F401  (registers commands)
 from . import gpu_nvidia  # noqa: F401  (registers commands)
+from .ai_platform import cli as aiplat_cli  # noqa: F401  (registers aiplat and its gateway)
 from .gpu_fleet.amd import cli as amd_cli
 from .gpu_fleet.amd import host as amd_host  # noqa: F401  (registers the AMD host commands)
 from . import gpu_depth_nvidia  # noqa: F401,E402  (wraps apt, dpkg and reboot, so after the modules above)

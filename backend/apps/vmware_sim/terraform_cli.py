@@ -18,6 +18,7 @@ from typing import Any
 from . import terraform_core as core
 from . import terraform_provider as prov
 from . import terraform_render as rnd
+from . import terraform_test
 from .terraform_lang import UNKNOWN, TFError, convert, evaluate, parse_body, parse_expr_src, render_diag, simple_value
 
 TF_VERSION = "1.7.5"
@@ -119,6 +120,9 @@ CMD_FLAGS: dict[str, dict[str, int]] = {
     "state-list": {"state": 1, "id": 1},
     "state-show": {"state": 1},
     "state-pull": {},
+    "state-push": {"force": 0, "lock": 1, "lock-timeout": 1},
+    "state-replace-provider": {"auto-approve": 0, "lock": 1, "lock-timeout": 1, "backup": 1, "state": 1},
+    "test": {"filter": 1, "test-directory": 1, "var": 1, "var-file": 1, "verbose": 0, "json": 0, "no-color": 0},
     "workspace-select": {"or-create": 0},
     "workspace-new": {"lock": 1, "lock-timeout": 1, "state": 1},
     "workspace-delete": {"force": 0, "lock": 1, "lock-timeout": 1},
@@ -160,7 +164,7 @@ def parse_flags(cmd: str, args: list[str]) -> tuple[dict, list[str]]:
                     _dur(val)
                 if name == "parallelism" and not val.isdigit():
                     raise UsageError(f'invalid value "{val}" for flag -parallelism: parse error')
-                if name in ("var", "var-file", "target", "replace", "backend-config"):
+                if name in ("var", "var-file", "target", "replace", "backend-config", "filter"):
                     flags.setdefault(name, []).append(val)
                 else:
                     flags[name] = val
@@ -401,6 +405,11 @@ class Session:
                     reqs[src] = rp["version"] if src not in reqs else reqs[src] + "," + rp["version"]
                 else:
                     reqs.setdefault(src, "")
+        # objects moved to another provider with `state replace-provider` need that provider too
+        ws_state = self.read_state(self.tfw["init"].get("backend") or {"type": "local"}, self.tfw["workspace"]) if self.tfw["init"]["done"] else {}
+        for entry in (ws_state.get("resources") or {}).values():
+            if entry.get("provider"):
+                reqs.setdefault(entry["provider"], "")
         for mc in cfg.modules.values():
             used = {rb.type.split("_")[0] for rb in list(mc.resources.values()) + list(mc.data.values())}
             for u in used - {"terraform"}:   # terraform_remote_state is built into Terraform itself
@@ -433,10 +442,11 @@ class Session:
                 raise Fail(f"Error: Inconsistent dependency lock file\n\nThe installed provider {src} {v} does not satisfy the constraint \"{reqs[src]}\".\n\n"
                            "To update the locked dependency selections to match a changed configuration, run:\n  terraform init -upgrade\n")
 
-    def require_init(self, cfg: core.Config) -> dict:
+    def require_init(self, cfg: core.Config, providers: bool = True) -> dict:
         """Everything `plan`/`apply` check before touching state. Returns the backend config in effect."""
         self.require_core_version(cfg)
-        self.require_providers(cfg)
+        if providers:  # `state push` and `state replace-provider` only need the backend
+            self.require_providers(cfg)
         init = self.tfw["init"]
         installed = set(init.get("modules") or [])
         for path, mc in cfg.modules.items():
@@ -665,13 +675,20 @@ def run(state: dict, line: str) -> tuple[int, str]:
             redirect = None
             if ">" in tokens or ">>" in tokens or ">&" in tokens:
                 k = next(j for j, t in enumerate(tokens) if t in (">", ">>", ">&"))
-                tokens, redirect = tokens[:k], True
+                target = tokens[k + 1] if k + 1 < len(tokens) else ""
+                # `2> file` redirects errors, which have no separate stream here
+                redirect = (tokens[k], "" if tokens[k] == ">&" or tokens[:k][-1:] == ["2"] or target == "/dev/null" else target)
+                tokens = tokens[:k]
             if i == 0:
                 rc, text = _run_one(state, " ".join(shlex.quote(t) for t in tokens)) if tokens else (0, "")
             else:
                 text = _filter_stage(tokens, text) if tokens else text
                 rc = 0 if i < len(stages) - 1 or rc == 0 or True else rc
             if redirect:
+                how, target = redirect
+                if target:
+                    target = target[2:] if target.startswith("./") else target
+                    state["files"][target] = (state["files"].get(target, "") if how == ">>" else "") + text
                 text = ""
         out_all.append(text)
         last_rc = rc
@@ -798,7 +815,7 @@ def _dispatch(sess: Session, args: list[str]) -> int:
         return 0
     table = {"init": _init, "validate": _validate, "plan": _plan, "apply": _apply, "destroy": _destroy, "refresh": _refresh,
              "import": _import, "force-unlock": _force_unlock, "output": _output, "show": _show, "taint": _taint, "untaint": _taint,
-             "providers": _providers, "get": _get, "fmt": _fmt}
+             "providers": _providers, "get": _get, "fmt": _fmt, "test": terraform_test.command}
     if cmd in table:
         flags, pos = parse_flags(cmd, rest)
         sess.tfw["audit"]["flags_used"] = sorted(set(sess.tfw["audit"]["flags_used"]) | set(flags))[:60]
@@ -811,7 +828,8 @@ def _dispatch(sess: Session, args: list[str]) -> int:
             flags, pos = parse_flags(f"state-{sub}", rest2)
             return {"list": _state_list, "show": _state_show, "mv": _state_mv, "rm": _state_rm, "pull": _state_pull}[sub](sess, flags, pos, f"state {sub}")
         if sub in ("push", "replace-provider"):
-            raise Fail(f'terraform state {sub} is a real command but is not simulated in this lab console.\n')
+            flags, pos = parse_flags(f"state-{sub}", rest2)
+            return {"push": _state_push, "replace-provider": _state_replace_provider}[sub](sess, flags, pos, f"state {sub}")
         raise Fail(f'Terraform has no command named "state {sub}".\n\nTo see all of Terraform\'s top-level commands, run:\n  terraform -help\n')
     if cmd == "workspace":
         if not rest:
@@ -825,8 +843,8 @@ def _dispatch(sess: Session, args: list[str]) -> int:
         return _graph(sess)
     if cmd == "console":
         raise Fail("Error: terraform console needs an interactive terminal\n\nThis lab console is not interactive. Pipe one expression into it instead, for example:\n  echo 'length(var.names)' | terraform console\n")
-    if cmd in ("login", "logout", "test", "metadata", "push", "login"):
-        raise Fail(f'terraform {cmd} is a real command but is not simulated in this lab console. Use init, validate, fmt, plan, apply, destroy, refresh, import, state, workspace, force-unlock, output, show, graph, taint.\n')
+    if cmd in ("login", "logout", "metadata"):
+        raise Fail(f'terraform {cmd} is a real command but is not simulated in this lab console. Use init, validate, test, fmt, plan, apply, destroy, refresh, import, state, workspace, force-unlock, output, show, graph, taint.\n')
     raise Fail(f'Terraform has no command named "{cmd}".\n\nTo see all of Terraform\'s top-level commands, run:\n  terraform -help\n')
 
 
@@ -1478,7 +1496,7 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
                 raise sess.fail_diags([exc])
             ap.flush_deletes()
             for ch in ap.changes:
-                _print_apply_line(o, ch, _failed(ap, ch))
+                _print_apply_line(o, ch, _failed(ap, ch), ap.provision_log.get(ch.addr))
             orph = _orphans(ap, ast, flags)
             n_deleted = 0
             for ch in orph:
@@ -1488,6 +1506,8 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
                     continue
                 o.w(f"{ch.addr}: Destroying... [id={ch.before.get('id')}]")
                 try:
+                    ap.destroy_provisioners_for(ch.addr, ast["resources"][ch.addr])
+                    o.lines += ap.provision_log.pop(ch.addr, [])
                     sess.cloud.delete(ch.rtype, ch.before.get("id"))
                 except ValueError as exc:
                     ap.apply_errors.append((TFError(str(exc), "", "", 0, 0, ""), ch))
@@ -1571,7 +1591,7 @@ def _strip_unknown(v: Any) -> Any:
     return v
 
 
-def _print_apply_line(o: Out, ch: core.Change, failed: bool = False) -> None:
+def _print_apply_line(o: Out, ch: core.Change, failed: bool = False, log: list | None = None) -> None:
     if ch.action == "no-op" and not ch.importing:
         return
     rid = ch.before.get("id") if ch.before else ""
@@ -1580,6 +1600,7 @@ def _print_apply_line(o: Out, ch: core.Change, failed: bool = False) -> None:
         o.w(f"{ch.addr}: Import complete [id={ch.importing}]")
     elif ch.action == "create":
         o.w(f"{ch.addr}: Creating...")
+        o.lines += log or []
         if not failed:
             o.w(f"{ch.addr}: Creation complete after 0s [id={ch.new_id}]")
     elif ch.action == "update":
@@ -1589,6 +1610,7 @@ def _print_apply_line(o: Out, ch: core.Change, failed: bool = False) -> None:
     elif ch.action == "replace":
         if ch.cbd:
             o.w(f"{ch.addr}: Creating replacement...")
+            o.lines += log or []
             if failed and ch.stage == "create":
                 return
             o.w(f"{ch.addr}: Creation complete after 0s [id={ch.new_id}]")
@@ -1599,6 +1621,7 @@ def _print_apply_line(o: Out, ch: core.Change, failed: bool = False) -> None:
                 return
             o.w(f"{ch.addr}: Destruction complete after 0s")
             o.w(f"{ch.addr}: Creating...")
+            o.lines += log or []
             if not failed:
                 o.w(f"{ch.addr}: Creation complete after 0s [id={ch.new_id}]")
 
@@ -1609,6 +1632,8 @@ def _execute_destroy(sess: Session, ap: core.Planner, ast: dict, orphans: list[c
         rid = ch.before.get("id")
         o.w(f"{ch.addr}: Destroying... [id={rid}]")
         try:
+            (planner or ap).destroy_provisioners_for(ch.addr, ast["resources"][ch.addr])
+            o.lines += (planner or ap).provision_log.pop(ch.addr, [])
             sess.cloud.delete(ch.rtype, rid)
         except ValueError as exc:
             (planner or ap).apply_errors.append((TFError(str(exc), "", "", 0, 0, ""), ch))
@@ -1869,7 +1894,7 @@ def _taint(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
 
 def _state_ctx(sess: Session, flags: dict, need_lock: bool, op: str):
     cfg = sess.load(validate=False)
-    backend = sess.require_init(cfg)
+    backend = sess.require_init(cfg, providers=op not in ("OperationTypeStatePush", "OperationTypeStateReplaceProvider"))
     ws = sess.tfw["workspace"]
     if need_lock:
         sess.acquire(backend, ws, op, flags)
@@ -1908,11 +1933,95 @@ def _state_pull(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     res = []
     for addr in sorted(st["resources"]):
         e = st["resources"][addr]
-        res.append({"mode": "managed", "type": e["type"], "name": e["name"], "provider": f'provider["registry.terraform.io/hashicorp/{prov.provider_of(e["type"])}"]',
+        res.append({**({"module": e["module"]} if e.get("module") else {}), "mode": "managed", "type": e["type"], "name": e["name"], "provider": f'provider["registry.terraform.io/{_state_provider(e)}"]',
                     "instances": [{"index_key": e.get("key"), "schema_version": 0, "attributes": e["attrs"], "sensitive_attributes": [[{"type": "get_attr", "value": s}] for s in e.get("sens") or []]}]})
     sess.out.w(json.dumps({"version": 4, "terraform_version": TF_VERSION, "serial": st["serial"], "lineage": st["lineage"],
                            "outputs": {k: {"value": v["value"], "type": "string", **({"sensitive": True} if v["sensitive"] else {})} for k, v in (st.get("outputs") or {}).items()},
                            "resources": res}, indent=2))
+    return 0
+
+
+def _state_provider(entry: dict) -> str:
+    return entry.get("provider") or f"hashicorp/{prov.provider_of(entry['type'])}"
+
+
+def _state_push(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
+    import json
+    if len(pos) != 1:
+        raise Fail("Error: Exactly one argument expected.\n\nUsage: terraform [global options] state push [options] PATH\n")
+    path = pos[0][2:] if pos[0].startswith("./") else pos[0]
+    if path == "-":
+        raise Fail("Reading the state from standard input is not simulated in this lab console; pass a file.\n")
+    if path not in sess.files:
+        raise Fail(f"Error loading source state: open {pos[0]}: no such file or directory\n")
+    try:
+        data = json.loads(sess.files[path])
+        if data.get("version") != 4:
+            raise ValueError("unsupported state file format")
+        new = {**empty_state(str(data["lineage"])), "serial": int(data["serial"]),
+               "outputs": {k: {"value": v.get("value"), "sensitive": bool(v.get("sensitive"))} for k, v in (data.get("outputs") or {}).items()}}
+        seq = 0
+        for res in data.get("resources") or []:
+            if res.get("mode") != "managed":
+                continue
+            for inst in res.get("instances") or []:
+                seq += 1
+                module, key, attrs = res.get("module", ""), inst.get("index_key"), inst["attributes"]
+                addr = core.instance_address(module, f"{res['type']}.{res['name']}", "managed", key)
+                sens = [p[0]["value"] for p in inst.get("sensitive_attributes") or [] if p]
+                entry = {"type": res["type"], "name": res["name"], "module": module, "key": key, "attrs": attrs, "sens": sens,
+                         "seq": seq, "tainted": inst.get("status") == "tainted", "id": attrs.get("id")}
+                source = re.search(r'registry\.terraform\.io/([^"]+)"', res.get("provider", ""))
+                if source and source.group(1) != f"hashicorp/{prov.provider_of(res['type'])}":
+                    entry["provider"] = source.group(1)
+                new["resources"][addr] = entry
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Fail(f"Error loading source state: {exc}\n")
+    backend, ws, st = _state_ctx(sess, flags, True, "OperationTypeStatePush")
+    try:
+        if not flags.get("force") and (st.get("resources") or st.get("serial")):
+            if st["lineage"] != new["lineage"]:
+                raise Fail(f'Failed to write state: cannot import state with lineage "{new["lineage"]}" over unrelated state with lineage "{st["lineage"]}"\n')
+            if st["serial"] > new["serial"]:
+                raise Fail(f'Failed to write state: cannot import state with serial {new["serial"]} over newer state with serial {st["serial"]}\n')
+        sess.write_state(backend, ws, new)
+    finally:
+        sess.release()
+    return 0
+
+
+def _provider_source(text: str) -> str:
+    text = text.removeprefix("registry.terraform.io/")
+    return text if "/" in text else f"hashicorp/{text}"
+
+
+def _state_replace_provider(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
+    o = sess.out
+    if len(pos) != 2:
+        raise Fail("Error: Exactly two arguments expected.\n\nUsage: terraform [global options] state replace-provider [options] FROM_PROVIDER_FQN TO_PROVIDER_FQN\n")
+    old, new = _provider_source(pos[0]), _provider_source(pos[1])
+    backend, ws, st = _state_ctx(sess, flags, True, "OperationTypeStateReplaceProvider")
+    try:
+        found = [a for a, e in sorted(st["resources"].items()) if _state_provider(e) == old]
+        if not found:
+            o.w("No matching resources found.")
+            return 0
+        o.w(f"Terraform will perform the following actions:\n\n  ~ Updating provider:\n    - registry.terraform.io/{old}\n    + registry.terraform.io/{new}\n")
+        o.w(f"Changing {len(found)} resources:\n")
+        for addr in found:
+            o.w(f"  {addr}")
+        if not flags.get("auto-approve"):
+            raise Fail("\nError: State replace-provider requires approval\n\nThis console is non-interactive. Re-run with -auto-approve.\n")
+        for addr in found:
+            entry = st["resources"][addr]
+            entry.pop("provider", None)
+            if new != f"hashicorp/{prov.provider_of(entry['type'])}":
+                entry["provider"] = new
+        st["serial"] += 1
+        sess.write_state(backend, ws, st)
+        o.w(f"\nSuccessfully replaced provider for {len(found)} resources.")
+    finally:
+        sess.release()
     return 0
 
 

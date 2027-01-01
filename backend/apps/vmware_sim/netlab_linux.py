@@ -397,6 +397,18 @@ def _path_netem(sh: Sh, res: dict) -> tuple[float, float, float]:
     return delay, jitter, 1 - keep
 
 
+def _dropped(seq: int, loss: float) -> bool:
+    """Spreads a loss fraction evenly over a numbered series of packets, so the same lab always shows the same result."""
+    return int(seq * loss + 1e-9) > int((seq - 1) * loss + 1e-9)
+
+
+def _netem_to(sh: Sh, ip: str, proto: str, dport: int) -> tuple[float, float, float]:
+    """`_path_netem` for a probe that has no reply trace of its own: the answer is taken to come back the way it went."""
+    hops = sh.net.trace(sh.dev_name, ip, proto, dport=dport, size=60)["hops"]
+    back = [{"from": h["dev"], "out_if": h["in_if"]} for h in hops]
+    return _path_netem(sh, {"fwd": {"hops": hops}, "rev": {"hops": back}})
+
+
 def _netem_line(q: dict | None) -> str:
     if not q:
         return "qdisc noqueue 0: root refcnt 2"
@@ -522,7 +534,7 @@ def cmd_ping(sh: Sh, args: list[str]) -> None:
         delay, jitter, loss = _path_netem(sh, res)
         times, answered = [], []
         for s in range(1, count + 1):
-            if int(s * loss + 1e-9) > int((s - 1) * loss + 1e-9):
+            if _dropped(s, loss):
                 continue   # a netem drop: ping prints nothing for the missing sequence number
             t = round(_rtt(res["hops"], s) + delay + jitter * ((s % 3) - 1), 3)
             times.append(t)
@@ -620,14 +632,19 @@ def cmd_traceroute(sh: Sh, args: list[str]) -> None:
         sh.fail("connect: Network is unreachable")
         return
     rows = traceroute_rows(sh.net, sh.dev_name, tr, maxh)
-    queued = 0.0  # netem delay picked up on the way out to each hop
+    queued, keep = 0.0, 1.0  # netem picked up on the way out to each hop and on the replies coming back
     for k, (hip, flag) in enumerate(rows[:maxh], 1):
         if k <= len(tr["hops"]):
             h = tr["hops"][k - 1]
-            queued += ((sh.state["devices"][h["from"]]["ifaces"].get(h["out_if"]) or {}).get("netem") or {}).get("delay", 0.0)
+            for dname, ifname in ((h["from"], h["out_if"]), (h["dev"], h["in_if"])):
+                q = (sh.state["devices"][dname]["ifaces"].get(ifname) or {}).get("netem") or {}
+                queued += q.get("delay", 0.0)
+                keep *= 1 - q.get("loss", 0.0) / 100
         if hip:
             t1 = round(_rtt(k, 1) + queued, 3)
-            sh.say(f" {k:<2} {hip}  {t1} ms  {t1 + 0.04:.3f} ms  {t1 + 0.07:.3f} ms" + (f" {flag}" if flag else ""))
+            loss = 1 - keep
+            probes = ["*" if _dropped((k - 1) * 3 + j, loss) else f"{t1 + extra:.3f} ms" for j, extra in ((1, 0), (2, 0.04), (3, 0.07))]
+            sh.say(f" {k:<2} {hip}  {'  '.join(probes)}" + (f" {flag}" if flag else "") if any(p != "*" for p in probes) else f" {k:<2} * * *")
         else:
             sh.say(f" {k:<2} * * *")
     if not tr["ok"] and rows and rows[-1][0] is None:
@@ -678,10 +695,14 @@ def _parse_url(url: str):
     return scheme, host, int(port) if port else (443 if scheme == "https" else 80), path or "/"
 
 
+_CURL_VARS = ("http_code", "time_connect", "time_total")
+
+
 def cmd_curl(sh: Sh, args: list[str]) -> None:
     head = silent = False
-    url = None
+    url = out_file = write_out = None
     timeout = 5
+    max_time = connect_timeout = None
     i = 0
     while i < len(args):
         a = args[i]
@@ -692,11 +713,23 @@ def cmd_curl(sh: Sh, args: list[str]) -> None:
             head = head or "I" in a
         elif a in ("-m", "--max-time", "--connect-timeout") and i + 1 < len(args):
             timeout = int(args[i + 1]) if args[i + 1].isdigit() else 5
+            if a == "--connect-timeout":
+                connect_timeout = timeout
+            else:
+                max_time = timeout
             i += 1
-        elif a == "-o" and i + 1 < len(args):
+        elif a in ("-o", "--output") and i + 1 < len(args):
+            out_file = args[i + 1]
+            i += 1
+        elif a in ("-w", "--write-out") and i + 1 < len(args):
+            write_out = args[i + 1]
+            unknown = [v for v in re.findall(r"%\{(\w+)\}", write_out) if v not in _CURL_VARS]
+            if unknown:
+                sh.fail(f"curl: -w variable %{{{unknown[0]}}} is not modelled by this lab (modelled: {' '.join(_CURL_VARS)})")
+                return
             i += 1
         elif a.startswith("-"):
-            sh.fail(f"curl: option {a}: is unknown or not modelled by this lab (modelled: -I -s -m -o -k)")
+            sh.fail(f"curl: option {a}: is unknown or not modelled by this lab (modelled: -I -s -m --connect-timeout -o -w -k)")
             return
         else:
             url = a
@@ -712,15 +745,35 @@ def cmd_curl(sh: Sh, args: list[str]) -> None:
     ip = _resolve_or_fail(sh, host, "curl")
     if ip is None:
         return
+    if out_file not in (None, "/dev/null"):
+        sh.fail("curl: (23) Failure writing output to destination (only -o /dev/null is modelled)")
+        return
     res = sh.net.tcp(sh.dev_name, ip, port, bulk=True)
     _record(sh, {"fwd": res["fwd"], "rev": res["rev"]})
+    delay, _, loss = _path_netem(sh, res)
+    connect_s = (_rtt(len((res["fwd"] or {}).get("hops", [])), 1) + delay) / 1000
+    total_s = connect_s * 2
+    if loss >= 1:
+        sh.fail(f"curl: (28) Failed to connect to {host} port {port} after {(connect_timeout or max_time or 134) * 1000} ms: Timeout was reached")
+        return
     if res["ok"]:
+        # TCP retransmits through partial loss; only a dead path or a time limit shorter than the added delay stops it
+        if connect_timeout is not None and connect_s > connect_timeout:
+            sh.fail(f"curl: (28) Failed to connect to {host} port {port} after {(connect_timeout or max_time or 134) * 1000} ms: Timeout was reached")
+            return
+        if max_time is not None and total_s > max_time:
+            sh.fail(f"curl: (28) Operation timed out after {max_time * 1000} milliseconds with 0 bytes received")
+            return
         owner = sh.net.find_owner(ip)
         name = owner[0] if owner else host
-        if head:
-            sh.say("HTTP/1.1 200 OK", "Server: lab-httpd", "Content-Type: text/html", f"X-Served-By: {name}", "")
-        else:
-            sh.say(f"<html><body>OK from {name} ({ip}:{port}{path})</body></html>")
+        if out_file is None:
+            if head:
+                sh.say("HTTP/1.1 200 OK", "Server: lab-httpd", "Content-Type: text/html", f"X-Served-By: {name}", "")
+            else:
+                sh.say(f"<html><body>OK from {name} ({ip}:{port}{path})</body></html>")
+        if write_out is not None:
+            values = {"http_code": "200", "time_connect": f"{connect_s:.6f}", "time_total": f"{total_s:.6f}"}
+            sh.say(re.sub(r"%\{(\w+)\}", lambda m: values[m.group(1)], write_out).replace("\\n", "\n").rstrip("\n"))
         return
     if res["refused"] or res["kind"] == "refused":
         sh.fail(f"curl: (7) Failed to connect to {host} port {port} after 1 ms: Connection refused")
@@ -734,6 +787,10 @@ def cmd_curl(sh: Sh, args: list[str]) -> None:
 
 
 def cmd_nc(sh: Sh, args: list[str]) -> None:
+    wait = None
+    if "-w" in args[:-1] and args[args.index("-w") + 1].isdigit():
+        k = args.index("-w")
+        wait, args = int(args[k + 1]), args[:k] + args[k + 2:]
     pos = [a for a in args if not a.startswith("-")]
     flags = [a for a in args if a.startswith("-")]
     if len(pos) < 2 or not pos[1].isdigit() or not any("z" in f for f in flags):
@@ -743,7 +800,10 @@ def cmd_nc(sh: Sh, args: list[str]) -> None:
     if ip is None:
         return
     res = sh.net.tcp(sh.dev_name, ip, int(pos[1]))
-    if res["ok"]:
+    delay, _, loss = _path_netem(sh, res)
+    if loss >= 1 or (wait is not None and res["ok"] and delay > wait * 1000):
+        sh.fail(f"nc: connect to {pos[0]} port {pos[1]} (tcp) failed: Connection timed out")
+    elif res["ok"]:
         sh.say(f"Connection to {pos[0]} {pos[1]} port [tcp/*] succeeded!")
     elif res["refused"] or res["kind"] == "refused":
         sh.fail(f"nc: connect to {pos[0]} port {pos[1]} (tcp) failed: Connection refused")
@@ -790,18 +850,25 @@ def cmd_dig(sh: Sh, args: list[str]) -> None:
         sh._net = None
     srv = server or (r.get("server") or (sh.d["resolv"]["nameservers"] or ["127.0.0.1"])[0])
     fqdn = name if name.endswith(".") else name + "."
+    delay, _, loss = _netem_to(sh, srv, "udp", 53) if nm.ip_ok(srv) else (0.0, 0.0, 0.0)
+    query_ms = int(1 + delay)
+    if r["ok"] and (loss >= 1 or query_ms >= 5000):  # dig waits 5 s for each try
+        sh.say(f";; communications error to {srv}#53: timed out", f";; communications error to {srv}#53: timed out",
+               "", f"; <<>> DiG 9.18.12 <<>> {name}", ";; no servers could be reached")
+        sh.ok = False
+        return
     if r["ok"]:
         if short:
             sh.say(r["ip"])
             return
         sh.say(f"; <<>> DiG 9.18.12 <<>> {name}", ";; global options: +cmd", ";; Got answer:", ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 31337",
                "", ";; QUESTION SECTION:", f";{fqdn:<28}IN      A", "", ";; ANSWER SECTION:", f"{fqdn:<28}300     IN      A       {r['ip']}", "",
-               ";; Query time: 1 msec", f";; SERVER: {srv}#53({srv})", ";; MSG SIZE  rcvd: 60")
+               f";; Query time: {query_ms} msec", f";; SERVER: {srv}#53({srv})", ";; MSG SIZE  rcvd: 60")
     elif r["reason"] == "NXDOMAIN":
         if short:
             return
         sh.say(f"; <<>> DiG 9.18.12 <<>> {name}", ";; Got answer:", ";; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 31338", "",
-               ";; QUESTION SECTION:", f";{fqdn:<28}IN      A", "", f";; Query time: 1 msec", f";; SERVER: {srv}#53({srv})")
+               ";; QUESTION SECTION:", f";{fqdn:<28}IN      A", "", f";; Query time: {query_ms} msec", f";; SERVER: {srv}#53({srv})")
     else:
         tried = r["tried"][0][0] if r["tried"] else srv
         if not r["tried"] and not sh.d["resolv"]["nameservers"] and not server:
@@ -917,9 +984,22 @@ def cmd_iperf3(sh: Sh, args: list[str]) -> None:
     sh.say(f"Connecting to host {host}, port 5201", f"[  5] local {sh.d['ifaces'][sh.primary()]['ip']} port 40000 connected to {ip} port 5201",
            "[ ID] Interval           Transfer     Bitrate         Retr")
     mb = r["mbps"]
+    probe = sh.net.tcp(sh.dev_name, ip, 5201)
+    delay, _, loss = _path_netem(sh, probe)
+    if loss >= 1:
+        sh.out.clear()
+        sh.fail("iperf3: error - unable to connect to server: Connection timed out")
+        return
+    if delay or loss:
+        rtt_s = (_rtt(len(probe["fwd"]["hops"]), 1) + delay) / 1000
+        mb = min(mb, 6 * 1024 * 1024 * 8 / rtt_s / 1e6)                    # one stream is capped by the TCP window
+        if loss:
+            mb = min(mb, 1448 * 8 * 1.22 / (rtt_s * loss ** 0.5) / 1e6)    # Mathis: MSS / (RTT * sqrt(p))
+        mb = round(mb, 1)
+    lost = int(loss * 1000)  # retransmits a lossy link leaves in the Retr column
     for s in range(0, 10, 3):
-        sh.say(f"[  5]   {s}.00-{s + 3 if s < 9 else 10}.00  sec  {mb * 0.375:.1f} MBytes  {mb:.1f} Mbits/sec  {0 if not r['degraded'] else 41 + s}")
-    sh.say("- - - - - - - - - - - - - - - - - - - - - - - - -", f"[  5]   0.00-10.00  sec  {mb * 1.25:.1f} MBytes  {mb:.1f} Mbits/sec  {0 if not r['degraded'] else 129}    sender")
+        sh.say(f"[  5]   {s}.00-{s + 3 if s < 9 else 10}.00  sec  {mb * 0.375:.1f} MBytes  {mb:.1f} Mbits/sec  {lost if not r['degraded'] else 41 + s}")
+    sh.say("- - - - - - - - - - - - - - - - - - - - - - - - -", f"[  5]   0.00-10.00  sec  {mb * 1.25:.1f} MBytes  {mb:.1f} Mbits/sec  {lost * 4 if not r['degraded'] else 129}    sender")
     sh.say(f"[  5]   0.00-10.00  sec  {mb * 1.24:.1f} MBytes  {mb * 0.99:.1f} Mbits/sec                  receiver")
     # a duplex mismatch leaves error counters behind
     for note in r["degraded"]:
@@ -1210,8 +1290,9 @@ def _remote_login(sh: Sh, host: str, port: int, tool: str, user: str | None) -> 
     if ip is None:
         return
     r = sh.net.tcp(sh.dev_name, ip, port)
-    if not r["ok"]:
-        if r["kind"] == "refused":
+    lost = _path_netem(sh, r)[2] >= 1
+    if not r["ok"] or lost:
+        if r["kind"] == "refused" and not lost:
             sh.fail(f"ssh: connect to host {ip} port 22: Connection refused" if tool == "ssh" else f"Trying {ip}...\ntelnet: Unable to connect to remote host: Connection refused")
         else:
             sh.fail(f"ssh: connect to host {ip} port 22: Connection timed out" if tool == "ssh" else f"Trying {ip}...\ntelnet: Unable to connect to remote host: Connection timed out")

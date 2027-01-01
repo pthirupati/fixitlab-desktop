@@ -24,6 +24,8 @@ const api = {
   createSnapshot: ok(),
   setScheduling: ok(),
   setServiceAccount: ok(),
+  setMachineType: ok(),
+  setNetworkTags: ok(),
   connectivityTest: vi.fn(async () => ({ ok: true, verdict: 'UNREACHABLE', trace: ['Ingress firewall at web01: DENY'] })),
 }
 
@@ -74,6 +76,15 @@ describe('GcpConsole lab controls', () => {
     expect(screen.getByTestId('gcp-lab-tasks')).toBeTruthy()
     expect(screen.getByTestId('gcp-tasks-count').textContent).toBe('1/2')
     expect(screen.getByTestId('gcp-task-b').getAttribute('data-done')).toBe('false')
+  })
+
+  it('turns deletion protection on from the instance editor', async () => {
+    await mount()
+    await nav('VM instances')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^\s*Edit$/ })) })
+    await act(async () => { fireEvent.click(screen.getByLabelText('Enable deletion protection')) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(api.action).toHaveBeenCalledWith('s1', 'set_deletion_protection', { instance_name: 'web01', enabled: true })
   })
 
   it('edits a firewall rule through update_firewall_rule', async () => {

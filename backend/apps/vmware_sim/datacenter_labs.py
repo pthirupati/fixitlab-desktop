@@ -45,7 +45,7 @@ def _load_families() -> None:
     """Import every family module once so LABS is complete wherever it is read."""
     import importlib
     for name in ("datacenter_labs_hw", "datacenter_labs_facility", "datacenter_labs_net", "dc_support_labs", "datacenter_labs_aiops",
-                 "datacenter_labs_aihall"):
+                 "datacenter_labs_aihall", "datacenter_labs_parts"):
         try:
             importlib.import_module(f"apps.vmware_sim.{name}")
         except ModuleNotFoundError as exc:  # a family not written yet; anything else is a real error

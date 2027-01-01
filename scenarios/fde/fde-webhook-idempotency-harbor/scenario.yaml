@@ -1,0 +1,182 @@
+title: Harbor's supplier sends every delivery notice three times
+slug: fde-webhook-idempotency-harbor
+technology: fde
+category: Integration
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Integration.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Stock doubles whenever the supplier''s system retries its webhook, and anyone who knows
+  the address can post. Make the receiver safe.
+
+
+  OBJECTIVE: Verify the signature, apply each event once and leave a failed one for the retry.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The applied ids are held in memory; production keeps them in the same transaction as the stock change.
+
+  '
+objectives:
+- Reject a body whose signature is wrong
+- Apply each event id exactly once
+- Let an event that failed be retried
+initial_state: Stock doubles whenever the supplier's system retries its webhook, and anyone who knows the address
+  can post. Make the receiver safe.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py trusts and reapplies everything. Verify, parse, deduplicate, then apply, in that order.
+- order: 2
+  cost: 10
+  content: Compare signatures with hmac.compare_digest.
+- order: 3
+  cost: 25
+  content: Keep a set of applied ids on the receiver.
+- order: 4
+  cost: 40
+  content: Add the id to the set only after apply() returns.
+- order: 5
+  cost: 60
+  content: 'try: self.apply(...) except Exception: return 500; then self.seen.add(event[''id'']); return 200.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Harbor Foods: Integration.
+
+    Ticket: Stock doubles whenever the supplier''s system retries its webhook, and anyone who knows the address
+    can post. Make the receiver safe.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "import hashlib\nimport hmac\nimport json\n\n\nclass Receiver:\n    \"\"\"handle(body: bytes, signature:\
+      \ str) -> int status.\n\n    signature is the hex HMAC-SHA256 of the body with the shared secret: wrong ->\
+      \ 401.\n    A body that is not JSON with \"id\", \"sku\" and an integer \"qty\" -> 400.\n    An id already\
+      \ applied -> 200 and nothing happens. Otherwise call apply(sku, qty): success -> 200;\n    if it raises ->\
+      \ 500, and a later delivery of the same id must try again.\n    \"\"\"\n\n    def __init__(self, secret, apply):\n\
+      \        self.secret, self.apply = secret, apply\n\n    def handle(self, body, signature):\n        event\
+      \ = json.loads(body)\n        self.apply(event[\"sku\"], event[\"qty\"])\n        return 200\n"
+    readonly: false
+  visible_tests:
+  - name: a signed event is applied
+    code: 'import hashlib, hmac
+
+      done = []
+
+      r = Receiver(b"k", lambda s, q: done.append((s, q)))
+
+      body = b''{"id": "e1", "sku": "HF-1", "qty": 4}''
+
+      assert r.handle(body, hmac.new(b"k", body, hashlib.sha256).hexdigest()) == 200 and done == [("HF-1", 4)]
+
+      '
+  hidden_tests:
+  - name: a wrong signature changes nothing
+    code: 'done = []
+
+      r = Receiver(b"k", lambda s, q: done.append(s))
+
+      assert r.handle(b''{"id": "e1", "sku": "HF-1", "qty": 4}'', "0" * 64) == 401 and done == []
+
+      '
+  - name: redelivery applies once
+    code: 'import hashlib, hmac
+
+      done = []
+
+      r = Receiver(b"k", lambda s, q: done.append(q))
+
+      body = b''{"id": "e2", "sku": "HF-1", "qty": 4}''
+
+      sig = hmac.new(b"k", body, hashlib.sha256).hexdigest()
+
+      assert [r.handle(body, sig) for _ in range(3)] == [200, 200, 200] and done == [4], done
+
+      '
+  - name: a failed apply is retried
+    code: "import hashlib, hmac\ncalls = []\ndef flaky(sku, qty):\n    calls.append(qty)\n    if len(calls) == 1:\n\
+      \        raise RuntimeError(\"database down\")\nr = Receiver(b\"k\", flaky)\nbody = b'{\"id\": \"e3\", \"\
+      sku\": \"HF-1\", \"qty\": 2}'\nsig = hmac.new(b\"k\", body, hashlib.sha256).hexdigest()\nassert [r.handle(body,\
+      \ sig), r.handle(body, sig), r.handle(body, sig)] == [500, 200, 200] and calls == [2, 2], calls\n"
+  - name: malformed bodies are refused
+    code: "import hashlib, hmac\nr = Receiver(b\"k\", lambda s, q: None)\nfor body in (b\"nonsense\", b\"[1]\",\
+      \ b'{\"id\": \"x\", \"sku\": \"HF-1\"}', b'{\"id\": \"x\", \"sku\": \"HF-1\", \"qty\": \"4\"}'):\n    assert\
+      \ r.handle(body, hmac.new(b\"k\", body, hashlib.sha256).hexdigest()) == 400, body\n"
+  timeout: 12
+summary: Verify the signature, apply each event once and leave a failed one for the retry.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- harbor
+- integration
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Webhook signatures
+- Idempotency
+- Retry semantics
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Harbor's supplier sends every delivery notice three times
+  description: Verify the signature, apply each event once and leave a failed one for the retry.
+  background: Stock doubles whenever the supplier's system retries its webhook, and anyone who knows the address
+    can post. Make the receiver safe.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "At least once delivery is normal; the receiver makes the effect happen exactly once and only\
+  \ for the real sender.\n\nOne correct solution.py (others pass too):\n\nimport hashlib\nimport hmac\nimport json\n\
+  \n\nclass Receiver:\n    def __init__(self, secret, apply):\n        self.secret, self.apply, self.seen = secret,\
+  \ apply, set()\n\n    def handle(self, body, signature):\n        if not hmac.compare_digest(hmac.new(self.secret,\
+  \ body, hashlib.sha256).hexdigest(), signature):\n            return 401\n        try:\n            event = json.loads(body)\n\
+  \            key, sku, qty = str(event[\"id\"]), str(event[\"sku\"]), event[\"qty\"]\n        except (ValueError,\
+  \ KeyError, TypeError):\n            return 400\n        if type(qty) is not int:\n            return 400\n  \
+  \      if key in self.seen:\n            return 200\n        try:\n            self.apply(sku, qty)\n        except\
+  \ Exception:\n            return 500\n        self.seen.add(key)\n        return 200\n"
+solution:
+  summary: At least once delivery is normal; the receiver makes the effect happen exactly once and only for the
+    real sender. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

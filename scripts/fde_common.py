@@ -49,6 +49,7 @@ def reference_files(lab: dict) -> dict[str, str]:
 def load() -> list[dict]:
     import fde_labs_bank  # noqa: F401
     import fde_labs_clinic  # noqa: F401
+    import fde_labs_field  # noqa: F401
     import fde_labs_harbor  # noqa: F401
     import fde_labs_northwind  # noqa: F401
     import fde_labs_tidewater  # noqa: F401

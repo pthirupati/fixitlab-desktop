@@ -17,7 +17,7 @@ import time
 
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
-from . import soc_casework, soc_eng
+from . import soc_casework, soc_eng, soc_spl, soc_surfaces
 from .soc_labs import LABS
 from .soc_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -70,7 +70,8 @@ def _event(state: dict, message: str, severity: str = "info") -> None:
 #   unary    := "NOT" unary | "(" or_expr ")" | comparison | term
 #   comparison := field op value               # op: = != > >= < <=
 #   term     := bare word or "quoted phrase"   # substring/glob over all fields
-#   command  := where <or_expr> | search <or_expr> | stats count [by f]
+#   command  := where <or_expr> | search <or_expr> | stats fn[(f)] [as n],... [by f] | top|rare [N] f [by g]
+#             | timechart [span=5m] fn [by f] | table f,... | rex [field=f] "(?<name>...)"
 #             | fields f,... | sort [-]f | head n | tail n | dedup f | rename a as b
 # ---------------------------------------------------------------------------
 
@@ -309,24 +310,11 @@ def _parse_command(parser: _Parser) -> dict:
     if name in ("where", "search"):
         return {"name": name, "expr": parser.parse_expr()}
 
-    if name == "stats":
-        agg = parser._next()
-        if agg[0] != "word" or agg[1].lower() != "count":
-            raise SocQueryError("only 'stats count' is supported")
-        by_fields: list[str] = []
-        if parser._at_keyword("BY"):
-            parser._next()
-            while True:
-                field = parser._peek()
-                if not field or field[0] != "word":
-                    raise SocQueryError("expected a field name after 'by'")
-                by_fields.append(parser._next()[1])
-                nxt = parser._peek()
-                if nxt and nxt[0] == "comma":
-                    parser._next()
-                    continue
-                break
-        return {"name": "stats", "by": by_fields}
+    if name in soc_spl.COMMANDS:
+        try:
+            return soc_spl.parse(name, parser)
+        except soc_spl.SplError as exc:
+            raise SocQueryError(str(exc)) from None
 
     if name == "fields":
         names: list[str] = []
@@ -425,25 +413,19 @@ def _apply_commands(rows: list[dict], commands: list[dict]) -> list[dict]:
         name = command["name"]
         if name in ("where", "search"):
             rows = [r for r in rows if command["expr"].matches(r)]
-        elif name == "stats":
-            by = command["by"]
-            if not by:
-                rows = [{"count": len(rows)}]
-            else:
-                buckets: dict[tuple, int] = {}
-                for row in rows:
-                    key = tuple(str(row.get(f, "")) for f in by)
-                    buckets[key] = buckets.get(key, 0) + 1
-                rows = [
-                    {**dict(zip(by, key)), "count": count}
-                    for key, count in sorted(buckets.items(), key=lambda kv: (-kv[1], kv[0]))
-                ]
+        elif name in soc_spl.COMMANDS:
+            try:
+                rows = soc_spl.apply(command, rows)
+            except soc_spl.SplError as exc:
+                raise SocQueryError(str(exc)) from None
         elif name == "fields":
             names = command["names"]
             rows = [{k: v for k, v in row.items() if k in names} for row in rows]
         elif name == "sort":
             field = command["field"]
-            rows = sorted(rows, key=lambda r: str(r.get(field, "")), reverse=command["desc"])
+            # numbers order as numbers (10 after 9), everything else as text
+            rows = sorted(rows, key=lambda r: ((1, 0.0, str(r.get(field, ""))) if _coerce(str(r.get(field, ""))) is None
+                                               else (0, _coerce(str(r.get(field, ""))), "")), reverse=command["desc"])
         elif name == "head":
             rows = rows[: command["limit"]]
         elif name == "tail":
@@ -504,6 +486,17 @@ def _hunt_query_isolates_target(rows: list[dict], results: list[dict], target: s
         ):
             continue
         return False
+    return True
+
+
+def _collapse_isolates(rows: list[dict], query: str, target: str) -> bool:
+    """`stats values(...)` without a split can put the indicator into a single row that stands for every event, so
+    for those searches the events that went into the statistics have to isolate the target themselves."""
+    plan = parse_soc_query(query)
+    for index, command in enumerate(plan["commands"]):
+        if any(func in ("values", "list") for func, _, _ in command.get("aggs", ())):
+            matched = [r for r in rows if plan["expr"].matches(r)]
+            return _hunt_query_isolates_target(rows, _apply_commands(matched, plan["commands"][:index]), target)
     return True
 
 
@@ -670,6 +663,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         state["lab"] = lab
         state["lab_limitations"] = LABS.labs[slug.lower()]["limitations"]
     state["eng"] = soc_eng.view(state)
+    state["surfaces"] = soc_surfaces.view(state, run_soc_query)
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_soc_assets
         sync_soc_assets(session_id, state.get("assets") or [])
@@ -821,7 +815,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             }
         soc_casework.record_search(state, query, results)
         target = broken.get("needs_log_search")
-        if target and _hunt_query_isolates_target(rows, results, str(target)):
+        if target and _hunt_query_isolates_target(rows, results, str(target)) and _collapse_isolates(rows, query, str(target)):
             broken.pop("needs_log_search", None)
         _event(state, f"Log search: '{query}' ({len(results)} results)", "info")
         _save(session_id, entry)
@@ -950,6 +944,13 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": False, "error": f"IP {ip} is not blocked"}
 
     ensure_v2(state)
+    surface = soc_surfaces.handle(state, action, payload, run_soc_query)
+    if surface is not None:
+        if surface.get("ok"):
+            _event(state, surface.get("message") or action, "success")
+        if surface.get("ok") or surface.get("save"):
+            _save(session_id, entry)
+        return surface
     v2 = apply_v2_action(state, action, payload)
     if v2 is not None:
         if v2.get("ok"):
