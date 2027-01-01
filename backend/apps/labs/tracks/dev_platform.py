@@ -60,6 +60,20 @@ def docker_secret(state, args):
     return ok("[+] Building 12.4s (9/9) FINISHED\n => => naming to docker.io/library/orders-web:2.0")
 
 
+dlab("docker", "docker-buildkit-secret-mount", "medium", "The Registry Token Can Be Read From the Image History",
+     ticket="A scan of orders-web found the private npm token in the published image's history.",
+     symptom="The token is passed as a build argument, which the image records.",
+     files={"Dockerfile": _DF_ARG, ".npmrc": "//npm.company.internal/:_authToken=npm_lab_7Qd2  # SIMULATED-CREDENTIAL\n", "server.js": "// orders web\n"},
+     editable=("Dockerfile",), tools={"docker": docker_secret},
+     tasks=[("The Dockerfile mounts the token as a BuildKit secret, with no token ARG", lambda s: check("--mount=type=secret,id=npmrc" in code(s, "Dockerfile") and "NPM_TOKEN" not in code(s, "Dockerfile"), "the Dockerfile still takes the token as an argument")),
+            ("The image is built with the secret", lambda s: check(_image_of(s).get("mounted"), "build with --secret id=npmrc,src=.npmrc")),
+            ("The history of the built image holds no token", lambda s: check(_image_of(s) and not _image_of(s).get("leak"), "no clean image has been built yet"))],
+     fix=[wr("Dockerfile", _DF_SECRET), "cd /root/work", "docker build --secret id=npmrc,src=.npmrc -t orders-web:2.0 .", "docker history orders-web:2.0"],
+     partial=[[wr("Dockerfile", _DF_SECRET)]],
+     hints=["Build once with --build-arg and read `docker history orders-web:2.0`.", "ARG values are kept in the image metadata, even if the file they wrote is removed.",
+            "RUN --mount=type=secret,id=npmrc makes a file available during one step only.",
+            "Use RUN --mount=type=secret,id=npmrc,target=/app/.npmrc npm ci, then build with --secret id=npmrc,src=.npmrc."],
+     learn=["Why build arguments leak", "BuildKit secret mounts"], limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: registry mirror
 
@@ -88,6 +102,19 @@ def docker_mirror(state, args):
     return command_fail("toomanyrequests: You have reached your unauthenticated pull rate limit (no mirror was used)", 1)
 
 
+dlab("docker", "docker-registry-mirror-pull", "easy", "CI Runners Hit the Public Registry's Pull Limit",
+     ticket="Builds on ci-runner-01 fail with pull errors. The company mirror answers only over HTTPS at mirror.company.internal.",
+     symptom="The staged daemon.json points at the mirror's old plain-HTTP port.",
+     files={"daemon.json": _DAEMON_BAD, "mirror-notice.txt": "The mirror moved to https://mirror.company.internal (port 443). Port 5000 is closed. Do not add insecure registries.\n"},
+     editable=("daemon.json",), tools={"docker": docker_mirror},
+     tasks=[("daemon.json names the HTTPS mirror and stays valid", lambda s: check("https://mirror.company.internal" in (_daemon(s).get("registry-mirrors") or []), "the HTTPS mirror is not configured")),
+            ("No registry is trusted without TLS", lambda s: check(_daemon(s) and not _daemon(s).get("insecure-registries"), "remove insecure-registries entries")),
+            ("An image has been pulled through the mirror", lambda s: check(any(r[0] == "pull" for r in runs(s)), "pull an image to confirm"))],
+     fix=[wr("daemon.json", _DAEMON_GOOD), "docker config validate", "docker pull python:3.12-slim"],
+     partial=[[wr("daemon.json", _DAEMON_GOOD)]],
+     hints=["`docker pull python:3.12-slim` shows the error.", "mirror-notice.txt says where the mirror is now.",
+            "Change registry-mirrors; do not weaken TLS.", "Set registry-mirrors to [\"https://mirror.company.internal\"], then pull."],
+     learn=["Registry mirrors in daemon.json", "Why insecure registries are a poor fix"], limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: compose watch
 
@@ -141,6 +168,19 @@ def _plan_is(paths, action):
     return lambda s: check(all(_watch_plan(s).get(p) == action for p in paths), f"{', '.join(paths)} should be: {action}")
 
 
+dlab("docker", "docker-compose-watch-sync", "easy", "Every Saved File Rebuilds the Web Image",
+     ticket="Developers of orders-web wait two minutes after each edit with `docker compose watch`.",
+     symptom="One rule rebuilds the image for any change in the project, including the README.",
+     files={"changes.txt": _CHANGES, "compose.yaml": _COMPOSE_BAD}, editable=("compose.yaml",), tools={"docker": docker_watch},
+     tasks=[("Source edits are synced into the container", _plan_is(("src/routes/orders.js", "src/views/cart.ejs"), "sync")),
+            ("A dependency change rebuilds the image", _plan_is(("package.json",), "rebuild")),
+            ("Documentation changes do nothing", _plan_is(("README.md",), "ignore"))],
+     fix=[wr("compose.yaml", _COMPOSE_GOOD), "cd /root/work", "docker compose watch --dry-run"],
+     partial=[["sed -i 's/path: \\./path: package.json/' /root/work/compose.yaml"]],
+     hints=["`docker compose watch --dry-run` shows what each changed file triggers.", "watch has the actions sync and rebuild.",
+            "Sync copies files into the running container; rebuild is for what is baked into the image.",
+            "Add action: sync, path: ./src, target: /app/src and limit rebuild to package.json."],
+     learn=["develop.watch actions", "What needs a rebuild"], limits=_DOCKER_LIMITS + " The dry run lists the action per changed file of changes.txt.")
 
 # ------------------------------------------------------------------------------------------------ Docker: distroless runtime
 
@@ -190,6 +230,19 @@ def docker_distroless(state, args):
     return ok("priceapi listening on :8080   (image 9 MB, user nonroot)") if result == "ok" else command_fail(result, 127)
 
 
+dlab("docker", "docker-distroless-runtime", "hard", "The Price API Image Ships a Compiler and a Shell to Production",
+     ticket="Security rejected priceapi: the runtime image is the Go toolchain image and runs as root.",
+     symptom="The final stage reuses the build image and starts the program through a shell.",
+     files={"Dockerfile": _DIST_BAD, "main.go": "package main // price API\n"}, editable=("Dockerfile",), tools={"docker": docker_distroless},
+     tasks=[("The runtime stage is a distroless image", lambda s: check(_final_stage(s) and "distroless" in _final_stage(s)[0], "the last stage still has a full operating system")),
+            ("The container starts", lambda s: check(_run_result(s) == "ok", "docker run fails: " + _run_result(s))),
+            ("It runs as a non-root user", lambda s: check(any(x.startswith("USER ") and "root" != x.split()[1].split(":")[0] for x in _final_stage(s)), "no non-root USER in the runtime stage"))],
+     fix=[wr("Dockerfile", _DIST_GOOD), "cd /root/work", "docker run --rm priceapi:1.0"],
+     partial=[["sed -i 's#^FROM golang:1.23$#FROM gcr.io/distroless/static-debian12:nonroot#' /root/work/Dockerfile"]],
+     hints=["`docker run --rm priceapi:1.0` shows size and contents today.", "A distroless image has no shell and no package manager.",
+            "Without a shell CMD must be in exec (JSON) form, and the binary must be static.",
+            "CGO_ENABLED=0 in the build stage; FROM gcr.io/distroless/static-debian12:nonroot; USER nonroot:nonroot; CMD [\"/priceapi\", \"--port\", \"8080\"]."],
+     learn=["Multi-stage builds with distroless", "Exec form and static linking"], limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Docker: Scout and SBOM
 
@@ -220,6 +273,22 @@ def _sbom_current(state):
     return check(got and got[-1][1] == code(state, "requirements.txt").split() and "jinja2==3.1.4" in got[-1][1], "no SBOM has been built from the fixed requirements")
 
 
+dlab("docker", "docker-sbom-scout-triage", "medium", "The Release Gate Blocks shop/report for Known Vulnerabilities",
+     ticket="shop/report:1.4 may not ship: the gate wants no critical or high findings and an SBOM with the image.",
+     symptom="The base image and one pinned library have published fixes, and no SBOM is produced.",
+     files={"Dockerfile": _SCOUT_DF, "requirements.txt": "flask==3.0.3\njinja2==3.1.2\n", "app.py": "# report service\n",
+            "approved-bases.txt": "python:3.12.8-slim-bookworm\n"},
+     editable=("Dockerfile", "requirements.txt"), tools={"docker": docker_scout},
+     tasks=[("The base image is the approved, fixed one", lambda s: check("FROM python:3.12.8-slim-bookworm" in code(s, "Dockerfile"), "the base is not the approved image")),
+            ("Scout reports no critical or high finding", lambda s: check(not _findings(s) and "flask==" in code(s, "requirements.txt"), "findings remain: docker scout cves shop/report:1.4")),
+            ("The image is built with an SBOM of what it holds", _sbom_current)],
+     fix=["cd /root/work", "sed -i 's/^FROM .*/FROM python:3.12.8-slim-bookworm/' Dockerfile", "sed -i 's/jinja2==3.1.2/jinja2==3.1.4/' requirements.txt",
+          "docker scout cves shop/report:1.4", "docker build --sbom=true -t shop/report:1.4 ."],
+     partial=[["cd /root/work", "sed -i 's/jinja2==3.1.2/jinja2==3.1.4/' requirements.txt", "docker build --sbom=true -t shop/report:1.4 ."]],
+     hints=["`docker scout cves shop/report:1.4` lists what is vulnerable and where it is fixed.", "approved-bases.txt lists the base images you may use.",
+            "One finding comes from the base image, one from requirements.txt.",
+            "Use python:3.12.8-slim-bookworm, jinja2==3.1.4, then docker build --sbom=true."],
+     learn=["Reading a Scout report", "Shipping an SBOM"], limits=_DOCKER_LIMITS + " The advisory list is invented for the lab.")
 
 # ------------------------------------------------------------------------------------------------ Docker: cosign
 
@@ -238,6 +307,22 @@ def _policy_on(state):
     return check(p.get("verify_signature") is True and p.get("key") == "cosign.pub" and p.get("image") == "analytics:3.0", "the deploy policy does not require a signature checked with cosign.pub")
 
 
+dlab("docker", "docker-cosign-verify-deploy", "medium", "An Image Signed by an Unknown Builder Can Be Deployed",
+     ticket="analytics:3.0 carries a signature nobody recognises, and the deploy policy does not check signatures at all.",
+     symptom="No company key signed the image and verification is switched off.",
+     files={"deploy-policy.yaml": _POLICY_BAD, "release-note.txt": "analytics:3.0 was rebuilt and reviewed by the data team today; sign it with the team key.\n"},
+     editable=("deploy-policy.yaml",), tools={},
+     tasks=[("A team key pair exists and analytics:3.0 is signed with it", lambda s: check(_team_signed(s), "no signature from your key: cosign generate-key-pair, then cosign sign --key cosign.key analytics:3.0")),
+            ("The deploy policy requires verification with cosign.pub", _policy_on),
+            ("The private key stays out of the policy", lambda s: check("cosign.key" not in text(s, "deploy-policy.yaml") and load(s, "deploy-policy.yaml").get("verify_signature") is True, "the policy must name the public key only"))],
+     fix=["cd /root/work", "cosign generate-key-pair", "cosign sign --key cosign.key analytics:3.0", "cosign verify --key cosign.pub analytics:3.0",
+          wr("deploy-policy.yaml", _POLICY_GOOD)],
+     partial=[[wr("deploy-policy.yaml", _POLICY_GOOD)]],
+     hints=["`cosign tree analytics:3.0` shows what is attached to the image today.", "You need your own key pair: `cosign generate-key-pair`.",
+            "Sign with the private key, verify and enforce with the public key.",
+            "cosign sign --key cosign.key analytics:3.0; set verify_signature: true and key: cosign.pub."],
+     learn=["Signing and verifying images with cosign", "Enforcing signatures at deploy time"],
+     limits="cosign is modelled over the lab registry; keys and signatures are identifiers, not cryptography.")
 
 # ------------------------------------------------------------------------------------------------ Docker: writable layer
 
@@ -273,6 +358,19 @@ def docker_overlay(state, args):
     return command_fail("usage: docker ps -s  |  docker diff api-1  |  docker compose up -d")
 
 
+dlab("docker", "docker-overlay2-writable-layer", "easy", "A Container's Writable Layer Is Filling /var/lib/docker",
+     ticket="app-prod-01 reports /var/lib/docker/overlay2 at 91% full.",
+     symptom="The API writes its render cache inside the container, into its overlay2 writable layer.",
+     files={"compose.yaml": _OVL_BAD, "notes.txt": "The render cache can be rebuilt at any time; it must survive a container restart.\n"},
+     editable=("compose.yaml",), tools={"docker": docker_overlay},
+     tasks=[("The cache directory is a named volume", lambda s: check(_cache_mounted(s) and (load(s, "compose.yaml").get("volumes") or {}), "nothing named is mounted at /var/cache/api, or it would not survive a restart")),
+            ("The service is recreated with the mount", lambda s: check(_recreated(s), "run docker compose up -d after the change"))],
+     fix=[wr("compose.yaml", _OVL_GOOD), "cd /root/work", "docker compose up -d", "docker ps -s"],
+     partial=[[wr("compose.yaml", _OVL_GOOD)], ["cd /root/work", "docker compose up -d"]],
+     hints=["`docker ps -s` and `docker diff api-1` show what is growing.", "Files written in a container live in its overlay2 upper directory.",
+            "notes.txt says the cache must survive a restart, so tmpfs is not enough.",
+            "Mount a named volume at /var/cache/api, declare it, and run docker compose up -d."],
+     learn=["The overlay2 writable layer", "Volumes for data a container writes"], limits=_DOCKER_LIMITS)
 
 # ------------------------------------------------------------------------------------------------ Grafana: Tempo
 
