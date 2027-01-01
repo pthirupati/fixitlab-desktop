@@ -296,7 +296,7 @@ APPS = {"10.0.0.11:8080": True, "10.0.0.12:8080": True, "10.0.0.13:9000": False}
 
 
 def _web(state, files, extra=None):
-    install(state, "web", {"running": {}, **(extra or {})}, files, bins=("nginx", "haproxy", "openssl", "certbot", "vault"))
+    install(state, "web", {"running": {}, "sealed": False, "given": [], "policy": "", **(extra or {})}, files, bins=("nginx", "haproxy", "openssl", "certbot", "vault"))
 
 
 def _servers(text_lines, word="server"):

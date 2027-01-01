@@ -99,7 +99,7 @@ def _proc(i, image, cmd, parent="explorer.exe", user="alice"):
 _sigma_lab("det-encoded-powershell", "Detection Misses Encoded PowerShell",
            "An incident used powershell -enc started from Word. The rule looks for the long switch name only.",
            _rule("  sel:", "    CommandLine|contains: -EncodedCommand", "  condition: sel"),
-           [_proc("e1", "powershell.exe", "powershell -enc SQBFAFgA", "winword.exe"), _proc("e2", "powershell.exe", "powershell -e JABhAD0A", "excel.exe"),
+           [_proc("e1", "powershell.exe", "powershell -enc SQBFAFgA", "winword.exe"), _proc("e2", "powershell.exe", "powershell -e JABhAD0A", "cmd.exe"),
             _proc("e3", "powershell.exe", "powershell -File backup.ps1", "taskeng.exe"), _proc("e4", "cmd.exe", "cmd /c echo -encoding")],
            {"e1", "e2"},
            _rule("  sel:", "    Image|endswith: powershell.exe", "    CommandLine|contains:", "      - \" -enc \"", "      - \" -e \"", "  condition: sel"),

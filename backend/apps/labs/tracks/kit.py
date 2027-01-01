@@ -2,6 +2,8 @@
 in a lab that has that world, and a short way to declare a graded lab."""
 from __future__ import annotations
 
+import copy
+
 from apps.labs.provisioner.simulation import linux_world
 from apps.labs.provisioner.simulation.linux_labs import mkdir, mkfile
 from apps.labs.provisioner.simulation.lw_core import fail, lx, ok
@@ -16,7 +18,7 @@ def world(state, key: str):
 
 
 def install(state, key: str, data: dict, files: dict | None = None, bins: tuple = ()) -> None:
-    lx(state).setdefault("track", {})[key] = data
+    lx(state).setdefault("track", {})[key] = copy.deepcopy(data)  # each session changes its own
     for path, text in (files or {}).items():
         put(state, path, text)
     for name in bins:
