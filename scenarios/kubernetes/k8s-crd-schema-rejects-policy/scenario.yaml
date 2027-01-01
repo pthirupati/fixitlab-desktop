@@ -1,0 +1,195 @@
+title: The API Refuses the Orders Backup Policy
+slug: k8s-crd-schema-rejects-policy
+technology: kubernetes
+category: Fix
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: The API Refuses the Orders Backup Policy.
+
+
+  ENVIRONMENT: FixitLab''s Kubernetes lab cluster (v1.30). The platform team owns the BackupPolicy custom resource
+  definition; namespace payments declares its backups with it. kubectl works in the lab terminal.
+
+
+  SYMPTOM: Applying the orders-db BackupPolicy fails with a strict decoding error for spec.encryption and a retentionDays
+  value above the maximum.
+
+
+  OBJECTIVE: Evolve a CustomResourceDefinition safely so a team''s backup policy is accepted, without loosening
+  the schema or losing existing resources.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint
+  (no security control weakened, nothing unrelated changed) must hold. The checklist updates as you work and each
+  task can be checked on its own; nothing is checked by a marker file.
+
+
+  LIMITATIONS: A custom resource is data the API server stores: no operator runs here, so no backup is taken. A
+  training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a container
+  does when it starts is decided from a small contract per image (listening port, health paths, required environment
+  and files, memory working set). Timings are instant, port-forward is not available (`kubectl top` and the HPA
+  read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+initial_state: Applying the orders-db BackupPolicy fails with a strict decoding error for spec.encryption and a
+  retentionDays value above the maximum.
+objectives:
+- Read the definition's schema
+- Allow 35 days and a boolean encryption field while keeping the schema strict
+- Show the retention in kubectl get
+- Create the orders-db policy and leave the others alone
+hints:
+- order: 1
+  cost: 0
+  content: The API server validates a custom resource against the schema in its definition. Read that definition
+    before changing anything.
+- order: 2
+  cost: 10
+  content: kubectl describe crd backuppolicies.ops.fixitlab.local shows version v1, its properties and the retentionDays
+    bounds.
+- order: 3
+  cost: 25
+  content: Edit the definition in place. Deleting a CustomResourceDefinition deletes every resource of that kind
+    with it.
+- order: 4
+  cost: 40
+  content: kubectl patch crd backuppolicies.ops.fixitlab.local --type=json with replace on .../retentionDays/maximum
+    and add on .../encryption and /spec/versions/0/additionalPrinterColumns.
+- order: 5
+  cost: 60
+  content: 'Set maximum to 90, add encryption {type: boolean}, add a column {name: Retention, type: integer, jsonPath:
+    .spec.retentionDays}, then kubectl apply the BackupPolicy in namespace payments.'
+summary: Evolve a CustomResourceDefinition safely so a team's backup policy is accepted, without loosening the schema
+  or losing existing resources.
+estimated_minutes: 25
+xp_reward: 210
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- kubectl
+- troubleshooting
+- crd
+- api-extensions
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Structural schemas and strict decoding of custom resources
+- Changing a CRD without deleting it
+- Printer columns
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The API Refuses the Orders Backup Policy
+  description: Evolve a CustomResourceDefinition safely so a team's backup policy is accepted, without loosening
+    the schema or losing existing resources.
+  background: Applying the orders-db BackupPolicy fails with a strict decoding error for spec.encryption and a retentionDays
+    value above the maximum.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The schema still refuses the request or no longer validates, the column is missing, orders-db
+      is missing or differs, or the definition or ledger-db was deleted or changed.
+solution:
+  summary: kubectl describe crd backuppolicies.ops.fixitlab.local; kubectl patch crd ... (retentionDays maximum
+    90, encryption boolean, Retention column); kubectl apply the orders-db BackupPolicy; kubectl get bp -n payments.
+  files_changed: []
+  commands_run:
+  - kubectl describe crd backuppolicies.ops.fixitlab.local; kubectl patch crd ... (retentionDays maximum 90, encryption
+    boolean, Retention column); kubectl apply the orders-db BackupPolicy; kubectl get bp -n payments.
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read what the definition allows
+    instruction: kubectl describe crd backuppolicies.ops.fixitlab.local Press Check this task when you are done;
+      the check reads the live cluster state.
+    expected_output: Read what the definition allows
+  - step: 2
+    task: schema
+    command: '# task:schema'
+    next_on: task_check
+    title: The schema accepts 35 days and a boolean spec.encryption, still bounded
+    instruction: Raise spec.retentionDays maximum and add the encryption property under spec in version v1 (kubectl
+      patch or kubectl edit crd). Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: The schema accepts 35 days and a boolean spec.encryption, still bounded
+  - step: 3
+    task: columns
+    command: '# task:columns'
+    next_on: task_check
+    title: kubectl get backuppolicies shows the retention
+    instruction: Add an additionalPrinterColumns entry with jsonPath .spec.retentionDays. Press Check this task
+      when you are done; the check reads the live cluster state.
+    expected_output: kubectl get backuppolicies shows the retention
+  - step: 4
+    task: policy
+    command: '# task:policy'
+    next_on: task_check
+    title: BackupPolicy orders-db exists with the requested values
+    instruction: kubectl apply -f - with the manifest, then kubectl get bp -n payments. Press Check this task when
+      you are done; the check reads the live cluster state.
+    expected_output: BackupPolicy orders-db exists with the requested values
+limitations:
+- 'A custom resource is data the API server stores: no operator runs here, so no backup is taken.'
+- 'A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime, so what a
+  container does when it starts is decided from a small contract per image (listening port, health paths, required
+  environment and files, memory working set). Timings are instant, port-forward is not available (`kubectl top`
+  and the HPA read a declared synthetic load and need metrics-server), and priority/preemption is not modelled.'
+solution_explanation: 'Evolve a CustomResourceDefinition safely so a team''s backup policy is accepted, without
+  loosening the schema or losing existing resources.
+
+
+  What has to be true:
+
+  1. Read what the definition allows. kubectl describe crd backuppolicies.ops.fixitlab.local
+
+  2. The schema accepts 35 days and a boolean spec.encryption, still bounded. Raise spec.retentionDays maximum and
+  add the encryption property under spec in version v1 (kubectl patch or kubectl edit crd).
+
+  3. kubectl get backuppolicies shows the retention. Add an additionalPrinterColumns entry with jsonPath .spec.retentionDays.
+
+  4. BackupPolicy orders-db exists with the requested values. kubectl apply -f - with the manifest, then kubectl
+  get bp -n payments.
+
+
+  One way to get there:
+
+  kubectl describe crd backuppolicies.ops.fixitlab.local; kubectl patch crd ... (retentionDays maximum 90, encryption
+  boolean, Retention column); kubectl apply the orders-db BackupPolicy; kubectl get bp -n payments.'
