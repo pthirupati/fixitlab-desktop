@@ -22,6 +22,7 @@ _BUCKETS = (
     ("copies", "Copies of the database made before updates", ("pre-update.sqlite3",)),
     ("backups", "Automatic backups", ("backups",)),
     ("media", "Your uploads and recordings", ("media",)),
+    ("questions", "Your question banks", ("question_packs",)),
     ("voices", "Downloaded voices and speech recognition", ("speech",)),
     ("ai", "Local AI server and models kept by this app", ("ollama",)),
     ("packs", "Content packs", ("scenario_packs",)),

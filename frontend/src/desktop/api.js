@@ -11,6 +11,12 @@ const http = axios.create({
 })
 
 export const desktopApi = {
+  questionPacks: () => http.get('/question-packs/').then((r) => r.data),
+  questionPack: (id) => http.get(`/question-packs/${id}/`).then((r) => r.data),
+  saveQuestionPack: (body) => http.post('/question-packs/', body).then((r) => r.data),
+  deleteQuestionPack: (id) => http.delete(`/question-packs/${id}/`).then((r) => r.data),
+  questionQuiz: (id, params) => http.get(`/question-packs/${id}/quiz/`, { params }).then((r) => r.data),
+  gradeQuestions: (id, answers) => http.post(`/question-packs/${id}/quiz/`, { answers }).then((r) => r.data),
   status: () => http.get('/status/').then((r) => r.data),
   erasePending: () => http.get('/erase/').then((r) => r.data),
   erase: (body) => http.post('/erase/', body).then((r) => r.data),

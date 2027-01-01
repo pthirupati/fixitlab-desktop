@@ -11,7 +11,7 @@ const PAGES = [
   ['Home', '/'], ['Dashboard', '/dashboard'], ['Technologies', '/technologies'], ['Scenarios (all labs)', '/scenarios', 'lab'],
   ['Learning Paths', '/journeys', 'journey'], ['Tutorials', '/tutorials', 'lesson course'], ['Projects', '/projects', 'capstone'],
   ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
-  ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Interviews', '/interviews', 'mock'],
+  ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Question banks', '/question-bank', 'quiz pack import editor practice'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'],
   ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Service Operations', '/service-operations', 'incident alert asset release sla drill'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
   ['Settings and updates', '/desktop', 'backup restore erase delete data ai model ollama storage downloads diagnostics'],

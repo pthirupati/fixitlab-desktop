@@ -21,7 +21,7 @@ from apps.progress.models import LearningGoal
 from apps.progress.views import MAX_WEEKLY_LABS
 from apps.question_bank.models import Project, ProjectTask, UserProjectProgress, UserTaskProgress
 
-from . import workspaces
+from . import question_packs, workspaces
 from .backup_history import BackupError, _create, _dump, _rows, _uuid, _values
 
 SCREENSHOT_BUDGET = 15 * 1024 * 1024
@@ -70,6 +70,7 @@ def export_extras(user) -> dict:
         },
         "learning_goal": next((_dump(g, GOAL) for g in LearningGoal.objects.filter(user=user)), None),
         "workspaces": _export_workspaces(),
+        "question_banks": question_packs.export_all(),
     }
 
 
@@ -149,6 +150,9 @@ def restore_extras(user, data: dict, scenarios: dict, technologies: dict) -> tup
     skipped += _restore_itsm(user, data, scenarios)
     _restore_candidate(user, data, technologies)
     _restore_goal(user, data)
+    added = question_packs.restore_all(data.get("question_banks"))
+    if added:
+        counts["question_packs"] = added
     return counts, skipped
 
 

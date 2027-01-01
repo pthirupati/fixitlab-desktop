@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 # Relative to the data folder. Patterns, so database side files and the copies made before updates go too.
 PERSONAL = ("fixitlab.sqlite3*", "pre-update.sqlite3*", "backups", "media", "cache", "logs",
-            "config.json", "ui-state.json", "restore-pending.json", "version_report.json")
+            "config.json", "question_packs", "ui-state.json", "restore-pending.json", "version_report.json")
 WORKSPACES = "workspaces"
 # The names auto_backup gives its files (it cannot be imported before Django is set up).
 AUTO_BACKUP_RE = re.compile(r"fixitlab-auto-\d{8}-\d{6}\.json")

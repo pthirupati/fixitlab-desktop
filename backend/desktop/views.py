@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, recovery,
+    auto_backup, backup, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, question_packs, recovery,
     self_update, storage, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
@@ -199,6 +199,64 @@ class StorageView(_LoopbackOnly):
             return Response(storage.clear(ids))
         except ValueError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _pack_error(exc) -> Response:
+    return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class QuestionPacksView(_LoopbackOnly):
+    """GET: the installed banks. POST {"pack": {...} | "text": "...", "replace": bool}: save or import one."""
+
+    def get(self, request):
+        return Response({"packs": question_packs.listing()})
+
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            raw = question_packs.parse(data["text"]) if isinstance(data.get("text"), str) else data.get("pack")
+            return Response(question_packs.save(raw, replace=data.get("replace") is True))
+        except question_packs.PackError as exc:
+            return _pack_error(exc)
+
+
+class QuestionPackView(_LoopbackOnly):
+    """GET: one bank with its answers (the editor and export). DELETE: remove one of the learner's packs."""
+
+    def get(self, request, pack_id):
+        pack = question_packs.get(pack_id)
+        if pack is None:
+            return Response({"error": "No such pack"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(pack)
+
+    def delete(self, request, pack_id):
+        if not question_packs.delete(pack_id):
+            return Response({"error": "No such pack"}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"deleted": True})
+
+
+class QuestionQuizView(_LoopbackOnly):
+    """GET ?objective=&size=: questions without answers, and the skill map. POST {"answers": [...]}: grade them."""
+
+    def get(self, request, pack_id):
+        try:
+            size = int(request.query_params.get("size") or 10)
+        except ValueError:
+            size = 10
+        try:
+            return Response({"questions": question_packs.quiz(
+                pack_id, objective=str(request.query_params.get("objective") or ""), size=size),
+                "skills": question_packs.skill_map(pack_id)})
+        except question_packs.PackError as exc:
+            return _pack_error(exc)
+
+    def post(self, request, pack_id):
+        data = request.data if isinstance(request.data, dict) else {}
+        try:
+            result = question_packs.grade(pack_id, data.get("answers"))
+            return Response({**result, "skills": question_packs.skill_map(pack_id)})
+        except question_packs.PackError as exc:
+            return _pack_error(exc)
 
 
 class JobView(_LoopbackOnly):

@@ -12,6 +12,8 @@ import random
 import re
 import threading
 
+from django.conf import settings
+
 from ..speech.terms import to_latin
 from . import content, intents
 from .simple import SIMPLE, SIMPLE_EN
@@ -109,6 +111,7 @@ def build_pool(*, lang: str, round_type: str, level: int, tech_names: list[str],
             pool.sort(key=lambda e: e["id"] != "bh-why")
         return pool
 
+    asked_for = _own_questions(lang, topics_for(tech_names), exclude)
     lists = []
     for topic in topics_for(tech_names)[:3] or []:
         entries = [_entry(e, topic, lang, tech) for e in content.TECH[topic]]
@@ -117,7 +120,7 @@ def build_pool(*, lang: str, round_type: str, level: int, tech_names: list[str],
         lists.append(ordered(entries))
     generic = ordered([_entry(e, "general", lang, tech) for e in content.GENERIC])
     if not lists:
-        return generic
+        return asked_for + generic
     # A technology without its own questions still gets asked about by name first.
     if not topics_for(tech_names[:1]):
         lists.insert(0, generic)
@@ -127,7 +130,22 @@ def build_pool(*, lang: str, round_type: str, level: int, tech_names: list[str],
             for _ in range(2 if i == 0 else 1):  # the main technology gets twice the share
                 if items:
                     pool.append(items.pop(0))
-    return pool
+    return asked_for + pool
+
+
+def _own_questions(lang: str, topics: list[str], exclude: set[str]) -> list[dict]:
+    """The learner's own questions (desktop question banks) for this round's technologies, asked first."""
+    if not getattr(settings, "DESKTOP_MODE", False):
+        return []
+    try:
+        from desktop.question_packs import interview_entries
+
+        found = interview_entries(lang, topics_for)
+    except Exception:  # noqa: BLE001 - a broken pack folder must not stop an interview
+        log.warning("could not read the question banks", exc_info=True)
+        return []
+    mine = [entry for topic, entry in found if (not topic or topic in topics) and entry["id"] not in exclude]
+    return mine[:4]
 
 
 def phrase(state: dict, key: str, **values) -> str:
