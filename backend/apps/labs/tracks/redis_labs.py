@@ -321,7 +321,7 @@ lab("kv-promote-replica", "redis", "medium", "The Primary Is Gone: Promote the R
     objectives=["The server's role is master", "A restart does not turn it back into a replica", "failover:primary is 10.20.0.15"],
     hints=["`redis-cli info replication` shows the role and the state of the link to the primary.",
            "A replica refuses writes. There is a command that stops replication and keeps the data.",
-           "`redis-cli replicaof no one`.",
+           "`redis-cli replicaof no one`. Run it on the replica that should become the primary.",
            "The replicaof line is still in redis.conf: `redis-cli config rewrite` removes it.",
            "redis-cli replicaof no one; redis-cli config rewrite; redis-cli set failover:primary 10.20.0.15."],
     solution="REPLICAOF NO ONE, CONFIG REWRITE, then write the key.",

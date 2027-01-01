@@ -299,7 +299,7 @@ SPECS = {
             "Uninstall with the installer that put the stack there.",
             "The 6.2 package is amdgpu-install_6.2.60200-1_all.deb under .../amdgpu-install/6.2/ubuntu/jammy/.",
             "Reboot so the old module is really gone.",
-            "apt-mark showhold lists what is held.",
+            "apt-mark showhold lists what is held. A held package stays at its version until the hold is released.",
             "amdgpu-uninstall; apt-get purge amdgpu-install; wget 6.2; apt-get install ./deb; amdgpu-install; reboot; apt-mark hold amdgpu-dkms rocm; rocminfo.",
         ],
         "solution": [
@@ -329,7 +329,7 @@ SPECS = {
         "hints": [
             "amdgpu-uninstall removes what amdgpu-install put there.",
             "The installer package itself is removed separately.",
-            "The loaded module stays until a reboot.",
+            "The loaded module stays until a reboot. Removing packages does not unload a module that is already running.",
             "lsmod should show no amdgpu and dpkg -l no amdgpu packages.",
             "amdgpu-uninstall; apt-get purge -y amdgpu-install; apt-get autoremove -y; reboot; lsmod; dpkg -l.",
         ],
@@ -354,7 +354,7 @@ SPECS = {
             ("verify", "Confirm all eight GPUs", "amd-smi list"),
         ],
         "hints": [
-            "lsmod shows whether amdgpu is loaded.",
+            "lsmod shows whether amdgpu is loaded. If it is not, dkms status says whether it was built for this kernel.",
             "dkms status lists the kernels the module was built for.",
             "DKMS needs the headers of the running kernel.",
             "modprobe loads the freshly built module.",
@@ -436,7 +436,7 @@ SPECS = {
             ("record", "Write one line per event", "BDF EVENT ACTION, as the runbook says."),
         ],
         "hints": [
-            "cat /root/runbook.txt first.",
+            "cat /root/runbook.txt first. It lists which kernel messages matter and what to record for each.",
             "Each message starts with amdgpu and the PCI address of the card.",
             "Match the text of the message to the event name in the runbook.",
             "Do not reset anything: this ticket is analysis only.",
@@ -604,10 +604,10 @@ SPECS = {
             ('prove', 'Measure again and return the node', 'nvbandwidth -t host_to_device_memcpy_ce, then kubectl uncordon gpu-node-07.'),
         ],
         "hints": [
-            'nvbandwidth prints one column per GPU.',
+            'nvbandwidth prints one column per GPU. A column far below the others points at one link.',
             'nvidia-smi --query-gpu=index,pci.bus_id --format=csv maps the column to a bus id.',
             'A link that trained at a narrower width halves the bandwidth.',
-            'A cold power cycle retrains the link.',
+            'A cold power cycle retrains the link. A warm reboot leaves the link in the state it was in.',
             'nvbandwidth; echo <bus> > /root/slow-gpu.txt; lspci -vv; kubectl drain; ipmitool chassis power cycle; nvbandwidth; uncordon.',
         ],
         "solution": [
@@ -746,7 +746,7 @@ SPECS = {
             ('verify', 'Check the metrics and the target', 'curl -s localhost:5000/metrics and the targets API.'),
         ],
         "hints": [
-            'Ask Prometheus why the target is down.',
+            'Ask Prometheus why the target is down. The targets page shows the scrape error and the address it tried.',
             'The exporter reads /etc/metrics/config.json.',
             'The exporter needs the GPU agent service.',
             'The metric gpu_ecc_uncorrect_total comes from the field GPU_ECC_UNCORRECT_TOTAL.',
@@ -775,7 +775,7 @@ SPECS = {
         ],
         "hints": [
             'NCCL_DEBUG=INFO names the network RCCL chose.',
-            'RCCL reads the NCCL_* variables.',
+            'RCCL reads the NCCL_* variables. Check which network interface they select on each node.',
             'One variable disables InfiniBand, one names the 1 GbE interface, one narrows the adapters.',
             'Reload the login shell after editing /etc/profile.d.',
             'delete the three lines from /etc/profile.d/rccl.sh; exec bash -l; mpirun ... -x NCCL_DEBUG=INFO.',
@@ -832,7 +832,7 @@ SPECS = {
             ('verify', 'Reboot and verify the GPUs', 'reboot; rocminfo; amd-smi list'),
         ],
         "hints": [
-            'Try any install and read the message.',
+            'Try any install and read the message. Apt names the unfinished or broken packages that block it.',
             'dpkg --configure -a shows the package that fails and why.',
             'DKMS needs the headers of the running kernel.',
             'apt --fix-broken install completes what is left.',

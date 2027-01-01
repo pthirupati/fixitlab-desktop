@@ -114,18 +114,18 @@ def _cilium_lab(slug, title, ticket, broken, good, weak, want: list, deny: list,
 _cilium_lab("cil-ingress-wrong-label", "Frontend Cannot Reach the API", "Only the frontend may call the api, on 8080.",
             _cnp("guard", "api", "ingress", "front-end", 8080), _cnp("guard", "api", "ingress", "frontend", 8080), _cnp("guard", "api", "ingress", "frontend", 80),
             [("frontend", "api", 8080)], [("batch", "api", 8080)],
-            ["`hubble observe --verdict DROPPED`", "Compare the selector labels with the pod names.", "The label is app=frontend.", "Keep port 8080."])
+            ["`hubble observe --verdict DROPPED`. The dropped flows name the source and destination pods.", "Compare the selector labels with the pod names.", "The label is app=frontend. Compare it with the label that the policy selects today.", "Keep port 8080. Only the source selector needs to change."])
 _cilium_lab("cil-wrong-port", "API Cannot Reach the Database", "Only api may reach db, on 5432.",
             _cnp("guard", "db", "ingress", "api", 3306), _cnp("guard", "db", "ingress", "api", 5432), _cnp("guard", "db", "ingress", "web", 5432),
             [("api", "db", 5432)], [("web", "db", 5432), ("api", "db", 22)],
-            ["Check the destination port in the drops.", "PostgreSQL listens on 5432.", "Do not remove toPorts.", "Allow api on 5432 only."])
+            ["Check the destination port in the drops.", "PostgreSQL listens on 5432. Compare that with the port that the policy allows.", "Do not remove toPorts. Without it every port on the database would be open.", "Allow api on 5432 only. No other workload should gain access."])
 _cilium_lab("cil-egress-dns", "Egress Lockdown Broke Name Lookups",
             "The worker may talk to queue:5672 only, but it also needs DNS (kube-dns:53), which the new egress policy forgot.",
             _cnp("guard", "worker", "egress", "queue", 5672),
             _cnp("guard", "worker", "egress", "queue", 5672) + "\n    - toEndpoints:\n        - matchLabels:\n            app: kube-dns\n      toPorts:\n        - ports:\n            - port: \"53\"",
             _cnp("guard", "worker", "egress", "kube-dns", 53),
             [("worker", "kube-dns", 53), ("worker", "queue", 5672)], [("worker", "internet", 443)],
-            ["`hubble observe` shows which flow drops.", "Egress policies deny everything not listed.", "Add a second egress rule.", "kube-dns, port 53."])
+            ["`hubble observe` shows which flow drops.", "Egress policies deny everything not listed.", "Add a second egress rule. Without name lookups the allowed destination cannot be reached.", "kube-dns, port 53. Allow both the selector and the port in the same rule."])
 
 # --------------------------------------------------------------------------- Cluster add-ons
 ADDON_LIMITS = ["`kubectl apply/get` for ScaledObject, NodePool, Claim and CustomResourceDefinition objects and the velero CLI are "
@@ -220,8 +220,8 @@ def _keda_setup(state):
 mk("cluster-addons", "addon-keda-not-scaling", "medium", "KEDA Never Scales the Worker",
    ticket="Workers stay at one pod while the 'orders' topic has a large backlog. Scale up to at most 10 at a lag of 100 per pod, and down to zero when idle.",
    symptom="Backlog grows, replicas stay at 1.",
-   hints=["`kubectl get scaledobjects`", "Check the topic name.", "maxReplicaCount caps the pods and lagThreshold is per pod.",
-          "Edit /root/scaler.yaml and apply it.", _write("/root/scaler.yaml", _scaler(100, 10, "orders")) + "; kubectl apply -f /root/scaler.yaml"],
+   hints=["`kubectl get scaledobjects`. Describe the object and read its conditions.", "Check the topic name. The scaler must watch the topic that actually has the backlog.", "maxReplicaCount caps the pods and lagThreshold is per pod.",
+          "Edit /root/scaler.yaml and apply it. Then watch the replica count follow the queue.", _write("/root/scaler.yaml", _scaler(100, 10, "orders")) + "; kubectl apply -f /root/scaler.yaml"],
    setup=_keda_setup,
    tasks=[("It watches the orders topic", lambda s: (_trigger(s).get("topic") == "orders", "wrong topic")),
           ("It may scale to 10 pods", lambda s: (_obj(s, "scaledobjects/worker").get("maxReplicaCount") == 10, "maxReplicaCount is not 10")),
@@ -240,7 +240,7 @@ def _velero_setup(state):
 mk("cluster-addons", "addon-velero-restore", "medium", "The shop Namespace Was Deleted",
    ticket="Someone deleted namespace shop. Restore it from backup, then schedule a daily backup at 02:00 kept for 30 days (720h).",
    symptom="namespaces \"shop\" not found.",
-   hints=["`velero backup get`", "velero restore create --from-backup NAME", "Backups that nobody scheduled stop being taken.",
+   hints=["`velero backup get`. Find the newest completed backup that holds the deleted namespace.", "velero restore create --from-backup NAME", "Backups that nobody scheduled stop being taken.",
           "velero schedule create NAME --schedule \"0 2 * * *\" --include-namespaces shop --ttl 720h",
           "velero restore create --from-backup nightly-1; velero schedule create shop-daily --schedule '0 2 * * *' --include-namespaces shop --ttl 720h"],
    setup=_velero_setup,
@@ -266,7 +266,7 @@ def _karpenter_setup(state):
 mk("cluster-addons", "addon-karpenter-limit", "easy", "Pods Stay Pending Although Karpenter Is Running",
    ticket="The release needs about 64 CPUs. Allow the pool up to 100, and let it fall back to on-demand when there is no spot capacity.",
    symptom="Pending pods: nodepool limit exceeded.",
-   hints=["`kubectl get nodepools`", "The CPU limit is 8.", "Only spot capacity is allowed.", "Set limits.cpu and capacityTypes.",
+   hints=["`kubectl get nodepools`. Then describe the pool and the pending pod to see what blocks it.", "The CPU limit is 8. Pods stay pending once the pool has reached it.", "Only spot capacity is allowed. Check whether spot alone can meet the request.", "Set limits.cpu and capacityTypes. Change only those two settings on the pool.",
           _write("/root/nodepool.yaml", _pool(100, "spot, on-demand")) + "; kubectl apply -f /root/nodepool.yaml"],
    setup=_karpenter_setup,
    tasks=[("The pool allows the release", lambda s: (int(_obj(s, "nodepools/default").get("limits", {}).get("cpu", 0)) >= 64, "limit too low")),
@@ -291,7 +291,7 @@ mk("cluster-addons", "addon-crd-missing-claim", "medium", "The Database Claim Ca
    ticket="Crossplane's claim CRD was never installed on the new cluster. Install it (/root/crd.yaml), then apply /root/claim.yaml. The "
           "database must survive deletion of the claim (deletionPolicy Orphan).",
    symptom="resource mapping not found ... ensure CRDs are installed first.",
-   hints=["`kubectl get crd`", "Apply the CRD before the claim.", "Read the claim before applying it.", "deletionPolicy Delete removes the data with the claim.",
+   hints=["`kubectl get crd`. Check whether the kind that the claim uses is registered at all.", "Apply the CRD before the claim. The API server rejects a kind it has not been taught yet.", "Read the claim before applying it. Its apiVersion and kind must match what the definition serves.", "deletionPolicy Delete removes the data with the claim.",
           "kubectl apply -f /root/crd.yaml; sed -i 's/Delete/Orphan/' /root/claim.yaml; kubectl apply -f /root/claim.yaml"],
    setup=_crossplane_setup,
    tasks=[("The claim type exists", lambda s: ("databaseclaims" in _ad(s)["crds"], "CRD missing")),
@@ -383,7 +383,7 @@ def _oc_lab(slug, title, ticket, extra, hints, tasks, fix, partial, damage, symp
 _oc_lab("ocp-scc-anyuid", "Pod Crashes Under the Restricted SCC",
         "The vendor image must run as uid 1001. Allow that for the service account 'web' only, with the smallest SCC that works, then publish "
         "the service with an edge TLS route.", {"needs_root_uid": True},
-        ["`oc get pods` and `oc logs`", "OpenShift gives pods a random uid.", "anyuid, not privileged, for the service account.",
+        ["`oc get pods` and `oc logs`. The log shows which path or port the process may not use.", "OpenShift gives pods a random uid. An image that expects a fixed user will fail under it.", "anyuid, not privileged, for the service account.",
          "A route with TLS is `oc create route edge`.", "oc adm policy add-scc-to-user anyuid -z web; oc create route edge --service=web"],
         [("The pods are running", lambda s: (_running(s), "crashing")), ("A route exists", lambda s: ("web" in _o(s)["routes"], "no route")),
          ("The route terminates TLS", lambda s: (_o(s)["routes"].get("web", {}).get("tls") == "edge", "no TLS"))],
@@ -391,7 +391,7 @@ _oc_lab("ocp-scc-anyuid", "Pod Crashes Under the Restricted SCC",
         [["oc adm policy add-scc-to-user anyuid -z web", "oc expose svc/web"]], [["oc adm policy add-scc-to-user privileged -z web"]],
         "CrashLoopBackOff: permission denied.")
 _oc_lab("ocp-oomkilled", "Pods Are OOMKilled", "Give web a 512Mi memory limit.", {"memory": "64Mi"},
-        ["`oc get pods`", "OOMKilled means the memory limit was hit.", "oc set resources sets limits.", "Use 512Mi.",
+        ["`oc get pods`. Describe a restarting pod and read why the last container ended.", "OOMKilled means the memory limit was hit.", "oc set resources sets limits. Raise the memory limit on the deployment with it.", "Use 512Mi. That is enough for the working set without being unbounded.",
          "oc set resources deployment/web --limits=memory=512Mi"],
         [("The pods are running", lambda s: (_running(s), "OOMKilled")), ("The limit is 512Mi", lambda s: (_o(s)["memory"] == "512Mi", "not 512Mi")),
          ("The workload is healthy with that limit", lambda s: (_running(s) and _o(s)["memory"] == "512Mi", "unhealthy"))],
@@ -399,7 +399,7 @@ _oc_lab("ocp-oomkilled", "Pods Are OOMKilled", "Give web a 512Mi memory limit.",
         [["oc scale deployment/web --replicas=0"]], "OOMKilled.")
 _oc_lab("ocp-bad-rollout", "The Last Rollout Broke the Site", "Revision 4 deployed a bad image and a wrong DB_HOST (it must be 'db'). Recover.",
         {"image": "web:2", "revision": 4, "env": {"DB_HOST": "db-old"}},
-        ["`oc logs`", "Undo the rollout.", "The environment variable did not roll back.", "oc set env deployment/web DB_HOST=db",
+        ["`oc logs`. Read the log of a failing pod to see what it cannot reach.", "Undo the rollout. That returns the deployment to the revision that worked.", "The environment variable did not roll back.", "oc set env deployment/web DB_HOST=db. Use this if the setting itself is the thing to correct.",
          "oc rollout undo deployment/web; oc set env deployment/web DB_HOST=db"],
         [("The good image is back", lambda s: (_o(s)["image"] == "web:1", "bad image")), ("DB_HOST is db", lambda s: (_o(s)["env"].get("DB_HOST") == "db", "wrong")),
          ("The pods are running", lambda s: (_running(s), "crashing"))],
@@ -407,7 +407,7 @@ _oc_lab("ocp-bad-rollout", "The Last Rollout Broke the Site", "Revision 4 deploy
         [["oc delete project shop"]], "CrashLoopBackOff after a rollout.")
 _oc_lab("ocp-quota", "Scale-Out Stops at the Project Quota", "The project allows 4 pods. The team asked for 6; 4 is the approved size. Set it.",
         {"replicas": 6},
-        ["`oc get pods`", "The message names the quota.", "Do not ask for more than the quota.", "oc scale", "oc scale deployment/web --replicas=4"],
+        ["`oc get pods`. Then read the events of the deployment for the refused pods.", "The message names the quota. oc describe quota shows how much of it is already used.", "Do not ask for more than the quota. Work out how many replicas fit inside what remains.", "oc scale. Use it to set a replica count that the quota allows.", "oc scale deployment/web --replicas=4. Four replicas fit inside the quota of this project."],
         [("The request fits the quota", lambda s: (_o(s)["replicas"] <= 4, "over quota")), ("Four replicas are requested", lambda s: (_o(s)["replicas"] == 4, "not 4")),
          ("Four pods are running", lambda s: (_o(s)["replicas"] == 4 and _running(s), "not 4 running"))],
         ["oc get pods", "oc scale deployment/web --replicas=4"], [["oc scale deployment/web --replicas=3"]], [["oc scale deployment/web --replicas=1"]],
@@ -482,11 +482,11 @@ def _gl(stages: str, tag: str, needs: str, last: str = "test") -> str:
 _ci_lab("ci-gitlab-stuck-runner", "Job Stuck: No Runner Has the Tag", "The build job waits forever. Runners are tagged docker and linux.",
         "/srv/app/.gitlab-ci.yml", _gl("build, package", "dockr", "build", "package"), _gl("build, package", "docker", "build", "package"), _gl("build, package", "shell", "build", "package"),
         "stages: [build]\nbuild:\n  stage: build\n  script: [make build]", ["build", "package"],
-        ["`ci-run` names the stuck job.", "Compare its tags with the runners.", "It is a typo.", "Use tags: [docker]."])
+        ["`ci-run` names the stuck job. A stuck job has no runner that accepts all of its tags.", "Compare its tags with the runners. Every tag on the job must be offered by a single runner.", "It is a typo. Compare the spelling letter by letter.", "Use tags: [docker]. The registered runner offers exactly that tag."])
 _ci_lab("ci-gitlab-needs-order", "Pipeline Invalid After Reordering Stages", "test needs build, and the stages are listed the wrong way round.",
         "/srv/app/.gitlab-ci.yml", _gl("test, build", "docker", "build"), _gl("build, test", "docker", "build"), _gl("test, build", "docker", "compile"),
         "stages: [test]\ntest:\n  stage: test\n  script: [make test]", ["build", "test"],
-        ["`ci-run` shows the error.", "needs must point to an earlier stage.", "Look at the stages list.", "stages: [build, test]"])
+        ["`ci-run` shows the error. Read which job the pipeline refuses and why.", "needs must point to an earlier stage. A job cannot wait for one that runs after it.", "Look at the stages list. The order in that list is the order in which jobs run.", "stages: [build, test]. List the build stage ahead of the test stage."])
 
 
 def _jf(label: str, secret: str, second: str = "Deploy") -> str:
@@ -498,7 +498,7 @@ SAFE = "withCredentials([string(credentialsId: \"deploy\", variable: \"TOKEN\")]
 LEAK = "sh \"make deploy PASSWORD=hunter2\""
 _ci_lab("ci-jenkins-no-node", "Jenkins Waits: No Nodes With That Label", "The build asks for a label no agent has (agents: docker, linux).",
         "/srv/app/Jenkinsfile", _jf("windows", SAFE, "Package"), _jf("linux", SAFE, "Package"), _jf("linux", LEAK, "Package"), "pipeline { agent { label 'linux' } }", ["Build", "Package"],
-        ["`ci-run` names the label.", "Use a label an agent has.", "Only the agent line is wrong.", "label 'linux'"], kind="jenkins")
+        ["`ci-run` names the label. The build waits because no agent carries that label.", "Use a label an agent has. The node list shows which labels exist today.", "Only the agent line is wrong. Leave the stages and their steps as they are.", "label 'linux'. Set the agent block of the pipeline to that label."], kind="jenkins")
 _ci_lab("ci-jenkins-secret-in-file", "A Password Is Committed in the Jenkinsfile", "Replace the literal password with the stored credential 'deploy' (withCredentials).",
         "/srv/app/Jenkinsfile", _jf("linux", LEAK), _jf("linux", SAFE), _jf("linux", "sh \"make deploy\""), "pipeline { agent { label 'linux' } }", ["Build", "Deploy"],
-        ["`ci-run` refuses the literal secret.", "Use the Credentials plugin.", "withCredentials wraps the step.", "Keep both stages."], kind="jenkins")
+        ["`ci-run` refuses the literal secret. A password written in the Jenkinsfile is visible to anyone who reads it.", "Use the Credentials plugin. Refer to the stored credential by its id.", "withCredentials wraps the step. The variable it binds exists only inside that block.", "Keep both stages. Change only how the secret reaches the deploy step."], kind="jenkins")

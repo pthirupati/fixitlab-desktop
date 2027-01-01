@@ -123,7 +123,7 @@ add("python", "py-context-manager-lock", "medium", "Always Release the Deploymen
         pass
     assert locks == {'a'}
     """)],
-    hints=["What runs after `yield` when the block raises?", "With contextmanager the exception is raised at the yield.", "Wrap the yield in try/finally.",
+    hints=["What runs after `yield` when the block raises?", "With contextmanager the exception is raised at the yield.", "Wrap the yield in try/finally. The release then happens even when the block raises.",
            "Check membership before adding, and remove in `finally`."],
     learn=["Context managers", "try/finally around yield"])
 
@@ -191,7 +191,7 @@ add("python", "py-pytest-style-boundary-tests", "medium", "Write Tests That Catc
             ("catches > instead of >= at 500", "assert catches(lambda t: 10 if t > 500 else 5 if t >= 100 else 0)"),
             ("catches a boundary one too low", "assert catches(lambda t: 10 if t >= 500 else 5 if t >= 99 else 0)\nassert catches(lambda t: 10 if t >= 499 else 5 if t >= 100 else 0)"),
             ("catches a wrong band", "assert catches(lambda t: 5 if t >= 100 else 0)\nassert catches(lambda t: 10 if t >= 500 else 5)")],
-    hints=["Which inputs sit right on a boundary?", "Test the value on each side: 99 and 100, 499 and 500.", "Also one value inside each band.",
+    hints=["Which inputs sit right on a boundary? Try the values just below, at and just above each limit.", "Test the value on each side: 99 and 100, 499 and 500.", "Also one value inside each band. That catches a band which returns the wrong result inside.",
            "Loop over (total, expected) pairs, as parametrize would."],
     learn=["Boundary value tests", "Testing tests with mutants"], limits="pytest itself is not installed; write a plain test function that a pytest file would hold.")
 
@@ -256,7 +256,7 @@ add("python", "py-pyproject-metadata", "easy", "Fix the Package Metadata So the 
     hidden=[("empty file", "assert project_problems({}) == ['build-system', 'name', 'version']"),
             ("dynamic version", "assert project_problems({**good, 'project': {'name': 'x', 'dynamic': ['version']}}) == []"),
             ("poetry style dependencies", "assert project_problems({**good, 'project': {'name': 'x', 'version': '1', 'dependencies': {'requests': '^2'}}}) == ['dependencies']")],
-    hints=["pyproject.toml has a build-system table and a project table.", "A version may be declared dynamic.", "project.dependencies is a list of requirement strings, not a table.",
+    hints=["pyproject.toml has a build-system table and a project table.", "A version may be declared dynamic. Accept it when the name appears in the dynamic list.", "project.dependencies is a list of requirement strings, not a table.",
            "Check each rule and return sorted(problems)."],
     learn=["pyproject.toml tables"])
 
@@ -291,7 +291,7 @@ add("python", "py-fastapi-route-validation", "medium", "Validate the Order Route
             ("bad path", "assert get_order('abc', {}, db) == (422, {'detail': [{'loc': ['path', 'order_id']}]})\nassert get_order('0', {}, db)[0] == 422"),
             ("both bad", "assert get_order('-1', {'limit': '500'}, db)[1]['detail'] == [{'loc': ['path', 'order_id']}, {'loc': ['query', 'limit']}]"),
             ("missing order", "assert get_order('9', {}, db) == (404, {'detail': 'Not Found'})")],
-    hints=["Validate before converting.", "FastAPI answers 422 with a list of the fields that failed.", "Collect every error, then decide between 422, 404 and 200.",
+    hints=["Validate before converting. A bad value should give a clear error, not an exception.", "FastAPI answers 422 with a list of the fields that failed.", "Collect every error, then decide between 422, 404 and 200.",
            "str.isdigit rejects signs and letters; 0 is not a positive id."],
     learn=["Path and query validation", "422 versus 404"], limits="FastAPI is not installed; you write the function behind the route, following its status codes and error shape.")
 
@@ -333,7 +333,7 @@ add("python", "py-sqlalchemy-unit-of-work", "hard", "Commit the Order and Its Li
         raise AssertionError('the error was swallowed')
     assert count('orders') == 0 and count('order_lines') == 0
     """), ("a quote in the name", "save_order(conn, \"O'Brien\", [])\nassert conn.execute('SELECT customer FROM orders').fetchone()[0] == \"O'Brien\"")],
-    hints=["What is already saved when the second line fails?", "One commit at the end, and rollback on error.", "`with conn:` commits or rolls back for you.", "Use ? parameters for the customer too."],
+    hints=["What is already saved when the second line fails?", "One commit at the end, and rollback on error.", "`with conn:` commits or rolls back for you.", "Use ? parameters for the customer too. Never build that query by joining strings."],
     learn=["Unit of work", "Bound parameters"], limits="SQLAlchemy is not installed; this is the same unit of work written with sqlite3.")
 
 add("python", "py-pydantic-model-validation", "medium", "Reject Bad Server Requests at the Door",
@@ -383,7 +383,7 @@ add("python", "py-pydantic-model-validation", "medium", "Reject Bad Server Reque
     hidden=[("lists every bad field", "m = errors(name='X', cpus='lots', env='qa')\nassert 'name' in m and 'cpus' in m and 'env' in m"),
             ("strict types", "assert errors(name='web-01', cpus=True) and errors(name='web-01', cpus=2.5) and errors(name='web-01', cpus=65)"),
             ("a good one", "assert errors(name='db-prod', cpus=64, env='prod') == ''")],
-    hints=["__post_init__ runs after the generated __init__.", "Collect the bad fields, raise once.", "bool is a subclass of int: compare type().", "Convert digit strings first, then check range."],
+    hints=["__post_init__ runs after the generated __init__.", "Collect the bad fields, raise once. The caller then sees every problem in one reply.", "bool is a subclass of int: compare type().", "Convert digit strings first, then check range."],
     learn=["Model validation as Pydantic does it"], limits="Pydantic is not installed; the rules are written by hand on a dataclass.")
 
 # ------------------------------------------------------------------------------------------------ Data science (what pandas and matplotlib do, by hand)
@@ -442,7 +442,7 @@ add("data-science", "ds-left-join-one-to-many", "medium", "The Revenue Total Dou
     else:
         raise AssertionError('a duplicate key would multiply rows')
     """)],
-    hints=["An inner join drops orders, and repeated keys multiply them.", "Build a lookup from key to one customer.", "Detect a second row with the same key.", "Iterate orders, not pairs."],
+    hints=["An inner join drops orders, and repeated keys multiply them.", "Build a lookup from key to one customer.", "Detect a second row with the same key. A plain lookup table would silently keep only one of them.", "Iterate orders, not pairs. Then attach every matching row to each order, or none."],
     learn=["Join types and cardinality"], limits=_NOTE)
 
 add("data-science", "ds-pivot-table-sum", "easy", "Build the Region by Month Table",
@@ -467,7 +467,7 @@ add("data-science", "ds-pivot-table-sum", "easy", "Build the Region by Month Tab
     prelude="rows = [{'region': 'eu', 'month': '01', 'eur': 5}, {'region': 'eu', 'month': '01', 'eur': 4}, {'region': 'us', 'month': '02', 'eur': 3}]",
     visible=[("sums repeats", "assert pivot(rows)['eu']['01'] == 9")],
     hidden=[("fills gaps", "assert pivot(rows) == {'eu': {'01': 9, '02': 0}, 'us': {'01': 0, '02': 3}}"), ("empty", "assert pivot([]) == {}")],
-    hints=["Assigning keeps only the last row.", "Find all the months before building the rows.", "dict.fromkeys(months, 0) is a zeroed row.", "Add with +=."],
+    hints=["Assigning keeps only the last row. Two rows with the same row and column key need to be added together.", "Find all the months before building the rows.", "dict.fromkeys(months, 0) is a zeroed row.", "Add with +=. Start each cell at zero before adding to it."],
     learn=["Pivot tables and fill values"], limits=_NOTE)
 
 add("data-science", "ds-resample-hourly-gaps", "medium", "Show the Hours With No Requests",
@@ -501,7 +501,7 @@ add("data-science", "ds-resample-hourly-gaps", "medium", "Show the Hours With No
     hidden=[("gap is zero", "assert hourly(['2027-01-01T13:00:00', '2027-01-01T10:00:00']) == [('2027-01-01T10', 1), ('2027-01-01T11', 0), ('2027-01-01T12', 0), ('2027-01-01T13', 1)]"),
             ("across midnight", "assert [h for h, _ in hourly(['2027-01-01T23:10:00', '2027-01-02T01:00:00'])] == ['2027-01-01T23', '2027-01-02T00', '2027-01-02T01']"),
             ("empty", "assert hourly([]) == []")],
-    hints=["Hours with no event never appear in the counts.", "Walk from the first hour to the last.", "datetime plus timedelta(hours=1).", "Look up each hour in a Counter."],
+    hints=["Hours with no event never appear in the counts.", "Walk from the first hour to the last. Step one hour at a time, including hours that have no rows.", "datetime plus timedelta(hours=1). Use it to move from one hour bucket to the next.", "Look up each hour in a Counter. A Counter returns zero for an hour it never saw."],
     learn=["Resampling a time series"], limits=_NOTE)
 
 add("data-science", "ds-histogram-bins", "easy", "Fix the Histogram That Loses the Slowest Request",
@@ -528,7 +528,7 @@ add("data-science", "ds-histogram-bins", "easy", "Fix the Histogram That Loses t
     visible=[("the maximum is counted", "assert histogram([0, 1, 2, 10], 5)[1] == [2, 1, 0, 0, 1]")],
     hidden=[("edges", "assert histogram([0, 10], 2) == ([0, 5, 10], [1, 1])"), ("all equal", "assert histogram([3, 3, 3], 4)[1] == [3, 0, 0, 0]"),
             ("every value counted", "assert sum(histogram(list(range(101)), 7)[1]) == 101")],
-    hints=["Which bin holds a value equal to max?", "The last bin is closed on the right.", "Compute each value's bin index and cap it.", "Handle width 0."],
+    hints=["Which bin holds a value equal to max? Work out the index that your formula gives for the largest value.", "The last bin is closed on the right. Clamp the index so the largest value lands in the final bin.", "Compute each value's bin index and cap it.", "Handle width 0. When every value is equal, avoid dividing by zero."],
     learn=["Histogram bin edges"], limits=_NOTE)
 
 add("data-science", "ds-scaling-leakage", "hard", "The Model Looked Better Than It Was",
@@ -552,5 +552,5 @@ add("data-science", "ds-scaling-leakage", "hard", "The Model Looked Better Than 
     visible=[("train is centred", "a, _ = scale_split([1, 3], [100])\nassert a == [-1.0, 1.0]")],
     hidden=[("test uses train statistics", "assert scale_split([1, 3], [5])[1] == [3.0]"), ("test does not move train", "assert scale_split([1, 3], [5])[0] == scale_split([1, 3], [5000])[0]"),
             ("constant feature", "assert scale_split([4, 4], [4, 6]) == ([0, 0], [0, 2])")],
-    hints=["What do you know at prediction time?", "Fit on train, apply to both.", "Never mix test values into mean or deviation.", "pstdev(train) or 1."],
+    hints=["What do you know at prediction time? Statistics taken from the test rows would not be available then.", "Fit on train, apply to both. The mean and deviation must come from the training rows only.", "Never mix test values into mean or deviation.", "pstdev(train) or 1. This guards against a column whose training values are all equal."],
     learn=["Data leakage", "Fit and transform"], limits="scikit-learn is not needed: this is what StandardScaler fit and transform do.")
