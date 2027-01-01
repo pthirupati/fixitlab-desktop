@@ -54,7 +54,11 @@ _STATE_READ = re.compile(r"\b(test|systemctl|stat|grep|cat|curl|kubectl|docker|s
 
 
 def _atoms(text: str) -> set[str]:
-    return {a.lower().strip("-./") for a in _ATOM.findall((text or "").lower()) if len(a.strip("-./")) >= 3}
+    found = {a.lower().strip("-./") for a in _ATOM.findall((text or "").lower()) if len(a.strip("-./")) >= 3}
+    # A hint that names `motd.sh` or `hmac.compare_digest` is grounded in a fix that says `/home/x/motd.sh` or
+    # `compare_digest`; "e.g" and "i.e" are not identifiers.
+    parts = {p for a in found for p in [a.rsplit("/", 1)[-1], *(a.rsplit(".", 1)[-1:] if "_" in a else [])] if len(p) >= 3}
+    return (found | parts) - {"e.g", "i.e"}
 
 
 def _norm_hint(content: str, title: str) -> str:
@@ -165,7 +169,10 @@ def load(runtime: dict | None = None) -> list[dict]:
         rt = runtime.get(slug) if runtime else None
         # A lab without its own script still has a grader when the production grading code, run on the untouched lab, judged it.
         engine_graded = bool(rt) and rt[0] in ("ENGINE-GRADED", "FAIL-CLOSED")
-        if not check and not y.get("validation_script") and not engine_graded:
+        # A coding lab is graded by its own tests (or prompt rubric); the static run can see that they are there, the
+        # runtime run below also proves that they fail on the starting files.
+        own_tests = bool(y.get("coding_mode")) and bool(spec.get("hidden_tests") or spec.get("visible_tests") or spec.get("prompt_config"))
+        if not check and not y.get("validation_script") and not engine_graded and not own_tests:
             flags.append("no-grader")
         if rt:
             if rt[0] == "FAIL-OPEN":
@@ -182,7 +189,7 @@ def load(runtime: dict | None = None) -> list[dict]:
             "category": y.get("category"), "difficulty": y.get("difficulty"), "active": active,
             "retired_reason": y.get("retired_reason"), "lab_mode": y.get("lab_mode"),
             "simulation_type": y.get("simulation_type"), "infrastructure_type": y.get("infrastructure_type"),
-            "grader": ("declared-engine-stub" if check and is_declared_stub(check) else "check.sh") if check else ("validation_script" if y.get("validation_script") else "engine" if engine_graded else "engine/unknown"),
+            "grader": ("declared-engine-stub" if check and is_declared_stub(check) else "check.sh") if check else ("validation_script" if y.get("validation_script") else "coding-tests" if own_tests else "engine" if engine_graded else "engine/unknown"),
             "n_hints": len(hints), "n_objectives": len(y.get("objectives") or []),
             "has_solution": bool(sol or fix), "has_fix_sh": bool(fix),
             "guided_authored": bool((y.get("guided_mode") or {}).get("authored")),
