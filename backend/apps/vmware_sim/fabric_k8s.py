@@ -164,7 +164,9 @@ def _apply(state: dict, workload: dict) -> bool:
     k8s_api.apply(state, {
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {"name": name, "namespace": namespace, "labels": {"app": name}, "annotations": annotations},
-        "spec": {"replicas": replicas, "selector": {"matchLabels": {"app": name}},
-                 "template": {"metadata": {"labels": {"app": name}}, "spec": {"containers": [{"name": name, "image": image}]}}},
+        # A release going down or coming back changes the template, so Recreate replaces the running pods with it.
+        "spec": {"replicas": replicas, "selector": {"matchLabels": {"app": name}}, "strategy": {"type": "Recreate"},
+                 "template": {"metadata": {"labels": {"app": name}, **({"annotations": {DOWN_KEY: "true"}} if down else {})},
+                              "spec": {"containers": [{"name": name, "image": image}]}}},
     }, namespace)
     return True
