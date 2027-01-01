@@ -1,5 +1,7 @@
 """Lesson depth: a task cannot be passed by typing the answer in, and every command of the deeper lessons works."""
 
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from apps.tutorials import lesson_runtime as runtime
@@ -109,6 +111,20 @@ class DeeperLessonTests(SimpleTestCase):
                             self.assertIn(code, step.ok_codes if step.kind == RUN else (0,), f"{command}\n{output}")
                         done, detail = runtime.check_step(env, step)
                         self.assertTrue(done, f"{detail} :: {env.transcript[-len(step.commands):]}")
+
+
+class CoarseClockTests(SimpleTestCase):
+    def test_a_replayed_commit_is_a_new_commit_when_the_clock_has_not_moved(self):
+        # Windows' clock advances in steps, so the whole lesson can run inside one of them.
+        with mock.patch("time.time", return_value=1_800_000_000.0):
+            env = runtime.LessonEnv(git_depth.GIT_FORCED)
+            for step in git_depth.GIT_FORCED.steps:
+                if step.kind not in (RUN, TASK):
+                    continue
+                for command in step.commands:
+                    env.run(command)
+                done, detail = runtime.check_step(env, step)
+                self.assertTrue(done, f"{step.id}: {detail}")
 
 
 class TrackCoverageTests(SimpleTestCase):
