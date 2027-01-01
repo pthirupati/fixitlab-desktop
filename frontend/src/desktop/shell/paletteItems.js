@@ -12,7 +12,7 @@ const PAGES = [
   ['Learning Paths', '/journeys', 'journey'], ['Tutorials', '/tutorials', 'lesson course'], ['Projects', '/projects', 'capstone'],
   ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
   ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Question banks', '/question-bank', 'quiz pack import editor practice'], ['Interviews', '/interviews', 'mock'],
-  ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'],
+  ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'], ['Team chat', '/team-chat', 'teams channel storage network backup'],
   ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Service Operations', '/service-operations', 'incident alert asset release sla drill'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
   ['Settings and updates', '/desktop', 'backup restore erase delete data ai model ollama storage downloads diagnostics'],
   ['Support', '/support', 'help problem'], ['FAQ', '/faq', 'help questions'], ['About', '/about', 'version'],
