@@ -1062,7 +1062,7 @@ def _name_arrays(session_id: str, state: dict) -> None:
 
     if is_scored(session_id):
         return
-    for ds in (state.get("inventory") or {}).get("datastores", []):
+    for ds in state.get("datastores", []):
         if ds.get("id") in (fabric.NFS_DATASTORE_ID, fabric.VMFS_DATASTORE_ID):
             ds.setdefault("array", fabric.ARRAY_ID)
 

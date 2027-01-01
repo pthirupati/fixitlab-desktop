@@ -72,7 +72,7 @@ def backed_by_array(session_id) -> bool:
     na = (sim_store.load(str(session_id), "netapp") or {}).get("state")
     if not vm or not na:
         return False
-    return any(ds.get("array") == ARRAY_ID for ds in (vm.get("inventory") or {}).get("datastores", []))
+    return any(ds.get("array") == ARRAY_ID for ds in vm.get("datastores", []))
 
 
 def _err(message: str) -> dict:
