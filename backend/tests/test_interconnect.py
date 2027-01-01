@@ -59,7 +59,7 @@ class EnvironmentCase(SimStoreTestCase):
 
 class MachineDownTests(EnvironmentCase):
     def test_a_seeded_fault_is_not_carried_into_other_technologies(self):
-        self.open("datacenter")  # web-prod-02 starts powered off on the floor
+        self.open("datacenter")  # esxi-02 starts powered off on the floor
         self.open("")
         self.assertEqual(company_env.outages(self.sid), [])
 

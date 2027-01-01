@@ -80,7 +80,7 @@ class DatacenterFacilityTests(SimpleTestCase):
 
     def test_server_has_bmc_and_role(self):
         state = dc.get_state(self.session_id)["state"]
-        web = next(s for s in state["servers"] if s["hostname"] == "web-prod-01")
+        web = next(s for s in state["servers"] if s["hostname"] == "esxi-01")
         self.assertEqual(web.get("role"), "esxi_host")
         self.assertIn("bmc", web)
         self.assertTrue(web["bmc"]["endpoint"].startswith("https://bmc-"))
@@ -195,7 +195,7 @@ class DatacenterFacilityTests(SimpleTestCase):
         dc.get_state(self.session_id)
         identity = si.get_server(self.session_id, "srv-r01-u12")
         self.assertIsNotNone(identity)
-        self.assertEqual(identity["hostname"], "web-prod-01")
+        self.assertEqual(identity["hostname"], "esxi-01")
         self.assertIsNotNone(identity.get("physical_location"))
         self.assertEqual(identity["physical_location"]["room"], "data-hall-a")
         self.assertIsNotNone(identity.get("bmc"))
@@ -231,7 +231,7 @@ class DatacenterFacilityTests(SimpleTestCase):
     # ── Digital twin: motherboard / RAID / BIOS / BMC ─────────────────────
     def test_server_has_motherboard_raid_bios(self):
         state = dc.get_state(self.session_id)["state"]
-        web = next(s for s in state["servers"] if s["hostname"] == "web-prod-01")
+        web = next(s for s in state["servers"] if s["hostname"] == "esxi-01")
         self.assertIn("motherboard", web)
         self.assertTrue(web["motherboard"]["cpu_sockets"])
         self.assertTrue(web["motherboard"]["dimm_slots"])

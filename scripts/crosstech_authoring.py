@@ -59,7 +59,7 @@ SPECS = {
     "xt-web-cable-and-https": ("datacenter", "rhel", ["terminal", "datacenter"], {"datacenter_link": True}, "easy",
         ["Start at layer 1: is every cable seated?",
          "A reachable host can still refuse HTTPS: check the service and the firewall.",
-         "Open the rear view of web-prod-01; then `systemctl status nginx` and `firewall-cmd --list-all`."],
+         "Open the rear view of esxi-01; then `systemctl status nginx` and `firewall-cmd --list-all`."],
         "Floor: plug NIC1-rear. Terminal: systemctl enable --now nginx; firewall-cmd --permanent --add-service=https; "
         "firewall-cmd --reload."),
     "xt-gpu-fan-and-powercap": ("datacenter", "rhel", ["terminal", "datacenter"], {"datacenter_link": True}, "easy",
@@ -98,6 +98,29 @@ SPECS = {
          "Each ingress block is one rule: replace the public SSH rule with the API rule, or delete it and add one."],
         "Terraform: in aws_security_group.api replace the 0.0.0.0/0 SSH rule with 8443/tcp from 10.0.0.0/8, apply. Terminal: "
         "firewall-cmd --permanent --add-port=8443/tcp; firewall-cmd --reload; systemctl enable --now orders-api."),
+    "xt-hw-gpu-xid79-node": ("kubernetes", "kubernetes", ["k8s", "datacenter"], {"datacenter_link": True}, "hard",
+        ["The node and the server are one machine: what kubectl shows is caused by hardware on the floor.",
+         "`kubectl describe node gpu-worker-1` and `ssh gpu-worker-1 dmesg` name the fault and the GPU.",
+         "The floor refuses the replacement until the node is drained and a change naming gpu-node-01 is in implementation."],
+        "kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data. Floor change calendar: create a change "
+        "'Replace GPU in gpu-node-01', submit, approve, implement. Floor: replace the GPU of gpu-node-01. ssh gpu-worker-1 "
+        "nvidia-smi --gpu-reset -i 3. kubectl uncordon gpu-worker-1."),
+    "xt-hw-amd-gpu-overheat": ("kubernetes", "kubernetes", ["k8s", "datacenter"], {"datacenter_link": True}, "hard",
+        ["A hot card is a symptom: look for what stopped cooling it.",
+         "`ssh gpu-worker-1 amd-smi metric` shows the temperature; `ssh gpu-worker-1 ipmitool sensor` shows the fan.",
+         "Drain first, then an approved change naming gpu-node-01, then the fan, then a GPU reset."],
+        "kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data. Floor change calendar: create a change "
+        "'Replace fan in gpu-node-01', submit, approve, implement. Floor: replace the fan of gpu-node-01. ssh gpu-worker-1 "
+        "amd-smi reset --gpureset -g 2. kubectl uncordon gpu-worker-1."),
+    "xt-hw-esxi-dimm": ("datacenter", "datacenter", ["datacenter", "vmware"], {"vmware_link": True, "datacenter_link": True},
+        "medium",
+        ["A host is emptied before anyone touches its hardware.",
+         "vCenter shows the hardware sensor alarm; the floor's server console (esxcli hardware memory get) names the DIMM.",
+         "The floor refuses the DIMM until no VM runs on esxi-01, it is in maintenance mode and a change naming it is in "
+         "implementation."],
+        "vSphere: vMotion every VM from esxi-01 to esxi-02, enter maintenance mode. Floor change calendar: create a change "
+        "'Replace DIMM in esxi-01', submit, approve, implement. Floor: replace the DIMM of esxi-01 and power cycle it from "
+        "the BMC. vSphere: exit maintenance mode."),
 }
 
 

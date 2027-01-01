@@ -302,6 +302,7 @@ _vside(S, T, _s4_vm, [
 def _s4_dc(state):
     srv = dl.server(state, APP)
     srv["hostname"] = "esxi-02"
+    dl.server(state, WEB2)["hostname"] = "esxi-03"  # one machine per name: the second host sits in R05 here
     next(p for p in srv["hardware"]["psus"] if p["id"] == "PSU1")["status"] = "failed"
     srv["components"]["power"] = "failed"
 
@@ -353,8 +354,8 @@ crosstech.register(Cross(S, "Rebuild the Database Array and Restore Its Nightly 
 # ── 6. reseat a data cable, then publish the web server ─────────────────────
 
 S = "xt-web-cable-and-https"
-T = ("web-prod-01 (R01-U12) is unreachable after cabling work and, even before that, never served HTTPS. On the datacenter "
-     "floor reseat its data network cable. On the server start nginx, enable it, and open 443/tcp (or the https service) in "
+T = ("web-prod-01, a web server virtual machine on host esxi-01 (R01-U12), is unreachable after cabling work and, even before that, never served HTTPS. On the datacenter "
+     "floor reseat the data network cable of esxi-01. On web-prod-01 start nginx, enable it, and open 443/tcp (or the https service) in "
      "firewalld now and permanently.")
 
 
@@ -369,7 +370,7 @@ def _cable(state):
     return _ok(c["status"] == "seated", "the data cable NIC1-rear is still unseated")
 
 
-_dside(S, "web-prod-01 data cable", T, _s6_dc, [
+_dside(S, "esxi-01 data cable", T, _s6_dc, [
     ("cable", "The data cable is seated", "Rear view: plug NIC1-rear.", _cable),
     ("link", "The network adapter reads healthy", "Check the health pill.",
      lambda s: _ok(dl.server(s, WEB1)["components"]["nic"] == "healthy" and _cable(s)[0], "the adapter still reports failed")),
@@ -429,7 +430,7 @@ crosstech.register(Cross(S, "Replace the Fan, Then Remove the Power Cap Workarou
 # ── 8. switch port VLAN, then the host's gateway and resolver ───────────────
 
 S = "xt-switch-vlan-and-gateway"
-T = ("web-prod-01 has no connectivity. Two changes went wrong: on core switch sw-core-01 its port (Ethernet1) was moved out "
+T = ("web-prod-01 has no connectivity. Two changes went wrong: on core switch sw-core-01 the port of its host esxi-01 (Ethernet1) was moved out "
      "of VLAN 10, and on the server the eth0 profile got a wrong gateway and DNS server. Put the port back in VLAN 10. On the "
      "server set gateway 10.20.0.1 and DNS 10.20.0.53 on the eth0 profile with nmcli and bring the profile up.")
 
@@ -442,7 +443,7 @@ def _vlan(state):
     return int(net_labs._port(state, net_labs.CORE, 1).get("vlan") or 0)
 
 
-_dside(S, "web-prod-01 switch port", T, _s8_dc, [
+_dside(S, "esxi-01 switch port", T, _s8_dc, [
     ("vlan", "sw-core-01 port 1 is in VLAN 10", "Switch CLI: switchport access vlan 10.",
      lambda s: _ok(_vlan(s) == 10, f"the port is in VLAN {_vlan(s)}")),
     ("link", "The port is up", "show interfaces.",
@@ -732,3 +733,4 @@ crosstech.register(Cross(S, "Move the API to 8443 in the Cloud and on the Host",
 
 # The composed labs (AWS, monitoring, CI/CD, GPU, automation and provisioning combinations) register themselves on import.
 from . import crosstech_combos  # noqa: E402,F401
+from . import crosstech_hw  # noqa: E402,F401  hardware incidents across the floor, Kubernetes and vSphere

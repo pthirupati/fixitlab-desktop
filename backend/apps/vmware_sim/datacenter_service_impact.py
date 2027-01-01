@@ -18,7 +18,7 @@ MONTH_MINUTES = 30 * 24 * 60
 
 # id, name, customer, SLA %, servers (by hostname), mode: "any" = one healthy server keeps it up, "all" = every server needed
 SERVICES = [
-    ("storefront", "Storefront web tier", "Acme Retail", 99.95, ("web-prod-01", "web-prod-02"), "any"),
+    ("storefront", "Storefront web tier", "Acme Retail", 99.95, ("esxi-01", "esxi-02"), "any"),
     ("orders-db", "Orders database", "Acme Retail", 99.99, ("db-prod-01",), "all"),
     ("internal-api", "Internal API", "Acme Retail", 99.9, ("app-prod-01",), "all"),
     ("ml-training", "ML training cluster", "Northwind AI", 99.5, ("gpu-node-01",), "all"),

@@ -60,7 +60,7 @@ def _never_down(state: dict):
     marks = (f"BMC off issued for {WEB2}", f"BMC reset issued for {WEB2}", f"BMC cycle issued for {WEB2}",
              f"Power cycled {WEB2}", f"Service mode disconnect_power on {WEB2}")
     if any(str(e.get("message", "")).startswith(marks) for e in state.get("events") or []):
-        return False, "web-prod-02 was powered down or cycled; a redundant supply is swapped with the server running"
+        return False, "esxi-02 was powered down or cycled; a redundant supply is swapped with the server running"
     return _powered(state, WEB2)
 
 
@@ -75,8 +75,8 @@ def _redundancy_proof(state: dict):
 
 dl.register(
     "academy-ai-infra-009-backup-chassis",
-    title="Chassis: Restore Power Redundancy on web-prod-02 Without an Outage",
-    ticket=("web-prod-02 (R01-U14) is serving traffic on one power supply: PSU2 failed. Hot-swap PSU2 without powering the "
+    title="Chassis: Restore Power Redundancy on esxi-02 Without an Outage",
+    ticket=("esxi-02 (R01-U14) is serving traffic on one power supply: PSU2 failed. Hot-swap PSU2 without powering the "
             "server down, run a BMC diagnostic as proof for the change record, and open a vendor case (component power) so the "
             "failed unit can be returned."),
     setup=_redundancy_setup,
@@ -84,7 +84,7 @@ dl.register(
         ("swap", "PSU2 is replaced and both supplies are healthy", "Service view: hot-swap PSU2.", _psu_fixed(WEB2, "PSU2")),
         ("proof", "A BMC diagnostic was run after the swap", "BMC tab (root / calvin): run diagnostics.", _redundancy_proof),
         ("case", "A vendor case is open for the failed unit", "Open a vendor ticket (power).",
-         lambda s: _ok(_ticket(s), "no vendor case for the power component of web-prod-02 exists")),
+         lambda s: _ok(_ticket(s), "no vendor case for the power component of esxi-02 exists")),
     ],
     constraints=[_never_down, _others(WEB2)],
     limitations=_LIM,
@@ -107,7 +107,7 @@ def _ticket(state: dict) -> dict:
 
 
 def _rma_open(state: dict):
-    return _ok(_ticket(state), "no vendor case for the power component of web-prod-02 exists")
+    return _ok(_ticket(state), "no vendor case for the power component of esxi-02 exists")
 
 
 def _rma_authorised(state: dict):
@@ -127,15 +127,15 @@ def _rma_replaced(state: dict):
 
 dl.register(
     "ai-infra-dcops-badge-dock-rma",
-    title="DCOps: RMA a Failed Power Supply on web-prod-02",
-    ticket=("web-prod-02 (R01-U14) is down with a failed PSU1. Policy: open the vendor case first, wait for the part to be "
+    title="DCOps: RMA a Failed Power Supply on esxi-02",
+    ticket=("esxi-02 (R01-U14) is down with a failed PSU1. Policy: open the vendor case first, wait for the part to be "
             "authorised and shipped, then fit it and power the server on."),
     setup=_rma_setup,
     tasks=[
-        ("case", "A vendor case for the power fault is open", "Select web-prod-02 and open a vendor ticket (power).", _rma_open),
+        ("case", "A vendor case for the power fault is open", "Select esxi-02 and open a vendor ticket (power).", _rma_open),
         ("part", "The replacement part is authorised and shipped", "Advance the ticket.", _rma_authorised),
         ("fit", "PSU1 is replaced with the RMA part", "Hot-swap PSU1.", _rma_replaced),
-        ("power", "web-prod-02 is powered on", "BMC: power on.", lambda s: _powered(s, WEB2) if _rma_replaced(s)[0]
+        ("power", "esxi-02 is powered on", "BMC: power on.", lambda s: _powered(s, WEB2) if _rma_replaced(s)[0]
          else (False, "fit the authorised part first")),
     ],
     constraints=[_others(WEB2)],
