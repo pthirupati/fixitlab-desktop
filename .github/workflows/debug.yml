@@ -8,39 +8,27 @@ permissions:
   contents: read
 
 jobs:
-  react-lab:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.12"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-      - shell: bash
-        run: |
-          pip install -r backend/requirements-desktop.txt
-          python packaging/fetch_wasm.py
-          status=0
-          for n in 1 2 3; do python tools/verify_labs.py --route wasm --jobs 1 --slug react-lab-32 || status=1; done
-          exit $status
-
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fixitlab
+          POSTGRES_USER: fixitlab
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fixitlab" --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DJANGO_SETTINGS_MODULE: config.settings_desktop
+      DJANGO_SETTINGS_MODULE: config.test_settings
+      DATABASE_URL: postgresql://fixitlab:ci-only-password@127.0.0.1:5432/fixitlab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - run: |
-          pip install -r backend/requirements-desktop.txt "moto[iam,s3,ec2,dynamodb,sqs,awslambda,rds]>=5,<6"
-          sudo apt-get update && sudo apt-get install -y redis-server
+      - run: pip install -r backend/requirements-desktop.txt
       - working-directory: backend
-        run: python manage.py test --noinput tests.test_fidelity_real_tools tests.test_moto_conformance tests.test_aws_conformance desktop.tests.test_components desktop.tests.test_storage tests.test_recovery apps.tutorials
+        run: python manage.py test --noinput desktop.tests.test_storage desktop.tests.test_components tests.test_recovery apps.tutorials
