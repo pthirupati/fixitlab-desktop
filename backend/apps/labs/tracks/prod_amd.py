@@ -31,18 +31,18 @@ def _numvfs(w, opts):
 
 def _op(w):
     n, c, p = w["label"]["gpu-worker-01"], w["deviceconfig"]["default"], w["pod"]["rocm-train"]
-    good = n["feature.node.kubernetes.io/amd-gpu"] == "true" and c["device-plugin"] and c["driver-version"] == "6.4" and p["resource"] == "amd.com/gpu"
+    good = n["amd-gpu-label"] == "true" and c["device-plugin"] and c["driver-version"] == "6.4" and p["resource"] == "amd.com/gpu"
     return verdict(good, "kubectl get pod rocm-train: Running on gpu-worker-01", "kubectl describe pod rocm-train: 0/3 nodes: Insufficient amd.com/gpu (or nvidia.com/gpu)")
 
 
 plab("amd", "amd-gpu-operator-deviceconfig", "medium", "ROCm Pod Stays Pending Under the AMD GPU Operator",
      ticket="INC-9608: rocm-train is Pending. The AMD GPU Operator is installed but the node is unlabelled, the DeviceConfig has the device plugin off, and the pod asks for an NVIDIA resource.",
      symptom="0/3 nodes are available.", goal="The node advertises amd.com/gpu and the pod runs.",
-     world={"label": {"gpu-worker-01": {"feature.node.kubernetes.io/amd-gpu": "false"}}, "deviceconfig": {"default": {"driver-version": "6.4", "device-plugin": False}}, "pod": {"rocm-train": {"resource": "nvidia.com/gpu", "limit": 1}}},
-     verbs=[("show", "kubectl get node-labels", "label"), ("set", "kubectl label node", "label", {"--node": NAME, "--amd-gpu": "feature.node.kubernetes.io/amd-gpu"}),
+     world={"label": {"gpu-worker-01": {"amd-gpu-label": "false"}}, "deviceconfig": {"default": {"driver-version": "6.4", "device-plugin": False}}, "pod": {"rocm-train": {"resource": "nvidia.com/gpu", "limit": 1}}},
+     verbs=[("show", "kubectl get node-labels", "label"), ("set", "kubectl label node", "label", {"--node": NAME, "--amd-gpu": "amd-gpu-label"}),
             ("show", "kubectl get deviceconfig", "deviceconfig"), ("set", "kubectl patch deviceconfig", "deviceconfig", {"--name": NAME, "--enable-device-plugin": "device-plugin", "--driver-version": "driver-version"}),
             ("show", "kubectl get pod-spec", "pod"), ("set", "kubectl set resources", "pod", {"--pod": NAME, "--resource": "resource", "--limit": "limit"}), ("run", "kubectl describe pod", _op)],
-     tasks=[("The node carries the AMD GPU label", ("label/gpu-worker-01/feature.node.kubernetes.io/amd-gpu", "true")), ("The DeviceConfig runs the device plugin", ("deviceconfig/default/device-plugin", True)), ("The pod requests amd.com/gpu and runs", lambda w: _op(w)[0])],
+     tasks=[("The node carries the AMD GPU label", ("label/gpu-worker-01/amd-gpu-label", "true")), ("The DeviceConfig runs the device plugin", ("deviceconfig/default/device-plugin", True)), ("The pod requests amd.com/gpu and runs", lambda w: _op(w)[0])],
      keep=("The driver version stays pinned and the pod asks for one GPU", [("deviceconfig/default/driver-version", "6.4"), ("pod/rocm-train/limit", 1)]),
      fix=["kubectl label node gpu-worker-01 --amd-gpu true", "kubectl patch deviceconfig default --enable-device-plugin true", "kubectl set resources rocm-train --resource amd.com/gpu", "kubectl describe pod"],
      damage=[["kubectl set resources rocm-train --limit 8"]],

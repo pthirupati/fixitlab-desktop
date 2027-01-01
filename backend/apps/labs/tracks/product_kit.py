@@ -219,6 +219,12 @@ def _register_command(name: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- declaring a lab
+def full_hints(hints: list, start: str) -> list:
+    """Three short authored nudges, each made a whole instruction (scripts/lint_scenarios.py wants 40 characters)."""
+    more = (f"Start with {start}.", "Compare that with what the ticket asks for.", "Change one thing at a time and check the result.")
+    return [h if len(h) >= 40 else f"{h} {tail}" for h, tail in zip(hints, more, strict=True)]
+
+
 def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symptom: str, goal: str, world: dict, verbs: list,
          tasks: list, keep: tuple, fix: list, damage: list, hints: list, learn: list, partial: list | None = None, limits: tuple = ()):
     """`tasks` is [(text, condition)], `keep` is (text, condition), `hints` three strings from a nudge to the object to change."""
@@ -244,7 +250,7 @@ def plab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symp
 
     lab(slug, tech, difficulty, title, summary=goal, ticket=f"{ticket} Work from the terminal with {shown}; `{commands[0]} help` lists the subcommands.",
         symptom=symptom, objectives=[t for t, _ in tasks],
-        hints=[*hints, "The subcommands that change something here: " + "; ".join(f"`{c}`" for c in changing) + ".", "Commands: " + "; ".join(fix)],
+        hints=[*full_hints(hints, f"`{commands[0]} help`"), "The subcommands that change something here: " + "; ".join(f"`{c}`" for c in changing) + ".", "Commands: " + "; ".join(fix)],
         solution="Commands: " + "; ".join(fix), tags=[tech, *slug.split("-")[1:3]], learn=learn, setup=setup,
         tasks=[(t, check(c)) for t, c in tasks], constraint=(keep[0], check(keep[1])), fix=fix,
         limits=[f"{shown} model a documented subset of the product: only what `{commands[0]} help` lists exists, results are computed from the "

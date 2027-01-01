@@ -191,6 +191,7 @@ plab("aws", "aws-s3-object-lock-lifecycle", "hard", "Audit Logs Expire After 30 
             ("set", "aws s3api put-object-lock-configuration", "bucket", {"--bucket": NAME, "--mode": ("lock-mode", ["GOVERNANCE", "COMPLIANCE"]), "--days": "lock-days"}),
             ("list", "aws s3api get-bucket-lifecycle-configuration", "lifecycle"),
             ("set", "aws s3api put-bucket-lifecycle-configuration", "lifecycle", {"--rule-id": NAME, "--transition-days": "transition-days", "--storage-class": ("transition-class", ["STANDARD", "STANDARD_IA", "GLACIER", "DEEP_ARCHIVE"]), "--expire-days": "expire-days"}),
+            ("set", "aws s3api put-bucket-versioning", "bucket", {"--bucket": NAME, "--status": ("versioning", ["Enabled", "Suspended"])}),
             ("run", "aws s3api audit-check", _lock_check)],
      tasks=[("Default retention is COMPLIANCE mode for at least 365 days", [("bucket/fixitlab-audit-logs/lock-mode", "COMPLIANCE"), ("bucket/fixitlab-audit-logs/lock-days", lambda v: v >= 365)]),
             ("Objects move to Glacier after 90 days", [("lifecycle/logs/transition-days", 90), ("lifecycle/logs/transition-class", lambda v: v in ("GLACIER", "DEEP_ARCHIVE"))]),
@@ -198,7 +199,7 @@ plab("aws", "aws-s3-object-lock-lifecycle", "hard", "Audit Logs Expire After 30 
      keep=("The bucket stays private and versioned", [("bucket/fixitlab-audit-logs/public-access", "blocked"), ("bucket/fixitlab-audit-logs/versioning", "Enabled")]),
      fix=["aws s3api put-object-lock-configuration --bucket fixitlab-audit-logs --mode COMPLIANCE --days 365",
           "aws s3api put-bucket-lifecycle-configuration --rule-id logs --transition-days 90 --storage-class GLACIER --expire-days 400", "aws s3api audit-check"],
-     damage=[["aws s3api put-bucket-lifecycle-configuration --rule-id logs --expire-days 31"]],
+     damage=[["aws s3api put-bucket-versioning --bucket fixitlab-audit-logs --status Suspended"]],
      hints=["Two configurations are involved: Object Lock and the lifecycle rule.", "Governance mode can be bypassed by privileged users.", "Expiry must not be shorter than the retention."],
      learn=["Object Lock modes", "Lifecycle transitions and expiry"])
 

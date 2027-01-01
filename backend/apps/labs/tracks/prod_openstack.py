@@ -301,7 +301,7 @@ plab("openstack", "os-ovn-port-down", "hard", "Migrated Instance Has No Network 
 
 def _ceph(w):
     c, k, p = w["cinder-backend"]["rbd-1"], w["ceph-auth"]["client.cinder"], w["pool"]["volumes"]
-    good = c["rbd_pool"] == "volumes" and c["rbd_user"] == "cinder" and "profile rbd pool=volumes" in k["caps"] and p["application"] == "rbd" and not p["full"]
+    good = c["rbd_pool"] == "volumes" and c["rbd_user"] == "cinder" and any("profile rbd pool=volumes" in x for x in k["caps"]) and p["application"] == "rbd" and not p["full"]
     return verdict(good, "openstack volume create: available", "openstack volume create: error (cinder-volume: permission denied or pool not found)")
 
 
