@@ -4,6 +4,8 @@ Each entry is ``slug -> (console, steps)``; a step is ``(action, payload)`` or a
 what the console shows.  Cross-technology steps name their own console as ``(action, payload, console)``.
 """
 from __future__ import annotations
+import time
+
 
 import importlib
 
@@ -141,6 +143,12 @@ def _tick(act):
     _engine("baremetal").get_state(act.sid, act.slug)        # machines change state when the console is refreshed
 
 
+def _wait(act):
+    """Rescue mode takes a few seconds of wall-clock time; then refresh as the console does."""
+    time.sleep(5)
+    _tick(act)
+
+
 _CUSTOM = {"machine_id": 2, "boot_resource": "custom/h100-jammy"}
 
 
@@ -162,8 +170,9 @@ BAREMETAL_BY_SLUG = {
     "settings": ([("maas_update_settings", {"ntp_servers": "ntp.ubuntu.com", "commissioning_distro_series": "jammy"})],
                  "ai-infra-maas-settings-ntp"),
     "dhcp": ([("maas_dhcp_toggle", {"enabled": True})], "ai-infra-maas-dhcp-enable"),
-    "rescue-enter": ([("maas_enter_rescue", {"machine_id": 2})], "ai-infra-maas-rescue-mode"),
-    "rescue-exit": ([("maas_exit_rescue", {"machine_id": 2})], "ai-infra-maas-rescue-exit"),
+    "rescue-enter": ([("maas_enter_rescue", {"machine_id": 2}), _wait, ("maas_exit_rescue", {"machine_id": 2}), _wait],
+                     "ai-infra-maas-rescue-mode"),
+    "rescue-exit": ([("maas_exit_rescue", {"machine_id": 2}), _wait], "ai-infra-maas-rescue-exit"),
     "scripts": ([("maas_attach_script", {"name": "60-fixitlab-custom-check"}),
                  ("maas_create_user", {"username": "operator", "email": "ops@maas.local"})], "ai-infra-maas-scripts-users"),
 }
