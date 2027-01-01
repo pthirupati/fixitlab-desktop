@@ -615,6 +615,56 @@ def follow_host(env_id: str) -> None:
             _save_session(str(env_id), entry)
 
 
+def host_rebooted(env_id: str) -> None:
+    """A reboot typed on the daemon's machine: containers stop, and those whose restart policy says so run again."""
+    with sim_store.lock(env_id):
+        entry = _load_session(str(env_id))
+        state = (entry or {}).get("state")
+        if not state:
+            return
+        for c in state.get("containers", []):
+            if c.get("state") != "running":
+                continue
+            if c.get("restartPolicy") in ("always", "unless-stopped"):
+                c.update(status="Up Less than a second", started=_now_iso(), uptime="Less than a second",
+                         restartCount=c.get("restartCount", 0) + 1)
+            else:
+                c.update(state="exited", status="Exited (255)", exitCode=255, started=None, finished=_now_iso(),
+                         uptime=None, cpuPercent=0.0, memUsageMb=0.0, memPercent=0.0, ipAddress=None)
+        _save_session(str(env_id), entry)
+
+
+def follow_deploys(env_id: str) -> None:
+    """What CI/CD deployed runs as a container on this daemon, one for each Deployment. Only a change made by a
+    release is applied, so a container stopped or removed here stays so until the next one."""
+    from . import fabric_k8s
+
+    with sim_store.lock(env_id):
+        entry = _load_session(str(env_id))
+        state = (entry or {}).get("state")
+        if not state or state.get("graded") or not (sim_store.load(str(env_id), fabric_k8s.ACTED) or {}).get("cicd"):
+            return
+        theirs = (sim_store.load(str(env_id), "cicd") or {}).get("state") or {}
+        wanted = {f"{w['name']}-{w['namespace']}": [w["image"], bool(w["ready"])]
+                  for w in fabric_k8s._cicd_workloads(theirs) if w["replicas"]}  # noqa: SLF001
+        seen = state.get("cicdDeployed") or {}
+        if wanted == seen:
+            return
+        containers = state.setdefault("containers", [])
+        for name in set(seen) | set(wanted):
+            if seen.get(name) == wanted.get(name):
+                continue
+            containers[:] = [c for c in containers if c.get("shortName") != name]
+            if name in wanted:
+                image, ready = wanted[name]
+                containers.append(_container(
+                    name, image, status="running" if ready else "exited", state="running" if ready else "exited",
+                    exit_code=0 if ready else 1, restart_policy="always", age_seconds=30,
+                    labels={"io.fixitlab.deployed-by": "cicd"}))
+        state["cicdDeployed"] = wanted
+        _save_session(str(env_id), entry)
+
+
 def company_gate_host() -> str:
     from .company_gate import DAEMONS
 
@@ -624,6 +674,7 @@ def company_gate_host() -> str:
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     _ensure_session(session_id, scenario_slug)
+    follow_deploys(str(session_id))
     follow_host(str(session_id))
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -899,6 +950,7 @@ def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
 @sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
+    follow_deploys(str(session_id))
     follow_host(str(session_id))
     entry = _load_session(str(session_id))
     if not entry:

@@ -48,9 +48,31 @@ ESXI_HOSTS = [
 ]
 
 
-def linked(slug: str | None) -> bool:
-    """True for the NetApp labs, whose VMware console is backed by the live NetApp session."""
-    return (slug or "").lower().startswith(("na-", "ontap-"))
+ARRAY_ID = "netapp-01"  # the company's NetApp array, as the CMDB names it
+
+
+def linked(slug: str | None, session_id=None) -> bool:
+    """True when the datastores of this environment's vCenter are backed by its NetApp session: the NetApp lab series,
+    which declare it, and any ungraded environment whose datastores name the array they are on."""
+    if (slug or "").lower().startswith(("na-", "ontap-")):
+        return True
+    return bool(session_id) and backed_by_array(session_id)
+
+
+def backed_by_array(session_id) -> bool:
+    """Both consoles exist here, the lab is not a scored one and a datastore names the array. Nothing is created by
+    asking."""
+    from apps.itsm.change import scope
+    from apps.labs.provisioner.simulation import sim_store
+
+    if scope(session_id)["controlled"]:
+        return False
+    sim_store._load_engines()  # noqa: SLF001
+    vm = (sim_store.load(str(session_id), "vmware") or {}).get("state") or {}
+    na = (sim_store.load(str(session_id), "netapp") or {}).get("state")
+    if not vm or not na:
+        return False
+    return any(ds.get("array") == ARRAY_ID for ds in vm.get("datastores", []))
 
 
 def _err(message: str) -> dict:

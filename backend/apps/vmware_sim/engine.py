@@ -31,12 +31,12 @@ SESSION_TTL = 7200  # 2-hour TTL for VMware lab sessions
 # Sessions live in sim_store: a database row per lab, with the Django cache in front of it.
 
 
-def _fabric_for(slug: str | None):
+def _fabric_for(slug: str | None, session_id=None):
     """The storage-array fabric (NetApp or Dell EMC) that backs this lab's datastores, or None for a standalone lab."""
-    if fabric.linked(slug):
-        return fabric
     if fabric_dell.linked(slug):
         return fabric_dell
+    if fabric.linked(slug, session_id):
+        return fabric
     return None
 
 
@@ -1040,6 +1040,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
         _enrich_inventory(state)
         vmware_perf.calibrate(state)
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state, "created_at": _now_iso()}
+        _name_arrays(key, state)
         hw_follow.vcenter(key, state)
         _save_session(key, entry)
     else:
@@ -1055,6 +1056,17 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+def _name_arrays(session_id: str, state: dict) -> None:
+    """Outside scored labs the company's datastores name the array that holds them, so its faults reach them."""
+    from apps.itsm.change import scope
+
+    if scope(session_id)["controlled"]:
+        return
+    for ds in state.get("datastores", []):
+        if ds.get("id") in (fabric.NFS_DATASTORE_ID, fabric.VMFS_DATASTORE_ID):
+            ds.setdefault("array", fabric.ARRAY_ID)
+
+
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
@@ -1063,7 +1075,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if set(entry["state"].keys()) != keys_before:
         _save_session(str(session_id), entry)
     na_state = None
-    fab_mod = _fabric_for(entry.get("scenario_slug") or scenario_slug)
+    fab_mod = _fabric_for(entry.get("scenario_slug") or scenario_slug, session_id)
     if fab_mod:
         _, na_entry = fab_mod.refresh(session_id, vm_entry=entry)
         na_state = na_entry["state"]
@@ -1233,7 +1245,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 def _reflect_in_storage(session_id: str) -> None:
     """After a vCenter change, update the array that backs the datastores (VMDKs take space there)."""
     entry = _load_session(str(session_id))
-    fab_mod = _fabric_for((entry or {}).get("scenario_slug"))
+    fab_mod = _fabric_for((entry or {}).get("scenario_slug"), session_id)
     if not fab_mod:
         return
     try:
@@ -1253,7 +1265,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
 
     if action == "guest_exec":
         # The guest's disks and their health are derived from the array session; read it fresh before the command runs.
-        _gf = _fabric_for(entry.get("scenario_slug"))
+        _gf = _fabric_for(entry.get("scenario_slug"), session_id)
         if _gf:
             _gf.refresh(str(session_id), vm_entry=entry)
     refused = vmware_lifecycle.refusal(state, action, payload)
@@ -1274,7 +1286,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             _save_session(str(session_id), entry)
         return ops_result
 
-    fab_mod = _fabric_for(entry.get("scenario_slug"))
+    fab_mod = _fabric_for(entry.get("scenario_slug"), session_id)
     if fab_mod:
         _, na_entry = fab_mod.refresh(str(session_id), vm_entry=entry)
         handled = fab_mod.handle_vmware_action(entry, action, payload, na_entry["state"])
