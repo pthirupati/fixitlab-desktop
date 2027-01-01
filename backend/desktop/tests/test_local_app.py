@@ -4,20 +4,12 @@ import socket
 from unittest import mock
 
 from django.db import OperationalError
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
-from common import throttles
 from desktop import run_server, scheduler, seed
 
 
 class LocalAppTests(SimpleTestCase):
-    def test_hard_coded_throttles_do_not_limit_the_owner(self):
-        try:
-            with override_settings(DESKTOP_MODE=True):
-                self.assertEqual(importlib.reload(throttles).LabStartThrottle.rate, "100000/minute")
-        finally:
-            importlib.reload(throttles)
-
     def test_console_state_survives_a_restart(self):
         desktop = importlib.import_module("config.settings_desktop")
         self.assertEqual(desktop.CACHES["default"]["BACKEND"], "desktop.file_cache.LockedFileCache")

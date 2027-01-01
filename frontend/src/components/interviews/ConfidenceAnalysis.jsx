@@ -8,6 +8,7 @@
  */
 import React from 'react'
 import { Activity, Info, Eye } from 'lucide-react'
+import { reportText } from './reportText'
 
 function Stat({ label, value, suffix = '' }) {
   if (value == null) return null
@@ -19,7 +20,8 @@ function Stat({ label, value, suffix = '' }) {
   )
 }
 
-export default function ConfidenceAnalysis({ analysis }) {
+export default function ConfidenceAnalysis({ analysis, language }) {
+  const t = reportText(language)
   if (!analysis) return null
   const phraseCoach = analysis.phrase_coaching
   const hasScore = analysis.confidence_score != null
@@ -44,17 +46,17 @@ export default function ConfidenceAnalysis({ analysis }) {
         <>
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <Activity size={15} className="text-indigo-400" /> Communication & confidence
+              <Activity size={15} className="text-indigo-400" /> {t('Communication & confidence')}
             </h3>
             <span className={`text-2xl font-bold ${color}`}>{score}<span className="text-sm text-surface-500">/100</span></span>
           </div>
           <p className="text-xs text-surface-400">{analysis.summary}</p>
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 pt-2 border-t border-surface-800">
-            <Stat label="Avg words" value={analysis.avg_answer_words} />
-            <Stat label="Fillers/100w" value={analysis.filler_per_100_words} />
-            <Stat label="Words/min" value={analysis.words_per_minute} />
-            <Stat label="Attempted" value={analysis.answers_attempted} />
-            <Stat label="Skipped" value={analysis.answers_skipped} />
+            <Stat label={t('Avg words')} value={analysis.avg_answer_words} />
+            <Stat label={t('Fillers/100w')} value={analysis.filler_per_100_words} />
+            <Stat label={t('Words/min')} value={analysis.words_per_minute} />
+            <Stat label={t('Attempted')} value={analysis.answers_attempted} />
+            <Stat label={t('Skipped')} value={analysis.answers_skipped} />
           </div>
         </>
       )}
@@ -97,7 +99,7 @@ export default function ConfidenceAnalysis({ analysis }) {
       )}
       <p className="text-[10px] text-surface-600 flex items-start gap-1.5">
         <Info size={11} className="shrink-0 mt-0.5" />
-        Heuristic estimate from your transcript and timing — not a clinical or vision-based measure.
+        {t('Heuristic estimate from your transcript and timing — not a clinical or vision-based measure.')}
       </p>
     </div>
   )

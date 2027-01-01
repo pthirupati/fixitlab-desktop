@@ -24,19 +24,11 @@ export default defineConfig({
     exclude: ['@dimforge/rapier3d-compat'],
   },
   test: {
-    // Default stays `node`: 7 existing .test.js suites read their own source
-    // via `new URL('./X.jsx', import.meta.url)`, and under jsdom import.meta.url
-    // is an http:// URL, so those fs.readFile calls throw "URL must be of
-    // scheme file". api/client.test.js also asserts on a raw window.location.href
-    // string that a real jsdom Location would resolve to an absolute URL.
-    // ...but a .test.jsx is rendering a component and needs a DOM, so those run
-    // in a jsdom project of their own. A per-file `@vitest-environment` pragma
-    // still wins. (`environmentMatchGlobs`, which did this before, is gone from
-    // Vitest.) A project's `include` adds to the root one, so there is none here.
-    setupFiles: ['./src/vitest.setup.js'],
+    // .test.js runs in `node` (some read their own source through import.meta.url, which jsdom makes an
+    // http:// URL); a .test.jsx renders a component and gets jsdom. A per-file pragma still wins.
     projects: [
       { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.js'] } },
-      { extends: true, test: { name: 'jsdom', environment: 'jsdom', include: ['src/**/*.test.jsx'] } },
+      { extends: true, test: { name: 'dom', environment: 'jsdom', include: ['src/**/*.test.jsx'] } },
     ],
   },
 

@@ -11,6 +11,12 @@ const http = axios.create({
 })
 
 export const desktopApi = {
+  questionPacks: () => http.get('/question-packs/').then((r) => r.data),
+  questionPack: (id) => http.get(`/question-packs/${id}/`).then((r) => r.data),
+  saveQuestionPack: (body) => http.post('/question-packs/', body).then((r) => r.data),
+  deleteQuestionPack: (id) => http.delete(`/question-packs/${id}/`).then((r) => r.data),
+  questionQuiz: (id, params) => http.get(`/question-packs/${id}/quiz/`, { params }).then((r) => r.data),
+  gradeQuestions: (id, answers) => http.post(`/question-packs/${id}/quiz/`, { answers }).then((r) => r.data),
   status: () => http.get('/status/').then((r) => r.data),
   erasePending: () => http.get('/erase/').then((r) => r.data),
   erase: (body) => http.post('/erase/', body).then((r) => r.data),
@@ -25,6 +31,8 @@ export const desktopApi = {
   downloads: () => http.get('/downloads/', { timeout: 30000 }).then((r) => r.data),
   removeDownloads: (ids) => http.post('/downloads/', { ids }, { timeout: 90000 }).then((r) => r.data),
   allDownloads: () => http.get('/downloads/', { params: { scope: 'all' }, timeout: 30000 }).then((r) => r.data),
+  storage: () => http.get('/storage/', { timeout: 60000 }).then((r) => r.data),
+  clearHistory: (ids) => http.post('/storage/', { clear: ids }, { timeout: 180000 }).then((r) => r.data),
   removeFromAllDownloads: (ids) => http.post('/downloads/', { ids, scope: 'all' }, { timeout: 90000 }).then((r) => r.data),
   job: (id) => http.get(`/jobs/${id}/`).then((r) => r.data),
   cancelJob: (id) => http.post(`/jobs/${id}/cancel/`).then((r) => r.data),

@@ -9,6 +9,7 @@ import ConfidenceAnalysis from '../../components/interviews/ConfidenceAnalysis'
 import AIScorecard from '../../components/interviews/AIScorecard'
 import RemoveDownloadsDialog from '../../components/interviews/RemoveDownloadsDialog'
 import { IS_DESKTOP } from '../../desktop/env'
+import { reportText } from '../../components/interviews/reportText'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -82,9 +83,11 @@ export default function InterviewReport() {
     }
   }
 
+  const t = reportText(round?.language)
+
   const printReport = () => {
     const comp = (r.competency_ratings || [])
-      .map(c => `<tr><td>${escapeHtml(c.name)}</td><td style="text-align:right">${Math.round(c.score || 0)}</td><td>${escapeHtml(c.rating)}</td></tr>`)
+      .map(c => `<tr><td>${escapeHtml(t(c.name))}</td><td style="text-align:right">${Math.round(c.score || 0)}</td><td>${escapeHtml(t(c.rating))}</td></tr>`)
       .join('')
     const conf = r.confidence_analysis || {}
     const recLabel = escapeHtml(r.recommendation_label || '')
@@ -113,8 +116,8 @@ ${conf.confidence_score != null ? `<h3>Communication & confidence (heuristic)</h
 ${conf.round_narrative ? `<h3>Round narrative</h3><p>${escapeHtml(conf.round_narrative)}</p>` : ''}
 ${conf.phrase_coaching?.phrases_referenced?.length ? `<h3>Phrases from your answers</h3><p class="muted">${escapeHtml(conf.phrase_coaching.summary_line || '')}</p><ul>${conf.phrase_coaching.phrases_referenced.map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>` : ''}
 ${conf.phrase_coaching?.improvements?.length ? `<h3>Phrase-level coaching</h3><ul>${conf.phrase_coaching.improvements.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : ''}
-<h3>Strengths</h3><ul>${(r.strengths || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
-<h3>Areas to improve</h3><ul>${(r.improvements || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
+<h3>${t('Strengths')}</h3><ul>${(r.strengths || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
+<h3>${t('Areas to Improve')}</h3><ul>${(r.improvements || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.transcript.filter(m => m.role !== 'system').map(m => `<p style="font-size:13px"><b>${m.role === 'candidate' ? 'You' : 'Interviewer'}:</b> ${escapeHtml(m.content)}</p>`).join('')}` : ''}
 </body></html>`
     const w = window.open('', '_blank')
@@ -130,31 +133,31 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
       {IS_DESKTOP && location.state?.justFinished && <RemoveDownloadsDialog onceKey={roundId} />}
       <PageHeader
         eyebrow="AI Interview Studio"
-        title="Candidate scorecard"
+        title={t('Candidate scorecard')}
         subtitle={
           round?.is_sample
-            ? 'Sample complete — see your mini feedback below'
+            ? t('Sample complete — see your mini feedback below')
             : r.passed
-              ? (IS_DESKTOP ? 'Cleared — your next round is ready' : 'Cleared — schedule your next round within 48 hours')
-              : 'Keep practicing — review gaps below'
+              ? (IS_DESKTOP ? t('Cleared — your next round is ready') : 'Cleared — schedule your next round within 48 hours')
+              : t('Keep practicing — review gaps below')
         }
       />
 
       <div className="flex flex-wrap gap-2">
         {round?.scheduled_at && (
           <button type="button" onClick={downloadIcal} className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-            <Calendar size={12} /> Add to calendar
+            <Calendar size={12} /> {t('Add to calendar')}
           </button>
         )}
         <button type="button" onClick={printReport} className="btn-secondary text-xs py-1.5 px-3 inline-flex items-center gap-1.5">
-          <Printer size={12} /> Download scorecard (PDF)
+          <Printer size={12} /> {t('Download scorecard (PDF)')}
         </button>
       </div>
 
       {['hi', 'te'].includes(round?.language) && (
         <p className="text-xs text-surface-400 m-0">
-          This interview was spoken in {round.language === 'hi' ? 'Hindi' : 'Telugu'}. The scorecard labels and some of the written
-          notes are in English.
+          This interview was spoken in {round.language === 'hi' ? 'Hindi' : 'Telugu'}. The Hindi and Telugu wording has not been
+          reviewed by a native speaker, and a few notes are in English.
         </p>
       )}
 
@@ -168,7 +171,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
           ['Presence', r.presence_score],
         ].map(([label, val]) => (
           <div key={label} className="glass-card p-3 border border-surface-800 text-center">
-            <p className="text-[10px] text-surface-500 uppercase">{label}</p>
+            <p className="text-[10px] text-surface-500 uppercase">{t(label)}</p>
             <p className="text-xl font-bold text-white">{Math.round(val || 0)}</p>
           </div>
         ))}
@@ -184,22 +187,23 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
       </div>
 
       {/* Per-answer STAR gauges + dimension breakdown */}
-      <AIScorecard report={r} round={round} />
+      <AIScorecard report={r} round={round} language={round?.language} />
 
       {/* Parity: hiring recommendation + per-competency scorecard */}
       <CompetencyScorecard
         recommendation={r.recommendation}
         recommendationLabel={r.recommendation_label}
         competencies={r.competency_ratings}
+        language={round?.language}
       />
 
       {/* Parity: heuristic confidence / communication analysis */}
-      <ConfidenceAnalysis analysis={r.confidence_analysis} />
+      <ConfidenceAnalysis analysis={r.confidence_analysis} language={round?.language} />
 
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="glass-card p-4 border border-emerald-500/20">
           <p className="text-xs font-semibold text-emerald-400 flex items-center gap-1 mb-2">
-            <TrendingUp size={14} /> Strengths
+            <TrendingUp size={14} /> {t('Strengths')}
           </p>
           <ul className="text-xs text-surface-400 space-y-1 list-disc pl-4">
             {(r.strengths || []).map((s, i) => <li key={i}>{s}</li>)}
@@ -207,7 +211,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
         </div>
         <div className="glass-card p-4 border border-amber-500/20">
           <p className="text-xs font-semibold text-amber-400 flex items-center gap-1 mb-2">
-            <AlertCircle size={14} /> Improve
+            <AlertCircle size={14} /> {t('Improve')}
           </p>
           <ul className="text-xs text-surface-400 space-y-1 list-disc pl-4">
             {(r.improvements || []).map((s, i) => <li key={i}>{s}</li>)}
@@ -218,9 +222,9 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
       {(r.study_plan || []).length > 0 && (
         <div className="glass-card p-4 border border-surface-800">
           <p className="text-xs font-semibold text-indigo-400 mb-2 flex items-center gap-1.5">
-            <TrendingUp size={13} /> Resume-Aligned Next Steps
+            <TrendingUp size={13} /> {t('Resume-Aligned Next Steps')}
           </p>
-          <p className="text-xs text-surface-500 mb-3">Practice these scenarios to close the gaps identified in your interview.</p>
+          <p className="text-xs text-surface-500 mb-3">{t('Practice these scenarios to close the gaps identified in your interview.')}</p>
           <div className="flex flex-wrap gap-2">
             {r.study_plan.map((item, i) => (item.title === 'Review round transcript' ? (
               <button key={i} type="button" onClick={showTranscript} className={STUDY_CHIP}>{item.title}</button>
@@ -243,11 +247,11 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
 
       {spoken.length > 0 && (
         <details id="transcript" ref={transcriptRef} className="glass-card p-4 border border-surface-800">
-          <summary className="text-xs font-semibold text-indigo-400 cursor-pointer">Round transcript</summary>
+          <summary className="text-xs font-semibold text-indigo-400 cursor-pointer">{t('Round transcript')}</summary>
           <div className="mt-3 space-y-2">
             {spoken.map((m, i) => (
               <p key={i} className="text-xs text-surface-300 whitespace-pre-wrap">
-                <span className="font-semibold text-surface-500">{m.role === 'candidate' ? 'You' : 'Interviewer'}: </span>
+                <span className="font-semibold text-surface-500">{t(m.role === 'candidate' ? 'You' : 'Interviewer')}: </span>
                 {m.content}
               </p>
             ))}
@@ -259,7 +263,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
         <div className="glass-card p-4 border border-indigo-500/20 flex items-center gap-3">
           <Award className="text-indigo-400" size={20} />
           <p className="text-xs text-surface-400">
-            Next round unlocks from your campaign page. Complete all rounds to finish the interview.
+            {t('Next round unlocks from your campaign page. Complete all rounds to finish the interview.')}
           </p>
         </div>
       )}
@@ -268,7 +272,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
         to="/interviews"
         className="inline-flex items-center gap-1 text-sm text-indigo-400 hover:underline"
       >
-        <Share2 size={14} /> Back to dashboard
+        <Share2 size={14} /> {t('Back to dashboard')}
       </Link>
     </div>
   )

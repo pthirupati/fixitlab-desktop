@@ -84,6 +84,7 @@ export default function Certifications() {
               </p>
             </div>
           </div>
+          <Link to="/question-bank" className="btn-secondary text-sm shrink-0">Question banks</Link>
         </FixitPanel>
 
         {loading ? (

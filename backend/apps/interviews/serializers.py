@@ -208,6 +208,8 @@ class InterviewRoundSerializer(serializers.ModelSerializer):
     report = serializers.SerializerMethodField()
     is_sample = serializers.BooleanField(source="campaign.is_sample", read_only=True)
     host_state = serializers.SerializerMethodField()
+    v2_kind = serializers.SerializerMethodField()
+    typed_task = serializers.SerializerMethodField()
 
     class Meta:
         model = InterviewRound
@@ -217,8 +219,14 @@ class InterviewRoundSerializer(serializers.ModelSerializer):
             "schedule_deadline", "started_at", "ended_at", "ends_at", "paused_at", "pass_threshold",
             "overall_score", "persona_name", "persona_voice_id", "invite_token",
             "questions_asked", "difficulty_level", "practical_lab_session_id", "is_sample",
-            "mode", "language", "last_practical_submission", "messages", "report", "host_state",
+            "mode", "language", "last_practical_submission", "messages", "report", "host_state", "v2_kind", "typed_task",
         )
+
+    def get_typed_task(self, obj):
+        return bool((obj.metadata or {}).get("typed_task")) if isinstance(obj.metadata, dict) else False
+
+    def get_v2_kind(self, obj):
+        return str((obj.metadata or {}).get("v2_kind") or "") if isinstance(obj.metadata, dict) else ""
 
     def get_messages(self, obj):
         try:

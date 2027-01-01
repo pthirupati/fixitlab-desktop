@@ -11,6 +11,8 @@ vi.hoisted(() => {
     matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
   }))
   const store = new Map()
+  // jsdom's storage is a getter; make it replaceable.
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined })
   globalThis.localStorage = {
     getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
     setItem: (k, v) => { store.set(String(k), String(v)) },
@@ -38,7 +40,13 @@ vi.mock('../api/scenarios', () => ({
     getScenarioDetail: vi.fn(async () => scenario(2)),
     getTechnologyDetail: vi.fn(async () => ({
       technology: { id: 1, name: 'Linux', slug: 'linux', is_free: true, learning_path: [] },
-      scenarios: list, projects: [], cert_tracks: [],
+      projects: [], cert_tracks: [],
+      summary: { total: 3, practice_total: 0, completed: 0, average: 0, modules: [{ name: 'Basics', total: 3, done: 0, level: 'Beginner' }],
+        skills: ['Basics'], steps: [], next_lab: list[0] },
+    })),
+    getTechnologyLabs: vi.fn(async () => ({
+      results: list, count: 3, page: 1, page_size: 50, categories: ['Basics'], difficulties: ['easy'],
+      totals: { all: 3, scored: 3, practice: 0 },
     })),
   },
 }))

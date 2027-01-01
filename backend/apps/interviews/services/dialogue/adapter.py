@@ -13,6 +13,7 @@ import zlib
 from django.conf import settings
 from django.utils import timezone
 
+from .. import question_stats, semantic_judge
 from . import brain, talk
 
 log = logging.getLogger(__name__)
@@ -105,8 +106,12 @@ def start(round_obj) -> dict:
     round_obj.save(update_fields=["persona_name", "persona_voice_id"])
     techs = _tech_names(round_obj)
     minutes = round_obj.duration_minutes or 30
+    # Questions the learner has answered weakly may come back, and the first two of them lead.
+    weak = question_stats.weak_ids(round_obj.campaign.user_id, round_obj.campaign_id)
     pool = brain.build_pool(lang=lang, round_type=round_obj.round_type, level=_level(round_obj), tech_names=techs,
-                            seed=str(round_obj.id), exclude=_already_asked(round_obj))
+                            seed=str(round_obj.id), exclude=_already_asked(round_obj) - weak)
+    first = [e for e in pool if e["id"] in weak][:2]
+    pool = first + [e for e in pool if e not in first]
     target = max(3, min(10, round(minutes / 4)))
     state = {
         "lang": lang, "stage": "smalltalk", "pool": pool[: target + 8], "asked": [], "target": target, "count": 0,
@@ -175,7 +180,8 @@ def _advance(round_obj, state: dict, lead: list[str], *, after_intro_answer: str
     if state["stage"] in ("warmup", "core") and elapsed < 0.85 and state["count"] < state["target"] and state["pool"]:
         state["stage"] = "core"
         # The interview is spoken. A typed hands-on task appears only where someone has asked for it.
-        if (getattr(settings, "INTERVIEW_TYPED_PRACTICAL", False) and state["lang"] == "en"
+        if ((getattr(settings, "INTERVIEW_TYPED_PRACTICAL", False) or (round_obj.metadata or {}).get("typed_task"))
+                and state["lang"] == "en"
                 and round_obj.round_type == "technical" and not state["practical_done"] and state["count"] >= PRACTICAL_AFTER):
             state["practical_done"] = True
             msg = _practical_message(round_obj, state)
@@ -236,6 +242,8 @@ def _score(round_obj, state: dict, answer: str, meta: dict, last_q) -> dict:
             except Exception:  # noqa: BLE001 - the bonus lookup must not break scoring
                 log.exception("practical validation lookup failed")
         result = score_answer(banked, answer, smeta)
+        if not warmup and current["topic"] not in ("practical", "behaviour"):
+            result = semantic_judge.second_opinion(result, current["q"], answer, current["keywords"], str(round_obj.id))
     else:
         result = brain.score_indic(answer, current["keywords"], round_type=round_obj.round_type, lang=state["lang"])
     result.pop("expected_keywords", None)  # server side only
@@ -336,7 +344,9 @@ def localise_report(round_obj, report) -> None:
     report.summary, report.strengths, report.improvements = text["summary"], text["strengths"], text["improvements"]
     report.confidence_analysis = {k: v for k, v in (report.confidence_analysis or {}).items()
                                   if k not in ("phrase_coaching", "round_narrative", "summary")}
-    report.save(update_fields=["summary", "strengths", "improvements", "confidence_analysis"])
+    # The per-competency notes are English sentences; the names and ratings are translated on screen.
+    report.competency_ratings = [{**c, "note": ""} for c in report.competency_ratings or []]
+    report.save(update_fields=["summary", "strengths", "improvements", "confidence_analysis", "competency_ratings"])
 
 
 def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
@@ -406,7 +416,8 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
         cand = record(answer, None, message_type="question", input_type="question")
         reply = f"{answer_them()} {brain.phrase(state, 'back_to_q')} {state['on_table']}"
     elif said in ("repeat", "rephrase", "think") or meta.get("input_type") == "question":
-        cand = record(answer, None, message_type="question", input_type="question")
+        cand = record(answer, None, message_type="question", input_type="question",
+                      **({} if said == "think" else {"asked_again": f"dialogue:{state['current']['id']}"}))
         if said == "think":
             reply = brain.phrase(state, "take_time")
         elif said == "rephrase":

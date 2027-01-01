@@ -33,6 +33,7 @@ from .types import Question
 log = logging.getLogger(__name__)
 
 ROUND_KINDS = tuple(BLUEPRINTS)
+ROUND_STYLES = ("auto", *ROUND_KINDS)  # what a learner can pick for one round; "auto" takes the kind from the round type
 KIND_FOR_TYPE = {"technical": "technical_deep_dive", "manager": "hiring_manager", "hr": "recruiter_screen",
                  "leadership": "bar_raiser", "deep_dive": "system_design"}
 _DESIGN_WORDS = re.compile(r"design|architect|scal|distributed|system", re.I)
@@ -53,9 +54,19 @@ def is_v2_round(round_obj) -> bool:
     return isinstance(meta.get("v2"), dict) and bool(meta["v2"])
 
 
+def chosen_style(round_obj) -> str:
+    """The style picked on screen for this round ("" = the deployment's usual engine)."""
+    meta = round_obj.metadata if isinstance(getattr(round_obj, "metadata", None), dict) else {}
+    style = str(meta.get("v2_kind") or "")
+    return style if style in ROUND_STYLES else ""
+
+
 def wants_v2(round_obj) -> bool:
-    """True when this round must run on v2: it already did, or the deployment switch is on."""
-    return is_v2_round(round_obj) or v2_enabled()
+    """True when this round must run on v2: it already did, the deployment switch is on, or the learner picked a style for
+    it. v2 speaks English only, so a Hindi or Telugu round stays with the usual engine."""
+    if is_v2_round(round_obj) or v2_enabled():
+        return True
+    return bool(chosen_style(round_obj)) and (getattr(round_obj, "language", "") or "en") == "en"
 
 
 def resolve_kind(round_obj, snapshot: dict | None = None) -> str:

@@ -9,6 +9,7 @@ import ResumeScoreCard from '../../components/interviews/ResumeScoreCard'
 import StoredResume, { RESUME_ACCEPT, resumeFileError } from '../../components/interviews/StoredResume'
 import { useFetch } from '../../hooks/useFetch'
 import { IS_DESKTOP } from '../../desktop/env'
+import { ENGLISH_ONLY_NOTE, ROUND_STYLES } from '../../components/interviews/roundStyles'
 
 /** What is wrong on one step of the form: {field: message}. Checked before leaving that step. */
 export function stepErrors(step, form, resumeFile) {
@@ -31,6 +32,13 @@ export function stepErrors(step, form, resumeFile) {
 
 function FieldError({ text }) {
   return text ? <span role="alert" className="block text-xs text-amber-300 mt-1">{text}</span> : null
+}
+
+// The rounds each length has, in order (the server's plan).
+export const ROUND_NAMES = {
+  3: ['Technical', 'Techno-Manager', 'HR'],
+  4: ['Technical', 'Techno-Manager', 'Deep Dive', 'HR'],
+  5: ['Technical', 'Techno-Manager', 'Deep Dive', 'Leadership', 'HR'],
 }
 
 const LEVELS = [
@@ -64,6 +72,7 @@ export default function InterviewSetup() {
     voice_id: 'indian-female',
     round_count: 3,
   })
+  const [styles, setStyles] = useState([])      // one per round; '' is the usual interview
   const [voices, setVoices] = useState([])
   const [saving, setSaving] = useState(false)
   const [customTechInput, setCustomTechInput] = useState('')
@@ -228,7 +237,9 @@ export default function InterviewSetup() {
     }
     if (!(await saveProfile())) return
     try {
+      const kinds = ROUND_NAMES[form.round_count].map((_, i) => styles[i] || '')
       const campaign = await interviewsApi.createCampaign({
+        ...(kinds.some(Boolean) ? { round_kinds: kinds } : {}),
         round_count: form.round_count,
         title: `${form.target_role || 'AI Interview'} — ${form.experience_level}`,
       })
@@ -515,6 +526,23 @@ export default function InterviewSetup() {
               </p>
             </button>
           ))}
+          <fieldset className="space-y-2 border-0 p-0 m-0">
+            <legend className="text-xs text-surface-400 mb-1">Style of each round</legend>
+            {ROUND_NAMES[form.round_count].map((name, i) => (
+              <label key={name} className="flex items-center justify-between gap-3 text-sm text-surface-300">
+                <span>Round {i + 1}: {name}</span>
+                <select
+                  aria-label={`Style of round ${i + 1}`}
+                  value={styles[i] || ''}
+                  onChange={e => { const v = e.target.value; setStyles(s => Object.assign([...s], { [i]: v })) }}
+                  className="input-field w-64 max-w-[60%]"
+                >
+                  {ROUND_STYLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            ))}
+            <p className="text-xs text-surface-500 m-0">{ENGLISH_ONLY_NOTE}</p>
+          </fieldset>
           <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-200/90">
             <User size={14} className="inline mr-1" />
             Each round needs your microphone and ends after 5 minutes without it. The camera is optional.

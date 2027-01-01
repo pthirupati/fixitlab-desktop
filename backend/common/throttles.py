@@ -1,7 +1,6 @@
 """
 Custom DRF throttles for resource-intensive operations.
 """
-from django.conf import settings
 from rest_framework.throttling import UserRateThrottle, AnonRateThrottle, SimpleRateThrottle
 
 
@@ -151,8 +150,7 @@ class LabStartThrottle(UserRateThrottle):
     Limit new lab provisions per user. Staff are exempt; resumed sessions
     for the same scenario do not consume quota.
     """
-    scope = "lab_start"
-    rate = "60/hour"
+    scope = "lab_start"  # the rate is DEFAULT_THROTTLE_RATES["lab_start"]; None (desktop) records nothing
 
     def allow_request(self, request, view):
         user = getattr(request, "user", None)
@@ -305,11 +303,3 @@ class InterviewTTSRateThrottle(_FallbackRateUserThrottle):
 
     scope = "interview_tts"
     DEFAULT_RATE = "900/hour"
-
-
-# One person on their own machine is never rate-limited, including by the
-# throttles above that hard-code a rate (settings cannot override those).
-if getattr(settings, "DESKTOP_MODE", False):
-    for _cls in list(globals().values()):
-        if isinstance(_cls, type) and issubclass(_cls, SimpleRateThrottle) and _cls.__module__ == __name__:
-            _cls.rate = "100000/minute"

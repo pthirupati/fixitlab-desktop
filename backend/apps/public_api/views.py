@@ -423,8 +423,127 @@ class TechnologiesListView(APIView):
             return Response([])
 
 
+_DIFFICULTY_ORDER = ("easy", "medium", "hard", "expert")
+
+
+def _technology_summary(technology: dict, scored: list, practice: list) -> dict:
+    """What the technology page shows besides the lab list itself, so the whole track need not be sent with it."""
+    rank = {name: i for i, name in enumerate(_DIFFICULTY_ORDER)}
+    ordered = sorted(scored, key=lambda s: (rank.get(s.get("difficulty"), 9), s.get("title") or ""))
+
+    def progress(s):
+        return s.get("user_progress") or {}
+
+    modules: dict[str, dict] = {}
+    skills = dict.fromkeys(c for c in technology.get("categories") or [] if c)
+    for item in ordered:
+        name = item.get("category") or "General"
+        mod = modules.setdefault(name, {"name": name, "total": 0, "done": 0, "level": "Beginner"})
+        mod["total"] += 1
+        mod["done"] += bool(progress(item).get("completed"))
+        if item.get("difficulty") == "hard":
+            mod["level"] = "Advanced"
+        elif item.get("difficulty") == "medium" and mod["level"] == "Beginner":
+            mod["level"] = "Intermediate"
+        if item.get("category"):
+            skills[item["category"]] = None
+        skills.update(dict.fromkeys(t.get("name") for t in item.get("tags") or [] if isinstance(t, dict)))
+
+    def row(s):
+        return {"slug": s.get("slug"), "title": s.get("title"), "category": s.get("category"),
+                "user_progress": s.get("user_progress")}
+
+    by_slug = {s.get("slug"): s for s in scored}
+    steps = []
+    for number, step in enumerate(technology.get("learning_path") or [], start=1):
+        scenario = by_slug.get(step if isinstance(step, str) else (step or {}).get("scenario_slug"))
+        if scenario is None:
+            continue
+        extra = step if isinstance(step, dict) else {}
+        steps.append({"order": number, "title": extra.get("title") or scenario.get("title"),
+                      "description": extra.get("description") or "", "scenario": row(scenario)})
+    pending = [s["scenario"] for s in steps if not progress(s["scenario"]).get("completed")]
+    pending += [row(s) for s in ordered if not progress(s).get("completed")]
+    nearest = pending[0] if pending else (row(ordered[0]) if ordered else None)
+    scores = [progress(s).get("best_score") for s in scored if (progress(s).get("best_score") or 0) > 0]
+    return {
+        "total": len(scored), "practice_total": len(practice),
+        "completed": sum(bool(progress(s).get("completed")) for s in scored),
+        "average": round(sum(scores) / len(scores)) if scores else 0,
+        "modules": list(modules.values()), "skills": [s for s in skills if s][:12],
+        "steps": steps, "next_lab": nearest,
+    }
+
+
+class TechnologyLabsView(APIView):
+    """One page of a technology's labs, scored first and then practice, filtered on the server.
+
+    ``page``, ``page_size`` (at most 100), ``q``, ``difficulty``, ``category``, ``scoring`` (scored | practice) and
+    ``track`` (a tag slug). The filter choices and totals describe the whole track, not the page.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request, slug):
+        from django.db.models import Case, IntegerField, Q, Value, When
+
+        tech = get_object_or_404(Technology, slug=slug, is_active=True)
+        everything = Scenario.objects.filter(Q(is_active=True) | Q(is_practice=True), technology=tech,
+                                             certification_only=False)
+        if tech.coming_soon:
+            everything = everything.none()
+        params = request.query_params
+
+        def number(name, default, top):
+            try:
+                return max(1, min(top, int(params.get(name) or default)))
+            except (TypeError, ValueError):
+                return default
+
+        track = (params.get("track") or "").strip()[:100]
+        if track:
+            everything = everything.filter(tags__slug=track).distinct()
+        facts = list(everything.values_list("category", "difficulty", "is_practice"))
+        rows = everything
+        q = (params.get("q") or "").strip()[:100]
+        if q:
+            rows = rows.filter(Q(title__icontains=q) | Q(category__icontains=q) | Q(slug__icontains=q))
+        if params.get("difficulty") in _DIFFICULTY_ORDER:
+            rows = rows.filter(difficulty=params["difficulty"])
+        category = (params.get("category") or "").strip()
+        if category:
+            rows = rows.filter(category__iexact=category)
+        if params.get("scoring") in ("scored", "practice"):
+            rows = rows.filter(is_practice=params["scoring"] == "practice")
+        order = Case(*[When(difficulty=d, then=Value(i)) for i, d in enumerate(_DIFFICULTY_ORDER)],
+                     default=Value(9), output_field=IntegerField())
+        rows = rows.annotate(rank=order).order_by("is_practice", "rank", "title", "pk")
+
+        size = number("page_size", 50, 100)
+        count = rows.count()
+        page = number("page", 1, max(1, (count + size - 1) // size))
+        shown = list(rows.values("id", "slug", "title", "difficulty", "category", "is_practice")
+                     [(page - 1) * size:page * size])
+        solved = set()
+        if request.user.is_authenticated:
+            from apps.progress.models import UserScenarioProgress
+
+            solved = set(UserScenarioProgress.objects.filter(
+                user=request.user, completed=True, scenario_id__in=[r["id"] for r in shown]
+            ).values_list("scenario_id", flat=True))
+        for item in shown:
+            item["completed"] = item["id"] in solved
+        practice_total = sum(1 for _, _, practice in facts if practice)
+        return Response({
+            "count": count, "page": page, "page_size": size, "results": shown,
+            "categories": sorted({c for c, _, _ in facts if c}),
+            "difficulties": [d for d in _DIFFICULTY_ORDER if any(d == found for _, found, _ in facts)],
+            "totals": {"all": len(facts), "scored": len(facts) - practice_total, "practice": practice_total},
+        })
+
+
 class TechnologyDetailView(APIView):
-    """Get a technology with its scenarios."""
+    """Get a technology with its scenarios (``?summary=1``: figures for the page instead of the lab lists)."""
     permission_classes = [AllowAny]
 
     def get(self, request, slug):
@@ -499,8 +618,14 @@ class TechnologyDetailView(APIView):
             .values("slug", "name", "vendor", "code", "is_free")
         )
 
+        def answer(body):
+            if request.query_params.get("summary") != "1":
+                return Response(body)
+            scored, practice = body.pop("scenarios"), body.pop("practice_scenarios")
+            return Response({**body, "summary": _technology_summary(body["technology"], scored, practice)})
+
         if not request.user.is_authenticated:
-            return Response({**base, "projects": _serialize_projects(tech, None), "cert_tracks": cert_tracks})
+            return answer({**base, "projects": _serialize_projects(tech, None), "cert_tracks": cert_tracks})
 
         # Copy before overlaying per-user fields.
         #
@@ -559,8 +684,8 @@ class TechnologyDetailView(APIView):
             item["is_bookmarked"] = item["id"] in bookmark_ids
 
         projects = _serialize_projects(tech, request.user if request.user.is_authenticated else None)
-        return Response({"technology": tech_data, "scenarios": scenario_data, "practice_scenarios": practice_data,
-                         "projects": projects, "cert_tracks": cert_tracks})
+        return answer({"technology": tech_data, "scenarios": scenario_data, "practice_scenarios": practice_data,
+                       "projects": projects, "cert_tracks": cert_tracks})
 
 
 # Trigram similarity below this is treated as "not a match" for typo fallback.

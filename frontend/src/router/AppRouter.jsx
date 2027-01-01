@@ -51,6 +51,8 @@ const ProjectDetail = lazyWithRetry(() => import('../pages/projects/ProjectDetai
 const CertificateView = lazyWithRetry(() => import('../pages/CertificateView'))
 const SimulatorLauncher = lazyWithRetry(() => import('../pages/SimulatorLauncher'))
 const DesktopSettings = lazyWithRetry(() => import('../desktop/DesktopSettings'))
+const TeamChat = lazyWithRetry(() => import('../pages/TeamChat'))
+const QuestionBank = lazyWithRetry(() => import('../desktop/pages/QuestionBank'))
 const About = lazyWithRetry(() => import('../desktop/pages/About'))
 const Support = lazyWithRetry(() => import('../desktop/pages/Support'))
 const Faq = lazyWithRetry(() => import('../desktop/pages/Faq'))
@@ -119,12 +121,14 @@ export default function AppRouter() {
           <Route path="/cmdb" element={<CompanyCmdb />} />
           <Route path="/service-operations" element={<ServiceOperations />} />
           <Route path="/datacenter-estate" element={<DatacenterEstate />} />
+          <Route path="/team-chat" element={<TeamChat />} />
           <Route path="/jira/:issueKey" element={<JiraTicketPage />} />
           <Route path="/tutorials" element={<Tutorials />} />
           <Route path="/tutorials/learn" element={<Lessons />} />
           <Route path="/tutorials/learn/:slug" element={<LessonPlayer />} />
           <Route path="/tutorials/:slug" element={<TutorialDetail />} />
           <Route path="/certifications" element={<Certifications />} />
+          <Route path="/question-bank" element={<QuestionBank />} />
           <Route path="/certifications/:slug" element={<CertificationDetail />} />
           <Route path="/kubernetes" element={<KubernetesWorkspace />} />
           <Route path="/playgrounds" element={<Playgrounds />} />

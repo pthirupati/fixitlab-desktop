@@ -12,6 +12,7 @@
  */
 
 import React, { useMemo } from 'react'
+import { reportText } from './reportText'
 import { safeHref } from '../../utils/safeUrl'
 
 // ---------------------------------------------------------------------------
@@ -108,7 +109,8 @@ function StarBadge({ starData }) {
 // Main component
 // ---------------------------------------------------------------------------
 
-export default function AIScorecard({ report, round, extras = {} }) {
+export default function AIScorecard({ report, round, extras = {}, language }) {
+  const t = reportText(language)
   const dimensions = useMemo(() => {
     if (!report) return []
     const {
@@ -164,24 +166,24 @@ export default function AIScorecard({ report, round, extras = {} }) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-white mb-1">
-              {passed ? 'Round Passed' : 'Round Not Passed'}
+              {t(passed ? 'Round Passed' : 'Round Not Passed')}
             </h2>
             <p className="text-slate-300 text-sm leading-relaxed max-w-xl">{summary}</p>
           </div>
           <div className="shrink-0">
-            <ScoreGauge score={overall_score} label="Overall" size={90} />
+            <ScoreGauge score={overall_score} label={t('Overall')} size={90} />
           </div>
         </div>
       </div>
 
       {/* Dimension gauges */}
       <div className="bg-slate-900 rounded-xl border border-slate-700 p-5">
-        <h3 className="text-white font-semibold mb-4">Score Breakdown</h3>
+        <h3 className="text-white font-semibold mb-4">{t('Score Breakdown')}</h3>
         <div className="space-y-2">
           {dimensions.map(d => (
             <ScoreBar
               key={d.label}
-              label={d.label}
+              label={t(d.label)}
               score={d.score}
               benchmark={d.benchmark}
             />
@@ -221,7 +223,7 @@ export default function AIScorecard({ report, round, extras = {} }) {
         {strengths.length > 0 && (
           <div className="bg-slate-900 border border-slate-700 rounded-xl p-4">
             <h3 className="text-green-400 font-semibold mb-3 flex items-center gap-2">
-              <span>Strengths</span>
+              <span>{t('Strengths')}</span>
             </h3>
             <ul className="space-y-2">
               {strengths.map((s, i) => (
@@ -236,7 +238,7 @@ export default function AIScorecard({ report, round, extras = {} }) {
         {improvements.length > 0 && (
           <div className="bg-slate-900 border border-slate-700 rounded-xl p-4">
             <h3 className="text-amber-400 font-semibold mb-3 flex items-center gap-2">
-              <span>Areas to Improve</span>
+              <span>{t('Areas to Improve')}</span>
             </h3>
             <ul className="space-y-2">
               {improvements.map((s, i) => (
@@ -253,7 +255,7 @@ export default function AIScorecard({ report, round, extras = {} }) {
       {/* Per-question breakdown */}
       {question_breakdown.length > 0 && (
         <div className="bg-slate-900 border border-slate-700 rounded-xl p-4">
-          <h3 className="text-white font-semibold mb-3">Question Breakdown</h3>
+          <h3 className="text-white font-semibold mb-3">{t('Question Breakdown')}</h3>
           <div className="space-y-3">
             {question_breakdown.slice(0, 10).map((q, i) => {
               const score = q.score || 0
@@ -270,7 +272,7 @@ export default function AIScorecard({ report, round, extras = {} }) {
               return (
                 <div key={i} className="border border-slate-800 rounded-lg p-3">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-slate-400 text-xs">Answer {i + 1}</span>
+                    <span className="text-slate-400 text-xs">{t('Answer')} {i + 1}</span>
                     <div className="flex items-center gap-2">
                       {starData && <StarBadge starData={starData} />}
                       <span className={`text-sm font-semibold ${qualityColor}`}>
@@ -292,7 +294,7 @@ export default function AIScorecard({ report, round, extras = {} }) {
       {/* Study plan */}
       {study_plan.length > 0 && (
         <div className="bg-slate-900 border border-slate-700 rounded-xl p-4">
-          <h3 className="text-white font-semibold mb-3">Recommended Next Steps</h3>
+          <h3 className="text-white font-semibold mb-3">{t('Recommended Next Steps')}</h3>
           <div className="flex flex-wrap gap-2">
             {study_plan.map((item, i) => (
               <a

@@ -101,7 +101,7 @@ export default function JiraBoard() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-white">Ticket Board</h1>
-        <p className="text-sm text-surface-400">Your incidents and change requests at FixItLab.</p>
+        <p className="text-sm text-surface-400">Your incidents and change requests at FixItLab. <Link to="/team-chat" className="text-accent-cyan hover:underline">Team chat</Link></p>
       </div>
       <div className="flex gap-2" role="tablist">
         {TABS.map((t) => (

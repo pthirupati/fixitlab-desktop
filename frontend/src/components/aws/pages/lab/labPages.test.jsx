@@ -5,6 +5,8 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 
 vi.hoisted(() => {
   const mem = new Map()
+  // jsdom's storage is a getter; make it replaceable.
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: undefined })
   globalThis.localStorage = {
     getItem: (k) => (mem.has(String(k)) ? mem.get(String(k)) : null),
     setItem: (k, v) => { mem.set(String(k), String(v)) },

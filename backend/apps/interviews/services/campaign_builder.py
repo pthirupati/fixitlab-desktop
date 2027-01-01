@@ -40,15 +40,14 @@ PERSONAS = {
 
 
 def _valid_kinds(round_kinds) -> list[str]:
-    """Optional per-round conversation kinds (v2 engine only): recruiter_screen, hiring_manager, technical_deep_dive, system_design,
-    behavioural, bar_raiser, customer_discovery, decomposition.  The stored ``round_type`` is unchanged (no schema change); the kind lives in ``round.metadata['v2_kind']``."""
+    """Optional per-round interview styles: "auto", recruiter_screen, hiring_manager, technical_deep_dive, system_design,
+    behavioural, bar_raiser, customer_discovery, decomposition.  A round with a style runs on the v2 engine (English).  The
+    stored ``round_type`` is unchanged (no schema change); the style lives in ``round.metadata['v2_kind']``."""
     if not isinstance(round_kinds, (list, tuple)):
         return []
-    from apps.interviews.services.v2.adapter import ROUND_KINDS, v2_enabled
+    from apps.interviews.services.v2.adapter import ROUND_STYLES
 
-    if not v2_enabled():
-        return []
-    return [k if isinstance(k, str) and k in ROUND_KINDS else "" for k in round_kinds]
+    return [k if isinstance(k, str) and k in ROUND_STYLES else "" for k in round_kinds[:10]]
 
 
 def create_campaign_rounds(campaign: InterviewCampaign, round_kinds=None) -> list[InterviewRound]:
