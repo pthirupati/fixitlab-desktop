@@ -161,6 +161,12 @@ def shutdown_cleanup() -> int:
         ollama.stop_server_we_started()
     except Exception:
         logger.warning("Could not stop the local AI model server", exc_info=True)
+    try:
+        from . import pg_server
+
+        pg_server.stop()
+    except Exception:
+        logger.warning("Could not stop the PostgreSQL server", exc_info=True)
     return stopped
 
 

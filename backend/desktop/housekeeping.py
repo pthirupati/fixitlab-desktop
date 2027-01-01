@@ -51,6 +51,11 @@ def _evict_labs() -> bool:
     return released
 
 
+def _stop_idle_postgres() -> bool:
+    server = sys.modules.get("desktop.pg_server")
+    return bool(server and server.stop_if_idle())
+
+
 def _prune_cache() -> None:
     global _pruned_at
     now = time.monotonic()
@@ -94,7 +99,7 @@ def _return_memory() -> None:
 
 def run() -> None:
     released = False
-    for step in (_release_models, _evict_labs, _prune_cache, _prune_transcripts):
+    for step in (_release_models, _evict_labs, _stop_idle_postgres, _prune_cache, _prune_transcripts):
         try:
             released = bool(step()) or released
         except Exception:  # tidying up must never take the app down

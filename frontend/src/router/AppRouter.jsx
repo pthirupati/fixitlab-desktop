@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { lazyWithRetry } from '../utils/lazyWithRetry'
 import ErrorBoundary from '../components/ErrorBoundary'
 import RuntimeBadge from '../desktop/RuntimeBadge'
+const RealLinux = lazyWithRetry(() => import('../desktop/pages/RealLinux'))
 const Workspaces = lazyWithRetry(() => import('../desktop/pages/Workspaces'))
 
 // Layout (always loaded)
@@ -147,6 +148,7 @@ export default function AppRouter() {
           <Route path="/profile" element={<Profile />} />
           <Route path="/desktop" element={<DesktopSettings />} />
           <Route path="/workspaces" element={<Workspaces />} />
+          <Route path="/real-linux" element={<RealLinux />} />
           <Route path="/about" element={<About />} />
           <Route path="/support" element={<Support />} />
           <Route path="/faq" element={<Faq />} />

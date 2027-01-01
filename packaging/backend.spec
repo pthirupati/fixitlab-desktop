@@ -47,6 +47,8 @@ for sub in ("apps", "config", "common", "celery_app", "desktop"):
 for rel in ("common/sql_guard.py", "apps/labs/sql_dialect.py"):
     datas.append((os.path.join(BACKEND, rel), os.path.dirname(rel)))
 
+datas.append((os.path.join(BACKEND, "common", "ts_check.js"), "common"))
+
 # The WebAssembly sandbox for learner code (common/wasm_sandbox.py): its child program and guest bootstraps are read
 # as files, and Windows and Linux ship the interpreters (macOS always has the system sandbox).
 datas.append((os.path.join(BACKEND, "common", "wasm_runner.py"), "common"))

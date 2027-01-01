@@ -121,6 +121,18 @@ def _kind(program: str) -> str:
     raise Unsupported(f"{name} cannot be run on this computer")
 
 
+def module_command(module: str, cwd: str, seconds: int) -> list[str]:
+    """argv that runs an already compiled WASI program (a learner's Go binary) under the same limits."""
+    if not _engine_works():
+        raise Unsupported("the WebAssembly sandbox cannot be used on this computer")
+    spec = {
+        "module": module, "compiled": "", "argv": ["main"], "work": os.path.realpath(cwd), "readonly": [],
+        "memory": _MEMORY[PYTHON], "seconds": seconds, "mode": "module", "script": "",
+        "env": {"HOME": "/tmp", "LANG": "C.UTF-8", "TMPDIR": "/tmp"},
+    }
+    return [sys.executable, "-I", "-B", str(_HERE / "wasm_runner.py"), json.dumps(spec)]
+
+
 def command(argv: list[str], cwd: str, seconds: int) -> list[str]:
     """argv that runs the same program inside WebAssembly."""
     kind = _kind(argv[0])

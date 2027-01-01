@@ -70,6 +70,7 @@ class PlaygroundDetailView(APIView):
             "starter_code": definition.get("starter_code", ""),
             "idle_timeout_seconds": pg.IDLE_TTL_SECONDS,
             "ephemeral": True,
+            "component": definition.get("component", ""),
         }
         if definition["kind"] == "terminal":
             try:

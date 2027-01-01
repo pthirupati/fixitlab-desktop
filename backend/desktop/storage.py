@@ -25,6 +25,7 @@ _BUCKETS = (
     ("questions", "Your question banks", ("question_packs",)),
     ("voices", "Downloaded voices and speech recognition", ("speech",)),
     ("ai", "Local AI server and models kept by this app", ("ollama",)),
+    ("components", "Optional components you downloaded", ("components",)),
     ("packs", "Content packs", ("scenario_packs",)),
     ("downloads", "Downloaded installers", ("downloads",)),
     ("workspaces", "Workspaces", ("workspaces",)),

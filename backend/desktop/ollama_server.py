@@ -181,20 +181,23 @@ def remove() -> None:
 # --------------------------------------------------------------------------- #
 # Download
 # --------------------------------------------------------------------------- #
-def _check_url(url: str) -> None:
+def _check_url(url: str, hosts: tuple = _ALLOWED_HOST_SUFFIXES) -> None:
     p = urllib.parse.urlparse(url)
     host = (p.hostname or "").lower()
     if os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") and host in ("127.0.0.1", "localhost"):
         return
     if p.scheme != "https":
         raise ValueError("Downloads must use HTTPS")
-    if not any(host == s or host.endswith("." + s) for s in _ALLOWED_HOST_SUFFIXES):
+    if not any(host == s or host.endswith("." + s) for s in hosts):
         raise ValueError(f"Download host not allowed: {host}")
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, hosts: tuple = _ALLOWED_HOST_SUFFIXES):
+        self.hosts = hosts
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _check_url(newurl)
+        _check_url(newurl, self.hosts)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -206,16 +209,17 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download(wanted: Build, part: Path, job: Job, progress) -> None:
+def download(wanted, part: Path, job: Job, progress, hosts: tuple = _ALLOWED_HOST_SUFFIXES,
+             publisher: str = "Ollama") -> None:
     """Complete ``part`` and check it. What has arrived is kept if the connection drops, the app closes or the
     learner cancels, and the next attempt continues from there."""
     url = wanted.url
-    _check_url(url)
+    _check_url(url, hosts)
     job.checkpoint()
     if part.is_file() and part.stat().st_size == wanted.size:
         digest = _sha256(part)  # fetched earlier, not yet unpacked
     else:
-        opener = urllib.request.build_opener(_SafeRedirect)
+        opener = urllib.request.build_opener(_SafeRedirect(hosts))
 
         def on_progress(got: int, _total: int) -> None:
             job.checkpoint()
@@ -234,7 +238,7 @@ def download(wanted: Build, part: Path, job: Job, progress) -> None:
                                "are connected again.") from exc
     if digest != wanted.sha256:
         part.unlink(missing_ok=True)
-        raise RuntimeError("The download does not match Ollama's published checksum; it was deleted")
+        raise RuntimeError(f"The download does not match {publisher}'s published checksum; it was deleted")
 
 
 # --------------------------------------------------------------------------- #

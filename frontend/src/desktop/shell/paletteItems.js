@@ -10,7 +10,7 @@ const asList = (data, key) => (Array.isArray(data) ? data : (data?.[key] ?? []))
 const PAGES = [
   ['Home', '/'], ['Dashboard', '/dashboard'], ['Technologies', '/technologies'], ['Scenarios (all labs)', '/scenarios', 'lab'],
   ['Learning Paths', '/journeys', 'journey'], ['Tutorials', '/tutorials', 'lesson course'], ['Projects', '/projects', 'capstone'],
-  ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
+  ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Real Linux', '/real-linux', 'alpine shell vm emulator'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
   ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Question banks', '/question-bank', 'quiz pack import editor practice'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'], ['Team chat', '/team-chat', 'teams channel storage network backup'],
   ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Service Operations', '/service-operations', 'incident alert asset release sla drill'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],

@@ -45,6 +45,7 @@ from common import sql_guard
 IDLE_TTL_SECONDS = 15 * 60          # evict a sandbox after 15 min of inactivity
 MAX_SESSIONS = int(os.environ.get("PLAYGROUND_MAX_SESSIONS", "500"))  # hard ceiling on concurrently-tracked sandboxes
 MAX_SQL_SESSIONS = 6                # they share one SQLite memory limit with the app's own database
+MAX_PG_SESSIONS = 3                 # each is a database on the downloaded PostgreSQL server
 MAX_COMMAND_LEN = 4_000             # reject absurdly long command lines
 MAX_SQL_LEN = 8_000                 # reject absurdly long SQL
 MAX_OUTPUT_CHARS = 40_000           # truncate runaway output
@@ -164,6 +165,38 @@ _register(
     starter_code='console.log("Hello from FixitLab!");\n[1, 2, 3].forEach(n => console.log("cube", n, n ** 3));\n',
     scenario_slug="",
 )
+# Runtimes that need an optional download (Settings, Optional components).
+_register(
+    "go", kind="code", language="go", component="go",
+    name="Go Playground",
+    tagline="Compile and run Go with the Go toolchain you download once.",
+    category="Programming",
+    icon="file-code",
+    starter_code='package main\n\nimport "fmt"\n\nfunc main() {\n\tfor i := 1; i <= 3; i++ {\n\t\tfmt.Println("square", i, i*i)\n\t}\n}\n',
+    scenario_slug="",
+)
+_register(
+    "typescript", kind="code", language="typescript", component="typescript",
+    name="TypeScript Playground",
+    tagline="Type-check with the real TypeScript compiler, then run.",
+    category="Programming",
+    icon="file-code-2",
+    starter_code='type Server = { name: string; cpus: number }\n\nconst fleet: Server[] = [{ name: "web-01", cpus: 4 }]\nfor (const s of fleet) console.log(`${s.name}: ${s.cpus} CPUs`)\n',
+    scenario_slug="",
+)
+_register(
+    "postgres", kind="sql", engine="postgres", component="postgres",
+    name="PostgreSQL Console",
+    tagline="A real PostgreSQL server on this computer, downloaded once.",
+    category="Databases",
+    icon="database",
+    starter=[
+        "SELECT version();",
+        "CREATE TABLE hosts (id serial PRIMARY KEY, name text, tags text[]);",
+        "SELECT * FROM generate_series(1, 5) AS n;",
+    ],
+    scenario_slug="",
+)
 # Languages we expose as playground cards but route to a full lab/scenario
 # instead of faking an engine (no free in-browser Java/C++ runner here).
 _register(
@@ -234,6 +267,9 @@ def _evict_idle(now: float) -> None:
     for sid in dead:
         _close_session(_SESSIONS.pop(sid, None))
     # Enforce the ceiling by evicting the least-recently-touched sessions.
+    pg_ids = [sid for sid, s in _SESSIONS.items() if s.kind == "sql" and s.slug == "postgres"]
+    for sid in pg_ids[:max(0, len(pg_ids) - MAX_PG_SESSIONS)]:
+        _close_session(_SESSIONS.pop(sid, None))
     sql_ids = [sid for sid, s in _SESSIONS.items() if isinstance(s.engine, sqlite3.Connection)]
     for sid in sql_ids[:max(0, len(sql_ids) - MAX_SQL_SESSIONS)]:
         _close_session(_SESSIONS.pop(sid, None))
@@ -256,6 +292,10 @@ def _close_session(session: _Session | None) -> None:
             session.engine.close()
         except Exception:
             pass
+    elif session.kind == "sql" and isinstance(session.engine, str):
+        from desktop import pg_server
+
+        pg_server.drop(session.engine)
 
 
 def _seed_sql(conn: sqlite3.Connection) -> None:
@@ -512,6 +552,10 @@ def _new_engine(definition: dict) -> Any:
             scenario_slug=definition.get("scenario_slug", "") or "",
             simulation_type=definition.get("sim_type", "generic"),
         )
+    if kind == "sql" and definition.get("engine") == "postgres":
+        from desktop import pg_server
+
+        return pg_server.new_database()
     if kind == "sql":
         conn = sqlite3.connect(":memory:", check_same_thread=False)
         conn.execute(f"PRAGMA busy_timeout = {int(SQL_BUSY_TIMEOUT_S * 1000)}")
@@ -638,6 +682,8 @@ def run_sql(session_id: str, definition: dict, sql: str) -> dict:
     if len(sql) > MAX_SQL_LEN:
         return {"ok": False, "error": "SQL is too long.", "rows": [], "columns": []}
 
+    if definition.get("engine") == "postgres":
+        return _run_postgres(session_id, definition, sql)
     sess = _get_or_create(session_id, definition)
     conn: sqlite3.Connection = sess.engine
     cur = conn.cursor()
@@ -700,6 +746,23 @@ def run_sql(session_id: str, definition: dict, sql: str) -> dict:
         "truncated": truncated,
         "message": message,
     }
+
+
+def _run_postgres(session_id: str, definition: dict, sql: str) -> dict:
+    from desktop import pg_server
+
+    statements = _split_sql(sql)
+    if not statements:
+        return {"ok": False, "error": "Enter a SQL statement.", "rows": [], "columns": []}
+    try:
+        sess = _get_or_create(session_id, definition)
+        result = pg_server.run(sess.engine, statements, MAX_SQL_ROWS)
+    except pg_server.Unavailable as exc:
+        return {"ok": False, "error": str(exc), "rows": [], "columns": []}
+    with _LOCK:
+        sess.commands += 1
+        sess.touched = time.time()
+    return result
 
 
 def _split_sql(sql: str) -> list[str]:
@@ -767,6 +830,8 @@ def run_code(definition: dict, source: str, stdin: str = "") -> dict:
     source = source or ""
     if len(source) > 50_000:
         return {"ok": False, "error": "Source is too long.", "stdout": "", "stderr": ""}
+    if language in ("go", "typescript"):
+        return _run_optional(code_exec, language, source, stdin)
     if language not in code_exec.SUPPORTED_LANGUAGES:
         return {
             "ok": False,
@@ -796,6 +861,26 @@ def run_code(definition: dict, source: str, stdin: str = "") -> dict:
         "stdout": _truncate(stdout or ""),
         "stderr": _truncate(stderr or ""),
     }
+
+
+def _run_optional(code_exec, language: str, source: str, stdin: str) -> dict:
+    from apps.labs import optional_runtimes
+
+    try:
+        if language == "go":
+            rc, stdout, stderr, timed_out = optional_runtimes.run_go(source, stdin)
+        else:
+            errors, javascript = optional_runtimes.check_typescript(source)
+            if errors:
+                return {"ok": False, "exit_code": 2, "stdout": "", "stderr": _truncate(errors)}
+            rc, stdout, stderr, timed_out = _execute_snippet(code_exec, "javascript", javascript)
+    except (optional_runtimes.Missing, RuntimeError) as exc:
+        return {"ok": False, "error": str(exc), "stdout": "", "stderr": ""}
+    result = {"ok": rc == 0 and not timed_out, "exit_code": rc, "stdout": _truncate(stdout or ""),
+              "stderr": _truncate(stderr or "")}
+    if timed_out:
+        result["error"] = "Execution timed out."
+    return result
 
 
 def _execute_snippet(code_exec, language: str, source: str):
