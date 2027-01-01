@@ -412,7 +412,7 @@ add("data-science", "ds-groupby-missing-values", "medium", "Average Latency per 
     visible=[("skips None", "assert mean_by([{'h': 'a', 'ms': 10}, {'h': 'a', 'ms': None}], 'h', 'ms') == {'a': 10}")],
     hidden=[("zero is a value", "assert mean_by([{'h': 'a', 'ms': 0}, {'h': 'a', 'ms': 10}], 'h', 'ms') == {'a': 5}"),
             ("empty group and order", "got = mean_by([{'h': 'b', 'ms': None}, {'h': 'a', 'ms': 2}], 'h', 'ms')\nassert list(got) == ['a', 'b'] and got['b'] is None")],
-    hints=["`or 0` turns a missing sample into a real zero.", "Keep the group even when it has no values.", "Filter on `is not None`.", "Return None for an empty list, and sort the keys."],
+    hints=["`or 0` turns a missing sample into a real zero.", "Keep the group even when it has no values.", "Filter on `is not None`, so that a zero is kept.", "Return None for an empty list, and sort the keys."],
     learn=["Missing values in aggregations"], limits=_NOTE)
 
 add("data-science", "ds-left-join-one-to-many", "medium", "The Revenue Total Doubled After a Join",
@@ -467,7 +467,7 @@ add("data-science", "ds-pivot-table-sum", "easy", "Build the Region by Month Tab
     prelude="rows = [{'region': 'eu', 'month': '01', 'eur': 5}, {'region': 'eu', 'month': '01', 'eur': 4}, {'region': 'us', 'month': '02', 'eur': 3}]",
     visible=[("sums repeats", "assert pivot(rows)['eu']['01'] == 9")],
     hidden=[("fills gaps", "assert pivot(rows) == {'eu': {'01': 9, '02': 0}, 'us': {'01': 0, '02': 3}}"), ("empty", "assert pivot([]) == {}")],
-    hints=["Assigning keeps only the last row.", "Find all months first.", "dict.fromkeys(months, 0) is a zeroed row.", "Add with +=."],
+    hints=["Assigning keeps only the last row.", "Find all the months before building the rows.", "dict.fromkeys(months, 0) is a zeroed row.", "Add with +=."],
     learn=["Pivot tables and fill values"], limits=_NOTE)
 
 add("data-science", "ds-resample-hourly-gaps", "medium", "Show the Hours With No Requests",

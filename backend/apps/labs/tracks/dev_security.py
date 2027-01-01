@@ -44,7 +44,7 @@ dlab("security", "sec-apparmor-profile-confine", "medium", "The Report API's App
             ("Everything else is denied", _aa(False, "some access outside the needed paths is still allowed"))],
      fix=[wr("report-api.apparmor", _AA_GOOD), "aa-exec-test"],
      partial=[["sed -i 's/ flags=(complain)//' /root/work/report-api.apparmor"]],
-     hints=["`aa-exec-test` shows what the profile allows.", "Complain mode only logs.", "Remove /** rw and write the two paths needs.txt gives.",
+     hints=["`aa-exec-test` shows what the profile allows.", "Complain mode only logs; nothing is blocked.", "Remove /** rw and write the two paths needs.txt gives.",
             "Drop flags=(complain); keep /opt/report/** r and add /var/lib/report/** rw."],
      learn=["AppArmor modes and path rules"], limits="AppArmor is modelled: path globs with r and w, complain or enforce.")
 
