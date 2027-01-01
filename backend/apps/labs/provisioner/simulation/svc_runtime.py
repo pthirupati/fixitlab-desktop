@@ -51,7 +51,7 @@ def note(state, unit: str, ident: str, msg: str, ts: float | None = None) -> Non
     path = "/var/log/messages"
     current = state.read_file(path) or ""
     if len(current) < 200_000:
-        state.write_file(path, f"{current}{stamp(ts)} {state.hostname} {ident}: {msg}\n")
+        state.write_file(path, f"{current}{stamp(ts, '%b %e %H:%M:%S')} {state.hostname} {ident}: {msg}\n")
 
 
 def _proc_name(command: str) -> str:

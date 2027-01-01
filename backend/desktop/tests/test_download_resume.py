@@ -47,6 +47,7 @@ def _open(request, timeout):
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+@override_settings(DATA_DIR=Path(_TMP) / "data")
 class OllamaDownloadTests(TestCase):
     """Models are kept when a download stops part way (the server download: test_local_ai)."""
 

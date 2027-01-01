@@ -104,7 +104,9 @@ class GitRepo:
         name, email = author or self.author()
         ts = time.time()
         parents = [self.commits()[-1]["hash"]] if self.commits() else []
-        h = _full_hash(f"{message}{ts}{self.head}{len(self.commits())}")
+        # Like git, the content is part of the name.  The clock alone is not enough: Windows' time.time() advances in
+        # steps of about 16 ms, so a commit replayed on another base could otherwise get the original's hash.
+        h = _full_hash(f"{message}{ts}{self.head}{parents}{sorted(files.items())}{name}{email}")
         return {
             "hash": h,
             "message": message,

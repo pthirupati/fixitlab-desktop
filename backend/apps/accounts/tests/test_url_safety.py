@@ -166,7 +166,7 @@ class _TLSServer:
         self._sock = socket.socket()
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.bind(("127.0.0.1", 0))
-        self._sock.listen(1)
+        self._sock.listen(8)
         self.port = self._sock.getsockname()[1]
 
     def _on_sni(self, sock, name, ctx):
@@ -188,12 +188,20 @@ class _TLSServer:
         self._thread.join(timeout=3)
 
     def _serve(self):
+        # Every connection gets its own handler: on a shared CI machine something else can reach the port first, and a
+        # server that takes only one connection would then leave the client's TLS handshake unanswered.
+        while True:
+            try:
+                raw, _ = self._sock.accept()
+            except OSError as exc:
+                if "request" not in self.received:
+                    self.received.setdefault("error", repr(exc))
+                return
+            threading.Thread(target=self._handle, args=(raw,), daemon=True).start()
+
+    def _handle(self, raw):
         try:
-            raw, _ = self._sock.accept()
-        except OSError as exc:
-            self.received["error"] = repr(exc)
-            return
-        try:
+            raw.settimeout(30)
             tls = self._ctx.wrap_socket(raw, server_side=True)
             buf = b""
             while b"\r\n\r\n" not in buf:

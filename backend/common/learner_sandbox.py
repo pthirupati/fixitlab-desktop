@@ -100,6 +100,18 @@ def _holds_home(path: str, home: str) -> bool:
     return path == "/" or (home + "/").startswith(path + "/")
 
 
+def _others_in_tmp(cwd: str, limit: int = 500) -> list[str]:
+    """What is already in the shared /tmp: other programs' files.  The learner's program may make its own files there
+    (scripts do), but it neither reads nor changes what was there before it started."""
+    tmp, mine = os.path.realpath("/tmp"), os.path.realpath(cwd)
+    try:
+        with os.scandir(tmp) as entries:
+            paths = [e.path for _, e in zip(range(limit), entries)]
+    except OSError:
+        return []
+    return sorted(p for p in paths if not (mine + "/").startswith(p + "/"))
+
+
 def profile(argv: list[str], cwd: str) -> str:
     # Never re-open the whole home folder (or a parent of it) because a runtime sits directly in it.
     home = os.path.realpath(str(Path.home()))
@@ -120,6 +132,7 @@ def profile(argv: list[str], cwd: str) -> str:
         # Later rules win: the user's temporary folder is closed, then the working folder opened again.
         *([f"(deny file-read-data file-write* {_subpaths(private)})",
            f"(allow file-read-data file-write* {scratch})"] if private else []),
+        *([f"(deny file-read-data file-write* {_subpaths(others)})"] if (others := _others_in_tmp(cwd)) else []),
         f"(allow file-read-data {_subpaths(readable)})",
         f"(allow file-write* {_subpaths([os.path.realpath(cwd)])})",
         # Anything that has another, unsandboxed process do the work.

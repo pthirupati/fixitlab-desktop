@@ -71,7 +71,10 @@ class GradedConsequences(TestCase):
         self.out("logger realism-probe")
         journal = next(l for l in self.out("journalctl -n 20").splitlines() if "realism-probe" in l)
         messages = next(l for l in self.out("grep realism-probe /var/log/messages").splitlines() if "realism-probe" in l)
-        self.assertEqual(journal[:9], messages[:9])
+        # Same moment, each in its own format: journalctl's short output pads the day with a zero ("Jan 01"),
+        # a traditional syslog file with a space ("Jan  1").
+        self.assertRegex(journal, r"^[A-Z][a-z]{2} \d\d ")
+        self.assertEqual(messages[:9], f"{journal[:4]}{int(journal[4:6]):2d}{journal[6:9]}")
 
     def test_reboot_drops_runtime_only_changes(self):
         for line in ("setenforce 0", "sysctl -w net.ipv4.ip_forward=1", "ip addr add 10.0.0.99/24 dev eth0"):

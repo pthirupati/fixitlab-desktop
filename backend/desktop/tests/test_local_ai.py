@@ -44,7 +44,7 @@ class Base(TestCase):
         jobs.reset()
         self.dir = Path(tempfile.mkdtemp(prefix="fxl-ai-"))
         self.addCleanup(shutil.rmtree, self.dir, True)
-        data = override_settings(DATA_DIR=self.dir)
+        data = override_settings(DATA_DIR=self.dir, SCENARIO_PACKS_DIR=self.dir / "scenario_packs")
         data.enable()
         self.addCleanup(data.disable)
         env = mock.patch.dict(os.environ, {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": "1",
