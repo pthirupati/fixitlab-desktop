@@ -399,7 +399,7 @@ export default function Live({ connect, baseDelay = 10 }) {
 }
 """,
         ("backs off and resets", "const times = []; let h; const connect = (x) => { h = x; times.push(Date.now()); return { close() {} }; }; const s = await render(<App connect={connect} baseDelay={60} />); await act(() => h.open()); eq(s.text(), 'connected'); await act(() => h.drop()); eq(s.text(), 'reconnecting'); await waitFor(() => eq(times.length, 2)); let mark = Date.now(); await act(() => h.drop()); await waitFor(() => eq(times.length, 3)); assert(times[2] - mark >= 90, 'second delay should double'); await act(() => h.open()); eq(s.text(), 'connected');"),
-        ("closes and stops on unmount", "let h, n = 0, closed = 0; const connect = (x) => { h = x; n++; return { close: () => closed++ }; }; const s = await render(<App connect={connect} baseDelay={5} />); await act(() => h.drop()); await s.unmount(); await wait(30); eq([n, closed], [1, 1]);"))
+        ("closes and stops on unmount", "let h, n = 0, closed = 0; const connect = (x) => { h = x; n++; return { close: () => closed++ }; }; const s = await render(<App connect={connect} baseDelay={250} />); await act(() => h.drop()); await s.unmount(); await wait(500); eq([n, closed], [1, 1]);"))
 
     lab("react-lab-29", "Permissions: decide how each field renders", """
 Export default Form({ fields, role }) where fields are { name, label, value, read: [roles], write: [roles] }. A role that can write gets
