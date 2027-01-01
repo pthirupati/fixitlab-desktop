@@ -74,6 +74,8 @@ def opened(ticket: ItsmTicket) -> None:
     from .company_incidents import team_for
 
     slug = getattr(ticket.scenario, "slug", "")
+    if slug not in product_company.declarations():  # before the inventory, which is built from every console
+        return
     item = inventory.lab_subject(slug)
     if item is None:
         return
