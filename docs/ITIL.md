@@ -5,7 +5,7 @@ Everything here is a simulation: approvers are invented colleagues, shown as sim
 ## Where the rule applies
 
 Scored labs are company systems. Practice labs, coding labs, playgrounds, lesson consoles of their own and code or
-query technologies are the learner's sandbox and never ask.
+query technologies (and the Git track, the learner's own repository) are the learner's sandbox and never ask.
 
 The rule is applied at the two places a learner acts: the terminal's line guard (every simulated terminal) and the
 console action route (every console). Both call `apps.itsm.change.require`. Faults and the teams that fulfil tickets
@@ -24,6 +24,12 @@ call the engines directly and are not held, except for what a scenario declares.
 | access rights | |
 | production database changes | |
 | storage failover or reduction | |
+
+Per technology: Linux, Windows and network terminals; vSphere, datacenter/BMC, bare metal/MAAS and GPU fleets (power,
+firmware, disks); AWS, Azure, GCP and OpenStack consoles and CLIs (instances, security rules, routes, IAM, deletion,
+database failover); Kubernetes and OpenShift (drain, delete namespace/node/volume/CRD/project, RBAC, SCC); Docker
+(volumes, swarm service/stack/node removal); Terraform destroy; databases, including Redis (flush, CONFIG SET,
+replication, ACL, restart); PAN-OS commit; the AI platform (deployment delete, gateway route and key revoke).
 
 A scenario's `itsm_config.change_required` removes pre-approval for the classes it lists.
 
