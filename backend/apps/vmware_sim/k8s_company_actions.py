@@ -99,7 +99,7 @@ def create_deployment(f: _Form, p: dict) -> dict:
     f.image(image, name=name)
     return f.apply({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": _meta(name, ns, labels={"app": name}),
                     "spec": {"replicas": max(0, _int(p, "replicas", 1)), "selector": {"matchLabels": {"app": name}},
-                             "template": {"metadata": {"labels": {"app": name}}, "spec": {"containers": [{"name": name, "image": image}]}}}}})
+                             "template": {"metadata": {"labels": {"app": name}}, "spec": {"containers": [{"name": name, "image": image}]}}}})
 
 
 def delete_deployment(f: _Form, p: dict) -> dict:
