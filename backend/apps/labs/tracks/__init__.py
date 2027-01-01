@@ -22,3 +22,4 @@ from . import prod_netapp  # noqa: F401
 from . import prod_networking  # noqa: F401
 from . import prod_openstack  # noqa: F401
 from . import prod_rhel  # noqa: F401
+from . import prod_terraform  # noqa: F401
