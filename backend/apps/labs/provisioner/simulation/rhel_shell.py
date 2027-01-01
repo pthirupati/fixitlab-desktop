@@ -4926,9 +4926,27 @@ class RHELShell:
             cluster.sync_from_vmware_bridge()
         return cluster
 
+    def _company_kubectl(self, session_id: str, p: list[str]) -> str:
+        """kubectl in a hardware session: the cluster the Kubernetes console and the data center view read."""
+        from apps.vmware_sim import k8s_engine
+
+        files = {}
+        for flag, value in zip(p, p[1:]):
+            if flag in ("-f", "--filename"):
+                text = self.state.read_file(value)
+                if text is not None:
+                    files[value] = text
+        res = k8s_engine.run_command(session_id, shlex.join(p), getattr(self.state, "scenario_slug", "") or "", files)
+        self.state.last_exit_code = res["exit_code"]
+        return res["output"]
+
     def _cmd_kubectl(self, p: list[str]) -> str:
         from .simulation_modules import _handle_kubectl
 
+        engine = getattr(self, "_engine", None)
+        sid = getattr(engine, "lab_session_id", "") or getattr(self.state, "session_id", "") or ""
+        if sid and getattr(engine, "simulation_type", "") in ("baremetal", "datacenter", "vmware"):
+            return self._company_kubectl(str(sid), p)
         cluster = self.k8s_cluster()
         # `kubectl -n ns get pods`: global flags may come before the subcommand.
         lead, rest = [], list(p[1:])
