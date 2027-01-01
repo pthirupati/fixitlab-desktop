@@ -33,6 +33,7 @@ export default defineConfig({
     // in a jsdom project of their own. A per-file `@vitest-environment` pragma
     // still wins. (`environmentMatchGlobs`, which did this before, is gone from
     // Vitest.) A project's `include` adds to the root one, so there is none here.
+    setupFiles: ['./src/vitest.setup.js'],
     projects: [
       { extends: true, test: { name: 'node', environment: 'node', include: ['src/**/*.test.js'] } },
       { extends: true, test: { name: 'jsdom', environment: 'jsdom', include: ['src/**/*.test.jsx'] } },
