@@ -154,7 +154,7 @@ def _engine_recipes():
     yield from _ai_hall_recipes()
 
     cross = _mod("tests.test_crosstech_labs")
-    for slug, sides in cross.FIX.items():
+    for slug, sides in [*cross.FIX.items(), *cross.HW_FIX.items()]:
         yield slug, "cross", "tests.test_crosstech_labs", sides
 
     fleet = _mod("tests.test_fleet_labs")

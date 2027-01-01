@@ -29,9 +29,9 @@ class Case(GuestCase):
 @override_settings(CACHES=LOCMEM)
 class MonitoringFollowsOutagesTests(Case):
     def test_a_server_seeded_off_is_not_carried_but_one_that_goes_down_is(self):
-        self.open("datacenter")  # web-prod-02 starts powered off on the floor
-        self.assertEqual(self.targets()[("node", "web-prod-02")]["health"], "up")
-        self.assertEqual(company_machines.find(self.sid, "web-prod-02")["status"], "up")
+        self.open("datacenter")  # esxi-02 starts powered off on the floor
+        self.assertEqual(self.targets()[("node", "esxi-02")]["health"], "up")
+        self.assertEqual(company_machines.find(self.sid, "esxi-02")["status"], "up")
         self.floor_power("srv-r05-u10", "off")
         self.assertEqual(self.targets()[("node", "app-prod-01")]["health"], "down")
         self.assertEqual(company_machines.find(self.sid, "app-prod-01")["status"], "down")

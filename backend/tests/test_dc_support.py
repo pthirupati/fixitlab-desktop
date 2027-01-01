@@ -601,8 +601,8 @@ class CmdbTests(Base):
         sid = self.start(CMDB)
         drift = self.act(sid, "support_cmdb_audit", {})["drift"]
         got = {(d["hostname"], d["part_id"], d["type"]) for d in drift}
-        self.assertEqual(got, {("web-prod-02", "PSU1", "serial_mismatch"), ("app-prod-01", "A2", "serial_mismatch"),
-                               ("edge-cache-01", "PSU2", "serial_mismatch"), ("web-prod-01", "PD9", "not_discovered")})
+        self.assertEqual(got, {("esxi-02", "PSU1", "serial_mismatch"), ("app-prod-01", "A2", "serial_mismatch"),
+                               ("edge-cache-01", "PSU2", "serial_mismatch"), ("esxi-01", "PD9", "not_discovered")})
 
     def test_sync_needs_a_reachable_idrac_and_confirmation_to_retire_a_record(self):
         sid = self.start(CMDB)

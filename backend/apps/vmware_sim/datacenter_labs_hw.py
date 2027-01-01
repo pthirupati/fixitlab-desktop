@@ -51,16 +51,16 @@ def _psu_others(state: dict) -> tuple[bool, str]:
 
 dl.register(
     "dc-power-supply-replace",
-    title="web-prod-02 Is Down After a Power Supply Failure",
-    ticket="web-prod-02 (R01-U14) went dark. Its BMC shows PSU1 failed. Replace the power supply and bring the server back without disturbing its neighbours.",
+    title="esxi-02 Is Down After a Power Supply Failure",
+    ticket="esxi-02 (R01-U14) went dark. Its BMC shows PSU1 failed. Replace the power supply and bring the server back without disturbing its neighbours.",
     setup=_psu_setup,
     tasks=[
-        ("swap", "Hot-swap the failed power supply PSU1 in web-prod-02",
-         "Select web-prod-02 in rack R01, open service mode, extend the rails, open the cover and hot-swap PSU1.", _psu_swapped),
+        ("swap", "Hot-swap the failed power supply PSU1 in esxi-02",
+         "Select esxi-02 in rack R01, open service mode, extend the rails, open the cover and hot-swap PSU1.", _psu_swapped),
         ("close", "Close the chassis and retract the rails",
          "Service mode: close the cover, then retract the rails. A server cannot run with the cover open.", _psu_chassis_closed),
-        ("power", "Power web-prod-02 on from the BMC",
-         "Open the BMC tab of web-prod-02, sign in (root / calvin) and press the on power control; confirm the power state is on.", _psu_on),
+        ("power", "Power esxi-02 on from the BMC",
+         "Open the BMC tab of esxi-02, sign in (root / calvin) and press the on power control; confirm the power state is on.", _psu_on),
     ],
     constraints=[_psu_others],
     limitations=["A model of a rack server's power path, not measurements from real hardware; PSU wattage, inrush and firmware negotiation are not modelled.",
@@ -231,10 +231,10 @@ dl.register(
 )
 
 
-# ── dc-failed-nic-reseat: link down after maintenance on web-prod-01 ────────
+# ── dc-failed-nic-reseat: link down after maintenance on esxi-01 ────────
 
 WEB1 = "srv-r01-u12"
-WEB1_HOST = "web-prod-01"
+WEB1_HOST = "esxi-01"
 WEB1_IP = "10.20.1.12"
 
 
@@ -257,14 +257,14 @@ def _cables(state: dict) -> list[dict]:
 def _nic_data_cable(state: dict) -> tuple[bool, str]:
     bad = [c["id"] for c in _cables(state) if str(c.get("port", "")).startswith("eth") and c.get("status") != "seated"]
     if bad:
-        return False, f"the network cable {', '.join(bad)} on web-prod-01 is not seated - plug it back in"
+        return False, f"the network cable {', '.join(bad)} on esxi-01 is not seated - plug it back in"
     return True, ""
 
 
 def _nic_all(state: dict) -> tuple[bool, str]:
     bad = [c["id"] for c in _cables(state) if c.get("status") != "seated"]
     if bad:
-        return False, f"cable {', '.join(bad)} on web-prod-01 is still unseated"
+        return False, f"cable {', '.join(bad)} on esxi-01 is still unseated"
     if dl.server(state, WEB1)["components"].get("nic") != "healthy":
         return False, "the NIC component still reads failed"
     return True, ""
@@ -275,9 +275,9 @@ def _nic_ping(state: dict) -> tuple[bool, str]:
         return False, "reseat every unseated cable first, then verify from the NOC"
     last = ((state.get("network") or {}).get("tools") or {}).get("last_ping") or {}
     if last.get("host") not in (WEB1_HOST, WEB1_IP):
-        return False, f"from the MDF network tools, ping web-prod-01 ({WEB1_IP}) and confirm 0% loss"
+        return False, f"from the MDF network tools, ping esxi-01 ({WEB1_IP}) and confirm 0% loss"
     if "0% packet loss" not in "\n".join(last.get("lines") or []):
-        return False, "the last ping to web-prod-01 lost packets - check the cabling again"
+        return False, "the last ping to esxi-01 lost packets - check the cabling again"
     return True, ""
 
 
@@ -286,22 +286,22 @@ def _nic_others(state: dict) -> tuple[bool, str]:
         if s["id"] == WEB1:
             continue
         if s["components"].get("nic") != "healthy" or any(c.get("status") != "seated" for c in (s.get("hardware") or {}).get("cables") or []):
-            return False, f"a cable or NIC on {s.get('hostname')} was disturbed - only web-prod-01 is faulted"
+            return False, f"a cable or NIC on {s.get('hostname')} was disturbed - only esxi-01 is faulted"
     return True, ""
 
 
 dl.register(
     "dc-failed-nic-reseat",
-    title="web-prod-01 Unreachable After Cable Maintenance",
-    ticket="web-prod-01 (R01-U12) dropped off the network after the cable-management arm was serviced. Restore its links without rebooting it.",
+    title="esxi-01 Unreachable After Cable Maintenance",
+    ticket="esxi-01 (R01-U12) dropped off the network after the cable-management arm was serviced. Restore its links without rebooting it.",
     setup=_nic_setup,
     tasks=[
-        ("data-link", "Plug the loose network cable back into web-prod-01",
-         "Select web-prod-01, open the overview and use the Plug button for the unseated Ethernet cable (NIC1-rear).", _nic_data_cable),
+        ("data-link", "Plug the loose network cable back into esxi-01",
+         "Select esxi-01, open the overview and use the Plug button for the unseated Ethernet cable (NIC1-rear).", _nic_data_cable),
         ("all-links", "Seat every cable and bring the NIC component back to healthy",
          "A second cable (FC0, Fibre Channel) also came loose. Plug it too, or use Reseat cable; the NIC component turns healthy once nothing is unseated.", _nic_all),
-        ("verify", "Prove it from the NOC: ping web-prod-01 with 0% loss",
-         "Go to the MDF network room, open the ping tool, enter web-prod-01 (or 10.20.1.12) and run ping.", _nic_ping),
+        ("verify", "Prove it from the NOC: ping esxi-01 with 0% loss",
+         "Go to the MDF network room, open the ping tool, enter esxi-01 (or 10.20.1.12) and run ping.", _nic_ping),
     ],
     constraints=[_keep_running(WEB1), _nic_others, _others_up(WEB1)],
     limitations=["Reachability is modelled as power on plus seated Ethernet cables; switch port state, VLANs, LACP and ARP are not modelled in this lab."],

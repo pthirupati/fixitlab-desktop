@@ -65,6 +65,7 @@ ENGINE_MODULES = (
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
     "apps.labs.provisioner.simulation.company_env",
+    "apps.labs.provisioner.simulation.hw_faults",
     "apps.labs.provisioner.simulation.aws_bridge",
     "apps.labs.provisioner.simulation.azure_bridge",
     "apps.labs.provisioner.simulation.commvault_bridge",

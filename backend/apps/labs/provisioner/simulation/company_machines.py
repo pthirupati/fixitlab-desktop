@@ -21,7 +21,7 @@ SERVICE_NAMES = {
 }
 _ROW_KINDS = ("server", "vm", "hypervisor")
 # Engines whose "server" rows are not machines of their own (an asset list, scrape targets).
-_VIEWS = ("soc", "monitoring")
+_VIEWS = ("soc", "monitoring", "hwfault")
 
 
 def canonical(name: str) -> str:

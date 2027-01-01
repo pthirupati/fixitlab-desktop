@@ -33,7 +33,7 @@ FIX = {
            ("live_tick", {}), ("live_tick", {}), ("live_tick", {}), ("live_tick", {}), ("live_tick", {}), ("live_tick", {}),
            ("raid_assign_hotspare", {"asset_id": DB, "disk_id": "PD6"})],
     NIC: [("plug_cable", {"asset_id": WEB1, "cable_id": "NIC1-rear"}), ("plug_cable", {"asset_id": WEB1, "cable_id": "FC0"}),
-          ("net_ping", {"host": "web-prod-01"})],
+          ("net_ping", {"host": "esxi-01"})],
     FAN: [("bmc_run_diagnostics", {"asset_id": APP, "suite": "Memory"}), ("replace_fan", {"asset_id": APP})],
     DIMM: [("bmc_power", {"asset_id": DB, "mode": "off"}), svc(DB, "extend_rails"), svc(DB, "open_cover"),
            ("replace_dimm_slot", {"asset_id": DB, "slot_id": "C2"}), svc(DB, "close_cover"), svc(DB, "retract_rails"),
@@ -195,13 +195,13 @@ class HwLabTests(SimpleTestCase):
         sid = self.start(NIC)
         self.act(sid, "plug_cable", {"asset_id": WEB1, "cable_id": "NIC1-rear"})
         self.assertEqual(self.done(sid, NIC), [True, False, False])
-        out = self.act(sid, "net_ping", {"host": "web-prod-01"})["output"]
+        out = self.act(sid, "net_ping", {"host": "esxi-01"})["output"]
         self.assertIn("0% packet loss", "\n".join(out))  # Ethernet is back, so the ping answers...
         self.assertFalse(self.done(sid, NIC)[2])  # ...but the verify task also wants the loose FC0 cable seated
 
     def test_nic_ping_fails_before_fix_and_reboot_is_flagged(self):
         sid = self.start(NIC)
-        out = self.act(sid, "net_ping", {"host": "web-prod-01"})["output"]
+        out = self.act(sid, "net_ping", {"host": "esxi-01"})["output"]
         self.assertIn("100% packet loss", "\n".join(out))
         self.act(sid, "bmc_power", {"asset_id": WEB1, "mode": "cycle"})
         self.run_steps(sid, FIX[NIC])
@@ -323,4 +323,4 @@ class HwLabTests(SimpleTestCase):
     def test_console_runs_the_live_scrape_in_graded_labs(self):
         # RAID rebuilds and thermal recovery advance on live_tick; it must not depend on visiting the NOC panel.
         sim = (FRONTEND / "components" / "datacenter" / "DatacenterSimulator.jsx").read_text()
-        self.assertRegex(sim, r"gradedLab[\s\S]{0,200}setInterval\(onLiveTick")
+        self.assertRegex(sim, r"gradedLab[\s\S]{0,300}setInterval\([\s\S]{0,80}onLiveTick\(\)")

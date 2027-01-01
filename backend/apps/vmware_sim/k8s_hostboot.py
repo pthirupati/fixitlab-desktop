@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from apps.labs.provisioner.simulation import company_env
+from apps.labs.provisioner.simulation import company_env, hw_faults
 from apps.labs.provisioner.simulation.sim_graph import short_name
 
 # Shown for a node that has not rebooted in this environment.
@@ -58,7 +58,8 @@ def follow(session_id: str, state: dict) -> bool:
 
 def follow_floor_gpus(session_id: str, state: dict) -> bool:
     """While a GPU of the floor server is failed, the node on that server has that GPU less and the pods holding it fail.
-    Replacing the part brings the card back. True when the cluster changed."""
+    Replacing the part brings the card back. Servers with a recorded hardware fault are left to ``hw_follow``, which
+    applies it per GPU and over time. True when the cluster changed."""
     if not state.get("graded"):
         return False
     from apps.vmware_sim.gpu_fleet import events
@@ -70,7 +71,7 @@ def follow_floor_gpus(session_id: str, state: dict) -> bool:
     for node in M.listing(state, "Node"):
         gpu = (node.get("_host") or {}).get("gpu")
         host = events.floor_host_of(M.name_of(node))
-        if not gpu or not host:
+        if not gpu or not host or hw_faults.active(session_id, host):
             continue
         cards = gpu["record"]["gpus"]
         lost = {i for i in events.failed_gpus(session_id, host) if i < len(cards)}

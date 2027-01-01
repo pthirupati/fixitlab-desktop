@@ -105,12 +105,12 @@ def _cpu_setup(state: dict) -> None:
 
 dl.register(
     "dc-cpu-socket-replace",
-    title="web-prod-01 Halted With a Processor Internal Error",
-    ticket="web-prod-01 (R01-U12) halted and its SEL reports an internal error on one processor. Replace the failed CPU with a part that fits, then prove the host boots.",
+    title="esxi-01 Halted With a Processor Internal Error",
+    ticket="esxi-01 (R01-U12) halted and its SEL reports an internal error on one processor. Replace the failed CPU with a part that fits, then prove the host boots.",
     setup=_cpu_setup,
     tasks=[
         ("find", "Identify the failed processor and the socket type of this board",
-         "Read the BMC event log, then open the Parts tab of web-prod-01: it lists each CPU, its socket and serial, and the spare shelf.", _looked(WEB)),
+         "Read the BMC event log, then open the Parts tab of esxi-01: it lists each CPU, its socket and serial, and the spare shelf.", _looked(WEB)),
         ("swap", "Replace CPU2 with a processor that fits",
          "Service tab: extend the rails and open the cover. Motherboard tab: remove the CPU2 heatsink. Parts tab: remove CPU2, then fit the spare with the right socket and the same model as CPU1.", _fitted(WEB, "CPU2")),
         ("boot", "Cool it, close the chassis, power on and pass POST",

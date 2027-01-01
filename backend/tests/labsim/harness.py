@@ -267,6 +267,7 @@ class Runner:
         driver.sid, driver.host = str(sid), None
         for kind in sides:
             steps = solution.data[kind]
+            kind = kind.split(":")[0]           # a tool visited twice is keyed "tool:2"
             if kind in ("linux", "k8s"):
                 solution.transcript = self.terminal(sid, ["true", *steps])[1:]   # "true" absorbs a power-cycle reconnect
                 continue
