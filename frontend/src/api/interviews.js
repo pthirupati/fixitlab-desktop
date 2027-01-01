@@ -80,6 +80,9 @@ export const interviewsApi = {
   setRoundLanguage(id, language) {
     return api.patch(`/interviews/rounds/${id}/`, { language }).then(r => r.data)
   },
+  setRoundStyle(id, style) {
+    return api.patch(`/interviews/rounds/${id}/`, { v2_kind: style }).then(r => r.data)
+  },
   sendMessage(id, answer, extra = {}) {
     return api.post(`/interviews/rounds/${id}/message/`, { answer, ...extra }).then(r => r.data)
   },

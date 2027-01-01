@@ -269,7 +269,7 @@ class V2HttpContract(V2HttpBase):
             self.assertIn("round_kind", body)   # a v2 round keeps running on v2 whatever the switch says
         del dj
 
-    def test_campaign_creation_accepts_round_kinds_only_on_v2(self):
+    def test_campaign_creation_keeps_the_chosen_styles_with_either_engine(self):
         from apps.interviews.services.campaign_builder import create_campaign_rounds
         campaign = InterviewCampaign.objects.create(user=self.user, title="k", status="scheduled", round_count=4, experience_level="senior",
                                                     profile_snapshot=dict(PROFILE))
@@ -282,8 +282,9 @@ class V2HttpContract(V2HttpBase):
         with override_settings(INTERVIEW_ENGINE="v1"):
             campaign2 = InterviewCampaign.objects.create(user=self.user, title="k2", status="scheduled", round_count=3,
                                                          experience_level="senior", profile_snapshot=dict(PROFILE))
-            create_campaign_rounds(campaign2, round_kinds=["behavioural"])
-            self.assertEqual(list(InterviewRound.objects.filter(campaign=campaign2).values_list("metadata", flat=True)), [{}, {}, {}])
+            create_campaign_rounds(campaign2, round_kinds=["auto", "decomposition", "nonsense"])
+            metas = InterviewRound.objects.filter(campaign=campaign2).order_by("round_number").values_list("metadata", flat=True)
+            self.assertEqual(list(metas), [{"v2_kind": "auto"}, {"v2_kind": "decomposition"}, {}])
 
     def test_answer_lock_and_status_errors_are_preserved(self):
         rnd = self.make_round("technical_deep_dive")
@@ -392,3 +393,47 @@ class V2HttpContract(V2HttpBase):
         said = " ".join(m.content.lower() for m in rnd.messages.filter(role="interviewer"))
         for n in names:
             self.assertNotIn(n, said, n)
+
+
+@override_settings(CACHES=LOCMEM, INTERVIEW_ENGINE="v1", INTERVIEW_DIALOGUE=True, DESKTOP_MODE=True)
+class PickedStyleTests(TestCase):
+    """The desktop default (v1 switch, spoken dialogue engine): a style picked on screen runs that round on v2."""
+
+    setUp = V2HttpBase.setUp
+    url = V2HttpBase.url
+    start = V2HttpBase.start
+    say = V2HttpBase.say
+    make_round = V2HttpBase.make_round
+
+    def test_every_style_can_be_picked_and_runs_its_own_round(self):
+        for style in adapter.ROUND_STYLES:
+            with self.subTest(style=style):
+                rnd = self.make_round("technical_deep_dive", rtype="technical")
+                picked = self.client.patch(f"/api/interviews/rounds/{rnd.id}/", {"v2_kind": style}, format="json")
+                self.assertEqual(picked.status_code, 200, picked.content)
+                self.assertEqual(picked.json()["v2_kind"], style)
+                self.start(rnd)
+                body = self.say(rnd, "Doing well, thanks for having me.").json()
+                self.assertEqual(body["round_kind"], "technical_deep_dive" if style == "auto" else style)
+                ended = self.client.post(self.url(rnd, "end"), {"reason": "completed"}, format="json")
+                self.assertEqual(ended.status_code, 200, ended.content)
+
+    def test_the_style_is_validated_and_fixed_once_the_round_starts(self):
+        rnd = self.make_round("technical_deep_dive", rtype="technical")
+        address = f"/api/interviews/rounds/{rnd.id}/"
+        self.assertEqual(self.client.patch(address, {"v2_kind": "nonsense"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(address, {"v2_kind": "bar_raiser"}, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(address, {"v2_kind": ""}, format="json").json()["v2_kind"], "")
+        self.start(rnd)
+        self.assertEqual(self.client.patch(address, {"v2_kind": "decomposition"}, format="json").status_code, 400)
+        rnd.refresh_from_db()
+        self.assertFalse(adapter.is_v2_round(rnd))
+
+    def test_a_hindi_round_keeps_the_spoken_engine_whatever_style_is_picked(self):
+        rnd = self.make_round("technical_deep_dive", rtype="technical")
+        rnd.metadata, rnd.language = {"v2_kind": "decomposition"}, "hi"
+        rnd.save(update_fields=["metadata", "language"])
+        self.start(rnd)
+        rnd.refresh_from_db()
+        self.assertIn("dialogue", rnd.metadata)
+        self.assertFalse(adapter.is_v2_round(rnd))

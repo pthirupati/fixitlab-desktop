@@ -118,6 +118,7 @@ const ROUND_KIND_LABELS = {
   recruiter_screen: 'Recruiter screen', hiring_manager: 'Hiring manager',
   technical_deep_dive: 'Technical deep dive', system_design: 'System design',
   behavioural: 'Behavioural', bar_raiser: 'Bar raiser',
+  customer_discovery: 'Customer discovery', decomposition: 'Problem decomposition',
 }
 export const roundKindLabel = (kind) => ROUND_KIND_LABELS[kind] || ''
 

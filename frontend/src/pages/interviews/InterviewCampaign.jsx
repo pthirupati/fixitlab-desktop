@@ -6,6 +6,7 @@ import { Calendar, Play, CheckCircle2, Lock, Award, ChevronRight, ChevronLeft, T
 import toast from 'react-hot-toast'
 import { useConfirm } from '../../hooks/useConfirm'
 import { PageHeader } from '../../components/design'
+import { ROUND_STYLES } from '../../components/interviews/roundStyles'
 
 export default function InterviewCampaign() {
   const { confirm, ConfirmPortal } = useConfirm()
@@ -56,6 +57,15 @@ export default function InterviewCampaign() {
       load()
     } catch (e) {
       toast.error(e.response?.data?.error || 'Could not schedule')
+    }
+  }
+
+  const setStyle = async (roundId, style) => {
+    try {
+      const saved = await interviewsApi.setRoundStyle(roundId, style)
+      setCampaign(prev => ({ ...prev, rounds: prev.rounds.map(r => (r.id === roundId ? { ...r, v2_kind: saved.v2_kind } : r)) }))
+    } catch (e) {
+      toast.error(e.response?.data?.error || 'Could not change the style')
     }
   }
 
@@ -184,6 +194,19 @@ export default function InterviewCampaign() {
                   )}
                 </div>
               </div>
+              {['locked', 'schedulable', 'scheduled', 'ready'].includes(round.status) && !isSample && (
+                <label className="flex items-center gap-2 mt-3 text-xs text-surface-400">
+                  Style
+                  <select
+                    aria-label={`Style of round ${round.round_number}`}
+                    value={round.v2_kind || ''}
+                    onChange={e => setStyle(round.id, e.target.value)}
+                    className="input-field text-xs w-64"
+                  >
+                    {ROUND_STYLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+              )}
               <div className="flex flex-wrap gap-2 mt-3">
                 {canSchedule && round.status === 'schedulable' && !isSample && (
                   <>

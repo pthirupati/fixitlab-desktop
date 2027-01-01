@@ -1195,19 +1195,36 @@ class InterviewRoundDetailView(APIView):
             )
 
     def patch(self, request, round_id):
-        """Allow pre-start language selection (en|hi|te) for ASR/TTS."""
+        """Before a round starts: its language (en|hi|te) and/or its interview style (``v2_kind``, "" for the usual one)."""
         round_obj = get_object_or_404(
             InterviewRound.objects.select_related("campaign"),
             id=round_id,
             campaign__user=request.user,
         )
-        lang = (request.data.get("language") or "").strip().lower()
-        if lang not in ("en", "hi", "te"):
+        style = request.data.get("v2_kind")
+        lang = str(request.data.get("language") or "").strip().lower()
+        if (style is None or lang) and lang not in ("en", "hi", "te"):
             return Response({"error": "language must be en, hi, or te"}, status=400)
         if round_obj.status in ("completed", "passed", "failed", "abandoned"):
             return Response({"error": "Round is finished"}, status=400)
-        round_obj.language = lang
-        round_obj.save(update_fields=["language"])
+        fields = []
+        if lang:
+            round_obj.language = lang
+            fields.append("language")
+        if style is not None:
+            from apps.interviews.services.v2.adapter import ROUND_STYLES
+
+            if style != "" and style not in ROUND_STYLES:
+                return Response({"error": "Unknown interview style"}, status=400)
+            if round_obj.status == "in_progress":
+                return Response({"error": "The style cannot change once the round has started"}, status=400)
+            meta = dict(round_obj.metadata or {})
+            meta.pop("v2_kind", None)
+            if style:
+                meta["v2_kind"] = style
+            round_obj.metadata = meta
+            fields.append("metadata")
+        round_obj.save(update_fields=fields)
         return Response(InterviewRoundSerializer(round_obj).data)
 
     def delete(self, request, round_id):

@@ -39,3 +39,17 @@ describe('interview setup validation', () => {
     expect(interviewsApi.createCampaign).not.toHaveBeenCalled()
   })
 })
+
+describe('interview round styles', () => {
+  it('sends the chosen style of each round', async () => {
+    interviewsApi.createCampaign.mockResolvedValue({ id: 'c1' })
+    render(<MemoryRouter><InterviewSetup /></MemoryRouter>)
+    fireEvent.click(screen.getByText('Next'))
+    fireEvent.change(await screen.findByPlaceholderText('e.g. Senior DevOps Engineer'), { target: { value: 'SRE' } })
+    fireEvent.click(screen.getByText('Next'))
+    fireEvent.change(await screen.findByLabelText('Style of round 2'), { target: { value: 'decomposition' } })
+    fireEvent.click(screen.getByText('Create interview'))
+    await waitFor(() => expect(interviewsApi.createCampaign).toHaveBeenCalled())
+    expect(interviewsApi.createCampaign.mock.calls[0][0].round_kinds).toEqual(['', 'decomposition', ''])
+  })
+})
