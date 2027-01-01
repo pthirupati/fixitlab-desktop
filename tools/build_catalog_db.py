@@ -53,7 +53,9 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="fxl-catalog-") as tmp:
         env = {**os.environ, "FIXITLAB_DATA_DIR": tmp, "DJANGO_SETTINGS_MODULE": "config.settings_desktop",
-               "FIXITLAB_SCENARIOS_DIR": str(ROOT / "scenarios")}
+               "FIXITLAB_SCENARIOS_DIR": str(ROOT / "scenarios"),
+               # the same content gives the same catalog: fixed clock and IDs in captured lesson output, fixed set order
+               "FIXITLAB_REPEATABLE": "1", "PYTHONHASHSEED": "0", "TZ": "UTC"}
         def manage(*a):
             print(f">>> manage.py {' '.join(a)}", flush=True)
             subprocess.run([py, "manage.py", *a], cwd=BACKEND, env=env, check=True)
