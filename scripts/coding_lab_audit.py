@@ -46,6 +46,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts" / "coding_gen"))
+sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.test_settings")
 
 TECHS = ("python", "java", "javascript", "nodejs", "react", "html")
@@ -131,6 +132,8 @@ def _load_refs() -> dict:
     for tech in own.techs():
         for lab in own.load(tech):
             refs[lab["slug"]] = own.reference_files(tech, lab)
+    import dev_coding_common
+    refs.update(dev_coding_common.references())  # the topic coding labs
     _REFS = refs
     return refs
 

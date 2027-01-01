@@ -1,0 +1,479 @@
+"""Ansible, DevOps, supply chain and GitOps topic labs: Molecule, dynamic inventory, filter plugins, canary releases,
+feature flags, delivery metrics, release versions, CodeQL models and Sealed Secrets."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+
+from apps.labs.code_exec import grade_submission
+
+from .dev_common import W, check, code, dumps, load, text, wr
+from .devkit import command_fail, dlab, ok, put
+
+# ------------------------------------------------------------------------------------------------ Ansible: Molecule
+
+_MOL_BAD = """---
+- name: Unpack the agent
+  ansible.builtin.command: tar -xzf /opt/pkg/agent.tgz -C /opt/agent
+- name: Write the agent config
+  ansible.builtin.shell: echo "server=mon-01" >> /opt/agent/agent.conf
+- name: Start the agent
+  ansible.builtin.service:
+    name: agent
+    state: started
+"""
+_MOL_GOOD = """---
+- name: Unpack the agent
+  ansible.builtin.unarchive:
+    src: /opt/pkg/agent.tgz
+    dest: /opt/agent
+    remote_src: true
+- name: Write the agent config
+  ansible.builtin.lineinfile:
+    path: /opt/agent/agent.conf
+    line: server=mon-01
+    create: true
+- name: Start the agent
+  ansible.builtin.service:
+    name: agent
+    state: started
+    enabled: true
+"""
+_MOL_VERIFY = """---
+- name: Verify
+  hosts: all
+  tasks:
+    - name: Agent is enabled and running, with one server line
+      ansible.builtin.assert:
+        that:
+          - agent_enabled
+          - agent_server_lines == 1
+"""
+
+
+def _tasks_of(state) -> list:
+    doc = load(state, "roles/agent/tasks/main.yml")
+    return [t for t in doc if isinstance(t, dict)] if isinstance(doc, list) else []
+
+
+def _module(task: dict) -> tuple:
+    for key, value in task.items():
+        if key.startswith("ansible.builtin."):
+            return key.split(".")[-1], value
+    return "", None
+
+
+def _changes_again(task: dict) -> bool:
+    mod, args = _module(task)
+    if mod not in ("command", "shell"):
+        return False
+    if task.get("changed_when") is False:
+        return False  # accepted by the idempotence step, and caught by verify if the command still repeats
+    return not (isinstance(task.get("args"), dict) and task["args"].get("creates"))
+
+
+def _server_lines(state) -> int:
+    total = 0
+    for t in _tasks_of(state):
+        mod, args = _module(t)
+        if mod == "lineinfile" and isinstance(args, dict) and args.get("line") == "server=mon-01":
+            total = 1
+        if mod in ("shell", "command") and "server=mon-01" in str(args):
+            guarded = isinstance(t.get("args"), dict) and t["args"].get("creates")
+            total += 1 if guarded or ">>" not in str(args) else 2  # appended once per converge
+    return total
+
+
+def _enabled(state) -> bool:
+    return any(_module(t)[0] in ("service", "systemd_service") and (_module(t)[1] or {}).get("enabled") is True for t in _tasks_of(state))
+
+
+def _idempotent(state):
+    bad = [t.get("name", "?") for t in _tasks_of(state) if _changes_again(t)]
+    return check(_tasks_of(state) and not bad, "the second converge still reports changed for: " + ", ".join(bad))
+
+
+def _verified(state):
+    return check(_server_lines(state) == 1 and _enabled(state), "verify fails: the agent must be enabled and agent.conf must hold one server line")
+
+
+def molecule(state, args):
+    if args[:1] != ["test"]:
+        return command_fail("usage: molecule test")
+    if not _tasks_of(state):
+        return command_fail("ERROR  roles/agent/tasks/main.yml is not a task list")
+    out = ["INFO  Running default > create, converge, idempotence, verify, destroy",
+           f"converge: ok={len(_tasks_of(state))} changed={len(_tasks_of(state))}"]
+    good, why = _idempotent(state)
+    if not good:
+        return command_fail("\n".join(out + [f"CRITICAL Idempotence test failed: {why}"]), 2)
+    good, why = _verified(state)
+    if not good:
+        return command_fail("\n".join(out + ["idempotence: ok", f"CRITICAL {why}"]), 2)
+    return ok("\n".join(out + ["idempotence: ok", "verify: ok", "INFO  Molecule scenario passed"]))
+
+
+
+# ------------------------------------------------------------------------------------------------ Ansible: inventory plugin
+
+_CMDB = dumps([
+    {"name": "web-prod-01", "ip": "10.20.1.11", "env": "production", "role": "web", "status": "in_service"},
+    {"name": "web-prod-02", "ip": "10.20.1.12", "env": "production", "role": "web", "status": "in_service"},
+    {"name": "web-prod-03", "ip": "10.20.1.13", "env": "production", "role": "web", "status": "retired"},
+    {"name": "web-stg-01", "ip": "10.30.1.11", "env": "staging", "role": "web", "status": "in_service"},
+    {"name": "db-prod-01", "ip": "10.20.2.21", "env": "production", "role": "db", "status": "in_service"},
+    {"name": "api-prod-01", "ip": "10.20.3.31", "env": "production", "role": "api", "status": "in_service"},
+])
+_INV_BAD = "plugin: company.cmdb.hosts\nsource: /root/work/cmdb.json\nfilters: {}\nkeyed_groups: []\ncompose:\n  ansible_host: name\n"
+_INV_GOOD = ("plugin: company.cmdb.hosts\nsource: /root/work/cmdb.json\nfilters:\n  env: production\n  status: in_service\n"
+             "keyed_groups:\n  - key: role\n    prefix: role\ncompose:\n  ansible_host: ip\n")
+
+
+def _inventory(state) -> dict:
+    cfg = load(state, "inventory/cmdb.yml")
+    if not isinstance(cfg, dict) or cfg.get("plugin") != "company.cmdb.hosts":
+        return {}
+    groups: dict = {}
+    hostvars: dict = {}
+    for item in load(state, "cmdb.json") or []:
+        if any(item.get(k) != v for k, v in (cfg.get("filters") or {}).items()):
+            continue
+        var = (cfg.get("compose") or {}).get("ansible_host", "name")
+        hostvars[item["name"]] = item.get(var, item["name"])
+        for kg in cfg.get("keyed_groups") or []:
+            if isinstance(kg, dict) and item.get(kg.get("key")):
+                groups.setdefault(f"{kg.get('prefix', '')}_{item[kg['key']]}", []).append(item["name"])
+    return {"groups": groups, "hosts": hostvars}
+
+
+def ansible_inventory(state, args):
+    inv = _inventory(state)
+    if not inv:
+        return command_fail("[WARNING]: no usable inventory: inventory/cmdb.yml must name plugin company.cmdb.hosts")
+    if "--list" in args:
+        return ok(dumps({**inv["groups"], "_meta": {"hostvars": {h: {"ansible_host": v} for h, v in inv["hosts"].items()}}}).rstrip())
+    out = ["@all:"]
+    for group, hosts in sorted(inv["groups"].items()):
+        out += [f"  |--@{group}:"] + [f"  |  |--{h}" for h in hosts]
+    grouped = {h for hosts in inv["groups"].values() for h in hosts}
+    out += ["  |--@ungrouped:"] + [f"  |  |--{h}" for h in inv["hosts"] if h not in grouped]
+    return ok("\n".join(out))
+
+
+def _scope(state):
+    return check(set(_inventory(state).get("hosts", {})) == {"web-prod-01", "web-prod-02", "db-prod-01", "api-prod-01"},
+                 "the inventory must hold exactly the in-service production hosts of the CMDB export")
+
+
+
+# ------------------------------------------------------------------------------------------------ Ansible: filter plugin
+
+_FILTER_BAD = '''def upstream_block(hosts, port):
+    return "\\n".join(f"server {h}:{port};" for h in hosts)
+
+
+class FilterModule:
+    def filters(self):
+        return {}
+'''
+_FILTER_GOOD = '''def upstream_block(hosts, port):
+    names = sorted(set(h["name"] for h in hosts if h["status"] == "in_service"))
+    return "\\n".join(f"server {n}:{port} max_fails=3;" for n in names)
+
+
+class FilterModule:
+    def filters(self):
+        return {"upstream_block": upstream_block}
+'''
+_PLAY = """---
+- name: Render the upstream list
+  hosts: localhost
+  tasks:
+    - ansible.builtin.debug:
+        msg: "{{ web_hosts | upstream_block(8080) }}"
+"""
+_HOSTS = '[{"name": "web-prod-02", "status": "in_service"}, {"name": "web-prod-01", "status": "in_service"}, {"name": "web-prod-03", "status": "retired"}, {"name": "web-prod-01", "status": "in_service"}]'
+
+
+def _filter_tests(state, which: str):
+    src = text(state, "filter_plugins/netfilters.py")
+    tests = {"registered": "assert 'upstream_block' in FilterModule().filters()",
+             "output": ("f = FilterModule().filters()['upstream_block']\n"
+                        f"out = f({_HOSTS}, 8080)\n"
+                        "assert out == 'server web-prod-01:8080 max_fails=3;\\nserver web-prod-02:8080 max_fails=3;', out")}
+    return grade_submission("python", src, [{"name": which, "code": tests[which]}], timeout=10)
+
+
+def ansible_playbook(state, args):
+    if not _filter_tests(state, "registered").all_passed:
+        return command_fail("fatal: template error while templating string: No filter named 'upstream_block'.", 2)
+    result = _filter_tests(state, "output")
+    if not result.all_passed:
+        why = result.outcomes[0].message if result.outcomes else result.error
+        return command_fail(f"TASK [debug] changed=0\nassertion on the rendered block failed: {why}", 2)
+    return ok("TASK [debug] ok: [localhost]\nserver web-prod-01:8080 max_fails=3;\nserver web-prod-02:8080 max_fails=3;")
+
+
+
+# ------------------------------------------------------------------------------------------------ DevOps: canary
+
+_METRICS = dumps({"2.4.0": {"requests_per_step": 4000, "error_rate": 0.4, "p95_ms": 180},
+                  "2.5.0": {"requests_per_step": 4000, "error_rate": 3.8, "p95_ms": 210},
+                  "2.5.1": {"requests_per_step": 4000, "error_rate": 0.5, "p95_ms": 190}})
+_ROLL_BAD = "service: checkout\nstable: 2.4.0\nsteps: [50, 100]\nanalysis:\n  max_error_rate: 10\n  max_p95_ms: 2000\n  min_requests: 0\n"
+_ROLL_GOOD = "service: checkout\nstable: 2.4.0\nsteps: [5, 25, 50, 100]\nanalysis:\n  max_error_rate: 1\n  max_p95_ms: 300\n  min_requests: 1000\n"
+
+
+def _canary(state, version: str) -> tuple:
+    cfg, m = load(state, "rollout.yaml"), (load(state, "metrics.json") or {}).get(version)
+    a = (cfg.get("analysis") or {}) if isinstance(cfg, dict) else {}
+    steps = cfg.get("steps") if isinstance(cfg, dict) else None
+    if not m or not steps:
+        return "invalid", []
+    log = []
+    for weight in steps:
+        bad = m["error_rate"] > a.get("max_error_rate", 100) or m["p95_ms"] > a.get("max_p95_ms", 10 ** 9)
+        log.append(f"step {weight}%: errors {m['error_rate']}% p95 {m['p95_ms']}ms")
+        if bad:
+            return "aborted", log + [f"analysis failed: rolled back to {cfg.get('stable')}"]
+    return "promoted", log + ["promoted to stable"]
+
+
+def rollout(state, args):
+    if len(args) != 2 or args[0] != "simulate-release":
+        return command_fail("usage: rollout simulate-release VERSION    (replays the recorded metrics of that version)")
+    verdict, log = _canary(state, args[1])
+    return ok("\n".join(log + [f"result: {verdict}"])) if verdict != "invalid" else command_fail("rollout.yaml or the version is not usable")
+
+
+def _small_first(state):
+    cfg = load(state, "rollout.yaml")
+    steps = cfg.get("steps") or [100]
+    return check(steps[0] <= 10 and steps[-1] == 100 and steps == sorted(steps) and (cfg.get("analysis") or {}).get("min_requests", 0) >= 500,
+                 "start at 10% or less, end at 100%, and require at least 500 requests before judging a step")
+
+
+
+# ------------------------------------------------------------------------------------------------ DevOps: feature flag
+
+_USERS = dumps([{"id": i, "region": "eu" if i % 2 else "us"} for i in range(1, 201)])
+_FLAG_BAD = '{"new_checkout": {"enabled": true, "default": true, "rules": [], "rollout_percent": 100}}\n'
+_FLAG_GOOD = '{"new_checkout": {"enabled": true, "default": false, "rules": [{"region": "eu"}], "rollout_percent": 10}}\n'
+
+
+def _flag_on(flag: dict, user: dict) -> bool:
+    if not flag.get("enabled"):
+        return False
+    rules = flag.get("rules") or []
+    if rules and not any(all(user.get(k) == v for k, v in r.items()) for r in rules):
+        return bool(flag.get("default"))
+    bucket = int(hashlib.sha256(f"new_checkout:{user['id']}".encode()).hexdigest()[:8], 16) % 100
+    return bucket < flag.get("rollout_percent", 0)
+
+
+def _exposed(state, kill: bool = False) -> list:
+    flag = dict((load(state, "flags.json") or {}).get("new_checkout") or {})
+    if kill:
+        flag["enabled"] = False
+    return [u for u in load(state, "users.json") or [] if _flag_on(flag, u)]
+
+
+def flagctl(state, args):
+    if args[:1] != ["report"]:
+        return command_fail("usage: flagctl report")
+    on = _exposed(state)
+    eu = sum(u["region"] == "eu" for u in on)
+    return ok(f"new_checkout: {len(on)} of 200 users see the new path (eu {eu}, us {len(on) - eu})")
+
+
+def _eu_only(state):
+    on = _exposed(state)
+    return check(on and all(u["region"] == "eu" for u in on), "users outside eu still get the new checkout (check `default`)")
+
+
+def _ten_percent(state):
+    on = [u for u in _exposed(state) if u["region"] == "eu"]
+    return check(3 <= len(on) <= 20, "about 10% of the 100 eu users should be exposed")
+
+
+
+# ------------------------------------------------------------------------------------------------ DevOps: DORA metrics
+
+_DEPLOYS = dumps([
+    {"env": "staging", "commit_h": 0, "merge_h": 20, "deploy_h": 21, "rolled_back": True},
+    {"env": "production", "commit_h": 0, "merge_h": 40, "deploy_h": 48, "rolled_back": False},
+    {"env": "production", "commit_h": 10, "merge_h": 70, "deploy_h": 72, "rolled_back": True},
+    {"env": "staging", "commit_h": 30, "merge_h": 31, "deploy_h": 32, "rolled_back": False},
+    {"env": "production", "commit_h": 80, "merge_h": 100, "deploy_h": 104, "rolled_back": False},
+    {"env": "production", "commit_h": 120, "merge_h": 150, "deploy_h": 152, "rolled_back": False},
+])
+_DORA_BAD = "environments: [production, staging]\nlead_time_from: merge\nfailure_field: incident_opened\n"
+_DORA_GOOD = "environments: [production]\nlead_time_from: commit\nfailure_field: rolled_back\n"
+
+
+def _dora(state) -> dict:
+    cfg = load(state, "dora.yaml")
+    rows = [d for d in load(state, "deploys.json") or [] if d["env"] in (cfg.get("environments") or [])]
+    if not rows:
+        return {}
+    start = "commit_h" if cfg.get("lead_time_from") == "commit" else "merge_h"
+    lead = sorted(d["deploy_h"] - d[start] for d in rows)
+    n = len(lead)
+    return {"deployments": n, "median_lead_time_h": (lead[(n - 1) // 2] + lead[n // 2]) / 2,
+            "change_failure_rate": round(100 * sum(bool(d.get(cfg.get("failure_field"))) for d in rows) / n, 1)}
+
+
+def dora(state, args):
+    got = _dora(state)
+    return ok(dumps(got).rstrip()) if got else command_fail("dora: no deployments match the configured environments")
+
+
+
+# ------------------------------------------------------------------------------------------------ DevOps: semantic versioning
+
+_COMMITS = "fix: keep the basket on timeout\nfeat: add gift cards\nfeat!: remove the v1 orders endpoint\ndocs: runbook\n"
+_REL_BAD = "current: 3.4.2\nbumps:\n  fix: minor\n  feat: patch\n  breaking: minor\n"
+_REL_GOOD = "current: 3.4.2\nbumps:\n  fix: patch\n  feat: minor\n  breaking: major\n"
+
+
+def _next(state, commits: str) -> str:
+    cfg = load(state, "release.yaml")
+    bumps, order = cfg.get("bumps") or {}, ["none", "patch", "minor", "major"]
+    level = 0
+    for line in commits.splitlines():
+        m = re.match(r"(\w+)(!?):", line)
+        if not m:
+            continue
+        kind = "breaking" if m[2] else m[1]
+        level = max(level, order.index(bumps.get(kind, "none")) if bumps.get(kind, "none") in order else 0)
+    a, b, c = (int(x) for x in str(cfg.get("current", "0.0.0")).split("."))
+    return {0: f"{a}.{b}.{c}", 1: f"{a}.{b}.{c + 1}", 2: f"{a}.{b + 1}.0", 3: f"{a + 1}.0.0"}[level]
+
+
+def release(state, args):
+    if args[:1] != ["plan"]:
+        return command_fail("usage: release plan")
+    return ok(f"current {load(state, 'release.yaml').get('current')}\nnext    {_next(state, text(state, 'commits.log'))}")
+
+
+def _versions(state, commits, want):
+    got = _next(state, commits)
+    return check(got == want, f"for those commits the next version should be {want}, not {got}")
+
+
+
+# ------------------------------------------------------------------------------------------------ Supply chain: CodeQL
+
+_APP = '''def search(request, db):
+    term = request.args["q"]
+    sql = "SELECT * FROM orders WHERE note LIKE " + term
+    return db.run_raw(sql)
+'''
+_APP_GOOD = '''def search(request, db):
+    term = request.args["q"]
+    sql = "SELECT * FROM orders WHERE note LIKE ?"
+    return db.run_raw(sql, (term,))
+'''
+_MODELS_BAD = "extensions:\n  - addsTo:\n      pack: codeql/python-all\n      extensible: sinkModel\n    data: []\n"
+_MODELS_GOOD = 'extensions:\n  - addsTo:\n      pack: codeql/python-all\n      extensible: sinkModel\n    data:\n      - ["db", "Member[run_raw].Argument[0]", "sql-injection"]\n'
+
+
+def _sink_modelled(state) -> bool:
+    doc = load(state, "ext/db.model.yml")
+    for ext in doc.get("extensions") or [] if isinstance(doc, dict) else []:
+        if (ext.get("addsTo") or {}).get("extensible") == "sinkModel":
+            if any(len(r) == 3 and r[1] == "Member[run_raw].Argument[0]" and r[2] == "sql-injection" for r in ext.get("data") or []):
+                return True
+    return False
+
+
+def _alerts(src: str) -> list:
+    """The lines where request data reaches the first argument of run_raw by string building."""
+    tainted, found = set(), []
+    for n, line in enumerate(src.splitlines(), 1):
+        m = re.match(r"\s*(\w+)\s*=\s*(.+)", line)
+        if m:
+            rhs = re.sub(r"\"[^\"]*\"", '""', m[2])
+            fstring = re.findall(r"f\"[^\"]*\{(\w+)", m[2])
+            if "request.args" in m[2] or tainted & set(re.findall(r"\b\w+\b", rhs)) or tainted & set(fstring):
+                tainted.add(m[1])
+            else:
+                tainted.discard(m[1])
+        call = re.search(r"run_raw\(([^,)]*)", line)
+        if call and (tainted & set(re.findall(r"\b\w+\b", re.sub(r"\"[^\"]*\"", '""', call[1]))) or "request.args" in call[1]):
+            found.append(n)
+    return found
+
+
+def codeql(state, args):
+    if args[:2] != ["database", "analyze"]:
+        return command_fail("usage: codeql database analyze DB --model-packs=ext")
+    hits = _alerts(code(state, "app.py")) if _sink_modelled(state) else []
+    if not hits:
+        return ok("Running queries... py/sql-injection\n0 alerts")
+    return command_fail("\n".join(f"app.py:{n}: py/sql-injection: this query depends on a user-provided value" for n in hits), 2)
+
+
+def _clean_code(state):
+    src = code(state, "app.py")
+    return check("run_raw(" in src and "?" in src and "request.args" in src and not _alerts(src), "the query still takes request data into its SQL text (use a parameter)")
+
+
+
+# ------------------------------------------------------------------------------------------------ GitOps: Sealed Secrets
+
+_SECRET = """apiVersion: v1
+kind: Secret
+metadata:
+  name: payments-db
+  namespace: payments
+stringData:
+  password: Summer2026  # SIMULATED-CREDENTIAL
+"""
+
+
+def _secret_doc(state):
+    doc = load(state, "repo/secret.yaml")
+    return doc if isinstance(doc, dict) and doc.get("kind") == "Secret" else None
+
+
+def kubeseal(state, args):
+    src = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-f", "--secret-file")), "")
+    out = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-w", "--sealed-secret-file")), "")
+    if not src or not out:
+        return command_fail("usage: kubeseal -f SECRET.yaml -w SEALED.yaml   (run from the repo)")
+    doc = load(state, src if src.startswith("/") else f"repo/{src}")
+    if not isinstance(doc, dict) or doc.get("kind") != "Secret":
+        return command_fail(f"error: {src} is not a Secret manifest")
+    meta, data = doc.get("metadata") or {}, doc.get("stringData") or {}
+    scope = f"{meta.get('namespace', 'default')}/{meta.get('name')}"
+    sealed = {k: "AgB" + base64.b64encode(hashlib.sha256(f"{scope}/{k}/{v}".encode()).digest()).decode() for k, v in data.items()}
+    put(state, out if out.startswith("/") else f"{W}/repo/{out}", json.dumps({
+        "apiVersion": "bitnami.com/v1alpha1", "kind": "SealedSecret",
+        "metadata": {"name": meta.get("name"), "namespace": meta.get("namespace", "default")},
+        "spec": {"encryptedData": sealed}}, indent=1) + "\n")
+    return ok("")
+
+
+def _sealed(state):
+    doc = load(state, "repo/sealedsecret.yaml")
+    return doc if isinstance(doc, dict) and doc.get("kind") == "SealedSecret" else {}
+
+
+def _leaked_digest() -> str:
+    return "AgB" + base64.b64encode(hashlib.sha256(b"payments/payments-db/password/Summer2026").digest()).decode()
+
+
+def argocd(state, args):
+    if args[:3] != ["app", "sync", "payments"]:
+        return command_fail("usage: argocd app sync payments")
+    if text(state, "repo/secret.yaml"):
+        return command_fail("ComparisonError: repo policy: a plain Secret is committed (secret.yaml)", 20)
+    meta = _sealed(state).get("metadata") or {}
+    if meta.get("namespace") != "payments" or meta.get("name") != "payments-db":
+        return command_fail("SyncFailed: SealedSecret payments-db not found for namespace payments (a sealed value opens only for the name and namespace it was sealed for)", 20)
+    return ok("payments  Synced  Healthy")
+
+

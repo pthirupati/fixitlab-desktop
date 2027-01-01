@@ -7,3 +7,7 @@ from . import hpc_labs  # noqa: F401
 from . import msg_labs  # noqa: F401
 from . import sec_labs  # noqa: F401
 from . import platform_labs  # noqa: F401
+from . import dev_data  # noqa: F401
+from . import dev_delivery  # noqa: F401
+from . import dev_platform  # noqa: F401
+from . import dev_security  # noqa: F401

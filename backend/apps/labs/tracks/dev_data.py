@@ -1,0 +1,406 @@
+"""MySQL, PostgreSQL, Prometheus, PeopleSoft and Nmap topic labs."""
+from __future__ import annotations
+
+import re
+
+from .dev_common import check, code, dumps, load, runs, text, wr
+from .devkit import command_fail, dlab, ok
+
+# ------------------------------------------------------------------------------------------------ MySQL: stored procedure
+
+_PROC_BAD = """DELIMITER //
+CREATE PROCEDURE transfer(IN src INT, IN dst INT, IN amount DECIMAL(10,2))
+BEGIN
+  UPDATE accounts SET balance = balance - amount WHERE id = src;
+  UPDATE accounts SET balance = balance + amount WHERE id = dst;
+END //
+DELIMITER ;
+"""
+_PROC_GOOD = """DELIMITER //
+CREATE PROCEDURE transfer(IN src INT, IN dst INT, IN amount DECIMAL(10,2))
+BEGIN
+  DECLARE current DECIMAL(10,2);
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
+  START TRANSACTION;
+  SELECT balance INTO current FROM accounts WHERE id = src FOR UPDATE;
+  IF current < amount THEN
+    SIGNAL SQLSTATE "45000" SET MESSAGE_TEXT = "insufficient funds";
+  END IF;
+  UPDATE accounts SET balance = balance - amount WHERE id = src;
+  UPDATE accounts SET balance = balance + amount WHERE id = dst;
+  COMMIT;
+END //
+DELIMITER ;
+"""
+
+
+def _proc(state) -> dict:
+    s = re.sub(r"\s+", " ", code(state, "transfer.sql").upper())
+
+    def at(pattern):
+        m = re.search(pattern, s)
+        return m.start() if m else -1
+
+    start, commit = at(r"START TRANSACTION"), at(r"COMMIT;")
+    debit, credit = at(r"UPDATE ACCOUNTS SET BALANCE = BALANCE - AMOUNT"), at(r"UPDATE ACCOUNTS SET BALANCE = BALANCE \+ AMOUNT")
+    lock, guard = at(r"FOR UPDATE"), at(r"IF \w+ < AMOUNT THEN SIGNAL SQLSTATE")
+    return {"atomic": 0 <= start < debit < credit < commit and bool(re.search(r"EXIT HANDLER FOR SQLEXCEPTION( BEGIN)? ROLLBACK", s)),
+            "guard": 0 <= start < lock < guard < debit}
+
+
+def procedure_test(state, args):
+    got = _proc(state)
+    rows = [("failure after the debit leaves balances unchanged", got["atomic"]), ("a transfer larger than the balance is refused, also under concurrency", got["guard"])]
+    out = "\n".join(f"{'ok  ' if good else 'FAIL'} {name}" for name, good in rows)
+    return ok(out) if all(g for _, g in rows) else command_fail(out)
+
+
+
+# ------------------------------------------------------------------------------------------------ MySQL: ProxySQL
+
+_RULES_BAD = "writer_hostgroup: 10\nreader_hostgroup: 20\nquery_rules:\n  - {rule_id: 1, match: '^SELECT', destination: 20, apply: 1}\n  - {rule_id: 2, match: '^SELECT .* FOR UPDATE', destination: 10, apply: 1}\ndefault_hostgroup: 20\n"
+_RULES_GOOD = "writer_hostgroup: 10\nreader_hostgroup: 20\nquery_rules:\n  - {rule_id: 1, match: \"^SELECT .* FOR UPDATE\", destination: 10, apply: 1}\n  - {rule_id: 2, match: \"^SELECT\", destination: 20, apply: 1}\ndefault_hostgroup: 10\n"
+_QUERIES = {"SELECT * FROM orders WHERE id = 7": 20, "SELECT stock FROM items WHERE id = 3 FOR UPDATE": 10, "UPDATE items SET stock = 2 WHERE id = 3": 10, "INSERT INTO orders VALUES (1)": 10}
+
+
+def _route(state, sql: str):
+    cfg = load(state, "proxysql.yaml")
+    try:
+        for rule in sorted(cfg["query_rules"], key=lambda r: r["rule_id"]):
+            if re.search(str(rule["match"])[:80], sql[:200]):
+                return rule["destination"]
+        return cfg["default_hostgroup"]
+    except (KeyError, TypeError, re.error):
+        return None
+
+
+def proxysql_admin(state, args):
+    if args[:1] != ["route"] or len(args) != 2:
+        return command_fail('usage: proxysql-admin route "SQL"')
+    got = _route(state, args[1])
+    return ok(f"hostgroup {got}") if got is not None else command_fail("proxysql.yaml is not usable")
+
+
+def _goes(group, *queries):
+    return lambda s: check(all(_route(s, q) == group for q in queries), f"these should go to hostgroup {group}: " + "; ".join(queries))
+
+
+
+# ------------------------------------------------------------------------------------------------ PostgreSQL: row level security
+
+_RLS_BAD = "-- invoices is shared by all tenants; the app sets app.tenant per request\nGRANT SELECT, INSERT ON invoices TO app;\n"
+_RLS_GOOD = """-- invoices is shared by all tenants; the app sets app.tenant per request
+GRANT SELECT, INSERT ON invoices TO app;
+ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE invoices FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_rows ON invoices
+  USING (tenant_id = current_setting($$app.tenant$$)::int)
+  WITH CHECK (tenant_id = current_setting($$app.tenant$$)::int);
+"""
+
+
+def _rls(state) -> dict:
+    s = re.sub(r"\s+", " ", code(state, "policy.sql").lower())
+    on = "alter table invoices enable row level security" in s
+    cond = r"tenant_id ?= ?current_setting\(\$\$app\.tenant\$\$(, ?\w+)?\)::int"
+    using = on and bool(re.search(r"create policy \w+ on invoices.*using ?\( ?" + cond, s))
+    return {"read": using, "write": using and (bool(re.search(r"with check ?\( ?" + cond, s)) or "with check" not in s),
+            "owner": using and "alter table invoices force row level security" in s}
+
+
+def rls_test(state, args):
+    got = _rls(state)
+    rows = [("tenant 2 reading sees only its own 2 rows", got["read"]), ("tenant 2 cannot insert a row for tenant 1", got["write"]), ("the table owner is filtered too", got["owner"])]
+    out = "\n".join(f"{'ok  ' if g else 'FAIL'} {n}" for n, g in rows)
+    return ok(out) if all(g for _, g in rows) else command_fail(out)
+
+
+
+# ------------------------------------------------------------------------------------------------ PostgreSQL: pg_upgrade
+
+_PLAN_BAD = "old_version: 13\nnew_version: 16\nmode: copy\nrun_check_first: false\ninstall_extensions_in_new: []\nanalyze_after: false\n"
+_PLAN_GOOD = "old_version: 13\nnew_version: 16\nmode: link\nrun_check_first: true\ninstall_extensions_in_new: [pg_stat_statements, postgis]\nanalyze_after: true\n"
+
+
+def _upgrade(state) -> list:
+    p = load(state, "upgrade.yaml")
+    out = []
+    if p.get("mode") != "link":
+        out.append("copy mode needs 900 GB free; only 120 GB are free (use --link)")
+    missing = {"postgis", "pg_stat_statements"} - set(p.get("install_extensions_in_new") or [])
+    if missing:
+        out.append("could not load library: " + ", ".join(sorted(missing)) + " is not installed for the new version")
+    return out
+
+
+def pg_upgrade_check(state, args):
+    problems = _upgrade(state)
+    if "--check" not in args:
+        return command_fail("usage: pg_upgrade_plan --check")
+    runs(state).append(["check", not problems])
+    return command_fail("*failure*\n" + "\n".join(problems)) if problems else ok("*Clusters are compatible*")
+
+
+def _checked(state):
+    return check(not _upgrade(state) and any(r == ["check", True] for r in runs(state)) and load(state, "upgrade.yaml").get("run_check_first") is True, "run a passing --check before the upgrade, and keep it in the plan")
+
+
+
+# ------------------------------------------------------------------------------------------------ Prometheus: Thanos
+
+_Q_BAD = "query:\n  stores: [sidecar-a:10901]\n  replica_labels: []\n"
+_Q_GOOD = "query:\n  stores: [sidecar-a:10901, sidecar-b:10901]\n  replica_labels: [replica]\n"
+
+
+def _thanos(state) -> dict:
+    q = load(state, "thanos.yaml").get("query") or {}
+    series = []
+    for name in q.get("stores") or []:
+        replica = {"sidecar-a:10901": "a", "sidecar-b:10901": "b"}.get(name)
+        if replica:
+            series.append({"job": "api", "instance": "api-prod-01", "replica": replica})
+    if "replica" in (q.get("replica_labels") or []):
+        series = [{"job": "api", "instance": "api-prod-01"}] if series else []
+    return {"series": series, "stores": {s["replica"] for s in series if "replica" in s} or set(q.get("stores") or [])}
+
+
+def thanos_query(state, args):
+    got = _thanos(state)["series"]
+    return ok("\n".join("up{" + ",".join(f'{k}="{v}"' for k, v in s.items()) + "} 1" for s in got) or "no series")
+
+
+
+# ------------------------------------------------------------------------------------------------ Prometheus: Mimir
+
+_MIMIR_BAD = "limits:\n  max_global_series_per_user: 150000\noverrides: {}\n"
+_MIMIR_GOOD = "limits:\n  max_global_series_per_user: 150000\noverrides:\n  payments:\n    max_global_series_per_user: 400000\n"
+_RW_BAD = "remote_write:\n  - url: http://mimir.mon:8080/api/v1/push\n"
+_RW_GOOD = "remote_write:\n  - url: http://mimir.mon:8080/api/v1/push\n    headers:\n      X-Scope-OrgID: payments\n"
+
+
+def _push(state) -> str:
+    try:
+        org = load(state, "prometheus.yml")["remote_write"][0].get("headers", {}).get("X-Scope-OrgID")
+        cfg = load(state, "mimir.yaml")
+        limit = ((cfg.get("overrides") or {}).get(org) or {}).get("max_global_series_per_user", cfg["limits"]["max_global_series_per_user"])
+    except (KeyError, TypeError, IndexError, AttributeError):
+        return "invalid configuration"
+    if not org:
+        return "401 no org id"
+    if org != "payments":
+        return f"data stored under tenant {org}, not payments"
+    return "200 OK" if 320000 <= limit <= 1000000 else f"400 per-user series limit of {limit} exceeded (err-mimir-max-series-per-user)"
+
+
+def mimir_push(state, args):
+    result = _push(state)
+    return ok(result) if result == "200 OK" else command_fail(result)
+
+
+def _shared_default(state):
+    cfg = load(state, "mimir.yaml")
+    return check(_push(state) == "200 OK" and (cfg.get("limits") or {}).get("max_global_series_per_user") == 150000, "raise the limit for the payments tenant only")
+
+
+
+# ------------------------------------------------------------------------------------------------ Prometheus: kube-state-metrics
+
+_RULE_BAD = "groups:\n- name: k8s\n  rules:\n  - alert: DeploymentUnavailable\n    expr: kube_deployment_spec_replicas != kube_deployment_status_replicas\n    for: 0s\n"
+_RULE_GOOD = "groups:\n- name: k8s\n  rules:\n  - alert: DeploymentUnavailable\n    expr: kube_deployment_spec_replicas != kube_deployment_status_replicas_available\n    for: 10m\n"
+
+
+def _ksm(state) -> dict:
+    try:
+        rule = load(state, "rules.yml")["groups"][0]["rules"][0]
+        expr, hold = re.sub(r"\s+", " ", rule["expr"].strip()), str(rule.get("for", "0s"))
+    except (KeyError, TypeError, IndexError, AttributeError):
+        return {}
+    good = expr in ("kube_deployment_spec_replicas != kube_deployment_status_replicas_available",
+                    "kube_deployment_spec_replicas > kube_deployment_status_replicas_available", "kube_deployment_status_replicas_unavailable > 0")
+    return {"available": good, "hold": bool(re.fullmatch(r"([5-9]|1\d)m", hold))}
+
+
+def ksm_rules(state, args):
+    got = _ksm(state)
+    if not got:
+        return command_fail("rules.yml is not a rule file")
+    fired = (["checkout (3 wanted, 0 available)"] if got["available"] else []) + (["search (rolling update, 90 seconds)"] if got["available"] and not got["hold"] else [])
+    return ok("DeploymentUnavailable would fire for: " + (", ".join(fired) or "nothing"))
+
+
+
+# ------------------------------------------------------------------------------------------------ Prometheus: native histograms
+
+_SCRAPE_BAD = "global:\n  scrape_interval: 30s\nscrape_configs:\n  - job_name: api\n    static_configs: [{targets: [api-prod-01:9100]}]\n"
+_SCRAPE_GOOD = "global:\n  scrape_interval: 30s\n  scrape_protocols: [PrometheusProto, OpenMetricsText1.0.0]\nfeature_flags: [native-histograms]\nscrape_configs:\n  - job_name: api\n    static_configs: [{targets: [api-prod-01:9100]}]\n"
+_QUERY_BAD = "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))\n"
+_QUERY_GOOD = "histogram_quantile(0.99, sum(rate(http_request_duration_seconds[5m])))\n"
+
+
+def _native(state) -> bool:
+    cfg = load(state, "prometheus.yml")
+    return "native-histograms" in (cfg.get("feature_flags") or []) and "PrometheusProto" in ((cfg.get("global") or {}).get("scrape_protocols") or [])[:1]
+
+
+def _native_query(state) -> bool:
+    q = code(state, "p99.promql")
+    return "histogram_quantile(0.99" in q and "_bucket" not in q and "le" not in re.findall(r"by \(([^)]*)\)", q) and "rate(http_request_duration_seconds[" in q
+
+
+def promtool(state, args):
+    if not _native(state):
+        return command_fail("Empty query result: no native histogram samples were scraped (the target only sends them in the protobuf format)")
+    if not _native_query(state):
+        return command_fail("Empty query result: there are no _bucket series for a native histogram")
+    return ok("{} 0.412")
+
+
+
+# ------------------------------------------------------------------------------------------------ PeopleSoft
+
+_PS_LIMITS = "PeopleTools is modelled for this ticket: the command reads this definition file and reports what the run would do; no PeopleSoft database is involved."
+
+
+def _ci(state):
+    d = load(state, "ci_load.yaml")
+    keys = (d.get("get_keys") or []) if isinstance(d, dict) else []
+    return {"keys": keys == ["EMPLID"], "mode": d.get("interactive_mode") is False and d.get("mode") == "update",
+            "save": d.get("save_per_row") is True and d.get("log_errors") is True}
+
+
+def ci_run(state, args):
+    got = _ci(state)
+    if not got["keys"]:
+        return command_fail("Error: Get() failed: GETKEY EMPLID is required, and nothing else")
+    if not got["mode"]:
+        return command_fail("Error: the component interface waits for a page: run non-interactive, in update mode")
+    return ok("3 rows: 2 saved, 1 rejected and logged (invalid DEPTID)" if got["save"] else "3 rows: 0 saved (one bad row stopped the batch)")
+
+
+def _all(getter, key, why):
+    return lambda s: check(getter(s)[key], why)
+
+
+
+
+def _bip(state):
+    d = load(state, "report.yaml")
+    d = d if isinstance(d, dict) else {}
+    return {"source": d.get("data_source") == "PSQuery:HR_ACTIVE_EMPL", "template": d.get("template") == "empl_list.rtf" and d.get("template_active") is True,
+            "output": d.get("output_formats") == ["PDF"] and d.get("burst_by") == "DEPTID"}
+
+
+def bip_run(state, args):
+    got = _bip(state)
+    if not got["source"]:
+        return command_fail("Error: the data source returns no XML")
+    if not got["template"]:
+        return command_fail("Error: no active template for this report definition")
+    return ok("2 PDF files, one per department" if got["output"] else "1 spreadsheet with every department (wrong distribution)")
+
+
+
+
+def _es(state):
+    d = load(state, "search.yaml")
+    d = d if isinstance(d, dict) else {}
+    return {"up": d.get("search_url") == "https://es-prod-01:9200", "deployed": d.get("definition_deployed") is True,
+            "indexed": d.get("schedule_indexing") == "full" and d.get("callback_url_active") is True}
+
+
+def es_test(state, args):
+    got = _es(state)
+    if not got["up"]:
+        return command_fail("PTSF: cannot reach the search instance")
+    if not got["deployed"]:
+        return command_fail("PTSF: search definition HC_EMPL is not deployed")
+    return ok("search 'Smith': 14 results" if got["indexed"] else "search 'Smith': 0 results (index empty or attachments not fetched)")
+
+
+
+
+def _fluid(state):
+    d = load(state, "tile.yaml")
+    d = d if isinstance(d, dict) else {}
+    return {"cref": d.get("fluid_mode") is True and d.get("homepage") == "Manager Self Service", "security": "HC_MANAGER" in (d.get("permission_lists") or []) and "ALLPANLS" not in (d.get("permission_lists") or []),
+            "count": d.get("dynamic_data") == "PENDING_APPROVALS"}
+
+
+def fluid_view(state, args):
+    got = _fluid(state)
+    if not got["security"]:
+        return ok("manager1 homepage: (tile not shown: no access to its content reference)")
+    if not got["cref"]:
+        return ok("manager1 homepage Manager Self Service: tile missing")
+    return ok("manager1 homepage: [Approvals] " + ("7 pending" if got["count"] else "(no count)"))
+
+
+
+_DMS_BAD = "SET INPUT dept_old.dat;\nSET LOG dept.log;\nIMPORT *;\n"
+_DMS_GOOD = "SET INPUT dept.dat;\nSET LOG dept.log;\nSET UPDATE_DUPS;\nIMPORT DEPT_TBL WHERE SETID = \"SHARE\";\n"
+
+
+def _dms(state):
+    s = code(state, "dept.dms")
+    return {"file": bool(re.search(r"(?mi)^SET INPUT dept\.dat;$", s)), "scope": bool(re.search(r'(?mi)^IMPORT DEPT_TBL WHERE SETID = "SHARE";$', s)) and "REPLACE" not in s.upper(),
+            "dups": bool(re.search(r"(?mi)^SET UPDATE_DUPS;$", s))}
+
+
+def psdmtx(state, args):
+    got = _dms(state)
+    if not got["file"]:
+        return command_fail("PSDMT: cannot open input file")
+    if not got["scope"]:
+        return command_fail("PSDMT: would import every record of the file, including SETID MASTR rows. Stopped by the migration check.")
+    return ok("DEPT_TBL: 12 inserted, 3 updated" if got["dups"] else "DEPT_TBL: 12 inserted, 3 duplicates rejected")
+
+
+
+# ------------------------------------------------------------------------------------------------ Nmap: fragmentation and IPv6 (isolated range)
+
+_IDS_BAD = "sensor: ids-range-01\ndefrag: false\nrules:\n  - detect: tcp_syn_portscan\n    threshold: 10\n"
+_IDS_GOOD = "sensor: ids-range-01\ndefrag: true\nrules:\n  - detect: tcp_syn_portscan\n    threshold: 10\n"
+
+
+def _defrag(state) -> bool:
+    return load(state, "ids.yaml").get("defrag") is True
+
+
+def nmap_frag(state, args):
+    if "10.99.0.10" not in args:
+        return command_fail("nmap: only the range target 10.99.0.10 is reachable from this lab")
+    frag = "-f" in args or "--mtu" in args
+    seen = _defrag(state) or not frag
+    runs(state).append(["scan", frag, seen])
+    return ok(("PORT   STATE SERVICE\n22/tcp open  ssh\n80/tcp open  http\n" + ("(sent as 8 byte fragments)\n" if frag else "")) + f"ids-range-01: {'ALERT portscan' if seen else 'no alert'}")
+
+
+def _frag_seen(state, seen: bool, why: str):
+    return check(any(r == ["scan", True, seen] for r in runs(state)), why)
+
+
+
+_FW6_BAD = "table ip filter {\n  chain input { policy drop; tcp dport { 22, 443 } accept; }\n}\ntable ip6 filter {\n  chain input { policy accept; }\n}\n"
+_FW6_GOOD = _FW6_BAD.replace("chain input { policy accept; }", "chain input { policy drop; icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept; tcp dport { 22, 443 } accept; }")
+
+
+def _six(state) -> dict:
+    m = re.search(r"table ip6 filter \{(.*?)\n\}", code(state, "firewall.nft"), re.S)
+    body = m[1] if m else ""
+    ports = {int(p) for grp in re.findall(r"tcp dport \{?([^};]*)\}?[^;]*accept", body) for p in re.findall(r"\d+", grp)}
+    drop = "policy drop" in body
+    return {"open": sorted({22, 23, 443} & ports) if drop else [22, 23, 443], "nd": not drop or "nd-neighbor-solicit" in body}
+
+
+def nmap_v6(state, args):
+    if "fd00:99::10" not in args:
+        return command_fail("nmap: the only IPv6 target in scope is fd00:99::10")
+    if "-6" not in args:
+        return command_fail("nmap: fd00:99::10 looks like an IPv6 target, but you did not use -6")
+    got = _six(state)
+    if not got["nd"]:
+        return ok("Note: Host seems down (neighbour discovery gets no answer)")
+    runs(state).append(["scan6", got["open"]])
+    return ok("PORT    STATE\n" + "\n".join(f"{p}/tcp open" for p in got["open"]))
+
+
