@@ -309,7 +309,7 @@ plab("azure", "az-vpn-and-expressroute", "hard", "Azure Cannot Reach the Data Ce
      world={"vpn-connection": {"to-dc1": {"shared-key": "old-psk", "ike-version": "IKEv1", "local-prefixes": ["192.168.10.0/24"], "routing-weight": 10}},
             "expressroute": {"er-dc1": {"peering-state": "Disabled", "routing-weight": 100}}},
      verbs=[("show", "az network vpn-connection show", "vpn-connection", _n()),
-            ("set", "az network vpn-connection update", "vpn-connection", _n({"--shared-key": "shared-key", "--ike-version": ("ike-version", ["IKEv1", "IKEv2"])})),
+            ("set", "az network vpn-connection update", "vpn-connection", _n({"--shared-key": "shared-key", "--ike-version": ("ike-version", ["IKEv1", "IKEv2"]), "--routing-weight": "routing-weight"})),
             ("set", "az network local-gateway update", "vpn-connection", _n({"--local-address-prefixes": "local-prefixes"})),
             ("show", "az network express-route peering show", "expressroute", _n()), ("set", "az network express-route peering update", "expressroute", _n({"--state": ("peering-state", ["Enabled", "Disabled"])})),
             ("run", "az network watcher test-connectivity", _vpn_check)],
@@ -318,5 +318,5 @@ plab("azure", "az-vpn-and-expressroute", "hard", "Azure Cannot Reach the Data Ce
      keep=("ExpressRoute stays preferred over the VPN", lambda w: w["expressroute"]["er-dc1"]["routing-weight"] > w["vpn-connection"]["to-dc1"]["routing-weight"]),
      fix=["az network express-route peering update -n er-dc1 --state Enabled", "az network vpn-connection update -n to-dc1 --ike-version IKEv2 --shared-key dc1-psk-2027",
           "az network local-gateway update -n to-dc1 --local-address-prefixes 192.168.10.0/24,10.20.30.0/24", "az network watcher test-connectivity"],
-     damage=[["az network vpn-connection update -n to-dc1 --shared-key wrong"]],
+     damage=[["az network vpn-connection update -n to-dc1 --routing-weight 200"]],
      hints=["There are two paths; inspect both.", "The VPN needs matching IKE version and key, and must know the on-premises networks.", "db-prod-01 is 10.20.30.43."], learn=["ExpressRoute peering", "Site-to-site VPN parameters"])

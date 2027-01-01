@@ -95,11 +95,11 @@ plab("netapp", "na-metrocluster-switchback", "hard", "MetroCluster Still Switche
      symptom="Site B serves nothing.", goal="The mirrors are healed and both sites serve their own data again.",
      world={"cluster": {"cluster-A": {"mode": "switchover", "power": True}, "cluster-B": {"mode": "waiting-for-switchback", "power": True}}, "aggregate": {"aggr_data_a": {"plex": "one-plex"}, "aggr_data_b": {"plex": "one-plex"}}},
      verbs=[("list", "metrocluster show", "cluster"), ("list", "storage aggregate show", "aggregate"), ("do", "metrocluster heal", _heal, {"-phase": "phase"}),
-            ("do", "metrocluster switchback", _switchback), ("set", "metrocluster switchover", "cluster", {"-cluster": NAME, "-mode": ("mode", ["switchover"])}), ("run", "metrocluster check", _mc)],
+            ("do", "metrocluster switchback", _switchback), ("set", "metrocluster switchover", "cluster", {"-cluster": NAME, "-mode": ("mode", ["switchover"]), "-power": "power"}), ("run", "metrocluster check", _mc)],
      tasks=[("The aggregates are healed and in sync", lambda w: all(a["plex"] == "both-in-sync" for a in w["aggregate"].values())), ("The cluster is switched back", ("cluster/cluster-A/mode", "normal")), ("The check passes", lambda w: _mc(w)[0])],
-     keep=("No new switchover is forced", ("cluster/cluster-A/mode", lambda v: v in ("normal", "switchover"))),
+     keep=("Both sites stay powered and no new switchover is forced", [("cluster/cluster-A/mode", lambda v: v in ("normal", "switchover")), ("cluster/cluster-A/power", True), ("cluster/cluster-B/power", True)]),
      fix=["metrocluster heal -phase aggregates", "metrocluster switchback", "metrocluster check"],
-     damage=[["metrocluster switchover -cluster cluster-A -mode switchover"]],
+     damage=[["metrocluster switchover -cluster cluster-B -power false"]],
      hints=["`metrocluster show` and the aggregates.", "Heal before switchback.", "Switchback is refused until both plexes are in sync."], learn=["Switchover, heal, switchback", "SyncMirror plexes"])
 
 

@@ -13,14 +13,14 @@ plab("gcp", "gcp-bigquery-full-scan", "medium", "Daily Report Exhausts the BigQu
      ticket="FIN-44: the daily sales report scans the whole events table and hits the custom query quota before noon.",
      symptom="quotaExceeded after a few report runs.", goal="The report reads only the day it needs.",
      world={"table": {"sales.events": {"rows": 9000000000, "partition-field": "-", "require-partition-filter": False}}, "sink": {"daily-report": {"where": "-", "schedule": "hourly"}}},
-     verbs=[("show", "bq show", "table"), ("set", "bq update", "table", {"--time_partitioning_field": ("partition-field", ["event_date", "ingest_id"]), "--require_partition_filter": "require-partition-filter"}),
+     verbs=[("show", "bq show", "table"), ("set", "bq delete-rows", "table", {"--remaining": "rows"}), ("set", "bq update", "table", {"--time_partitioning_field": ("partition-field", ["event_date", "ingest_id"]), "--require_partition_filter": "require-partition-filter"}),
             ("show", "bq show-scheduled-query", "sink"), ("set", "bq update-scheduled-query", "sink", {"--where_column": "where", "--schedule": "schedule"}),
             ("run", "bq query", _bq_check)],
      tasks=[("The table is partitioned by event date", ("table/sales.events/partition-field", "event_date")), ("A partition filter is required", ("table/sales.events/require-partition-filter", True)),
             ("The report filters on the partition and scans little", lambda w: _bq_check(w)[0])],
      keep=("No data is dropped", ("table/sales.events/rows", 9000000000)),
      fix=["bq update sales.events --time_partitioning_field event_date --require_partition_filter true", "bq update-scheduled-query daily-report --where_column event_date", "bq query"],
-     damage=[["bq update sales.events --time_partitioning_field ingest_id"]],
+     damage=[["bq delete-rows sales.events --remaining 0"]],
      hints=["`bq query` shows how many bytes the report reads.", "Partitioning lets BigQuery skip days.", "Partition on event_date, require the filter, and use it in the report."], learn=["Partitioned tables", "Partition filters"])
 
 
@@ -143,14 +143,14 @@ plab("gcp", "gcp-interconnect-bgp", "hard", "Interconnect Is Up but BGP Will Not
      world={"attachment": {"dc1-vlan-100": {"admin-enabled": False, "state": "ACTIVE", "vlan": 100}}, "router": {"cr-dc1": {"asn": 16550, "peer-asn": 65001, "advertised-ranges": []}}},
      verbs=[("show", "gcloud compute interconnects attachments describe", "attachment"), ("set", "gcloud compute interconnects attachments dedicated update", "attachment", {"--admin-enabled": "admin-enabled"}),
             ("show", "gcloud compute routers describe", "router"), ("set", "gcloud compute routers update-bgp-peer", "router", {"--peer-asn": "peer-asn"}),
-            ("set", "gcloud compute routers update", "router", {"--set-advertisement-ranges": "advertised-ranges"}),
+            ("set", "gcloud compute routers update", "router", {"--set-advertisement-ranges": "advertised-ranges", "--asn": "asn"}),
             ("run", "gcloud compute routers get-status", _ic_check)],
      tasks=[("The attachment is administratively enabled", ("attachment/dc1-vlan-100/admin-enabled", True)), ("The peer ASN matches DC1's new router", ("router/cr-dc1/peer-asn", 65010)),
             ("The cloud range is advertised and the session is up", lambda w: _ic_check(w)[0])],
      keep=("The VLAN and Google ASN are unchanged", [("attachment/dc1-vlan-100/vlan", 100), ("router/cr-dc1/asn", 16550)]),
      fix=["gcloud compute interconnects attachments dedicated update dc1-vlan-100 --admin-enabled true", "gcloud compute routers update-bgp-peer cr-dc1 --peer-asn 65010",
           "gcloud compute routers update cr-dc1 --set-advertisement-ranges 10.40.0.0/16", "gcloud compute routers get-status"],
-     damage=[["gcloud compute routers update-bgp-peer cr-dc1 --peer-asn 16550"]],
+     damage=[["gcloud compute routers update cr-dc1 --asn 64512"]],
      hints=["`get-status` shows the session state.", "Check the attachment, the peer ASN and what is advertised.", "DC1 expects 10.40.0.0/16."], learn=["VLAN attachments", "BGP on Cloud Router"])
 
 

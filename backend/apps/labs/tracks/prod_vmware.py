@@ -14,11 +14,11 @@ plab("vmware", "vm-fault-tolerance-enable", "medium", "Licence Server VM Must Su
      goal="db-prod-01 is protected by Fault Tolerance.",
      world={"vm": {"db-prod-01": {"ft": "Off", "cpus": 4, "snapshots": 1}}, "vmknic": {"vmk2": {"network": "FT-VLAN30", "ft-logging": False}}, "cluster": {"prod": {"ha": False}}},
      verbs=[("show", "govc cluster.info", "cluster"), ("set", "govc cluster.change", "cluster", {"-ha-enabled": "ha"}), ("show", "esxcli network ip interface get", "vmknic"), ("set", "esxcli network ip interface tag add", "vmknic", {"-i": NAME, "--ft-logging": "ft-logging"}),
-            ("show", "govc vm.info", "vm"), ("set", "govc snapshot.remove", "vm", {"-vm": NAME, "-count": "snapshots"}), ("do", "govc vm.ft.enable", lambda w, n, o: _ft_on(w, n), {"-vm": NAME}), ("run", "govc vm.ft.status", _ft)],
+            ("show", "govc vm.info", "vm"), ("set", "govc vm.change", "vm", {"-vm": NAME, "-c": "cpus"}), ("set", "govc snapshot.remove", "vm", {"-vm": NAME, "-count": "snapshots"}), ("do", "govc vm.ft.enable", lambda w, n, o: _ft_on(w, n), {"-vm": NAME}), ("run", "govc vm.ft.status", _ft)],
      tasks=[("vSphere HA is on for the cluster", ("cluster/prod/ha", True)), ("vmk2 carries FT logging", ("vmknic/vmk2/ft-logging", True)), ("The VM is Protected", lambda w: _ft(w)[0])],
      keep=("The VM keeps its four vCPUs", ("vm/db-prod-01/cpus", 4)),
      fix=["govc cluster.change -ha-enabled true", "esxcli network ip interface tag add -i vmk2 --ft-logging true", "govc snapshot.remove -vm db-prod-01 -count 0", "govc vm.ft.enable -vm db-prod-01", "govc vm.ft.status"],
-     damage=[["govc cluster.change -ha-enabled false"]],
+     damage=[["govc vm.change -vm db-prod-01 -c 1"]],
      hints=["`govc vm.ft.enable` names what blocks it.", "FT needs HA, a logging network and no snapshots.", "Fix all three before enabling."], learn=["FT prerequisites", "FT logging"])
 
 

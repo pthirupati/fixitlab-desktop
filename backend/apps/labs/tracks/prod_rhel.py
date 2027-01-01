@@ -34,13 +34,13 @@ plab("rhel-linux", "rh-stratis-pool", "medium", "Provision Stratis Storage That 
      world={"service": {"stratisd": {"enabled": False}}, "pool": {}, "filesystem": {}, "fstab": {"appfs": {"mountpoint": "/app", "options": "defaults"}}},
      verbs=[("set", "stratis-service enable", "service", {"--name": NAME, "--enabled": "enabled"}), ("list", "stratis pool list", "pool"), ("add", "stratis pool create", "pool", {"--name": NAME, "--devices": "devices"}, {"devices": []}),
             ("del", "stratis pool destroy", "pool", {"--name": NAME}), ("list", "stratis filesystem list", "filesystem"), ("add", "stratis filesystem create", "filesystem", {"--name": NAME, "--pool": "pool"}, {"pool": ""}),
-            ("show", "fstab show", "fstab"), ("set", "fstab set", "fstab", {"--name": NAME, "--options": "options"}), ("run", "reboot-check", _stratis)],
+            ("show", "fstab show", "fstab"), ("set", "fstab set", "fstab", {"--name": NAME, "--options": "options", "--mountpoint": "mountpoint"}), ("run", "reboot-check", _stratis)],
      tasks=[("datapool spans sdb and sdc", ("pool/datapool/devices", lambda v: set(v or []) == {"/dev/sdb", "/dev/sdc"})), ("appfs exists in it", ("filesystem/appfs/pool", "datapool")),
             ("The mount waits for stratisd and the daemon is enabled", lambda w: _stratis(w)[0])],
      keep=("The mount point stays /app", ("fstab/appfs/mountpoint", "/app")),
      fix=["stratis-service enable --name stratisd --enabled true", "stratis pool create datapool --devices /dev/sdb,/dev/sdc", "stratis filesystem create appfs --pool datapool",
           "fstab set --name appfs --options x-systemd.requires=stratisd.service", "reboot-check"],
-     damage=[["fstab set --name appfs --options defaults"]],
+     damage=[["fstab set --name appfs --mountpoint /data"]],
      hints=["`reboot-check` shows the boot problem.", "A Stratis mount must wait for the daemon.", "Use x-systemd.requires=stratisd.service."], learn=["Stratis pools", "Boot-safe mounts"], limits=("`stratis-service` and `fstab` stand in for systemctl and editing /etc/fstab for this one entry.",))
 
 

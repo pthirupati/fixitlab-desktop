@@ -42,7 +42,7 @@ plab("gpu", "gpu-vgpu-guest-unlicensed", "medium", "vGPU Guest Is Slow and Unlic
      symptom="The guest driver does not match and no licence is held.", goal="The guest gets an 8C profile, a matching driver and a licence from dls.fixitlab.local.",
      world={"host": {"esxi-01": {"graphics-type": "shared", "manager-version": "550.90"}}, "vm": {"vdi-gpu-01": {"profile": "grid_a100-40c", "guest-driver": "535.161", "license": "unlicensed"}},
             "license-client": {"token": {"server": "nls.old.local"}}},
-     verbs=[("show", "esxcli graphics host get", "host"), ("set", "esxcli graphics host set", "host", {"--host": NAME, "--default-type": ("graphics-type", ["shared", "shared-direct"])}),
+     verbs=[("show", "esxcli graphics host get", "host"), ("set", "esxcli graphics host set", "host", {"--host": NAME, "--default-type": ("graphics-type", ["shared", "shared-direct"]), "--manager-version": "manager-version"}),
             ("show", "nvidia-smi vgpu -q", "vm"), ("set", "govc vm.vgpu.change", "vm", {"-vm": NAME, "-profile": ("profile", ["grid_a100-4c", "grid_a100-8c", "grid_a100-40c"])}),
             ("set", "guest driver-install", "vm", {"--vm": NAME, "--version": "guest-driver"}), ("show", "guest license-config show", "license-client"), ("set", "guest license-config set", "license-client", {"--server": "server"}),
             ("do", "guest license-acquire", _vgpu_lic), ("run", "guest nvidia-smi", _vgpu)],
@@ -50,7 +50,7 @@ plab("gpu", "gpu-vgpu-guest-unlicensed", "medium", "vGPU Guest Is Slow and Unlic
      keep=("The host vGPU manager is not changed", ("host/esxi-01/manager-version", "550.90")),
      fix=["esxcli graphics host set --host esxi-01 --default-type shared-direct", "govc vm.vgpu.change -vm vdi-gpu-01 -profile grid_a100-8c", "guest driver-install --vm vdi-gpu-01 --version 550.90",
           "guest license-config set --server dls.fixitlab.local", "guest license-acquire", "guest nvidia-smi"],
-     damage=[["govc vm.vgpu.change -vm vdi-gpu-01 -profile grid_a100-40c"]],
+     damage=[["esxcli graphics host set --host esxi-01 --manager-version 535.00"]],
      hints=["Check host mode, VM profile, driver and licence.", "Guest and host drivers must be from the same branch (550).", "C-series profiles are for compute."], learn=["vGPU profiles", "vGPU licensing"])
 
 

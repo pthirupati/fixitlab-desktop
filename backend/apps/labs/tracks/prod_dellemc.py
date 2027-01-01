@@ -190,12 +190,13 @@ plab("dellemc", "dell-vplex-detached-leg", "hard", "VPLEX Distributed Volume Run
      symptom="Health is degraded at one site.", goal="The link is restored, the leg rebuilt and the winner rule correct.",
      world={"wan": {"wan-link": {"up": False}}, "leg": {"leg-cluster-1": {"state": "ok"}, "leg-cluster-2": {"state": "detached"}}, "virtual-volume": {"dd-prod-01": {"winner": "cluster-2", "health": "degraded"}}},
      verbs=[("show", "vplexcli ll wan", "wan"), ("set", "vplexcli wan-com enable", "wan", {"--link": NAME, "--up": "up"}), ("list", "vplexcli ll legs", "leg"),
+            ("set", "vplexcli device detach-mirror", "leg", {"--leg": NAME, "--state": ("state", ["detached"])}),
             ("show", "vplexcli ll virtual-volumes", "virtual-volume", {"--volume": NAME}), ("set", "vplexcli set detach-rule", "virtual-volume", {"--volume": NAME, "--winner": ("winner", ["cluster-1", "cluster-2"])}),
             ("do", "vplexcli device attach-mirror", _vplex_resume, {"--leg": NAME}), ("run", "vplexcli health-check", _vplex)],
      tasks=[("The inter-cluster link is up", ("wan/wan-link/up", True)), ("cluster-1 wins on a partition", ("virtual-volume/dd-prod-01/winner", "cluster-1")), ("The leg is rebuilt and health is ok", lambda w: _vplex(w)[0])],
      keep=("The surviving leg stays in service", ("leg/leg-cluster-1/state", "ok")),
      fix=["vplexcli wan-com enable --link wan-link --up true", "vplexcli set detach-rule --volume dd-prod-01 --winner cluster-1", "vplexcli device attach-mirror --leg leg-cluster-2", "vplexcli health-check"],
-     damage=[["vplexcli set detach-rule --volume dd-prod-01 --winner cluster-2"]],
+     damage=[["vplexcli device detach-mirror --leg leg-cluster-1 --state detached"]],
      hints=["Check the link before the volume.", "A leg can only be rebuilt when the clusters talk.", "Detach rules decide which site keeps I/O."], learn=["VPLEX Metro", "Detach rules"])
 
 

@@ -21,13 +21,13 @@ plab("linux", "lin-iscsi-login-failed", "medium", "Server Cannot Log In to Its i
      symptom="The login fails with an authorization failure.", goal="The disk is attached now and after every reboot.",
      world={"initiator": {"local": {"name": "iqn.1994-05.com.redhat:a1b2c3"}}, "node": {"iqn.2027-01.local.fixitlab:netapp-01.lun0": {"portal": "10.20.40.5:3260", "node.startup": "manual", "chap-user": "-"}}, "session": {}},
      verbs=[("show", "iscsi-iname-show", "initiator"), ("set", "iscsi-iname-set", "initiator", {"-n": "name"}), ("list", "iscsiadm -m node", "node"),
-            ("set", "iscsiadm -m node --op update", "node", {"-T": NAME, "--chap-user": "chap-user", "--startup": ("node.startup", ["manual", "automatic"])}),
+            ("set", "iscsiadm -m node --op update", "node", {"-T": NAME, "--chap-user": "chap-user", "--portal": "portal", "--startup": ("node.startup", ["manual", "automatic"])}),
             ("do", "iscsiadm -m node --login", _login), ("list", "iscsiadm -m session", "session"), ("run", "lsblk-iscsi", _iscsi)],
      tasks=[("The initiator name matches the array", ("initiator/local/name", "iqn.2027-01.local.fixitlab:db-prod-01")), ("CHAP user and automatic startup are set", [("node/iqn.2027-01.local.fixitlab:netapp-01.lun0/chap-user", "dbprod"), ("node/iqn.2027-01.local.fixitlab:netapp-01.lun0/node.startup", "automatic")]),
             ("The session is logged in and the disk is visible", lambda w: _iscsi(w)[0])],
      keep=("The target portal is unchanged", ("node/iqn.2027-01.local.fixitlab:netapp-01.lun0/portal", "10.20.40.5:3260")),
      fix=["iscsi-iname-set -n iqn.2027-01.local.fixitlab:db-prod-01", "iscsiadm -m node --op update --chap-user dbprod --startup automatic", "iscsiadm -m node --login", "lsblk-iscsi"],
-     damage=[["iscsi-iname-set -n iqn.1994-05.com.redhat:other"]],
+     damage=[["iscsiadm -m node --op update --portal 10.20.40.9:3260"]],
      hints=["Read the initiator name and the node record.", "The array matches the initiator name exactly.", "node.startup=automatic reconnects at boot."], learn=["iSCSI initiator configuration", "Persistent sessions"], limits=("`iscsi-iname-show`/`iscsi-iname-set` stand in for editing /etc/iscsi/initiatorname.iscsi.",))
 
 
@@ -52,12 +52,12 @@ plab("linux", "lin-tcpdump-asymmetric-reply", "hard", "Database Connections Time
      ticket="INC-9308: api-prod-01 cannot connect to port 5432 on this database host since a second NIC (backup network, eth1) was added.", symptom="Connection timeouts.",
      goal="Use a packet capture to find where replies go, then send them out of the right interface.",
      world={"route": {"reply-path": {"to": "10.20.30.0/24", "dev": "eth1"}}, "capture": {}},
-     verbs=[("do", "tcpdump", _tcpdump, {"-i": "i", "--port": "p"}), ("show", "ip route show reply-path", "route"), ("set", "ip route replace reply-path", "route", {"--dev": ("dev", ["eth0", "eth1"])}), ("run", "psql-from-api", _cap)],
+     verbs=[("do", "tcpdump", _tcpdump, {"-i": "i", "--port": "p"}), ("show", "ip route show reply-path", "route"), ("set", "ip route replace reply-path", "route", {"--dev": ("dev", ["eth0", "eth1"]), "--to": "to"}), ("run", "psql-from-api", _cap)],
      tasks=[("You captured the traffic on the service interface", lambda w: any(c["iface"] == "eth0" and c["filter"] == "port5432" for c in w["capture"].values())),
             ("Replies to the API subnet leave by eth0", ("route/reply-path/dev", "eth0")), ("The connection is established", lambda w: _cap(w)[0])],
      keep=("The route still covers the API subnet only", ("route/reply-path/to", "10.20.30.0/24")),
      fix=["tcpdump -i eth0 --port 5432", "tcpdump -i eth1 --port 5432", "ip route replace reply-path --dev eth0", "psql-from-api"],
-     damage=[["ip route replace reply-path --dev eth1"]],
+     damage=[["ip route replace reply-path --to 0.0.0.0/0"]],
      hints=["Capture on eth0: do the replies appear?", "Capture on eth1 as well.", "Replace the route that sends the API subnet out of the backup NIC."], learn=["tcpdump filters", "Asymmetric routing"], limits=("`ip route show|replace reply-path` stands in for the one route at fault.",))
 
 
@@ -101,8 +101,8 @@ plab("linux", "lin-tar-backup-verify", "easy", "The Nightly Archive Is Not a Usa
      verbs=[("do", "tar", _tar_run, {"-c": "c", "-t": "t", "-x": "x", "-z": "z", "-f": "f", "-C": "C", "--exclude": "e"}), ("run", "backup-check", _tar)],
      tasks=[("The archive holds /etc/app, gzip compressed", [("archive//backup/etc-app.tar.gz/source", "/etc/app"), ("archive//backup/etc-app.tar.gz/gzip", True)]),
             ("The cache directory is left out", ("archive//backup/etc-app.tar.gz/exclude", lambda v: "cache" in (v or []))), ("It has been restored and checked", lambda w: _tar(w)[0])],
-     keep=("Nothing is extracted over the live configuration", lambda w: set(w["restore"]) == {"/tmp/restore-check"}),
+     keep=("No stray extra archives are left on the backup volume", lambda w: set(w["archive"]) == {"/backup/etc-app.tar.gz"}),
      fix=["tar -c -z -f /backup/etc-app.tar.gz -C /etc/app --exclude cache", "tar -t -f /backup/etc-app.tar.gz", "tar -x -f /backup/etc-app.tar.gz -C /tmp/restore-check", "backup-check"],
-     damage=[["tar -c -z -f /backup/etc-app.tar.gz -C /etc/apt"]],
+     damage=[["tar -c -f /backup/extra.tar -C /etc/app"]],
      hints=["`backup-check` says what is wrong; `tar -t` lists an archive.", "Create with -c, -z for gzip, -C for the source directory, --exclude for the cache.", "A backup is proven by restoring it somewhere harmless."],
      learn=["tar create, list, extract", "Restore testing"], limits=("Options are given one at a time (`-c -z -f`), not bundled.",))

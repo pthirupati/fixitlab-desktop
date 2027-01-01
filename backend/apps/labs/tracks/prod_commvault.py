@@ -16,13 +16,13 @@ plab("commvault", "cv-intellisnap-array-snapshot", "hard", "Finance VM Backup Ov
      symptom="The backup takes over six hours.", goal="Backups use array snapshots (IntelliSnap) with a backup copy to tape-independent storage.",
      world={"array": {"netapp-01": {"vendor": "NetApp", "registered": False}}, "subclient": {"finance-vmfs": {"intellisnap": False, "snap-engine": "-", "backup-copy": False, "content": "datastore-ssd-01/finance"}}},
      verbs=[("list", "qcli array list", "array"), ("set", "qoperation array register", "array", {"-a": NAME, "-registered": "registered"}),
-            ("show", "qcli subclient properties", "subclient", S), ("set", "qoperation subclient intellisnap", "subclient", {**S, "-enable": "intellisnap", "-engine": ("snap-engine", ["NetApp", "NativeVSS"]), "-backupcopy": "backup-copy"}),
+            ("show", "qcli subclient properties", "subclient", S), ("set", "qoperation subclient intellisnap", "subclient", {**S, "-enable": "intellisnap", "-engine": ("snap-engine", ["NetApp", "NativeVSS"]), "-backupcopy": "backup-copy", "-content": "content"}),
             ("run", "qoperation backup", _snap)],
      tasks=[("The array netapp-01 is registered for snapshot management", ("array/netapp-01/registered", True)), ("IntelliSnap is on with the NetApp engine", [("subclient/finance-vmfs/intellisnap", True), ("subclient/finance-vmfs/snap-engine", "NetApp")]),
             ("A backup copy is taken from the snapshot and the window is met", lambda w: _snap(w)[0])],
      keep=("The subclient content is unchanged", ("subclient/finance-vmfs/content", "datastore-ssd-01/finance")),
      fix=["qoperation array register -a netapp-01 -registered true", "qoperation subclient intellisnap -s finance-vmfs -enable true -engine NetApp -backupcopy true", "qoperation backup"],
-     damage=[["qoperation array register -a netapp-01 -registered false"]],
+     damage=[["qoperation subclient intellisnap -s finance-vmfs -content datastore-ssd-01/other"]],
      hints=["`qoperation backup` shows how the job runs.", "The array must be known before a snapshot engine can use it.", "A snapshot alone is not a backup: keep a backup copy."], learn=["IntelliSnap", "Backup copy"])
 
 
@@ -90,14 +90,14 @@ plab("commvault", "cv-metallic-microsoft-365", "medium", "Microsoft 365 SaaS Bac
      ticket="INC-7120: Commvault Cloud (formerly Metallic) for Microsoft 365 was set up but a deleted mailbox could not be restored: nothing was ever protected.",
      symptom="The last jobs protected zero items.", goal="All users are auto-discovered and mail, OneDrive and SharePoint are protected.",
      world={"app": {"m365": {"consent": "pending", "region": "central-india"}}, "group": {"auto-discover": {"include": "pilot-group", "workloads": ["exchange"]}}},
-     verbs=[("show", "qcli saas app", "app", S), ("set", "qoperation saas consent", "app", {**S, "-state": ("consent", ["granted"])}),
+     verbs=[("show", "qcli saas app", "app", S), ("set", "qoperation saas consent", "app", {**S, "-state": ("consent", ["granted"]), "-region": ("region", ["central-india", "east-us"])}),
             ("show", "qcli saas group", "group", S), ("set", "qoperation saas group-modify", "group", {**S, "-include": ("include", ["pilot-group", "all-users"]), "-workloads": "workloads"}),
             ("run", "qoperation saas backup", _o365)],
      tasks=[("Admin consent is granted to the application", ("app/m365/consent", "granted")), ("Auto-discovery covers all users", ("group/auto-discover/include", "all-users")),
             ("Exchange, OneDrive and SharePoint are all protected", lambda w: _o365(w)[0])],
      keep=("Data stays in the chosen region", ("app/m365/region", "central-india")),
      fix=["qoperation saas consent -s m365 -state granted", "qoperation saas group-modify -s auto-discover -include all-users -workloads exchange,onedrive,sharepoint", "qoperation saas backup"],
-     damage=[["qoperation saas group-modify -s auto-discover -include pilot-group"]],
+     damage=[["qoperation saas consent -s m365 -region east-us"]],
      hints=["Check the app registration, then the content group.", "Without consent the service cannot read anything.", "Microsoft does not back these up for you in a restorable way."], learn=["SaaS app consent", "Auto-discovery content"])
 
 
@@ -113,14 +113,14 @@ plab("commvault", "cv-oracle-archivelog", "medium", "Oracle Agent Cannot Recover
      ticket="AUD-55: the recovery test of ORCL on db-prod-01 could only restore last night's backup. RPO is 30 minutes.",
      symptom="No archived logs are in the backups.", goal="ORCL meets a 30-minute RPO through the Oracle agent.",
      world={"instance": {"ORCL": {"host": "db-prod-01", "archivelog": "NOARCHIVELOG", "rman-tag": "-", "log-backup-min": 1440}}},
-     verbs=[("show", "qcli oracle instance", "instance", S), ("set", "qoperation oracle log-mode", "instance", {**S, "-mode": ("archivelog", ["ARCHIVELOG", "NOARCHIVELOG"])}),
+     verbs=[("show", "qcli oracle instance", "instance", S), ("set", "qoperation oracle log-mode", "instance", {**S, "-mode": ("archivelog", ["ARCHIVELOG", "NOARCHIVELOG"]), "-host": "host"}),
             ("set", "qoperation oracle rman-config", "instance", {**S, "-library": ("rman-tag", ["commvault"])}), ("set", "qoperation oracle log-schedule", "instance", {**S, "-minutes": "log-backup-min"}),
             ("run", "qoperation oracle backup", _ora)],
      tasks=[("The database runs in ARCHIVELOG mode", ("instance/ORCL/archivelog", "ARCHIVELOG")), ("RMAN writes through the Commvault media library", ("instance/ORCL/rman-tag", "commvault")),
             ("Logs are backed up at least every 30 minutes", lambda w: _ora(w)[0])],
      keep=("The agent stays on db-prod-01", ("instance/ORCL/host", "db-prod-01")),
      fix=["qoperation oracle log-mode -s ORCL -mode ARCHIVELOG", "qoperation oracle rman-config -s ORCL -library commvault", "qoperation oracle log-schedule -s ORCL -minutes 15", "qoperation oracle backup"],
-     damage=[["qoperation oracle log-mode -s ORCL -mode NOARCHIVELOG"]],
+     damage=[["qoperation oracle log-mode -s ORCL -host db-prod-02"]],
      hints=["Read the instance properties.", "Without archived logs there is no roll forward.", "Log backups are scheduled separately from database backups."], learn=["ARCHIVELOG", "RMAN integration"])
 
 
@@ -163,13 +163,13 @@ plab("commvault", "cv-sap-hana-backint", "hard", "SAP HANA Backups Bypass Commva
      symptom="Backups and logs sit on the database host.", goal="HANA streams data and logs to Commvault through Backint.",
      world={"instance": {"HDB": {"host": "db-prod-01", "backint": "not-configured", "log-mode": "overwrite", "hdbuserstore-key": "-"}}},
      verbs=[("show", "qcli saphana instance", "instance", S), ("set", "qoperation saphana backint", "instance", {**S, "-state": ("backint", ["configured"])}),
-            ("set", "qoperation saphana userstore", "instance", {**S, "-key": "hdbuserstore-key"}), ("set", "qoperation saphana log-mode", "instance", {**S, "-mode": ("log-mode", ["normal", "overwrite"])}),
+            ("set", "qoperation saphana userstore", "instance", {**S, "-key": "hdbuserstore-key"}), ("set", "qoperation saphana log-mode", "instance", {**S, "-mode": ("log-mode", ["normal", "overwrite"]), "-host": "host"}),
             ("run", "qoperation saphana backup", _hana)],
      tasks=[("Backint is configured for the instance", ("instance/HDB/backint", "configured")), ("The agent uses the CVBACKUP user store key", ("instance/HDB/hdbuserstore-key", "CVBACKUP")),
             ("Log mode is normal and a backup reaches the library", lambda w: _hana(w)[0])],
      keep=("The instance stays on its host", ("instance/HDB/host", "db-prod-01")),
      fix=["qoperation saphana userstore -s HDB -key CVBACKUP", "qoperation saphana backint -s HDB -state configured", "qoperation saphana log-mode -s HDB -mode normal", "qoperation saphana backup"],
-     damage=[["qoperation saphana log-mode -s HDB -mode overwrite"]],
+     damage=[["qoperation saphana log-mode -s HDB -host db-prod-02"]],
      hints=["Read the instance settings.", "Backint is HANA's interface to third-party backup tools.", "Log mode overwrite keeps no log backups."], learn=["SAP HANA Backint", "Log modes"])
 
 
@@ -184,12 +184,12 @@ plab("commvault", "cv-immutable-copy", "medium", "Backups Can Be Deleted by One 
      goal="The secondary copy cannot be altered or deleted before 30 days, and destructive actions need a second person.",
      world={"copy": {"cloud-secondary": {"worm": "off", "retention-days": 14, "multi-person-approval": False}}, "account": {"cv-admin": {"mfa": False, "role": "Master"}}},
      verbs=[("show", "qcli copy show", "copy", S), ("set", "qoperation copy modify", "copy", {**S, "-worm": ("worm", ["off", "governance", "compliance"]), "-retention": "retention-days", "-mpa": "multi-person-approval"}),
-            ("show", "qcli user show", "account", S), ("set", "qoperation user modify", "account", {**S, "-mfa": "mfa"}), ("run", "qoperation copy delete-test", _worm)],
+            ("show", "qcli user show", "account", S), ("set", "qoperation user modify", "account", {**S, "-mfa": "mfa", "-role": ("role", ["Master", "View"])}), ("run", "qoperation copy delete-test", _worm)],
      tasks=[("The copy is WORM locked with at least 30 days retention", [("copy/cloud-secondary/worm", "compliance"), ("copy/cloud-secondary/retention-days", lambda v: v >= 30)]),
             ("The administrator must use MFA", ("account/cv-admin/mfa", True)), ("Deletion needs a second approver", lambda w: _worm(w)[0])],
      keep=("The administrator account still exists with its role", ("account/cv-admin/role", "Master")),
      fix=["qoperation copy modify -s cloud-secondary -worm compliance -retention 30 -mpa true", "qoperation user modify -s cv-admin -mfa true", "qoperation copy delete-test"],
-     damage=[["qoperation copy modify -s cloud-secondary -retention 1"]],
+     damage=[["qoperation user modify -s cv-admin -role View"]],
      hints=["Try the delete test.", "Immutability, retention and who may delete are separate controls.", "Compliance lock cannot be shortened in real products."], learn=["WORM copies", "Multi-person authorisation"])
 
 
