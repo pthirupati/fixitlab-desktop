@@ -33,8 +33,9 @@ setting to run them without one.
   outside the lab's working folder, `/tmp` and what `mktemp` makes, no reading of files under `/Users` or `/Volumes`, no asking
   system services or other apps to act for them, and no inspecting or signalling other
   processes. They can still read other system files, start processes, and use CPU up to the limit.
-  macOS gives us no way to cap their memory, and files in `/tmp` (and those `mktemp` made for this
-  user) are readable and writable. Programs that
+  macOS gives us no way to cap their memory, What is already in `/tmp` when a program starts is closed to it;
+  files made there later (its own, or another program's) and those `mktemp` made for this user are
+  readable and writable. Programs that
   need privileges, such as `ps`, do not run.
 - **Linux**: [bubblewrap](https://github.com/containers/bubblewrap), which you install
   from your distribution. The program gets its own network (loopback only, so it cannot

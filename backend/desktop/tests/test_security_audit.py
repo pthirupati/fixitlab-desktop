@@ -268,6 +268,21 @@ class SandboxProfileTests(SimpleTestCase):  # SEC-006
         self.assertNotIn("(allow network", rules)
 
     @unittest.skipUnless(sys.platform == "darwin", "Seatbelt")
+    def test_sandboxed_code_cannot_read_what_others_left_in_tmp(self):
+        from common import learner_sandbox
+
+        with tempfile.NamedTemporaryFile("w", dir="/tmp", delete=False) as other:
+            other.write("another program's secret")
+        self.addCleanup(os.unlink, other.name)
+        code = (f"import os\ntry: print(open({other.name!r}).read())\nexcept OSError: print('refused')\n"
+                "p = '/tmp/fxl-own-' + str(os.getpid())\nopen(p, 'w').write('mine')\nprint(open(p).read())\nos.remove(p)")
+        with tempfile.TemporaryDirectory() as cwd:
+            argv = ["/usr/bin/python3", "-c", code]
+            done = subprocess.run(["/usr/bin/sandbox-exec", "-p", learner_sandbox.profile(argv, cwd), *argv],
+                                  cwd=cwd, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.split(), ["refused", "mine"], done.stderr)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Seatbelt")
     def test_sandboxed_code_cannot_connect_to_a_service_on_this_machine(self):
         import socket
 
