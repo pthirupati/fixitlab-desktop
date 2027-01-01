@@ -15,3 +15,4 @@ from . import prod_azure  # noqa: F401
 from . import prod_baremetal  # noqa: F401
 from . import prod_commvault  # noqa: F401
 from . import prod_dellemc  # noqa: F401
+from . import prod_gcp  # noqa: F401
