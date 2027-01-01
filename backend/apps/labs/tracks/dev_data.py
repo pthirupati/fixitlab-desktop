@@ -141,6 +141,19 @@ def rls_test(state, args):
     return ok(out) if all(g for _, g in rows) else command_fail(out)
 
 
+dlab("postgresql", "pg-row-level-security-tenants", "hard", "One Tenant Can Read Another Tenant's Invoices",
+     ticket="A customer saw another company's invoices. The application connects as the table owner and sets app.tenant.",
+     symptom="Nothing in the database restricts rows by tenant.",
+     files={"policy.sql": _RLS_BAD, "data.txt": "invoices: 5 rows; tenant_id 1 has 3, tenant_id 2 has 2\n"}, editable=("policy.sql",), tools={"rls-test": rls_test},
+     tasks=[("Reads are limited to the tenant in app.tenant", lambda s: check(_rls(s)["read"], "no enabled policy filtering on tenant_id")),
+            ("Writes for another tenant are refused", lambda s: check(_rls(s)["write"], "the policy does not check new rows")),
+            ("The policy also binds the table owner", lambda s: check(_rls(s)["owner"], "the owner bypasses row security unless it is forced"))],
+     fix=[wr("policy.sql", _RLS_GOOD), "rls-test"],
+     partial=[[wr("policy.sql", _RLS_GOOD.replace("ALTER TABLE invoices FORCE ROW LEVEL SECURITY;\n", ""))]],
+     hints=["`rls-test` shows what each role can see.", "Row level security must be enabled on the table before a policy applies.",
+            "CREATE POLICY ... USING (tenant_id = current_setting($$app.tenant$$)::int) WITH CHECK the same.",
+            "ENABLE and FORCE ROW LEVEL SECURITY, then the policy."],
+     learn=["Row level security policies", "Why owners need FORCE"], limits="No PostgreSQL server runs: rls-test reads the statements of policy.sql.")
 
 # ------------------------------------------------------------------------------------------------ PostgreSQL: pg_upgrade
 
@@ -171,6 +184,19 @@ def _checked(state):
     return check(not _upgrade(state) and any(r == ["check", True] for r in runs(state)) and load(state, "upgrade.yaml").get("run_check_first") is True, "run a passing --check before the upgrade, and keep it in the plan")
 
 
+dlab("postgresql", "pg-upgrade-check-plan", "medium", "The PostgreSQL 13 to 16 Upgrade Plan Cannot Work",
+     ticket="db-prod-01 must move from PostgreSQL 13 to 16 in a one hour window.",
+     symptom="The plan copies 900 GB into 120 GB of free space and forgets the extensions the database uses.",
+     files={"extensions.txt": "postgis, pg_stat_statements (installed in the 13 cluster)\ndata directory 900 GB, free space 120 GB\n", "upgrade.yaml": _PLAN_BAD},
+     editable=("upgrade.yaml",), tools={"pg_upgrade_plan": pg_upgrade_check},
+     tasks=[("The plan passes the compatibility check and keeps that step", _checked),
+            ("Statistics are rebuilt after the upgrade", lambda s: check(load(s, "upgrade.yaml").get("analyze_after") is True and not _upgrade(s), "new clusters start without planner statistics: plan an analyze"))],
+     fix=[wr("upgrade.yaml", _PLAN_GOOD), "pg_upgrade_plan --check"],
+     partial=[["sed -i 's/mode: copy/mode: link/' /root/work/upgrade.yaml"]],
+     hints=["`pg_upgrade_plan --check` lists the blockers.", "extensions.txt gives the extensions and the free space.",
+            "Link mode needs little space; every extension library must exist for the new version.",
+            "mode: link, both extensions, run_check_first: true, analyze_after: true, then --check."],
+     learn=["pg_upgrade --check and --link", "What to do after an upgrade"], limits="The upgrade is modelled as a plan check; no data directory is touched.")
 
 # ------------------------------------------------------------------------------------------------ Prometheus: Thanos
 
