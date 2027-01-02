@@ -9,7 +9,7 @@ const asList = (data, key) => (Array.isArray(data) ? data : (data?.[key] ?? []))
 /** Screens and settings that have no list to fetch: [title, address, extra words]. */
 const PAGES = [
   ['Home', '/'], ['Dashboard', '/dashboard'], ['Technologies', '/technologies'], ['Scenarios (all labs)', '/scenarios', 'lab'],
-  ['Learning Paths', '/journeys', 'journey'], ['Tutorials', '/tutorials', 'lesson course'], ['Projects', '/projects', 'capstone'],
+  ['Learning Paths', '/journeys', 'journey'], ['Tutorials', '/tutorials', 'lesson course'], ['Interactive lessons', '/tutorials/learn', 'lesson'], ['Projects', '/projects', 'capstone'],
   ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Real Linux', '/real-linux', 'alpine shell vm emulator'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
   ['Lab consoles', '/simulators', 'simulator'], ['Certifications', '/certifications', 'exam'], ['Question banks', '/question-bank', 'quiz pack import editor practice'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'], ['Team chat', '/team-chat', 'teams channel storage network backup'],
