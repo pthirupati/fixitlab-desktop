@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, field
 
 from .shell_limits import MAX_FILE_CHARS, bounded
+from . import pkgdata, pkgsys
 
 
 @dataclass
@@ -315,6 +316,11 @@ PACKAGE_CATALOG: dict[str, PackageSpec] = {
                            deps=[], size_kb=490),
 }
 
+for _name, (_ver, _rel, _arch, _summary, _bins, _units, _deps, _size) in pkgdata.EXTRA.items():
+    PACKAGE_CATALOG.setdefault(_name, PackageSpec(
+        version=_ver, release=_rel, arch=_arch, summary=_summary, binaries=[(p.rsplit("/", 1)[-1], p) for p in _bins],
+        units=list(_units), deps=list(_deps), size_kb=_size))
+
 # Aliases: alternate/legacy package names that map to a canonical catalog entry.
 # Includes Debian/Ubuntu names so the apt path shares the same catalog.
 PACKAGE_ALIASES: dict[str, str] = {
@@ -336,6 +342,22 @@ PACKAGE_ALIASES: dict[str, str] = {
     "nfs-common": "nfs-utils",
     "nfs-kernel-server": "nfs-utils",
     "vim-tiny": "vim",
+    "apache2-utils": "httpd-tools",
+    "bind9-dnsutils": "bind-utils",
+    "dnsutils": "bind-utils",
+    "mariadb-client": "mariadb",
+    "openssh-client": "openssh-clients",
+    "openssh": "openssh-server",
+    "cron": "cronie",
+    "procps": "procps-ng",
+    "iproute2": "iproute",
+    "iputils-ping": "iputils",
+    "netcat": "nmap-ncat",
+    "netcat-openbsd": "nmap-ncat",
+    "nc": "nmap-ncat",
+    "libc6": "glibc",
+    "linux-image-generic": "kernel",
+    "samba-server": "samba",
 }
 
 
@@ -562,7 +584,7 @@ class RHELOSState:
         self.mem_mb = 16384
         self.vfs: dict[str, str | dict] = {}
         self.users: dict[str, SimUser] = {}
-        self.groups: dict[str, list[int]] = {"root": [0]}
+        self.groups: dict[str, list[int]] = {"root": [0], "adm": [4], "wheel": [10], "users": [100]}
         self.services: dict[str, SimService] = {}
         self.processes: list[SimProcess] = []
         self.env = {
@@ -753,6 +775,14 @@ class RHELOSState:
         self._write_file("/etc/shells", "/bin/sh\n/bin/bash\n")
         self._write_file("/etc/resolv.conf", "nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
         self._write_file("/etc/hosts", f"127.0.0.1 localhost localhost.localdomain\n::1 localhost\n127.0.1.1 {self.hostname}\n")
+        self._write_file("/etc/fstab",
+                         "#\n# /etc/fstab\n#\n"
+                         "/dev/mapper/rhel-root   /      xfs   defaults   0 0\n"
+                         "/dev/sda1               /boot  xfs   defaults   0 0\n"
+                         "/dev/mapper/rhel-swap   none   swap  defaults   0 0\n")
+        self._mkdir("/etc/selinux")
+        self._write_file("/etc/selinux/config", "# SELINUX= can take enforcing, permissive or disabled.\n"
+                                                "SELINUX=enforcing\nSELINUXTYPE=targeted\n")
         # A few /proc pseudo-files learners routinely cat.
         self._write_file("/proc/cpuinfo", self._proc_cpuinfo())
         self._write_file("/proc/meminfo", self._proc_meminfo())
@@ -804,6 +834,8 @@ class RHELOSState:
             firewalld = self.services["firewalld"]
             firewalld.active, firewalld.enabled, firewalld.sub_state = "active", "enabled", "running"
         self._preseed_scenario_services()
+        # A server image has more than the daemons: every command it offers belongs to a package, with its files.
+        pkgsys.adopt(self, [*self.installed_packages, *pkgdata.BASE_PACKAGES])
 
     def _register_base_installed_binaries(self) -> None:
         """Packages pre-installed on the seed image (firewalld, chrony, …) ship
@@ -866,7 +898,7 @@ class RHELOSState:
         }
         # Root + swap LVs exposed as device-mapper block devices.
         self.block_devices["/dev/mapper/rhel-root"] = SimBlockDevice(
-            "/dev/mapper/rhel-root", "40G", "lvm", parent="/dev/sda2",
+            "/dev/mapper/rhel-root", "32G", "lvm", parent="/dev/sda2",
             fstype="xfs", uuid="cccc3333-root", mountpoint="/")
         self.block_devices["/dev/mapper/rhel-swap"] = SimBlockDevice(
             "/dev/mapper/rhel-swap", "8G", "lvm", parent="/dev/sda2",
@@ -1410,6 +1442,7 @@ class RHELOSState:
             return []
         registered = []
         for name, desc in units:
+            name = pkgsys.unit_name(self, name)
             if name in self.services:
                 continue
             self.services[name] = SimService(
@@ -1469,23 +1502,12 @@ class RHELOSState:
         plan = self.resolve_install_plan(pkg)
         installed: list[str] = []
         for name in plan:
-            spec = PACKAGE_CATALOG.get(name)
             self.installed_packages[name] = self.catalog_nvra(name)
-            if spec:
-                for path, content in spec.config_files.items():
-                    if not self.file_exists(path):
-                        self.write_file(path, content)
-                self.register_package_service(name)
-                for bname, bpath in spec.binaries:
-                    self.installed_binaries[bname] = bpath
-                for logpath in spec.log_files:
-                    if not self.file_exists(logpath):
-                        self.write_file(logpath, "")
-            else:
-                # Unknown package: keep the old best-effort unit registration so
-                # a follow-up systemctl start/status still works if it ships one.
-                self.register_package_service(name)
+            # Unit first, so the unit file on disk can describe it.
+            self.register_package_service(name)
+            pkgsys.materialize(self, name)
             installed.append(name)
+        pkgsys.installed_as_dependency(self, installed, [pkg])
         return installed
 
     def is_package_installed(self, pkg: str) -> bool:
@@ -1498,6 +1520,8 @@ class RHELOSState:
         binaries = getattr(self, "installed_binaries", None)
         if binaries and name in binaries:
             return binaries[name]
+        if name in (self.__dict__.get("rt") or {}).get("removed_bins", ()):
+            return None  # the package that shipped it was removed
         return BASE_BINARIES.get(name)
 
     def add_user(self, username: str, home: str | None = None, shell: str = "/bin/bash") -> tuple[bool, str]:

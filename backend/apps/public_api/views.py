@@ -542,8 +542,12 @@ class TechnologyLabsView(APIView):
             solved = set(UserScenarioProgress.objects.filter(
                 user=request.user, completed=True, scenario_id__in=[r["id"] for r in shown]
             ).values_list("scenario_id", flat=True))
+        from apps.labs import command_practice
+
+        narrow = command_practice.slugs()
         for item in shown:
             item["completed"] = item["id"] in solved
+            item["command_practice"] = item["slug"] in narrow
         practice_total = sum(1 for _, _, practice in facts if practice)
         return Response({
             "count": count, "page": page, "page_size": size, "results": shown, "more_count": more_count,

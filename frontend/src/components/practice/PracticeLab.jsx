@@ -18,3 +18,13 @@ export function PracticeBanner({ className = '' }) {
     </div>
   )
 }
+
+export const COMMAND_PRACTICE_NOTE = 'Command practice: only the commands this lab lists exist, and they change the lab\u2019s recorded settings. There is no full system behind them, so a command outside the list does nothing.'
+
+export function CommandPracticeBadge({ className = '' }) {
+  return (
+    <span className={`shrink-0 px-1.5 py-0.5 rounded text-2xs font-semibold bg-surface-800 text-surface-300 border border-surface-700 ${className}`} title={COMMAND_PRACTICE_NOTE}>
+      Command practice
+    </span>
+  )
+}

@@ -11,6 +11,7 @@ import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
 import AccessibilityCard from '../components/settings/AccessibilityCard'
 import OllamaPanel from './OllamaPanel'
+import { MODELS } from './localModels'
 import ConnectionBadge, { useConnectivity, connectionDetail } from './ConnectionBadge'
 import { RefreshCw, WifiOff } from '../ui/eagerIcons'
 
@@ -42,6 +43,7 @@ export default function DesktopSettings() {
   const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error, version}
   const [choice, setChoice] = useState('') // version picked in the list; '' is the latest
   const conn = useConnectivity()
+  const [pickedModel, setPickedModel] = useState('') // saved once it is downloaded and ready
   const [freeing, setFreeing] = useState(false)
   const [freed, setFreed] = useState(0) // remounts the model panel, whose status is stale after a removal
   const [params, setParams] = useSearchParams()
@@ -114,6 +116,16 @@ export default function DesktopSettings() {
       const done = await waitForJob(j.id, (s) => alive.current && setJob(s))
       if (done.state === 'cancelled') toast('Download cancelled'); else toast.success('Content updated')
       await load()
+    } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
+  }
+
+  const removePack = async (p) => {
+    if (!window.confirm(`Remove “${p.title}” and go back to the labs that came with the app? Your progress is kept.`)) return
+    setInstalling(p.id); setJob(null)
+    try {
+      const j = await desktopApi.removePack(p.id)
+      await waitForJob(j.id, (s) => alive.current && setJob(s))
+      toast.success('Built-in content restored'); await load()
     } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
   }
 
@@ -218,9 +230,10 @@ export default function DesktopSettings() {
               <div>
                 <p className="m-0 text-sm font-semibold text-white">{p.title}</p>
                 <p className="m-0 text-xs text-surface-400">
-                  {p.installed ? `Installed ${p.installed}` : 'Not installed'}{p.update_available ? ` · ${p.latest} available${p.size ? ` (${fmtSize(p.size)})` : ''}` : ' · up to date'}
+                  {p.installed ? `Installed ${p.installed}` : 'Not installed'}{p.update_available ? ` · ${p.latest} available${p.size ? ` (${fmtSize(p.size)} download)` : ''}` : ' · up to date'}
                 </p>
               </div>
+              {p.installed && <button className="btn-secondary text-sm ml-auto" disabled={!!installing} onClick={() => removePack(p)}>Remove</button>}
               {p.update_available
                 ? <button className="btn-primary text-sm" disabled={!!installing} onClick={() => installPack(p.id)}>{installing === p.id ? 'Installing…' : p.installed ? 'Update' : 'Install'}</button>
                 : <Pill ok>Up to date</Pill>}
@@ -263,7 +276,16 @@ export default function DesktopSettings() {
             More natural wording from a free model running on this computer.
           </ChoiceCard>
         </div>
-        <OllamaPanel key={freed} recommendedModel={cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+        <fieldset className="space-y-1 mb-3 text-xs text-surface-400">
+          <legend className="text-surface-300">Local AI model</legend>
+          {MODELS.map((m) => (
+            <label key={m.id} className="flex items-start gap-1.5">
+              <input type="radio" name="local-ai-model" checked={(pickedModel || cfg.ollama_model) === m.id} onChange={() => setPickedModel(m.id)} />
+              <span>{m.label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <OllamaPanel key={`${freed}${pickedModel}`} recommendedModel={pickedModel || cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
         <button type="button" className="btn-secondary text-sm mt-4" onClick={() => setFreeing(true)}>
           Remove downloaded interview models
         </button>

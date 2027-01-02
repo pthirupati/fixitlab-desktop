@@ -1377,14 +1377,15 @@ def load_scenario_lab_server_decls(slug: str) -> list[dict[str, Any]]:
     """Load ``lab_servers`` from scenarios/**/<slug>/scenario.yaml when present."""
     if not slug:
         return []
+    from apps.labs.scenario_files import pack_lab
+
     root = _scenarios_root()
-    if not root.is_dir():
-        return []
-    path = None
-    for candidate in root.rglob("scenario.yaml"):
-        if candidate.parent.name == slug:
-            path = candidate
-            break
+    path = pack_lab(slug)
+    if path is None and root.is_dir():
+        for candidate in root.rglob("scenario.yaml"):
+            if candidate.parent.name == slug:
+                path = candidate
+                break
     if path is None:
         return []
     try:

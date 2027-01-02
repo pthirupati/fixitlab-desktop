@@ -16,7 +16,7 @@ import { useScrollHideToolbar } from '../hooks/useScrollHideToolbar'
 import { PageHeader } from '../components/design'
 import { ScenarioStatsChip } from '../components/engagement'
 import { usePageTitle } from '../hooks/usePageTitle'
-import { PracticeBadge } from '../components/practice/PracticeLab'
+import { PracticeBadge, CommandPracticeBadge } from '../components/practice/PracticeLab'
 
 const typeConfig = {
   fix:  { icon: Wrench,  label: 'Fix',  color: 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20',    border: 'border-l-accent-cyan',   glow: 'hover:shadow-[0_0_20px_rgba(6,182,212,0.06)]' },
@@ -125,6 +125,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
             {scenario.title}
           </span>
           {scenario.is_practice && <PracticeBadge />}
+          {scenario.command_practice && <CommandPracticeBadge />}
           {scenario.set_size > 1 && (
             <span className="px-1.5 py-0.5 rounded text-2xs font-semibold bg-surface-800 text-surface-300 border border-surface-700 shrink-0" title="Labs of one practice set are variants on a topic: faults recur between them.">
               {setLabel(scenario)}

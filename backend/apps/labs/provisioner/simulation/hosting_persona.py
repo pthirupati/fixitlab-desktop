@@ -99,7 +99,9 @@ def _load_scenario_yaml(slug: str) -> dict:
     try:
         import yaml
 
-        path = _scenario_yaml_index().get(slug)
+        from apps.labs.scenario_files import pack_lab
+
+        path = pack_lab(slug) or _scenario_yaml_index().get(slug)
         if path is None:
             return {}
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

@@ -9,6 +9,7 @@ import time
 from typing import TYPE_CHECKING
 
 from .devops_state import DevOpsState
+from . import pkgsys
 from .docker_state import DockerState
 from .k8s_cluster import MIG_DISABLED_VALUES, K8sCluster
 from .networking_state import NetworkingState
@@ -128,6 +129,7 @@ def apply_simulation_context(engine: "UnifiedSimulationEngine") -> None:
         or "gitops" in slug
     ):
         _seed_devops_git_repo(state)
+        pkgsys.adopt(state, ["git"])
 
     # `sim-rhel-ssh-stop` is graded by `systemctl is-active sshd`; sshd must start
     # stopped or the check passes before the learner restarts it (fail-open).
@@ -181,6 +183,8 @@ def apply_simulation_context(engine: "UnifiedSimulationEngine") -> None:
             "docker",
             SimService("docker", active="active", enabled="enabled", description="Docker Engine"),
         )
+    if "docker" in state.services:  # a daemon that is there came from a package: rpm/dpkg, which and systemctl agree
+        pkgsys.adopt(state, ["docker"])
 
 
 def register_modules(engine: "UnifiedSimulationEngine", shell: RHELShell | None = None) -> None:

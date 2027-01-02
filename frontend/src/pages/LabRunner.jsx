@@ -405,6 +405,7 @@ export default function LabRunner() {
   const [sidebarTab, setSidebarTab] = useState('instructions') // instructions | guided | hints | result
   const [guidedStep, setGuidedStep] = useState(0)
   const [guidedDone, setGuidedDone] = useState({})
+  const [changeNoteSlot, setChangeNoteSlot] = useState(null)
   const [showStopConfirm, setShowStopConfirm] = useState(false)
   const [stopping, setStopping] = useState(false)
   // Same-tab BroadcastChannel delivers lab_stopped to THIS tab too — ignore
@@ -1986,7 +1987,7 @@ export default function LabRunner() {
       style={{ '--lab-panel-left': !isMobile && sidebarOpen && !terminalFullscreen ? `calc(min(${panelWidth}px, 45vw) + 6px)` : '0px' }}
     >
       {/* Full-screen consoles cover the top bar, so keep the label on top of them too. */}
-      {isSimulationLab && !isPracticeLab && <ChangeBar sessionId={sessionId} />}
+      {isSimulationLab && !isPracticeLab && <ChangeBar sessionId={sessionId} noteSlot={changeNoteSlot} />}
       {simOverlayOpen && <RuntimeBadge kind={labRuntime({ session, scenario })} className="fixed bottom-7 left-1 z-[95] pointer-events-none" />}
       {/* Mobile top bar */}
       <div className="sm:hidden flex items-center justify-between px-3 py-2 bg-surface-900 border-b border-surface-700/50 shrink-0">
@@ -2134,6 +2135,7 @@ export default function LabRunner() {
             </div>
 
             <div id="lab-tabpanel" role="tabpanel" aria-labelledby={`lab-tab-${sidebarTab}`} className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div ref={setChangeNoteSlot} className="empty:hidden" />
               {/* Instructions tab */}
               {sidebarTab === 'instructions' && (
                 <>

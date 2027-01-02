@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from . import vmware_profiles
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -14,10 +16,11 @@ def seed_v2() -> dict[str, Any]:
     return {
         "host_profiles": [
             {
-                "id": "hp-std",
+                "id": vmware_profiles.STANDARD_ID,
                 "name": "Standard-ESXi-Profile",
-                "compliance": "Compliant",
-                "hosts": ["esxi-01.lab.local", "esxi-02.lab.local"],
+                "compliance": "Unknown",
+                "hosts": ["esxi-01.fixitlab.local", "esxi-02.fixitlab.local"],
+                "settings": {k: list(v) if isinstance(v, list) else v for k, v in vmware_profiles.STANDARD_SETTINGS.items()},
             },
         ],
         "storage_policies": [
@@ -91,42 +94,8 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
     payload = payload or {}
     ensure_v2(state)
 
-    if action == "attach_host_profile":
-        profiles = state.setdefault("host_profiles", [])
-        name = (payload.get("name") or f"Profile-{len(profiles) + 1}").strip()
-        host = (payload.get("host") or "esxi-new.lab.local").strip()
-        row = {
-            "id": f"hp-{len(profiles) + 1}",
-            "name": name,
-            "compliance": "Unknown",
-            "hosts": [host],
-        }
-        profiles.append(row)
-        return {"ok": True, "message": f"Host profile {name} attached to {host}", "profile": row}
-
-    if action == "extract_host_profile":
-        profiles = state.setdefault("host_profiles", [])
-        host = (payload.get("host") or payload.get("host_name") or "esxi-01.lab.local").strip()
-        profile_name = (payload.get("profile_name") or payload.get("name") or f"{host.split('.')[0]}-profile").strip()
-        if any(p.get("name") == profile_name for p in profiles):
-            return {"ok": False, "error": f"Host profile '{profile_name}' already exists"}
-        row = {
-            "id": f"hp-{len(profiles) + 1}",
-            "name": profile_name,
-            "compliance": "Unknown",
-            "hosts": [host],
-            "reference_host": host,
-        }
-        profiles.append(row)
-        return {"ok": True, "message": f"Extracted host profile {profile_name} from {host}", "profile": row}
-
-    if action == "check_host_profile_compliance":
-        for p in state.get("host_profiles") or []:
-            if p.get("id") == payload.get("profile_id") or p.get("name") == payload.get("name"):
-                p["compliance"] = "Compliant"
-                p["last_check"] = _now()
-                return {"ok": True, "message": f"Compliance check passed for {p['name']}", "profile": p}
-        return {"ok": False, "error": "Host profile not found"}
+    if action in vmware_profiles.ACTIONS:
+        return vmware_profiles.ACTIONS[action](state, payload)
 
     if action == "create_storage_policy":
         policies = state.setdefault("storage_policies", [])

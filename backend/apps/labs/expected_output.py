@@ -81,9 +81,11 @@ def _written_fix(scenario) -> list[str]:
     import yaml
     from django.conf import settings
 
+    from .scenario_files import pack_lab
+
     root = Path(getattr(settings, "SCENARIOS_DIR", "") or Path(__file__).resolve().parents[3] / "scenarios")
     tech = getattr(scenario.technology, "slug", "")
-    path = root / tech / scenario.slug / "scenario.yaml"
+    path = pack_lab(scenario.slug) or root / tech / scenario.slug / "scenario.yaml"
     if not path.is_file():
         path = next(root.glob(f"*/{scenario.slug}/scenario.yaml"), None)
     if path is None:

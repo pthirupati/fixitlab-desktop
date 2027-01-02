@@ -65,25 +65,6 @@ plab("vmware", "vm-lifecycle-manager-image", "hard", "Cluster Is Out of Complian
      hints=["Check compliance and the image.", "Remediation needs maintenance mode; do one host, bring it back, then the next.", "The image is missing the vendor add-on DELL-8.0U3."], learn=["vLCM images", "Rolling remediation"])
 
 
-def _hp(w):
-    h, p = w["host"], w["profile"]["prod-profile"]
-    good = all(x["ntp"] == p["ntp"] and x["ssh"] == p["ssh"] for x in h.values()) and p["ntp"] == "ntp.fixitlab.local" and p["ssh"] == "disabled"
-    return verdict(good, "host profile check: 2/2 compliant", "host profile check: drift (NTP or SSH differs)")
-
-
-plab("vmware", "vm-host-profile-drift", "medium", "Hosts Drift From the Baseline Profile",
-     ticket="AUD-70: esxi-02 has a different NTP server and SSH left on; the profile itself was also extracted while SSH was enabled.", symptom="Compliance fails.",
-     goal="The profile matches the standard and both hosts comply.",
-     world={"profile": {"prod-profile": {"ntp": "ntp.fixitlab.local", "ssh": "enabled"}}, "host": {"esxi-01": {"ntp": "ntp.fixitlab.local", "ssh": "disabled"}, "esxi-02": {"ntp": "pool.ntp.org", "ssh": "enabled"}}},
-     verbs=[("show", "govc host.profile.info", "profile"), ("set", "govc host.profile.edit", "profile", {"-profile": NAME, "-ssh": ("ssh", ["enabled", "disabled"]), "-ntp": "ntp"}),
-            ("list", "govc host.service.ls", "host"), ("set", "govc host.profile.apply", "host", {"-host": NAME, "-ntp": "ntp", "-ssh": ("ssh", ["enabled", "disabled"])}), ("run", "govc host.profile.check", _hp)],
-     tasks=[("The profile disables SSH", ("profile/prod-profile/ssh", "disabled")), ("esxi-02 uses the company NTP server with SSH off", [("host/esxi-02/ntp", "ntp.fixitlab.local"), ("host/esxi-02/ssh", "disabled")]), ("Both hosts comply", lambda w: _hp(w)[0])],
-     keep=("esxi-01 is left compliant", [("host/esxi-01/ntp", "ntp.fixitlab.local"), ("host/esxi-01/ssh", "disabled")]),
-     fix=["govc host.profile.edit -profile prod-profile -ssh disabled", "govc host.profile.apply -host esxi-02 -ntp ntp.fixitlab.local -ssh disabled", "govc host.profile.check"],
-     damage=[["govc host.profile.apply -host esxi-01 -ssh enabled"]],
-     hints=["Check compliance, then the profile.", "A profile extracted from a bad state enforces it.", "Fix the profile before applying it."], learn=["Host profiles", "Compliance"])
-
-
 def _vvol(w):
     p, c = w["provider"]["netapp-vasa"], w["datastore"]["vvol-ds01"]
     good = p["status"] == "online" and p["certificate"] == "valid" and c["accessible"] and w["policy"]["gold-vvol"]["compliant"]

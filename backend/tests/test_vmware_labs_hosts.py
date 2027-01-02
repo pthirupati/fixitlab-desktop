@@ -57,7 +57,16 @@ def _fix_new_cluster(lab):
     lab.act("set_drs_config", enabled=True, automation="fullyAutomated")
 
 
+def _fix_profile(lab):
+    lab.act("update_host_profile", profile_name="prod-profile", host_name=H1)
+    lab.act("enter_maintenance", host_name=H2)
+    lab.act("remediate_host_profile", host_name=H2)
+    lab.act("exit_maintenance", host_name=H2)
+    lab.act("check_host_profile_compliance", name="prod-profile")
+
+
 FIXES = {
+    "vm-host-profile-drift": _fix_profile,
     "esxi-host-disconnected": _fix_disconnected,
     "esxi-management-network-isolated": _fix_mgmt,
     "esxi-ntp-drift-kerberos": _fix_ntp,
@@ -462,3 +471,12 @@ class ConsoleViewTests(SimpleTestCase):
         self.assertNotIn("services", inv["hosts"][0])
         # the legacy reconnect handler still runs for a session without the cluster model
         self.assertTrue(lab.act("reconnect_host", host_name=H1)["ok"])
+
+
+class HostProfileLabTests(SimpleTestCase):
+    def test_remediating_to_the_bad_profile_does_not_pass(self):
+        lab = _Lab("vm-host-profile-drift")
+        for action in ("enter_maintenance", "remediate_host_profile", "exit_maintenance"):
+            lab.act(action, host_name=H2)
+        lab.act("check_host_profile_compliance", name="prod-profile")
+        self.assertFalse(lab.verdict()[0])

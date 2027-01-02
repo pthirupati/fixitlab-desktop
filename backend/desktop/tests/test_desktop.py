@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 from desktop import config_store, runtime
 from desktop.local_user import LOCAL_USERNAME, ensure_local_user
 from desktop.scheduler import DesktopScheduler, SKIP_TASKS
+from desktop import system_probe
 from desktop.system_probe import recommend
 
 _TMP = tempfile.mkdtemp(prefix="fxl-test-")
@@ -36,13 +37,41 @@ class RecommendTests(TestCase):
             self.assertEqual(recommend(ram)["lab_runtime"], "simulation", ram)
 
     def test_model_follows_memory(self):
-        r = recommend(16.0)
+        r = recommend(16.0, "apple")
         self.assertEqual(r["ollama_model"], "gemma3:4b")
         self.assertIn("Gemma Terms of Use", r["ollama_reason"])
-        self.assertEqual(recommend(7.7)["ollama_model"], "gemma3:4b")
+        self.assertEqual(recommend(7.7)["ollama_model"], "qwen2.5:1.5b")  # an 8 GB laptop
+        self.assertTrue(recommend(7.7)["local_ai_by_default"])
+        self.assertFalse(recommend(6.0)["local_ai_by_default"])
         self.assertEqual(recommend(6.0)["ollama_model"], "qwen2.5:1.5b")
         for ram in (3.0, None):
-            self.assertEqual(recommend(ram)["ollama_model"], "")
+            self.assertEqual(recommend(ram, "nvidia")["ollama_model"], "")
+
+    def test_gemma_needs_a_graphics_processor_as_well_as_memory(self):
+        r = recommend(32.0)
+        self.assertEqual(r["ollama_model"], "qwen2.5:1.5b")
+        self.assertTrue(r["local_ai_by_default"])
+        self.assertIn("no usable graphics processor", r["ollama_reason"])
+        self.assertEqual(recommend(8.0, "nvidia")["ollama_model"], "qwen2.5:1.5b")  # a GPU, short of memory
+
+    def test_which_graphics_processors_count(self):
+        def found(platform_name, machine="x86_64", smi=None, amd=False):
+            run = mock.Mock(return_value=mock.Mock(returncode=0, stdout=smi or ""))
+            system_probe._gpu.cache_clear()
+            with mock.patch.object(system_probe.sys, "platform", platform_name), \
+                    mock.patch("platform.machine", return_value=machine), \
+                    mock.patch.object(system_probe.shutil, "which", return_value="nvidia-smi" if smi else None), \
+                    mock.patch.object(system_probe.subprocess, "run", run), \
+                    mock.patch.object(system_probe, "_amd_usable", return_value=amd):
+                return system_probe.gpu()
+
+        self.addCleanup(system_probe._gpu.cache_clear)
+        self.assertEqual(found("darwin", "arm64"), "apple")
+        self.assertEqual(found("darwin", "x86_64"), "")
+        self.assertEqual(found("linux", smi="8188\n"), "nvidia")
+        self.assertEqual(found("win32", "AMD64", smi="2048\n"), "")  # too little graphics memory
+        self.assertEqual(found("linux", amd=True), "amd")
+        self.assertEqual(found("linux"), "")
 
 
 class ConfigStoreTests(DesktopBase):

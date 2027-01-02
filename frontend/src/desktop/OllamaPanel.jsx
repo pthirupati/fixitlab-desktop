@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { desktopApi, waitForJob, openExternal, errMsg } from './api'
 import { ProgressBar, Spinner, Pill } from './ui'
+import { SLOW_GEMMA } from './localModels'
 
 export const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`
 
@@ -119,6 +120,7 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
         </div>
       )}
 
+      {model.startsWith('gemma') && st.gpu === '' && <p className="text-xs text-amber-300 m-0">{SLOW_GEMMA}</p>}
       {model.startsWith('gemma') && (
         <p className="text-xs text-surface-400 m-0">
           Gemma is provided under and subject to Google&apos;s Gemma Terms of Use. Downloading it means you accept them.{' '}

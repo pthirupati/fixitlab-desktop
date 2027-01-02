@@ -9,6 +9,7 @@ that matches nothing, and an output that refers to a sensitive value.
 from __future__ import annotations
 
 import copy
+import re
 
 from . import terraform_cli as cli
 from . import terraform_core as core
@@ -1295,3 +1296,91 @@ LABS.register(
 
 def _unused():  # keeps imports honest for linters
     return copy.deepcopy
+
+
+# ── tf-test-assertions ─────────────────────────────────────────────────────────────
+
+TA_TEST = "tests/bucket.tftest.hcl"
+TA_FILES = {
+    "main.tf": head() + '''
+resource "aws_s3_bucket" "this" {
+  bucket = "fixitlab-reports"
+
+  tags = {
+    owner = "unknown"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  bucket = aws_s3_bucket.this.id
+
+  versioning_configuration {
+    status = "Suspended"
+  }
+}
+''',
+    TA_TEST: '''run "defaults" {
+  command = plan
+
+  assert {
+    condition     = aws_s3_bucket_versioning.this.versioning_configuration[0].status == "Enabled"
+    error_message = "versioning must be Enabled"
+  }
+}
+''',
+}
+TA_VERSIONING = 'aws_s3_bucket_versioning.this.versioning_configuration[0].status == "Enabled"'
+TA_OWNER = 'aws_s3_bucket.this.tags["owner"] == "payments"'
+
+
+def _ta_setup(state: dict) -> None:
+    bootstrap(state, TA_FILES, steps=["terraform init"])
+
+
+def _ta_run(p: Probe, *, module: tuple[str, str] | None = None, condition: str = "") -> tuple[int, str]:
+    """`terraform test` on a scratch copy: optionally with one module value replaced, or with only `condition` asserted."""
+    scratch = copy.deepcopy(p.state)
+    files = scratch["files"]
+    if module:
+        for name in [n for n in files if n.endswith(".tf")]:
+            files[name] = re.sub(module[0], module[1], files[name])
+    if condition:
+        for name in [n for n in files if n.endswith(".tftest.hcl")]:
+            del files[name]
+        files[TA_TEST] = f'run "grade" {{\n  command = plan\n\n  assert {{\n    condition     = {condition}\n    error_message = "not met"\n  }}\n}}\n'
+    return cli.run(scratch, "terraform test")
+
+
+def _ta_versioning(p: Probe):
+    return _ta_run(p, condition=TA_VERSIONING)[0] == 0, "the module does not enable bucket versioning"
+
+
+def _ta_owner(p: Probe):
+    return _ta_run(p, condition=TA_OWNER)[0] == 0, "the bucket is not tagged owner = payments"
+
+
+def _ta_covered(p: Probe):
+    if _ta_run(p)[0] != 0:
+        return False, "terraform test does not pass yet"
+    wrong_owner = _ta_run(p, module=(r'owner\s*=\s*"[^"]*"', 'owner = "someone-else"'))
+    return wrong_owner[0] != 0, "the tests still pass when the owner tag is wrong, so nothing asserts it"
+
+
+def _ta_keep(p: Probe):
+    off = _ta_run(p, module=(r'status\s*=\s*"[^"]*"', 'status = "Suspended"'))
+    return off[0] != 0, "the tests no longer fail when versioning is off; the versioning assertion was removed or weakened"
+
+
+LABS.register(
+    "tf-test-assertions", title="Module release blocked by its own tests",
+    ticket="CHG-9908: terraform test fails for the reports bucket module. The platform team also requires a test that the owner tag is payments.",
+    setup=_ta_setup,
+    tasks=[
+        ("versioning", "The module enables bucket versioning", "Run terraform test and read the failing assertion; change the module, not the test.", pred(_ta_versioning)),
+        ("owner", "The bucket is tagged owner = payments", "Set the tag the platform team asks for in the module.", pred(_ta_owner)),
+        ("covered", "terraform test passes and would fail if the owner tag were wrong", "Add a second assert block inside the run block that checks the owner tag.", pred(_ta_covered)),
+    ],
+    constraints=[pred(_ta_keep)],
+    limitations=LIMITATIONS,
+)
+

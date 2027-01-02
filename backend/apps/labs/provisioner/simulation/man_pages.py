@@ -291,7 +291,13 @@ def man(shell, p: list[str]) -> tuple[str, int]:
     for s in secs:
         if (name, s) in P:
             return render_man(name, s), 0
-    from . import shell_term
+    from . import pkgsys, shell_term
+    if name in shell.state.installed_binaries:
+        for pkg in shell.state.installed_packages:
+            spec = pkgsys.spec_of(pkg)
+            if spec and spec.summary and any(c == name for c, _p in spec.binaries):
+                return (f"{_title(name, section or 1)}\n\nNAME\n       {name} - {spec.summary}\n\nDESCRIPTION\n"
+                        f"       Part of {pkgsys.nevra(shell.state, pkg)}. This lab terminal carries no full manual page for it."), 0
     if name in shell_term.command_names(shell) or name in shell_term.BUILTINS:
         t = _title(name, section or 1)
         return (f"{t}\n\nNAME\n       {name}\n\n[this lab terminal has no condensed manual page for {name}; try `{name} --help`]"), 0

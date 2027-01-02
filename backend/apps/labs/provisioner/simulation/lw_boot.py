@@ -291,6 +291,10 @@ def _runtime_resets(state, shell) -> None:
     for e in fstab_entries(state):
         if e["mp"] in ft or e["fstype"] in PSEUDO or "noauto" in e["opts"]:
             continue
+        # The root file system is never mounted over by a boot, and outside a graded lab nothing can have unmounted
+        # /boot: mounting either again would hide the files that are already there.
+        if e["mp"] == "/" or (e["mp"] == "/boot" and not lx(state).get("active")):
+            continue
         try:
             lw_mount._try_mount_entry(state, e)  # noqa: SLF001
         except Exception:  # noqa: BLE001

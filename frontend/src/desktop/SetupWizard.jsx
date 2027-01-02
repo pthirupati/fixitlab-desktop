@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
 import { gigabytes } from './OllamaPanel'
+import { SLOW_GEMMA } from './localModels'
 import RestoreOnFirstRun from './RestoreOnFirstRun'
 import { FixitLogo } from '../components/design'
 
@@ -22,7 +23,8 @@ export default function SetupWizard({ onDone }) {
       const p = await desktopApi.probe()
       setProbe(p)
       setModel(p.recommended.ollama_model)
-      setLlm(p.ai_plan?.possible ? 'ollama' : 'builtin')
+      // On a machine short of memory local AI is offered, not preselected.
+      setLlm(p.ai_plan?.possible && p.recommended.local_ai_by_default !== false ? 'ollama' : 'builtin')
       if (p.ai_plan?.possible) setModel(p.ai_plan.model)
     } catch (e) {
       setProbeError(errMsg(e, 'Could not check this computer. Safe defaults will be used.'))
@@ -64,11 +66,15 @@ export default function SetupWizard({ onDone }) {
   const back = () => setStep((s) => Math.max(0, s - 1))
   const rec = probe?.recommended
   const plan = probe?.ai_plan
+  const suggestLocal = plan?.possible && rec?.local_ai_by_default !== false
   const gemmaNote = model.startsWith('gemma') && (
-    <p className="text-xs text-surface-400 mt-1 mb-0">
-      {model} is provided under Google&apos;s Gemma Terms of Use; downloading it means you accept them.{' '}
-      <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>Read the terms</button>
-    </p>
+    <>
+      <p className="text-xs text-surface-400 mt-1 mb-0">
+        {model} is provided under Google&apos;s Gemma Terms of Use; downloading it means you accept them.{' '}
+        <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>Read the terms</button>
+      </p>
+      {probe?.gpu === '' && <p className="text-xs text-amber-300 mt-1 mb-0">{SLOW_GEMMA}</p>}
+    </>
   )
 
   return (
@@ -102,7 +108,7 @@ export default function SetupWizard({ onDone }) {
                     <span>
                       Set up local AI for mock interviews ({model}).{' '}
                       {plan.total_bytes ? `Downloads about ${gigabytes(plan.total_bytes)} in the background.` : 'Already on this computer.'}{' '}
-                      Free, with no account or key. Untick to skip.
+                      Free, with no account or key. {suggestLocal ? 'Untick to skip.' : 'Off by default: this computer is short of memory for it.'}
                     </span>
                   </label>
                   {llm === 'ollama' && gemmaNote}
@@ -144,11 +150,11 @@ export default function SetupWizard({ onDone }) {
               <h2 className="text-xl font-bold m-0">Mock interviews</h2>
               <div role="radiogroup" aria-label="Interview engine" className="space-y-2 mt-4">
                 <ChoiceCard selected={llm === 'builtin'} onClick={() => setLlm('builtin')}
-                  title="Built-in engine" badge={!plan?.possible ? 'Recommended' : ''}>
+                  title="Built-in engine" badge={!suggestLocal ? 'Recommended' : ''}>
                   Works offline with no download. Rule-based follow-up questions and scoring.
                 </ChoiceCard>
                 <ChoiceCard selected={llm === 'ollama'} disabled={!plan?.possible} onClick={() => setLlm('ollama')}
-                  title={`Local AI (${plan?.possible ? model : 'not available on this computer'})`} badge={plan?.possible ? 'Recommended' : ''}>
+                  title={`Local AI (${plan?.possible ? model : 'not available on this computer'})`} badge={suggestLocal ? 'Recommended' : ''}>
                   More natural interviewer wording using a free model that runs on this computer. {plan?.total_bytes ? `About ${gigabytes(plan.total_bytes)}, downloaded once in the background. ` : ''}Nothing is sent online.
                 </ChoiceCard>
               </div>

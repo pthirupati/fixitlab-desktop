@@ -15,6 +15,13 @@ from apps.labs.provisioner.simulation.validation import (
 from apps.labs.provisioner.simulation_provisioner import SimulationProvisioner
 
 
+def _ubuntu_shell():
+    """apt exists on a Debian-family guest only; this is one launched from an Ubuntu image."""
+    shell = RHELShell()
+    shell.state.apply_image_manifest({"os": "ubuntu-22.04"})
+    return shell
+
+
 class RHELOSStateTests(SimpleTestCase):
     def test_base_users_and_services(self):
         state = RHELOSState()
@@ -941,7 +948,7 @@ class PackageInstallTests(SimpleTestCase):
 
     # ── apt parity ──
     def test_apt_install_renders_apt_output(self):
-        shell = RHELShell()
+        shell = _ubuntu_shell()
         out = shell.run("apt-get install -y redis-server")
         self.assertIn("Reading package lists... Done", out)
         self.assertIn("Building dependency tree", out)
@@ -951,14 +958,14 @@ class PackageInstallTests(SimpleTestCase):
         self.assertIn("Processing triggers for", out)
 
     def test_apt_maps_debian_names_to_catalog(self):
-        shell = RHELShell()
+        shell = _ubuntu_shell()
         # apache2 -> httpd, docker.io -> docker
         shell.run("apt-get install -y apache2")
         self.assertIn("httpd", shell.state.installed_packages)
-        self.assertEqual(shell.run("which httpd"), "/usr/sbin/httpd")
+        self.assertEqual(shell.run("which apache2"), "/usr/sbin/apache2")
 
     def test_apt_confirm_prompt_and_default_yes(self):
-        shell = RHELShell()
+        shell = _ubuntu_shell()
         out = shell.run("apt install nginx")
         self.assertIn("Do you want to continue? [Y/n]", out)
         # empty enter = default Y for apt -> proceeds
@@ -966,7 +973,7 @@ class PackageInstallTests(SimpleTestCase):
         self.assertIn("nginx", shell.state.installed_packages)
 
     def test_apt_confirm_no_aborts(self):
-        shell = RHELShell()
+        shell = _ubuntu_shell()
         shell.run("apt install nginx")
         shell.run("n")
         self.assertNotIn("nginx", shell.state.installed_packages)

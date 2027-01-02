@@ -1,4 +1,4 @@
-"""NetApp ONTAP clustershell: SnapVault, FlexClone, FlexGroup, MetroCluster, FPolicy, NFSv4 and S3."""
+"""NetApp ONTAP clustershell: SnapVault, FlexGroup, MetroCluster, FPolicy, NFSv4 and S3."""
 from .product_kit import NAME, plab, verdict
 
 V = {"-volume": NAME, "-vserver": "vserver"}
@@ -26,27 +26,6 @@ plab("netapp", "na-snapvault-retention", "medium", "No Month-Old Copy of the Dat
           "snapmirror initialize -destination-path svm-dr:vol_db_vault -state Snapmirrored", "snapmirror restore-test"],
      damage=[["snapmirror delete -destination-path svm-dr:vol_db_vault"]],
      hints=["`snapmirror show` gives state and policy.", "Mirror policies keep what the source keeps; vault policies keep their own count.", "Initialise after setting the policy."], learn=["SnapVault policies", "Long-term retention"])
-
-
-def _clone(w):
-    c = w["volume"].get("vol_db_test", {})
-    good = c.get("parent") == "vol_db_data" and c.get("junction") == "/db_test" and c.get("space-guarantee") == "none"
-    return verdict(good, "test host mounts /db_test; 2 TB visible, 3 GB used", "test host: mount failed, or a full copy filled the aggregate")
-
-
-plab("netapp", "na-flexclone-test-copy", "easy", "Developers Need a Copy of the 2 TB Database Volume Today",
-     ticket="CHG-3310: the test team needs yesterday's production data. The aggregate has only 200 GB free, so a full copy will not fit.",
-     symptom="A volume copy fails for lack of space.", goal="A writable thin clone of vol_db_data is mounted at /db_test.",
-     world={"volume": {"vol_db_data": {"size-gb": 2048, "parent": "-", "junction": "/db", "space-guarantee": "volume"}}, "snapshot": {"daily.2027-01-01": {"volume": "vol_db_data"}}},
-     verbs=[("list", "volume show", "volume"), ("list", "volume snapshot show", "snapshot"),
-            ("add", "volume clone create", "volume", {"-flexclone": NAME, "-parent-volume": "parent", "-space-guarantee": ("space-guarantee", ["none", "volume"])}, {"size-gb": 2048, "parent": "-", "junction": "-", "space-guarantee": "volume"}),
-            ("set", "volume mount", "volume", {"-volume": NAME, "-junction-path": "junction"}), ("del", "volume delete", "volume", {"-volume": NAME}), ("run", "mount-test", _clone)],
-     tasks=[("A clone vol_db_test of vol_db_data exists", ("volume/vol_db_test/parent", "vol_db_data")), ("The clone is thin (no space guarantee)", ("volume/vol_db_test/space-guarantee", "none")),
-            ("It is mounted at /db_test and the test host reads it", lambda w: _clone(w)[0])],
-     keep=("The production volume is untouched", [("volume/vol_db_data/junction", "/db"), ("volume/vol_db_data/size-gb", 2048)]),
-     fix=["volume clone create -flexclone vol_db_test -parent-volume vol_db_data -space-guarantee none", "volume mount -volume vol_db_test -junction-path /db_test", "mount-test"],
-     damage=[["volume delete -volume vol_db_data"]],
-     hints=["Check the aggregate: a copy will not fit.", "A clone shares blocks with its parent.", "Create the clone, then give it a junction path."], learn=["FlexClone", "Junction paths"])
 
 
 def _fg(w):

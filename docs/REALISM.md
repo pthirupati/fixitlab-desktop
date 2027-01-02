@@ -5,6 +5,7 @@ where that was not true, what was done, and what remains. The probes are permane
 
 - `backend/tests/test_realism_linux.py` (base Linux terminal)
 - `backend/tests/test_realism_linux_graded.py` (graded Linux, RHEL and shell-script terminal)
+- `backend/tests/test_realism_packages.py` (one package database, and the state and column checks of the base terminal)
 - `backend/tests/test_realism_playgrounds.py` (Docker and Kubernetes playgrounds)
 - `backend/tests/test_realism_iac_cloud.py` (Terraform terminal, OpenStack and AWS consoles)
 - `backend/tests/test_realism_shell_text.py` (checksum verification, grep -f, quoting)
@@ -57,6 +58,18 @@ where that was not true, what was done, and what remains. The probes are permane
 | Windows sandbox | disabled, locked or deleted account signs in | the sign-in succeeded |
 | Windows sandbox | remove a role | its service kept running |
 | Data center AI hall | reboot or power cycle a server | uptime stayed at 12 days |
+| Linux terminals | dnf, yum, rpm install or remove | files, unit, user, which, version flag and history did not follow the package database |
+| Linux terminals | apt on a Red Hat guest, rpm on an Ubuntu guest | both families answered; only the guest's own tools are there now |
+| Linux (base, Ubuntu guest) | apt, apt-cache, dpkg, purge | dpkg missing, no history, a removed package could not be purged |
+| Linux terminals | pip install and uninstall | placeholder versions, no command on PATH, Python 3.11 beside an RPM saying 3.9 |
+| Linux terminals | node and npm after installing them | "command not available"; npm now installs, lists and removes (JavaScript is not executed) |
+| Linux (base) | dnf update, check-update, list installed NAME, --version | check-update patched the host; the kernel did not change at reboot |
+| Linux (base) | useradd -G, groupadd, usermod -aG a missing group, passwd -S | groups ignored or invented; duplicate group ids |
+| Linux (base) | modprobe, rmmod, modinfo, modules-load.d | commands missing |
+| Linux (base) | timedatectl set-timezone | acknowledged and ignored |
+| Linux (base) | ls -ld, ps -ef, df -T and -i and /boot, umount status, tar czf, systemctl status, ip addr, ps VSZ and RSS | wrong columns, values or exit codes |
+| Linux (base) | vgs, lvs, pvs, fdisk -l | 40G + 8G in a 48G group with 8G free; a disk listed that lsblk did not show; wrong partition sizes |
+| Linux (base) | /etc/fstab, /etc/selinux/config | missing |
 
 ## Remaining
 
@@ -71,3 +84,10 @@ where that was not true, what was done, and what remains. The probes are permane
 | Azure, GCP | only VM, disk, address and power paths probed; IAM, NSG and firewall, storage and platform services rely on their lab tests | |
 | NetApp, Dell EMC, Commvault | only block presentation and restore paths probed; replication, snapshots and jobs rely on their lab tests | |
 | Windows graded labs, networking lab, data center facility, VMware | only the probes listed above; otherwise their lab tests | |
+| Linux terminals | an installed program the terminal has no model for says it is installed and that running it is not modelled | each tool needs its own behaviour |
+| Linux terminals | man pages of installed packages carry a summary only | no manual text is shipped |
+| Linux (base) | git and vim answer on a guest whose rpm database does not list them | labs install them and expect the transaction |
+| Linux (base) | lsblk -f lacks FSVER, FSAVAIL and FSUSE%; ls -l shows one fixed file date; mount lists no pseudo file systems | not changed |
+| GPU terminal | its own apt and dpkg model: installed tools may not answer a version flag, and removal does not cover every file | not unified with the Linux package database |
+| Data center AI hall | apt does not require root, keeps no history, and installed packages add no command | not unified with the Linux package database |
+| Container, Kubernetes, CI, security and mesh terminals | package installs inside them were not probed | not audited |

@@ -1316,6 +1316,10 @@ def cmd_rpm_verify(shell, args: list[str]):
             m = files.get(full)
             if m is None:
                 m2 = r.get("rpm_owner", {}).get(full)
+                if not m2:
+                    from . import pkgcmds
+                    name = pkgcmds.owner_of(state, full)
+                    m2 = state.installed_packages.get(name) if name else None
                 if m2:
                     out.append(m2)
                     continue
@@ -1325,6 +1329,10 @@ def cmd_rpm_verify(shell, args: list[str]):
                 out.append(m["nvra"])
         return CmdOut("\n".join(out), rc)
     if "V" in short or "--verify" in flags:
+        from . import pkgsys
+        if ops and "a" not in short and "f" not in short and not any(m["pkg"] in ops for m in files.values()) \
+                and any(pkgsys.canon(state, o) for o in ops):
+            return None  # a package the lab did not seed files for: the ordinary check answers
         sel = []
         if "a" in short:
             sel = list(files)

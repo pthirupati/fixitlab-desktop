@@ -9,7 +9,8 @@ vi.mock('../../api/itsm', () => ({ itsmApi: api }))
 import ChangeBar, { EXPLAINED_KEY } from './ChangeBar'
 
 const state = (extra) => ({ data: { controlled: true, relaxed: false, suggested: ['reboot'], classes: [{ value: 'reboot', label: 'reboot', standard: false }], changes: [], ...extra } })
-const mount = () => render(<MemoryRouter><ChangeBar sessionId="s1" /></MemoryRouter>)
+const slot = document.body.appendChild(document.createElement('div'))
+const mount = () => render(<MemoryRouter><ChangeBar sessionId="s1" noteSlot={slot} /></MemoryRouter>)
 
 describe('change control in a lab', () => {
   beforeEach(() => {
@@ -24,6 +25,9 @@ describe('change control in a lab', () => {
   it('explains itself the first time and drafts a change without submitting it', async () => {
     mount()
     await screen.findByRole('button', { name: 'Draft the change for me' })
+    // Explained in the lab panel; the floating panel stays shut until asked for, so nothing is covered.
+    expect(slot.textContent).toContain('This lab is a company system')
+    expect(screen.queryByRole('region', { name: 'Change control' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Draft it for me' })).toBeNull() // one draft button at a time
     fireEvent.click(screen.getByRole('button', { name: 'Draft the change for me' }))
     expect((await screen.findByRole('textbox', { name: 'Why' })).value).toBe('Resolve INC1')
@@ -40,6 +44,7 @@ describe('change control in a lab', () => {
     mount()
     expect(await screen.findByRole('button', { name: 'Raise change' })).toBeTruthy()
     expect(screen.queryByText('This lab is a company system')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Change control' })).toBeNull()
   })
 
   it('says clearly that it is relaxed', async () => {

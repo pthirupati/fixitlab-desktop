@@ -20,6 +20,8 @@ from . import company_env
 from .sim_graph import short_name
 
 logger = logging.getLogger(__name__)
+# the part of the service runtime that belongs to the package database, and so to the disk
+_PACKAGE_RT = ("pkg_rc", "pkg_hist", "pkg_deps", "removed_bins", "old_kernels", "kernel_pending")
 
 
 
@@ -32,6 +34,8 @@ def capture(state) -> dict:
     return json.loads(json.dumps({
         "vfs": state.vfs, "groups": state.groups, "mounts": state.mounts, "network_ifs": state.network_ifs,
         "lx": state.__dict__.get("lx"),
+        "packages": state.installed_packages, "binaries": state.installed_binaries,
+        "rt": {k: v for k, v in (state.__dict__.get("rt") or {}).items() if k in _PACKAGE_RT},
         "users": {k: _user_to_dict(v) for k, v in state.users.items()},
         "services": {k: _service_to_dict(v) for k, v in state.services.items()},
         "block_devices": {k: asdict(v) for k, v in state.block_devices.items()},
@@ -50,6 +54,15 @@ def restore(state, kept: dict) -> None:
         kept["vfs"], kept["groups"], kept["mounts"], kept["network_ifs"])
     if kept.get("lx") is not None:
         state.__dict__["lx"] = kept["lx"]
+    if kept.get("packages") is not None:  # a snapshot taken by an older version holds no package database
+        state.installed_packages, state.installed_binaries = kept["packages"], kept["binaries"]
+        runtime = state.__dict__.get("rt")
+        if runtime is not None:
+            for key in _PACKAGE_RT:
+                runtime.pop(key, None)
+            runtime.update(kept["rt"])
+        elif kept["rt"]:
+            state.__dict__["rt"] = kept["rt"]
     state.users = {k: _user_from_dict(v) for k, v in kept["users"].items()}
     state.services = {k: _service_from_dict(v) for k, v in kept["services"].items()}
     state.block_devices = {k: SimBlockDevice(**v) for k, v in kept["block_devices"].items()}

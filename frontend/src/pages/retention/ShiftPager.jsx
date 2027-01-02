@@ -6,7 +6,10 @@ import { takeTicket } from './takeTicket'
 
 export const POLL_MS = 15000
 
-/** The page that goes off during a shift, on whichever screen the learner is on. Silent when no shift is running. */
+/**
+ * The page that goes off during a shift, on whichever screen the learner is on. It takes its own strip of the layout,
+ * so it pushes the screen down instead of covering tabs or controls. Silent when no shift is running.
+ */
 export default function ShiftPager() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -39,12 +42,12 @@ export default function ShiftPager() {
 
   return (
     <div role="alertdialog" aria-label="Page" data-testid="shift-page"
-      className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] w-[min(32rem,94vw)] glass-card border border-accent-red p-4 shadow-2xl text-sm bg-surface-900">
-      <p className="font-semibold text-accent-red">Pager: P{page.priority} {page.kind === 'returned' ? 'returned ticket' : 'new ticket'}</p>
-      <p className="text-surface-100 mt-1">{page.title}</p>
-      {page.reason && <p className="text-xs text-surface-400 mt-1">{page.reason}</p>}
-      <p className="text-xs text-surface-500 mt-1">Your current lab is paused, not lost, if you take this now.</p>
-      <div className="flex gap-2 mt-3">
+      className="relative z-[100] shrink-0 w-full flex flex-wrap items-center gap-x-4 gap-y-1 border-y border-accent-red bg-surface-900 px-4 py-2 text-sm">
+      <p className="font-semibold text-accent-red m-0">Pager: P{page.priority} {page.kind === 'returned' ? 'returned ticket' : 'new ticket'}</p>
+      <p className="text-surface-100 m-0">{page.title}</p>
+      {page.reason && <p className="text-xs text-surface-400 m-0">{page.reason}</p>}
+      <p className="text-xs text-surface-500 m-0">Your current lab is paused, not lost, if you take this now.</p>
+      <div className="flex gap-2 ml-auto">
         <button type="button" className="btn-primary text-xs" onClick={take}>Take it now</button>
         <button type="button" className="btn-secondary text-xs" onClick={later}>Leave it in the queue</button>
       </div>

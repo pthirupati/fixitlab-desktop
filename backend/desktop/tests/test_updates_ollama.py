@@ -26,6 +26,17 @@ def tearDownModule():
     shutil.rmtree(_TMP, ignore_errors=True)
 
 
+def tool(name: str):
+    """A script of tools/release, loaded as a module."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[3] / "tools" / "release" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def make_zip(files: dict[str, bytes]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -281,7 +292,7 @@ class PackInstallTests(Base):
         return job, cc
 
     def test_happy_path_installs_seeds_and_records_version(self):
-        z = make_zip({"linux/technology.yaml": b"name: Linux\n", "linux/s1/scenario.yaml": b"x: 1\n"})
+        z = make_zip({"linux/technology.yaml": b"name: Linux\n", "linux/s1/scenario.yaml": b"title: S1\n"})
         job, cc = self._run(self._serve(z))
         self.assertEqual(job.state, "done")
         self.assertEqual(config_store.load()["packs"], {"core": "2026.12.2"})

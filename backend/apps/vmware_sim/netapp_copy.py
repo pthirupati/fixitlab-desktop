@@ -120,6 +120,11 @@ def goal_for(slug: str) -> dict | None:
     return {"title": TITLES[key], "objective": OBJECTIVES[key]}
 
 
+TITLES["na-flexclone-test-copy"] = "Developers Need a Copy of the 2 TB Database Volume Today"
+SYMPTOMS["na-flexclone-test-copy"] = ("app01, the test team's host, needs yesterday's production database as a writable volume vol_db_test. "
+                                      "aggr1 has 200 GB free and vol_db_data holds 1750 GB, so a full copy cannot fit.")
+OBJECTIVES["na-flexclone-test-copy"] = "app01 mounts a writable vol_db_test holding the production data, and vol_db_data is untouched."
+
 TITLES.update({
     "na-lif-revert-after-reboot": "svm-prod-data Stayed on node-02 After the Patch Reboot",
     "na-giveback-after-patch": "node-02 Is Back From Patching but HA Is Still Degraded",
