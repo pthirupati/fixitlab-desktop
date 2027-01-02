@@ -29,7 +29,8 @@ class EveryDrillTest(SimpleTestCase):
 
 class ScheduleTest(TestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(username="drill", email="drill@example.com", password="x-Long-pass-123")  # SIMULATED-CREDENTIAL
+        # SIMULATED-CREDENTIAL: a throwaway account in the test database.
+        self.user = get_user_model().objects.create_user(username="drill", email="drill@example.com", password="x-Long-pass-123")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
