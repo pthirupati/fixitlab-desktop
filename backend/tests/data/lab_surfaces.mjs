@@ -26,7 +26,7 @@ for (const scenario of JSON.parse(await text(process.stdin))) {
     screen,
     offered: [...offered],
     // The screen the scenario's own list asks for; null when the lab lists none or has its own cross-technology list.
-    declared: listed.length && !(scenario.crosstech_consoles || []).length && !scenario.cross_technology
+    declared: listed.length && !(scenario.crosstech_consoles || []).length
       ? resolvePrimarySimFromConsoles(listed) || (listed[0] === 'vmware' ? 'vmware' : 'terminal') : null,
   }
 }

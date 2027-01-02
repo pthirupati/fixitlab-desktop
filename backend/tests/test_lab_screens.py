@@ -57,7 +57,9 @@ def needed(solution) -> tuple[str, set]:
     if solution.kind == "engine":
         kind = SCREEN_OF_ENGINE.get(solution.console, solution.console)
         return f"{kind} console", {kind}
-    return "cross", set(solution.data)  # one ticket, several tools: every side
+    # One ticket, several tools: every side. "linux" is the lab terminal; "vmware:2" is a second visit to vCenter.
+    sides = {side.split(":")[0] for side in solution.data}
+    return "cross", {"terminal" if side == "linux" else side for side in sides}
 
 
 class EveryLabScreenTest(TestCase):
@@ -115,6 +117,13 @@ class EveryLabScreenTest(TestCase):
             if self.screens[slug]["screen"] not in want:
                 bad.append((slug, f"solved in the {what}, opens {self.screens[slug]['screen']}"))
         self.report(bad)
+
+    def test_a_terminal_lab_opens_on_a_terminal(self):
+        """The GPU node and Kubernetes consoles have their own terminal on the same machine."""
+        self.report([(slug, f"solved with commands, opens {self.screens[slug]['screen']}")
+                     for slug, solution in self.solutions.items()
+                     if slug in self.screens and solution.kind == "terminal"
+                     and self.screens[slug]["screen"] not in ("terminal", "gpu", "k8s")])
 
     def test_a_lab_opens_on_the_first_console_it_lists(self):
         self.report([(slug, f"lists {shown['declared']} first, opens {shown['screen']}")

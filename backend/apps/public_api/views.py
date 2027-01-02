@@ -2460,6 +2460,8 @@ class ActiveLabsView(APIView):
 def lab_page_scenario(scenario) -> dict:
     """What the lab page is told about the scenario. It picks the screen from this (frontend/src/utils/labSurface.js), and
     tests/test_lab_screens.py runs that choice over the whole catalogue."""
+    from apps.labs.provisioner.simulation import linux_labs
+
     return {
         "id": scenario.id,
         "title": scenario.title,
@@ -2483,8 +2485,9 @@ def lab_page_scenario(scenario) -> dict:
         "vmware_link": has_vcenter(scenario),
         # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
         "crosstech_consoles": consoles_for(scenario),
-        # The consoles the scenario lists, first one first: the lab page opens that one (utils/labSurface.js).
-        "consoles": list(scenario.consoles or []),
+        # The consoles the scenario lists, first one first: the lab page opens that one (utils/labSurface.js). A terminal
+        # lab that lists none says "terminal", or its technology or slug would open a console that does not grade it.
+        "consoles": list(scenario.consoles or []) or (["terminal"] if linux_labs.has_lab(scenario.slug) else []),
         # The lab page keeps the terminal for a lab tagged "terminal-lab" (a helm or jenkins slug is not
         # by itself a CI/CD console lab).
         "tags": [t.slug for t in scenario.tags.all() if t.slug == "terminal-lab"],

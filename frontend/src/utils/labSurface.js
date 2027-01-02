@@ -22,28 +22,35 @@ function crossTechConsoles(scenario) {
   return Array.isArray(scenario?.crosstech_consoles) ? scenario.crosstech_consoles : []
 }
 
-/** A pure VMware lab leaves the lab page for the vSphere UI (a cross-technology or terminal-only one does not). */
+/** A pure VMware lab leaves the lab page for the vSphere UI (a multi-tool or terminal lab does not). */
 export function opensVmwareApp(scenario) {
-  const terminalKept = Boolean(scenario?.cross_technology) || crossTechConsoles(scenario).length > 0
+  const terminalKept = crossTechConsoles(scenario).length > 0
     || isTerminalOnlyLab(scenario) || normalizeConsoles(scenario?.consoles)[0] === 'terminal'
   return !terminalKept && (scenario?.simulation_type === 'vmware' || scenario?.technology?.slug === 'vmware')
 }
 
-/** The companion console that opens by itself over the lab screen: 'vyos', 'packer', 'awx' or null. */
+/**
+ * The companion console that opens by itself over the lab screen: 'vyos', 'packer', 'awx' or null. A lab that lists its
+ * consoles opens the first one as the screen itself, so nothing is laid over it unless the screen is the terminal.
+ */
 export function autoOpenCompanion(scenario, { awxIsPrimary = false } = {}) {
   if (!scenario) return null
+  const listed = normalizeConsoles(scenario.consoles)
+  if (listed.length) {
+    const first = listed[0] === 'ansible' ? 'awx' : listed[0]
+    const screen = resolvePrimarySimFromConsoles(listed)
+    if (first === 'awx' && (awxIsPrimary || crossTechConsoles(scenario).length)) return null
+    return ['vyos', 'packer', 'awx'].includes(first) && (!screen || screen === 'terminal' || screen === first) ? first : null
+  }
   const hay = `${scenario.slug || ''} ${scenario.title || ''} ${scenario.topic || ''}`.toLowerCase()
-  if (consolesInclude(scenario.consoles, 'vyos') || /(?:^|[-_/])vyos(?:[-_/]|$)/.test(hay)) return 'vyos'
-  if (consolesInclude(scenario.consoles, 'packer') || /packer|image[-_]?factory|imagedev/.test(hay)) return 'packer'
-  // ai-infra image labs that only name cloud-init and the like in their text.
+  if (/(?:^|[-_/])vyos(?:[-_/]|$)/.test(hay)) return 'vyos'
+  if (/packer|image[-_]?factory|imagedev/.test(hay)) return 'packer'
+  // ai-infra image labs that only name cloud-init and the like.
   if (scenario.technology?.slug?.toLowerCase() === 'ai-infra' && /libguestfs|cloud-init|e2e-image|gpu-image/.test(hay)) {
     return 'packer'
   }
   if (crossTechConsoles(scenario).length || awxIsPrimary) return null // CrossTechConsoles offers them
-  // A lab that lists its consoles opens AWX by itself only when AWX comes first; otherwise it has a chip.
-  const listed = normalizeConsoles(scenario.consoles)
-  const awx = listed.length ? ['awx', 'ansible'].includes(listed[0]) : /(?:^|[-_/])awx(?:[-_/]|$)/.test(hay)
-  return awx ? 'awx' : null
+  return /(?:^|[-_/])awx(?:[-_/]|$)/.test(hay) ? 'awx' : null
 }
 
 export { COMPANION_KINDS }
@@ -55,8 +62,10 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
   const ticketConsoles = crossTechConsoles(scenario)
   // Such a lab has its own console list, so none of the single-console or companion heuristics below apply to it.
   const hasTicketConsoles = ticketConsoles.length > 0
-  // A terminal-only lab takes none of the console heuristics either, whatever its technology or slug says.
-  const isCrossTech = Boolean(scenario?.cross_technology) || hasTicketConsoles || isTerminalOnlyLab(scenario)
+  // A terminal-only lab takes none of the console heuristics either, whatever its technology or slug says. The
+  // `cross_technology` flag alone does not: the series labs that carry it are solved in their technology's console.
+  const isCrossTech = hasTicketConsoles || isTerminalOnlyLab(scenario)
+  const listedConsoles = normalizeConsoles(scenario?.consoles)
   // Prefer YAML/API consoles when present; empty → keep slug heuristics below.
   const consolesKind = !isCrossTech ? resolvePrimarySimFromConsoles(scenario?.consoles) : null
   const isVmwareLab = !isCrossTech && (
@@ -153,9 +162,9 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
   // (those keep terminal/MAAS/Packer primary and open AWX as a companion overlay).
   const techSlugLcEarly = (scenario?.technology?.slug || '').toLowerCase()
   const _awxHay = scenarioTagHaystack(scenario)
-  const isAwxLab = !isCrossTech && techSlugLcEarly !== 'ai-infra' && (
+  const isAwxLab = !isCrossTech && (
     consolesKind === 'awx'
-    || (!consolesKind && (
+    || (!consolesKind && techSlugLcEarly !== 'ai-infra' && (
       scenario?.simulation_type === 'ansible-awx'
       || techSlugLcEarly === 'ansible-awx'
       || (scenario?.slug || '').startsWith('awx-')
@@ -171,11 +180,7 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
     consolesKind === 'terraform' || (!consolesKind && isTerraformLab(scenario))
   )
   // AWS console heroes (aws-/ec2-/…) use the AWS Console as primary UI.
-  // Academy packs (academy-aws-*) grade via the Lab Server terminal FIXED-OK
-  // path — keep the terminal primary so learners are not stuck in a console
-  // that never satisfies Check Solution.
-  const isAwsAcademyLab = (scenario?.slug || '').startsWith('academy-aws-')
-  const isAwsLab = !isCrossTech && !isTerraformSimLab && !isAwsAcademyLab && (
+  const isAwsLab = !isCrossTech && !isTerraformSimLab && (
     consolesKind === 'aws'
     || (!consolesKind && (
       scenario?.simulation_type === 'aws'
@@ -193,11 +198,10 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
   const _packerHay = `${scenario?.slug || ''} ${scenario?.title || ''} ${scenario?.topic || ''} ${(scenario?.description || '').slice(0, 400)}`.toLowerCase()
   // AI Infra Image Factory is first-class: Packer IDE for packer/imagedev/cloud-init
   // /gpu-image labs, plus any scenario that lists the packer console.
-  const isPackerLab = !isTerraformSimLab && (
-    consolesInclude(scenario?.consoles, 'packer')
-    || (techSlugLc === 'ai-infra' && /packer|image[-_]?factory|imagedev|libguestfs|cloud-init|e2e-image|gpu-image|boot-resource|custom\/h\d{2,3}/.test(_packerHay))
-    || /packer|image[-_]?factory|imagedev/.test(_packerHay)
-  )
+  const isPackerLab = !isTerraformSimLab && (listedConsoles.length
+    ? listedConsoles.includes('packer')
+    : (techSlugLc === 'ai-infra' && /packer|image[-_]?factory|imagedev|libguestfs|cloud-init|e2e-image|gpu-image|boot-resource|custom\/h\d{2,3}/.test(_packerHay))
+      || /packer|image[-_]?factory|imagedev/.test(_packerHay))
   // VyOS labs grade via the router CLI in Lab Terminal — do NOT make MAAS the
   // primary GUI (simulation_type is often baremetal for PXE underlay). MAAS/LXD/
   // AWX/DC stay companion overlays with full lab chrome.
@@ -206,9 +210,9 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
     || /(?:^|[-_/])vyos(?:[-_/]|$)/i.test(scenario?.slug || '')
     || /\bvyos\b/i.test(`${scenario?.title || ''} ${scenario?.topic || ''}`)
   )
-  const isBaremetalGuiLab = !isCrossTech && !isVyosLab && !isPackerLab && (
+  const isBaremetalGuiLab = !isCrossTech && (
     consolesKind === 'baremetal'
-    || (!consolesKind && (
+    || (!consolesKind && !isVyosLab && !isPackerLab && (
       scenario?.simulation_type === 'baremetal'
       || techSlugLc === 'baremetal'
       || (scenario?.slug || '').startsWith('academy-baremetal-')
@@ -453,10 +457,7 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
   // Locked chips: scenario needs the companion console but learner lacks the sub.
     && !canDatacenterCompanion && !showDatacenterLink
     && techSlugLc !== 'ai-infra'
-  // Academy AWS packs grade via Lab Server FIXED-OK (terminal primary), but
-  // entitled learners should still open the AWS Console as a companion so
-  // EC2/S3/IAM practice matches the lab copy. Also surface when the Lab Server
-  // is hosted on AWS (or Azure/GCP) so "Hosted as" matches a real Open link.
+  // Offer the cloud console when the Lab Server is hosted there, so "Hosted as" matches a real Open link.
   const canAwsConsole = userHasTechAccess(techSubs, 'aws')
   const canAzureConsole = userHasTechAccess(techSubs, 'azure')
   const canGcpConsole = userHasTechAccess(techSubs, 'gcp')
@@ -465,8 +466,7 @@ export function resolveLabSurface(scenario, { techSubs = null, session = null, s
     || userHasTechAccess(techSubs, 'ansible-awx')
 
   const showHostedAwsLink = !hasTicketConsoles && !isAwsLab && canAwsConsole && (
-    isAwsAcademyLab
-    || hostPlatform === 'aws'
+    hostPlatform === 'aws'
     || techSlugLc === 'aws'
     // Terraform labs are graded on their own modelled account inside the workspace IDE; a separate AWS console would show unrelated state.
     || scenario?.aws_link === true

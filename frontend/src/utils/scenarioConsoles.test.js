@@ -18,7 +18,8 @@ describe('scenarioConsoles', () => {
   })
 
   it('picks the first primary console, skipping terminal/bmc/vmware', () => {
-    expect(resolvePrimarySimFromConsoles(['terminal', 'soc'])).toBe('soc')
+    // A list that starts with the terminal keeps it as the lab screen.
+    expect(resolvePrimarySimFromConsoles(['terminal', 'soc'])).toBe('terminal')
     expect(resolvePrimarySimFromConsoles(['azure', 'terminal'])).toBe('azure')
     expect(resolvePrimarySimFromConsoles(['datacenter', 'terminal', 'bmc'])).toBe('datacenter')
     expect(resolvePrimarySimFromConsoles(['vmware', 'terminal'])).toBeNull()

@@ -77,16 +77,16 @@ export function normalizeConsoles(consoles) {
 /**
  * First console key that maps to a primary overlay kind, or null.
  * A list that starts with ``terminal`` keeps the terminal as the lab screen (the other consoles are chips).
- * When ``vyos`` is listed, never promote baremetal/maas to primary — VyOS stays
+ * When ``vyos`` is listed first, never promote baremetal/maas to primary — VyOS stays
  * the intent and MAAS opens only as an explicit companion chip.
  */
 export function resolvePrimarySimFromConsoles(consoles) {
   const keys = normalizeConsoles(consoles)
   if (keys[0] === 'terminal') return 'terminal'
-  const hasVyos = keys.includes('vyos')
+  const vyosFirst = keys[0] === 'vyos'
   for (const key of keys) {
     if (NON_PRIMARY.has(key)) continue
-    if (hasVyos && (key === 'baremetal' || key === 'maas')) continue
+    if (vyosFirst && (key === 'baremetal' || key === 'maas')) continue
     const kind = CONSOLE_TO_KIND[key]
     if (kind) return kind
   }
