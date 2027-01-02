@@ -50,5 +50,5 @@ class TrackTests(SimpleTestCase):
             for line in commands:
                 with self.subTest(tech=tech, line=line):
                     res = sh.run_line(S, line)
-                    for bad in ("command not found", "unsupported", "not simulated", "unknown option"):
+                    for bad in ("command not found", "unsupported", "not modelled", "unknown option"):
                         self.assertNotIn(bad, res["out"].lower())

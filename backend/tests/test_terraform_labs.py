@@ -267,7 +267,7 @@ class TerraformLabTests(SimpleTestCase):
     def test_unsupported_commands_and_flags_fail_honestly(self):
         sid = self.start(AMI)
         for line, needle in [("terraform frobnicate", "has no command named"), ("terraform plan -bogus", "flag provided but not defined"),
-                             ("terraform login", "not simulated"), ("terraform state push x", "Error loading source state"), ("terraform fmt -bogus", "flag provided but not defined"),
+                             ("terraform login", "not modelled"), ("terraform state push x", "Error loading source state"), ("terraform fmt -bogus", "flag provided but not defined"),
                              ("terraform workspace nonsense", "has no command named"), ("ls", "command not found")]:
             res = te.apply_action(sid, "terraform_cli", {"command": line})
             self.assertNotEqual(res["rc"], 0, line)

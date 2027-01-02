@@ -44,7 +44,7 @@ class NodeConsoleTests(SimpleTestCase):
     def test_transferbench_shows_a_lost_xgmi_link(self):
         S, node = amd_world()
         out = run(S, "TransferBench p2p")
-        self.assertIn("SIMULATED", out)
+        self.assertIn("MODELLED", out)
         self.assertNotIn("22.0", out)
         node["gpus"][2]["xgmi_down"] = True
         self.assertIn("22.0", run(S, "TransferBench p2p"))
