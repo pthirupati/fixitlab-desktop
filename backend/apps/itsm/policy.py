@@ -240,9 +240,9 @@ def _classify(line: str, cwd: str, read, depth: int) -> tuple[list[str], bool]:
 
 
 # Console action routes whose payload carries a command line.
-_CLI_ACTIONS = {"cli", "kubectl", "gke_kubectl", "gcloud_cli", "az_cli", "aws_cli", "kms_cli", "powershell",
+_CLI_ACTIONS = {"cli", "kubectl", "gke_kubectl", "gcloud_cli", "az_cli", "cloud_shell", "aws_cli", "kms_cli", "powershell",
                 "run_command", "guest_exec", "switch_cli", "hw_shell"}
-_CLI_PREFIX = {"gke_kubectl": "kubectl", "gcloud_cli": "gcloud", "az_cli": "az", "aws_cli": "aws"}
+_CLI_PREFIX = {"gke_kubectl": "kubectl", "gcloud_cli": "gcloud", "az_cli": "az", "cloud_shell": "az", "aws_cli": "aws"}
 # Consoles that analyse or practise and change no company system.
 _TOOLS = {"wireshark", "datascience", "aiml", "otel", "secops", "soc", "monitoring"}
 # Housekeeping that reads like a major action and is not one.

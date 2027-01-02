@@ -3,7 +3,8 @@
 Its own model (``gpu_engine``) stays the one record of the node: what its shell prints and what its lab grades. Here that
 record is laid on the company cluster as one more node with its pods, so the Kubernetes console lists the machine the
 terminal and the data center floor show, and commands about that node or its pods are run by the node itself, whichever
-side they are typed on. The company's own workloads are not placed on it (``k8s_ctl``), so both sides list the same pods.
+side they are typed on. The company's AI workloads run on it (``gpu_stack.company_pods``) on the cards the node's own work leaves free, so both
+sides list the same pods; the rest of the company's workloads are not placed on it (``k8s_ctl``).
 Nothing here does anything in an environment without a GPU lab, or on a graded Kubernetes lab's cluster.
 """
 from __future__ import annotations
@@ -101,7 +102,7 @@ def _mirror_pods(state: dict, S: dict, host: str, off: bool) -> None:
 
     pods = M.objs(state, "Pod")
     old = {key: pods.pop(key) for key in [k for k, p in pods.items() if p.get("_mirror")]}
-    for p in S["k8s"]["pods"]:
+    for p in [*S["k8s"]["pods"], *stack.company_pods(S)]:
         ns, name = p["ns"], p["name"]
         k8s_world.ensure_namespace(state, ns)
         key = M.key("Pod", ns, name)
@@ -187,7 +188,9 @@ def for_node(session_id, state: dict, line: str) -> tuple[str, int] | None:
     if words[0] not in ("kubectl", "oc", "k"):
         return None
     verb, rest = _parse(words)
-    names = {p["name"] for p in S["k8s"]["pods"]}
+    from . import gpu_stack
+
+    names = {p["name"] for p in [*S["k8s"]["pods"], *gpu_stack.company_pods(S)]}
     others = {n for n in k8s_company.NODES if n in rest}
     about_node = not others and (
         (verb in ("cordon", "uncordon", "drain") and host in rest)

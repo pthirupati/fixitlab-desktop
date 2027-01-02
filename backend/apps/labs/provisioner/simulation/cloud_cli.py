@@ -137,15 +137,28 @@ def _fallback(state: dict, parts: list[str]) -> CmdOut | None:
     return CmdOut(_table(rows, columns), 0)
 
 
-def _run(shell, engine, parts: list[str]) -> CmdOut:
-    sid = _session(shell, engine)
-    res = engine.run_command(sid, shlex.join(parts))
-    rc = int(res.get("rc", 0 if res.get("ok") else 1))
-    if rc:
-        other = _fallback(engine._load(sid)["state"], parts)
+def console_line(engine, session_id: str, line: str) -> dict:
+    """One `az`, `gcloud` or `gsutil` line as every door answers it (the lab terminal and the console's Cloud Shell):
+    the engine's parser, then the read commands over its state that the parser does not cover."""
+    try:
+        parts = shlex.split(line or "")
+    except ValueError:
+        parts = []
+    if parts[:1] in (["az"], ["gcloud"]) and parts[1:2] in (["--version"], ["version"]):
+        text = "azure-cli                         2.58.0" if parts[0] == "az" else "Google Cloud SDK 460.0.0"
+        return {"ok": True, "rc": 0, "stdout": text, "stderr": ""}
+    res = engine.run_command(session_id, line)
+    if int(res.get("rc", 0 if res.get("ok") else 1)) and parts:
+        entry = engine._load(session_id)
+        other = _fallback(entry["state"], parts) if entry else None
         if other is not None:
-            shell.state.last_exit_code = other.code
-            return other
+            return {"ok": not other.code, "rc": other.code, "stdout": str(other), "stderr": ""}
+    return res
+
+
+def _run(shell, engine, parts: list[str]) -> CmdOut:
+    res = console_line(engine, _session(shell, engine), shlex.join(parts))
+    rc = int(res.get("rc", 0 if res.get("ok") else 1))
     out = CmdOut("\n".join(x for x in (res.get("stdout"), res.get("stderr")) if x), rc)
     shell.state.last_exit_code = rc
     return out
@@ -154,7 +167,7 @@ def _run(shell, engine, parts: list[str]) -> CmdOut:
 def azure(shell, parts: list[str]) -> CmdOut:
     from apps.vmware_sim import azure_engine
 
-    if parts[1:2] in (["--version"], ["version"]):
+    if parts[1:2] in (["--version"], ["version"]):  # answered without opening a cloud account
         return CmdOut("azure-cli                         2.58.0", 0)
     return _run(shell, azure_engine, parts)
 

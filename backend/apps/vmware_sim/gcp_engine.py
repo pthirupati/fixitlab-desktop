@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import random
 import re
+import sys
 import time
 from typing import Any
 
@@ -419,7 +420,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     payload = payload or {}
     if action == "gcloud_cli":
         # Cloud Shell: the engine parses the full gcloud/gsutil/kubectl line, so the console, Cloud Shell and the grader share one state.
-        return run_command(session_id, str(payload.get("command") or ""))
+        from apps.labs.provisioner.simulation import cloud_cli
+
+        return cloud_cli.console_line(sys.modules[__name__], session_id, str(payload.get("command") or ""))
     entry = _load(session_id)
     if entry is None and action == "create_instance":
         entry = _ensure(session_id, payload.get("scenario_slug") or "")

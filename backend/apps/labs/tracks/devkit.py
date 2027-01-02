@@ -24,11 +24,16 @@ def _register(name: str, slug: str, fn) -> None:
     if not table:
         old = linux_world.HANDLERS.get(name)
 
-        def handler(shell, args, _old=old, _table=table):
+        def handler(shell, args, _old=old, _table=table, _name=name):
             data = world(shell.state, "dev")
             run = _table.get(data["lab"]) if data else None
             if run is None:
                 return _old(shell, args) if _old else None
+            if INFO[data["lab"]]["apply"] == _name:
+                from apps.itsm.product_labs import apply_refusal
+
+                if refusal := apply_refusal(shell.state):
+                    return fail(refusal, 1)
             return run(shell.state, args)
 
         linux_world.HANDLERS[name] = handler

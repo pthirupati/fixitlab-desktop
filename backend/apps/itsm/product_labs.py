@@ -66,6 +66,47 @@ def _topic_classes(state, line: str) -> list[str]:
             return [info["change"]]
     return []
 
+def live_guard(state):
+    """Holds the live files of a topic lab over one terminal line. The returned call, made when the line has run, puts
+    back any of them that the line changed without an approved change and gives the refusal ("" when there is nothing
+    to refuse). It looks at the files, not at the command, so a script, a variable or any program that writes them is
+    held like a redirect."""
+    sid = getattr(state, "session_id", None)
+    info = _topic(state) if sid else None
+    if not info or not info["change"] or info["apply"]:
+        return None
+    before = {p: dict(state.vfs[p]) for p in info["live"] if p in state.vfs}
+
+    def check() -> str:
+        changed = [p for p in info["live"] if (state.vfs.get(p) or {}).get("content") != before.get(p, {}).get("content")]
+        if not changed:
+            return ""
+        from . import change
+
+        refusal = change.require(sid, [info["change"]])
+        if not refusal:
+            return ""
+        for path in changed:
+            if path in before:
+                state.vfs[path] = before[path]
+            else:
+                state.vfs.pop(path, None)
+        return f"{', '.join(changed)}: not changed.\n{refusal}"
+
+    return check
+
+
+def apply_refusal(state) -> str:
+    """The refusal for a topic lab's data load (``apply=``) run without its change, also from inside a script."""
+    sid = getattr(state, "session_id", None)
+    info = _topic(state) if sid else None
+    if not info or not info["change"]:
+        return ""
+    from . import change
+
+    return change.require(sid, [info["change"]]) or ""
+
+
 def terminal_classes(state, line: str) -> list[str]:
     """The classes of the lab's own changes in a typed line that the change policy does not name itself."""
     data = _world(state)

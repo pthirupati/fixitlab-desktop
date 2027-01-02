@@ -882,11 +882,6 @@ export default function AzureConsole({
             await refresh()
             return res
           }}
-          onCommand={async (action, payload) => {
-            const res = await azureApi.action(sessionId, action, payload)
-            await run(() => Promise.resolve(res), res?.message || 'Cloud Shell command')
-            return res
-          }}
         />
       )}
 

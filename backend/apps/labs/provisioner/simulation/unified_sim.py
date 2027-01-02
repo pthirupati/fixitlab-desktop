@@ -195,13 +195,16 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
     def _cancel_grub_countdown(self) -> None:
         self._grub_countdown_token += 1
 
-    def _reboot_from_shell(self) -> str:
+    def _reboot_from_shell(self, from_platform: bool = False) -> str:
         # Cross-technology bridge: a reboot reveals any VMware-hot-added disk that
         # a SCSI rescan could not (Scenario B), recovers a guest that VMware reset,
         # and surfaces a hot-added NIC. Safe no-ops when nothing is pending.
         st = self.shell.state
-        if st.__dict__.get("_peer_of") is not None and not st.__dict__.pop("_platform_told", False):
-            self.shell._tell_platform(True)  # noqa: SLF001 - `reboot` typed on an ssh session to another machine
+        if not st.__dict__.pop("_platform_told", False) and not from_platform:
+            if st.__dict__.get("_peer_of") is not None:
+                self.shell._tell_platform(True)  # noqa: SLF001 - `reboot` typed on an ssh session to another machine
+            else:
+                self.shell._tell_cloud()  # noqa: SLF001 - the lab's own server, rebooted without a shell command
             st.__dict__.pop("_platform_told", None)
         # A reboot restarts the clock: boot_time becomes "now" so `uptime` and
         # /proc/uptime report time-since-reboot, not the original session start.
@@ -281,7 +284,7 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
             from .vmware_bridge import consume_hypervisor_reboot, set_terminal_link_state
             sid = getattr(self.shell.state, "session_id", "") or ""
             if sid and consume_hypervisor_reboot(sid):
-                out = self._reboot_from_shell()
+                out = self._reboot_from_shell(from_platform=True)
                 set_terminal_link_state(sid, "connected")
                 return out
         except Exception:
