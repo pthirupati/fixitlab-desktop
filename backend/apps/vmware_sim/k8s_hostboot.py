@@ -39,6 +39,9 @@ def follow(session_id: str, state: dict) -> bool:
         node.setdefault("_host", {"units": {}})["booted_at"] = at
         for pod in M.listing(state, "Pod", None):
             if (pod.get("spec") or {}).get("nodeName") == M.name_of(node):
+                if pod.get("_gpu_lost") is not None and not pod.get("_evicted"):
+                    _refuse_readmission(pod)
+                    continue
                 for status in (pod.get("status") or {}).get("containerStatuses") or []:
                     status["restartCount"] = status.get("restartCount", 0) + 1
                     status["lastState"] = {"terminated": {"reason": "Unknown", "exitCode": 255}}
@@ -70,9 +73,10 @@ def follow_floor_gpus(session_id: str, state: dict) -> bool:
             if i in lost:
                 card["floor_failed"] = card.get(key, not off)  # what a lab fault had set is put back afterwards
                 card[key] = off
-                _fail_pods_holding(state, M.name_of(node), i)
+                crash_pods_holding(state, M.name_of(node), i)
             else:
                 card[key] = card.pop("floor_failed")
+                recover_pods_holding(state, M.name_of(node), i)
     if changed:
         k8s_api.tick(state)
         k8s_ctl.reconcile(state)
@@ -80,23 +84,38 @@ def follow_floor_gpus(session_id: str, state: dict) -> bool:
     return changed
 
 
-def _fail_pods_holding(state: dict, node_name: str, device: int) -> None:
+def _holding(state: dict, node_name: str, device: int):
     from . import k8s_model as M
 
     for pod in M.listing(state, "Pod", None):
-        if (pod.get("spec") or {}).get("nodeName") != node_name or device not in (pod["metadata"].get("_devices") or []):
-            continue
-        if (pod.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
-            continue
-        pod["_evicted"] = True  # a finished pod: the kubelet does not evaluate it again
-        pod["status"] = {
-            "phase": "Failed", "reason": "UnexpectedAdmissionError",
-            "message": "Allocate failed: the GPU given to this pod failed on the data center floor (simulated Xid 79)",
-            "conditions": [{"type": "Ready", "status": "False"}],
-            "containerStatuses": [{"name": c["name"], "image": c["image"], "ready": False, "restartCount": 0, "started": False,
-                                   "state": {"terminated": {"reason": "Error", "exitCode": 255}}, "lastState": {}}
-                                  for c in pod["spec"].get("containers") or []],
-        }
+        if (pod.get("spec") or {}).get("nodeName") == node_name and device in (pod["metadata"].get("_devices") or []) \
+                and (pod.get("status") or {}).get("phase") not in ("Succeeded", "Failed"):
+            yield pod
+
+
+def crash_pods_holding(state: dict, node_name: str, device: int) -> None:
+    """The pods stay where they are; their containers crash (``k8s_ctl``) until the card is back or they are replaced."""
+    for pod in _holding(state, node_name, device):
+        pod["_gpu_lost"] = device
+
+
+def recover_pods_holding(state: dict, node_name: str, device: int) -> None:
+    for pod in _holding(state, node_name, device):
+        for key in ("_gpu_lost", "_gpu_lost_at", "_gpu_restarts_before"):
+            pod.pop(key, None)
+
+
+def _refuse_readmission(pod: dict) -> None:
+    """After the node restarted, the kubelet admits its pods again; one whose GPU is gone cannot be admitted."""
+    pod["_evicted"] = True  # a finished pod: the kubelet does not evaluate it again
+    pod["status"] = {
+        "phase": "Failed", "reason": "UnexpectedAdmissionError",
+        "message": "Pod was rejected: Allocate failed due to requested number of devices unavailable for nvidia.com/gpu",
+        "conditions": [{"type": "Ready", "status": "False"}],
+        "containerStatuses": [{"name": c["name"], "image": c["image"], "ready": False, "restartCount": 0, "started": False,
+                               "state": {"terminated": {"reason": "Error", "exitCode": 255}}, "lastState": {}}
+                              for c in pod["spec"].get("containers") or []],
+    }
 
 
 def uptime_line(node: dict) -> str:

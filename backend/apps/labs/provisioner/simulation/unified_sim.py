@@ -200,6 +200,9 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
         # a SCSI rescan could not (Scenario B), recovers a guest that VMware reset,
         # and surfaces a hot-added NIC. Safe no-ops when nothing is pending.
         st = self.shell.state
+        if st.__dict__.get("_peer_of") is not None and not st.__dict__.pop("_platform_told", False):
+            self.shell._tell_platform(True)  # noqa: SLF001 - `reboot` typed on an ssh session to another machine
+            st.__dict__.pop("_platform_told", None)
         # A reboot restarts the clock: boot_time becomes "now" so `uptime` and
         # /proc/uptime report time-since-reboot, not the original session start.
         st.boot_time = time.time()

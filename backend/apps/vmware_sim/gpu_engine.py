@@ -9,10 +9,12 @@ Nothing here talks to a real GPU; every number is modelled (see `gpu_model`).
 from __future__ import annotations
 
 import copy
+import re
 
 from apps.labs.editor_core import console_request, descriptor
 from apps.labs.provisioner.simulation import hw_faults, sim_store
 
+from . import gpu_cluster
 from . import gpu_model as M
 from . import hw_follow
 from .ai_platform import objects as aiplat
@@ -24,16 +26,20 @@ SESSION_TTL = 7200
 
 
 def _resources(entry: dict) -> list[dict]:
-    """The GPU server for the shared resource index: degraded when the driver is gone or a GPU is off the bus."""
+    """The GPU server for the shared resource index: down when powered off, degraded when the driver is gone or a GPU
+    is off the bus."""
     node = node_summary(entry["state"])
     faults = [f"GPU {g['idx']} off the bus" for g in node["gpus"] if g["off_bus"]]
     if not node["driver"]["kernel_module"]:
         faults.append("GPU driver not loaded")
-    return [sim_store.resource("gpu", "server", node["hostname"], "degraded" if faults else "up",
+    status = "down" if node.get("powered_off") else "degraded" if faults else "up"
+    return [sim_store.resource("gpu", "server", node["hostname"], status,
                                attrs={"failed": ", ".join(faults)})]
 
 
 sim_store.register("gpu", prefix="gpu_session", ttl=SESSION_TTL, resources=_resources)
+# The BMC is a separate computer: its commands still answer while the server is off.
+_OUT_OF_BAND = re.compile(r"^(sudo +)?ipmitool\b[^;&`$\n]*$")
 EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/", "/data/")
 MAX_FILE = 40000
 
@@ -86,6 +92,54 @@ def _repairs(sid: str, S: dict, boots: int, evidence: int) -> None:
                 hw_faults.reset_done(sid, host, int(index))
 
 
+def unreachable(S: dict) -> str:
+    """What anything that tries to reach a powered-off server gets, or "" while it is on."""
+    if not S.get("powered_off"):
+        return ""
+    host = S["host"]["name"]
+    return (f"ssh: connect to host {host} port 22: No route to host\n"
+            f"({host} is powered off: power it on from its BMC, `ipmitool chassis power on`, or from the data center floor)")
+
+
+def _after_power(sid: str, S: dict, was_off: bool, floor: bool = True) -> None:
+    """Tell the rest of the environment that the server went off or came back: the event feed, and (when the floor did
+    not do it itself) the data center floor's BMC. ``S`` must already be saved."""
+    is_off = bool(S.get("powered_off"))
+    if is_off == was_off:
+        return
+    from apps.labs.provisioner.simulation import event_bus
+
+    host = S["host"]["name"]
+    event_bus.emit(sid, host, "down" if is_off else "up", source="terminal", kind="power", reason=f"{host} was powered off")
+    if floor:
+        from . import datacenter_engine
+
+        entry = datacenter_engine._load(sid)  # noqa: SLF001
+        if entry and hw_follow.floor(sid, entry["state"]):
+            datacenter_engine._save(sid, entry)  # noqa: SLF001
+
+
+@sim_store.locked
+def set_power(session_id, on: bool) -> None:
+    """The data center floor's BMC switched this server off or on."""
+    sid = str(session_id)
+    entry = _load(sid)
+    if not entry:
+        return
+    S = entry["state"]
+    was_off, boots = bool(S.get("powered_off")), S["boots"]
+    if on and was_off:
+        ops.do_power_on(S)
+    elif not on and not was_off:
+        ops.do_power_off(S)
+    else:
+        return
+    _repairs(sid, S, boots, len(S["evidence"]))
+    hw_follow.gpu_node(sid, S)
+    _save(sid, entry)
+    _after_power(sid, S, was_off, floor=False)
+
+
 def amd_summary(S: dict, node: dict) -> dict:
     gpus = []
     for g in node["gpus"]:
@@ -106,6 +160,13 @@ def amd_summary(S: dict, node: dict) -> dict:
 
 
 def node_summary(S: dict) -> dict:
+    summary = _node_summary(S)
+    if S.get("powered_off"):  # nothing runs and nothing answers
+        summary.update(powered_off=True, procs=[], services=[{**s, "active": "inactive"} for s in summary["services"]])
+    return summary
+
+
+def _node_summary(S: dict) -> dict:
     if S.get("fleet"):
         return amd_summary(S, S["fleet"])
     gpus = []
@@ -185,19 +246,31 @@ def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
     S = entry["state"]
     if action == "cli":
         line = str(payload.get("line") or "")[:800]
+        if line.strip() and unreachable(S) and not _OUT_OF_BAND.match(line.strip()):
+            return {"ok": True, "exit": 255, "output": unreachable(S), "message": ""}
         request = console_request(line)
         if request:
             return _editor(S, request)
         # The evidence list is capped, so mark the last entry rather than rely on its length.
-        boots, seen = S["boots"], len(S["evidence"])
+        boots, seen, was_off = S["boots"], len(S["evidence"]), bool(S.get("powered_off"))
         mark = S["evidence"][-1] if S["evidence"] else None
-        res = sh.run_line(S, line)
+        res = None
+        if not payload.get("from_cluster"):
+            res = gpu_cluster.for_cluster(str(session_id), entry.get("scenario_slug") or "", S, line,
+                                          lambda text: sh.run_line(S, text))
+            if res is not None and res["out"] and not S["history"][-1:] == [line]:
+                S["history"].append(line)
+        if res is None:
+            res = sh.run_line(S, line)
         if mark is not None:
             seen = next((i + 1 for i in range(len(S["evidence"]) - 1, -1, -1) if S["evidence"][i] is mark), 0)
         _repairs(str(session_id), S, boots, seen)
         hw_follow.gpu_node(str(session_id), S)
         _save(str(session_id), entry)
+        _after_power(str(session_id), S, was_off)
         return {"ok": True, "exit": res["exit"], "output": res["out"], "message": ""}
+    if action in ("editor_save", "write_file") and unreachable(S):
+        return {"ok": False, "error": unreachable(S)}
     if action == "editor_save":
         # What vi/nano wrote: the node's console is root, so any existing folder is writable.
         path = sh.norm(S, str(payload.get("path") or ""))
@@ -235,6 +308,8 @@ def validate_gpu_lab(session_id, scenario_slug: str = "") -> tuple[bool, str]:
         _follow(str(session_id), entry)
     except KeyError:
         return False, "NO_VALIDATION_SCRIPT"
+    if entry["state"].get("powered_off"):
+        return False, f"{entry['state']['host']['name']} is powered off"
     res = LABS.validate(entry["state"], entry["state"].get("lab_slug", scenario_slug))
     return res if res is not None else (False, "NO_VALIDATION_SCRIPT")
 

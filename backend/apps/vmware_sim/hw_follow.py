@@ -73,11 +73,36 @@ def floor(session_id: str, state: dict) -> bool:
     for host, server in servers.items():
         if not any(f["host"] == host and f["kind"] == "gpu_overheat" for f in faults.values()):
             (server.get("bmc") or {}).get("sensors", {}).pop("gpu_c", None)
+    powered = _floor_hypervisors(ledger, servers)
     state["hardware_faults"] = [
         {k: f.get(k) for k in ("id", "host", "kind", "title", "severity", "stage", "gpu", "temp_c", "vendor", "xid",
                               "component", "replaced", "reset", "next")}
         for f in faults.values()]
-    return _lab_node_floor(session_id, state) or before != (applied, state["hardware_faults"])
+    return _lab_node_floor(session_id, state) or powered or before != (applied, state["hardware_faults"])
+
+
+def _floor_hypervisors(ledger: dict, servers: dict) -> bool:
+    """An ESXi host shut down or rebooted from vCenter or its own shell is that server on the floor."""
+    off, boots = set(ledger.get("powered_off") or []), ledger.get("boots") or {}
+    changed = False
+    for name, server in servers.items():
+        if not str(name).startswith("esxi-"):
+            continue
+        message = ""
+        if name in off and server.get("power_state") == "on":
+            server["ledger_off"], server["power_state"], message = True, "off", "System power off"
+        elif name not in off and server.pop("ledger_off", False):
+            server["power_state"], message = "on", "System power on"
+        if boots.get(name, 0) > server.get("ledger_boots", 0):
+            server["ledger_boots"] = boots[name]
+            server["boots"] = server.get("boots", 0) + 1
+            server["booted_at"], message = time.time(), message or "System boot"
+        if message:
+            server.setdefault("bmc", {})["power"] = server["power_state"]
+            server["bmc"].setdefault("sel", []).insert(0, {
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "severity": "info", "message": message})
+            changed = True
+    return changed
 
 
 # ── the GPU server of a GPU lab ──────────────────────────────────────────
@@ -98,6 +123,8 @@ def lost_gpus(node: dict) -> list[int]:
 
 def gpu_node(session_id: str, node: dict) -> bool:
     """Put the recorded hardware faults of this server into the node model, and take out the ones that were repaired."""
+    from . import gpu_stack
+
     if hw_faults.load(session_id) is None:
         return False
     host = (node.get("host") or {}).get("name") or ""
@@ -108,6 +135,8 @@ def gpu_node(session_id: str, node: dict) -> bool:
     changed = False
     for index, card in enumerate(_amd_cards(node) if amd else node.get("gpus") or []):
         if index in lost and "floor_failed" not in card:
+            if not amd:
+                gpu_stack.assign_devices(node)
             if amd:
                 card["floor_failed"], card["present"] = card.get("present", True), False
             else:  # sticky: a warm reboot does not bring a failed card back
@@ -132,6 +161,8 @@ def gpu_node(session_id: str, node: dict) -> bool:
             if amd:
                 card["hot"] = temp is not None and temp >= hw_faults.THROTTLE_C
             changed = True
+    if changed and not amd and node.get("k8s", {}).get("pods"):
+        gpu_stack.follow_lost_cards(node)
     logged = node.setdefault("floor_logged", [])
     for line in hw_shell.kernel_lines(session_id, host):
         key = re.sub(r"^\[[^\]]*\] |\d+ C\b", "", line)
@@ -160,6 +191,12 @@ def _lab_node_floor(session_id: str, state: dict) -> bool:
         sim_store.save(str(session_id), "gpu", entry)
     from . import gpu_model
 
+    want = "off" if node.get("powered_off") else "on"
+    switched = server.get("power_state") != want
+    if switched:  # switched from the server's own shell
+        server["power_state"] = server.setdefault("bmc", {})["power"] = want
+        server["bmc"].setdefault("sel", []).insert(0, {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                                       "severity": "info", "message": f"System power {want}"})
     lost = lost_gpus(node)
     temps = [c.get("floor_temp") or (104 if c.get("hot") else 48) for i, c in enumerate(_amd_cards(node)) if i not in lost] \
         if node.get("fleet") else [gpu_model.view(node, g)["temp"] for g in node["gpus"] if not g["off_bus"]]
@@ -176,22 +213,25 @@ def _lab_node_floor(session_id: str, state: dict) -> bool:
         message = f"Slot GPU{index}: PCI bus error, device not responding"
         if not any(e.get("message") == message for e in sel):
             sel.insert(0, {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "severity": "critical", "message": message})
-    return before != ([u.get("status") for u in units], server["components"]["gpu"], sensors.get("gpu_c"))
+    return switched or before != ([u.get("status") for u in units], server["components"]["gpu"], sensors.get("gpu_c"))
 
 
 def after_power(session_id: str, server: dict, cycled: bool) -> None:
     """A floor server was powered or cycled from its BMC."""
     host = server.get("hostname") or ""
     hw_faults.set_power(session_id, host, server.get("power_state") == "on")
-    if hw_faults.load(session_id) is None:
-        return
-    if cycled:
+    server.pop("ledger_off", None)  # the floor itself switched it
+    if cycled and hw_faults.load(session_id) is not None:
         # A server with a failed redundant or add-in part still boots; only its board or CPUs keep it off.
         if not any(server["components"].get(c) == "failed" for c in _CRITICAL):
             server["power_state"] = "on"
             server.setdefault("bmc", {})["power"] = "on"
             hw_faults.set_power(session_id, host, True)
             hw_faults.reset_done(session_id, host)
+    if cycled and server.get("power_state") == "on":
+        hw_faults.note_boot(session_id, host)
+        server["ledger_boots"] = hw_faults.boots(session_id).get(hw_faults.host_of(host), 0)
+        server["booted_at"] = time.time()
 
 
 # ── vCenter ──────────────────────────────────────────────────────────────
@@ -221,6 +261,15 @@ def vcenter(session_id: str, state: dict) -> bool:
         if titles and host.get("maintenance"):
             if not host.get("hw_was_maintenance"):
                 host["hw_was_maintenance"] = changed = True
+        boots = (ledger.get("boots") or {}).get(name, 0)
+        if boots > host.get("ledger_boots", 0):
+            host["ledger_boots"] = boots
+            host["boots"] = host.get("boots", 0) + 1
+            host["booted_at"], host["uptime_seconds"] = time.time(), 0
+            events.append(_vc_event(f"Host {host.get('name')} restarted", "warning", host.get("name")))
+            if name not in off:
+                _fail_over(state, host, off | {name}, events, restart=True)
+            changed = True
         if name in off and host.get("status") == "connected":
             host.update(status="notResponding", connection_state="notResponding", hw_down=True)
             events.append(_vc_event(f"Host {host.get('name')} is not responding (lost power)", "error", host.get("name")))
@@ -239,7 +288,9 @@ def _vc_event(message: str, severity: str, entity: str) -> dict:
     return _event(message, severity, entity or "")
 
 
-def _fail_over(state: dict, lost: dict, off: set, events: list) -> None:
+def _fail_over(state: dict, lost: dict, off: set, events: list, restart: bool = False) -> None:
+    """The VMs of a host that stopped: HA restarts them on another host. Without one they stay down, except after a
+    reboot (``restart``), where they start again with their host."""
     target = next((h for h in state.get("hosts") or [] if h["id"] != lost["id"] and h.get("status") == "connected"
                    and not h.get("maintenance") and short_name(h.get("name")) not in off), None)
     for vm in state.get("vms") or []:
@@ -252,6 +303,9 @@ def _fail_over(state: dict, lost: dict, off: set, events: list) -> None:
                 lost["vms"].remove(vm["id"])
                 target.setdefault("vms", []).append(vm["id"])
             events.append(_vc_event(f"vSphere HA restarted {vm['name']} on {target.get('name')}", "warning", vm["name"]))
+        elif restart:
+            vm["boots"] = (vm.get("boots") or 0) + 1
+            events.append(_vc_event(f"{vm['name']} restarted with its host", "warning", vm["name"]))
         else:
             vm.update(power="poweredOff", tools="notRunning", cpu_pct=0, mem_pct=0)
             events.append(_vc_event(f"{vm['name']} is down: its host lost power and HA could not restart it", "error",
@@ -272,9 +326,13 @@ def cluster(session_id: str, state: dict) -> bool:
     for node in M.listing(state, "Node"):
         gpu = (node.get("_host") or {}).get("gpu")
         host = company_env.PLACEMENT.get(short_name(M.name_of(node)))
-        if not gpu or not host:
+        if not host:
             continue
-        faults = hw_faults.active(session_id, host)
+        everything = hw_faults.active(session_id, host)
+        changed = _server_condition(state, node, [f for f in everything if not (gpu and "gpu" in f)]) or changed
+        if not gpu:
+            continue
+        faults = [f for f in everything if "gpu" in f]
         conditions = node.setdefault("status", {}).setdefault("conditions", [])
         have = next((c for c in conditions if c.get("type") == "GpuHealthy"), None)
         if faults:
@@ -297,15 +355,44 @@ def cluster(session_id: str, state: dict) -> bool:
             if index in lost and "floor_failed" not in card:
                 card["floor_failed"] = card.get(key, not bad)
                 card[key] = bad
-                k8s_hostboot._fail_pods_holding(state, M.name_of(node), index)
+                k8s_hostboot.crash_pods_holding(state, M.name_of(node), index)
                 changed = True
             elif index not in lost and "floor_failed" in card:
                 card[key] = card.pop("floor_failed")
+                k8s_hostboot.recover_pods_holding(state, M.name_of(node), index)
                 changed = True
     if changed:
         k8s_api.tick(state)
         k8s_ctl.reconcile(state)
         k8s_world.project(state)
+    return changed
+
+
+def _server_condition(state: dict, node: dict, faults: list[dict]) -> bool:
+    """A part of the node's server other than a GPU: a HardwareHealthy condition, as node-problem-detector adds one. A
+    failed network adapter or cable also takes the node off the network; other parts are redundant or leave it running."""
+    from . import k8s_api
+
+    conditions = node.setdefault("status", {}).setdefault("conditions", [])
+    have = next((c for c in conditions if c.get("type") == "HardwareHealthy"), None)
+    host = node.setdefault("_host", {"units": {"kubelet": {"active": True}, "containerd": {"active": True}}})
+    cut = any(f["component"] == "nic" and not f["replaced"] for f in faults)
+    changed = bool(host.get("link_down")) != cut
+    if cut:
+        host["link_down"] = True
+    else:
+        host.pop("link_down", None)
+    message = "; ".join(f"{f['title']} ({f['stage']})" for f in faults)
+    if faults and (not have or have.get("message") != message):
+        if not have:
+            have = {"type": "HardwareHealthy"}
+            conditions.append(have)
+        have.update(status="False", reason="HardwareFault", message=message)
+        k8s_api.record_event(state, node, "Warning", "HardwareFault", message, source="node-problem-detector")
+        return True
+    if not faults and have and have.get("status") != "True":
+        have.update(status="True", reason="HardwareHealthy", message="")
+        return True
     return changed
 
 

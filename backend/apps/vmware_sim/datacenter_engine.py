@@ -899,6 +899,19 @@ def _lab_node_command(session_id: str, line: str) -> dict:
     return {"ok": res["ok"], "message": line.split()[0], "output": res.get("output", res.get("error", "")), "exit_code": res.get("exit", 1)}
 
 
+def _lab_node_power(session_id: str, srv: dict, mode: str) -> None:
+    """The BMC of a GPU lab's server switches that server, and a power cycle is the reboot its shell sees."""
+    from apps.vmware_sim import gpu_engine
+
+    if mode in ("reset", "cycle"):
+        srv["power_state"] = srv["bmc"]["power"] = "on"  # a failed card does not keep the server off
+        node = (sim_store.load(str(session_id), "gpu") or {}).get("state") or {}
+        if not node.get("powered_off"):
+            _lab_node_command(session_id, "ipmitool chassis power cycle")
+            return
+    gpu_engine.set_power(session_id, mode != "off")
+
+
 def _rack_cluster_hosts(session_id: str, state: dict) -> bool:
     """A second GPU worker of this environment's cluster gets the floor server it runs on. Only such an environment
     gets it, so the floor's power and capacity exercises are as they were."""
@@ -1003,6 +1016,10 @@ def _sync_power(session_id: str, server_id: str, power_state: str) -> None:
     except Exception:  # pragma: no cover
         return
     set_power(session_id, server_id, power_state, source="datacenter")
+    if server and str(server.get("hostname")).startswith("esxi-"):
+        from apps.vmware_sim import engine as vmware
+
+        vmware.follow_floor(session_id)
     # Also gate the lab terminal primary — BMC off on the working asset must
     # freeze SSH/shell just like a dead chassis.
     if not _is_lab_server(session_id, server_id):
@@ -1302,6 +1319,8 @@ def _hardware_action(session_id: str, entry: dict, action: str, payload: dict) -
         return {"ok": False, "error": "Type a command"}
     if srv.get("power_state") != "on" and words[0] != "ipmitool":
         return {"ok": False, "error": f"{host} is powered off: only its BMC (ipmitool) answers"}
+    if words[0] in ("uptime", "reboot", "poweroff", "halt", "shutdown") and not srv.get("lab_node"):
+        return _floor_power_command(session_id, entry, srv, words)
     if srv.get("lab_node"):
         res = _lab_node_command(session_id, str(payload.get("command") or "").strip()[:800])
         hw_follow.floor(session_id, state)
@@ -1313,6 +1332,43 @@ def _hardware_action(session_id: str, entry: dict, action: str, payload: dict) -
     hw_follow.floor(session_id, state)
     _save(session_id, entry)
     return {"ok": True, "message": words[0], "output": answer[0], "exit_code": answer[1]}
+
+
+@sim_store.locked
+def follow_hardware(session_id) -> None:
+    """Take up what another console did to a machine of the floor (nothing when the floor was never opened)."""
+    entry = _load(str(session_id))
+    if entry and hw_follow.floor(str(session_id), entry["state"]):
+        _save(str(session_id), entry)
+
+
+def _floor_power_command(session_id: str, entry: dict, srv: dict, words: list[str]) -> dict:
+    """``uptime``, ``reboot`` and ``poweroff`` on a floor machine's console: the same boot and power its BMC switches."""
+    state = entry["state"]
+    name = words[0]
+    if name == "uptime":
+        booted = srv.get("booted_at")
+        minutes = int(time.time() - booted) // 60 if booted else 41 * 1440
+        days, rest = divmod(minutes, 1440)
+        spent = (f"{days} days, " if days else "") + (f"{rest // 60}:{rest % 60:02d}" if rest >= 60 else f"{rest} min")
+        return {"ok": True, "message": name, "exit_code": 0,
+                "output": f" {time.strftime('%H:%M:%S', time.gmtime())} up {spent},  0 users"}
+    reboot = name == "reboot" or (name == "shutdown" and "-r" in words)
+    if reboot:
+        srv["boots"] = srv.get("boots", 0) + 1
+        srv["booted_at"] = time.time()
+        srv["bmc"].setdefault("sel", []).insert(0, {"time": _now_iso(), "severity": "info", "message": "System boot"})
+    else:
+        srv["power_state"] = srv["bmc"]["power"] = "off"
+    hw_follow.after_power(session_id, srv, reboot)
+    hw_follow.floor(session_id, state)
+    _recompute_facility(state)
+    _event(state, f"{name} typed on {srv['id']}", "info")
+    _save(session_id, entry)
+    _sync_identity(session_id, state)
+    _sync_power(session_id, srv["id"], srv["power_state"])
+    out = "The machine is rebooting." if reboot else "The machine is powering off. Power it on from its BMC."
+    return {"ok": True, "message": name, "exit_code": 0, "output": f"Connection to {srv.get('hostname')} closed by remote host. {out}"}
 
 
 @sim_store.locked
@@ -1477,9 +1533,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _recompute_facility(state)
         _event(state, f"BMC {mode} issued for {srv['id']}", "info")
         hw_follow.after_power(session_id, srv, mode in ("reset", "cycle"))
-        if srv.get("lab_node") and mode in ("reset", "cycle"):
-            srv["power_state"] = srv["bmc"]["power"] = "on"  # a failed card does not keep the server off
-            _lab_node_command(session_id, "ipmitool chassis power cycle")
+        if srv.get("lab_node"):
+            _lab_node_power(session_id, srv, mode)
         hw_follow.floor(session_id, state)
         _save(session_id, entry)
         _sync_identity(session_id, state)
@@ -1496,8 +1551,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         hw_follow.after_power(session_id, srv, True)
         if srv.get("lab_node"):
-            srv["power_state"] = srv["bmc"]["power"] = "on"
-            _lab_node_command(session_id, "ipmitool chassis power cycle")
+            _lab_node_power(session_id, srv, "cycle")
         hw_follow.floor(session_id, state)
         _recompute_facility(state)
         tripped = datacenter_parts.on_power_on(srv) if srv["power_state"] == "on" else ""

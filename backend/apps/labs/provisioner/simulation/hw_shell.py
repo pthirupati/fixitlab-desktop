@@ -318,6 +318,12 @@ def _vcenter(env_id, slug: str):
     return vmware, (sim_store.load(str(env_id), "vmware") or {}).get("state") or {}
 
 
+# The esxcli namespaces answered from vCenter's record of the host.
+ESXCLI = ("system version get", "system shutdown ", "system maintenanceMode ", "hardware platform get",
+          "hardware memory get", "hardware ipmi sel list", "vm process list", "network nic list",
+          "storage core device list")
+
+
 def _esxcli(env_id, host, args, slug):
     if not is_esxi(host):
         return _missing("esxcli")
@@ -338,6 +344,15 @@ def _esxcli(env_id, host, args, slug):
                f"   Health: {'Alert - uncorrectable errors on DIMM_A1' if bad else 'Normal'}", 0
     if line == "hardware ipmi sel list":
         return "\n".join(sel_lines(env_id, host)) or "No entries", 0
+    if line.startswith("system shutdown "):
+        verb = args[2] if len(args) > 2 else ""
+        if verb not in ("reboot", "poweroff") or _arg(args, "--reason", "-r") is None:
+            return "Error: usage: esxcli system shutdown reboot|poweroff --reason <text>", 1
+        if not esxi.get("maintenance"):
+            return "The host is not in maintenance mode: run esxcli system maintenanceMode set --enable true", 1
+        if not vmware.host_power(env_id, host, verb == "reboot"):
+            return f"Error: {host} is not responding", 1
+        return f"The host is {'rebooting' if verb == 'reboot' else 'powering off'}.", 0
     if line == "system maintenanceMode get":
         return "Enabled" if esxi.get("maintenance") else "Disabled", 0
     if line.startswith("system maintenanceMode set"):

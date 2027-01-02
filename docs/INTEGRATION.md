@@ -40,13 +40,27 @@ target on it are the same hardware, so a fault is kept once, in `simulation/hw_f
 A floor opened from a lab of another technology has every server in service, as vCenter shows it. The data center
 labs' own seeded faults stay in their lab.
 
-A GPU lab's node, `gpu-node-07`, is racked on the same floor. Faults raised there reach the node, its small cluster and
-its shell; a fault the lab starts with shows on the floor. `kubectl` and the mesh tools on a lab terminal of another
+A GPU lab's server, `gpu-node-07`, is racked on the same floor and is a node of the company cluster
+(`vmware_sim/gpu_cluster.py`). Faults raised on the floor reach the node and its shell; a fault the lab starts with shows
+on the floor. The Kubernetes console and a terminal of the node list the same nodes, and cordon, drain, describe and pod
+commands about it work from either side. The node's own model stays the record that the lab grades: the company's
+workloads are not placed on it. `kubectl` and the mesh tools on a lab terminal of another
 technology read the same cluster as that lab's Kubernetes console (mesh, OpenTelemetry and GKE labs read their own
 lab's cluster).
 
 The Git and Redis technologies and the platform commands added with them run in the lab terminal; they publish no
 rows and take part through their host, like other terminal labs.
+
+What a fault or a power action does:
+
+| Event | What happens |
+|---|---|
+| A GPU is lost | The node allocates one GPU fewer. A pod holding that card stays on the node: its container exits (139) and is restarted with back-off (`CrashLoopBackOff`), or the pod is `Failed` with `restartPolicy: Never`. It is not evicted. After a node reboot the kubelet refuses a pod it cannot give the card to (`UnexpectedAdmissionError`) |
+| Network adapter or link fault | The Kubernetes node on the server is `NotReady` until the part is replaced |
+| Other failed parts | The node stays `Ready` with a `HardwareHealthy False` condition |
+| Server off (BMC, shell, vCenter) | No view reaches it; power on is a new boot |
+| ESXi host reboot or shutdown | In vCenter it needs maintenance mode (also `esxcli system shutdown`); the floor, vCenter and the host's shell show the same boot. VMs move with HA, or restart with their host |
+| Reboot typed over `ssh` | Done to that machine on its platform, not to the lab's server |
 
 ## Product and topic labs
 
@@ -198,9 +212,13 @@ changes only if a patched one was waiting.
 - **Roles** are a command level (read, operate, administer), not IAM policy documents or Kubernetes RBAC objects. The
   cluster console inside a graded lab only gates directory sign-ins.
 - **SOC quarantine.** Quarantining an asset shows as maintenance; it does not cut the machine off.
-- **The GPU lab node** is not one of the company cluster's three nodes: the Kubernetes console in a GPU lab shows the
-  company cluster, and `kubectl` on `gpu-node-07` shows its own. Powering it off from the floor's BMC does not stop its
-  shell; a power cycle or reset does reboot it.
+- **The GPU lab node** takes no company workloads. `kubectl get pods` on the node lists the node's own pods only, and
+  edits made to its mirrored objects in the Kubernetes console, other than the commands forwarded to the node, are
+  replaced by the node's record at the next refresh.
+- **A guest reboot of a cloud instance** is not recorded in the cloud console. Cloud instances are not on the data
+  center floor.
+- **The Cloud Shell panel** of a cloud console has its own command parser; the lab terminal's `az` and `gcloud` are
+  read by the console's engine.
 - **Lesson machines, CI/CD and GitOps labs, and the `oc`, `cilium` and cluster add-on labs** each plant a small cluster
   of their own: a pipeline target or a separate platform, not the company cluster.
 - **Kubernetes nodes** follow the machine they are placed on, with their own uptime and container restarts, but have

@@ -12,6 +12,7 @@ import time
 from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_store
 from apps.labs.provisioner.simulation import hw_faults
 
+from . import gpu_cluster
 from . import hw_follow
 from . import k8s_hostboot
 
@@ -118,7 +119,9 @@ def _refresh_hardware(session_id: str, entry: dict) -> None:
     changed = _sync_vm_nodes(session_id, entry["state"])
     changed = k8s_hostboot.follow(session_id, entry["state"]) or changed
     changed = hw_follow.cluster(session_id, entry["state"]) or changed
-    if _follow_outages(session_id, entry["state"]) or changed:
+    changed = _follow_outages(session_id, entry["state"]) or changed
+    # Last: the GPU server's own model has the say about its node.
+    if gpu_cluster.mirror(session_id, entry["state"]) or changed:
         _save_session(str(session_id), entry)
 
 
@@ -208,6 +211,12 @@ def _state_view(session_id: str, entry: dict, scenario_slug: str) -> dict:
 
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
+    from .gpu_labs import LABS as gpu_labs
+
+    if scenario_slug and gpu_labs.has_lab(scenario_slug):  # the lab's server is a node of the cluster shown here
+        from . import gpu_engine
+
+        gpu_engine.get_state(session_id, scenario_slug)
     entry = _ensure_session(session_id, scenario_slug)
     _refresh_hardware(session_id, entry)
     view = _state_view(session_id, entry, scenario_slug)
@@ -271,6 +280,10 @@ def _mirror_nodes(session_id: str, nodes: list[dict]) -> None:
     powering a node off here would also cut `ssh` to the very node the learner has to repair."""
     try:
         from apps.labs.provisioner.simulation.server_identity import list_servers, sync_k8s_nodes
+
+        # The GPU server's identity is the floor's; the cluster does not say whether it is powered.
+        host = gpu_cluster.host_of(session_id)
+        nodes = [n for n in nodes if n["name"] != host]
 
         if not any((s.get("tags") or {}).get("role") == "primary" for s in list_servers(session_id)):
             return
@@ -404,6 +417,11 @@ def run_command(session_id: str, line: str, scenario_slug: str = "", files: dict
     state = entry["state"]
     for name, text in (files or {}).items():
         state.setdefault("files", {})[name] = str(text)
+    answer = gpu_cluster.for_node(session_id, state, line)
+    if answer is not None:
+        _refresh_hardware(session_id, entry)
+        _save_session(str(session_id), entry)
+        return {"ok": answer[1] == 0, "output": answer[0], "exit_code": answer[1]}
     text, rc = k8s_multi.run_line(state, line)
     k8s_world.project(state)
     _save_session(str(session_id), entry)

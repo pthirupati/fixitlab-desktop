@@ -10,7 +10,7 @@ import { SimDataTable, SimStatusBadge, SimModal } from '../sim/shared'
 const inp = 'border border-slate-300 rounded px-2 py-1 text-xs bg-white text-slate-900'
 const SIZES = [
   ['Standard_B1s', 1, 1], ['Standard_B2s', 2, 4], ['Standard_B2ms', 2, 8], ['Standard_D2s_v5', 2, 8],
-  ['Standard_D4s_v5', 4, 16], ['Standard_D8s_v5', 8, 32], ['Standard_E2s_v5', 2, 16], ['Standard_F2s_v2', 2, 4],
+  ['Standard_D4s_v5', 4, 16], ['Standard_D8s_v5', 8, 32], ['Standard_E2s_v5', 2, 16], ['Standard_E4s_v5', 4, 32], ['Standard_F2s_v2', 2, 4],
 ]
 const ENDPOINTS = ['Microsoft.Storage', 'Microsoft.KeyVault', 'Microsoft.Sql']
 const EMPTY = Object.freeze([])

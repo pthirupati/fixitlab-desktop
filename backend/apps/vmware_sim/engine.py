@@ -19,6 +19,7 @@ import django
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from apps.labs.provisioner.simulation import hw_faults
+from apps.labs.provisioner.simulation.sim_graph import short_name
 from apps.vmware_sim import hw_follow
 
 from . import fabric, fabric_dell, vmware_labs, vmware_lifecycle, vmware_ops, vmware_perf
@@ -1056,6 +1057,42 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+def _host_power(session_id, state: dict, host: dict, reboot: bool) -> None:
+    """Restart or switch off an ESXi host. The record is the machine's own (``hw_faults``), so the data center floor
+    and the host's shell read the same thing."""
+    name = short_name(host.get("name"))
+    if reboot:
+        hw_faults.note_boot(session_id, name)
+        hw_faults.reset_done(session_id, name)
+    else:
+        hw_faults.set_power(session_id, name, False)
+    hw_follow.vcenter(session_id, state)
+    from . import datacenter_engine
+
+    datacenter_engine.follow_hardware(session_id)
+
+
+@sim_store.locked
+def follow_floor(session_id) -> None:
+    """Take up what the data center floor did to a host, at the time it did it (nothing when vCenter was never used)."""
+    entry = _load_session(str(session_id))
+    if entry and hw_follow.vcenter(str(session_id), entry["state"]):
+        _save_session(str(session_id), entry)
+
+
+@sim_store.locked
+def host_power(session_id, name: str, reboot: bool) -> bool:
+    """The same from the host's shell, which needs no maintenance mode. False when vCenter has no such host."""
+    entry = _load_session(str(session_id))
+    state = entry["state"] if entry else {}
+    host = next((h for h in state.get("hosts") or [] if short_name(h.get("name")) == short_name(name)), None)
+    if host is None or host.get("status") != "connected":
+        return False
+    _host_power(session_id, state, host, reboot)
+    _save_session(str(session_id), entry)
+    return True
+
+
 def _name_arrays(session_id: str, state: dict) -> None:
     """Outside scored labs the company's datastores name the array that holds them, so its faults reach them."""
     from apps.itsm.change import is_scored
@@ -1154,6 +1191,7 @@ def _resources(entry: dict) -> list[dict]:
         status = "down" if host.get("status") != "connected" else "maintenance" if host.get("maintenance") else "up"
         row = sim_store.resource("vmware", "hypervisor", host.get("name") or host["id"], status,
                                  attrs={"pending_patches": host.get("pending_patches", 0),  # absent means none, as lifecycle reads it
+                                        "uid": host["id"], "boots": host.get("boots") or 0,
                                         **(_usage(host) if status == "up" else {})})
         hosts[host["id"]] = row["id"]
         out.append(row)
@@ -1589,10 +1627,28 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Deleted {len(snaps)} snapshot{'s' if len(snaps) != 1 else ''} on {vm['name']}"}
 
+    if action in ("reboot_host", "shutdown_host"):
+        host = _find_host(state, payload.get("host_id"), payload.get("host_name"))
+        if not host:
+            return {"ok": False, "error": "Host not found"}
+        if host.get("status") != "connected":
+            return {"ok": False, "error": f"{host['name']} is not responding: use its BMC on the data center floor"}
+        if not host.get("maintenance"):
+            return {"ok": False, "error": f"The operation is not allowed in the current state of the host: put "
+                                          f"{host['name']} into maintenance mode first"}
+        word = "Reboot" if action == "reboot_host" else "Shut down"
+        tasks.insert(0, _task(f"{word} Host", host["name"]))
+        _host_power(session_id, state, host, action == "reboot_host")
+        _save_session(str(session_id), entry)
+        return {"ok": True, "message": f"{word} initiated for {host['name']}"}
+
     if action == "reconnect_host":
         host = _find_host(state, payload.get("host_id"), payload.get("host_name"))
         if not host:
             return {"ok": False, "error": "Host not found"}
+        if short_name(host.get("name")) in hw_faults.powered_off(session_id):
+            return {"ok": False, "error": f"Cannot contact {host['name']}: it is powered off (power it on from its BMC "
+                                          "on the data center floor)"}
         host["status"] = "connected"
         host["connection_state"] = "connected"
         host.pop("management_network", None)

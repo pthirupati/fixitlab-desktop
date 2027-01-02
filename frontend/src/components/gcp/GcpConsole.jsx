@@ -82,6 +82,7 @@ const MACHINE_TYPE_OPTIONS = [
   { value: 'n2-standard-4', label: 'n2-standard-4 (4 vCPU, 16 GiB) — general purpose' },
   { value: 'n2-highmem-2', label: 'n2-highmem-2 (2 vCPU, 16 GiB) — memory optimized' },
   { value: 'c2-standard-4', label: 'c2-standard-4 (4 vCPU, 16 GiB) — compute optimized' },
+  { value: 'c2-standard-8', label: 'c2-standard-8 (8 vCPU, 32 GiB) — compute optimized' },
 ]
 
 const GCP_ZONE_OPTIONS = [

@@ -184,7 +184,9 @@ def _apply(shell, event: dict) -> None:
         state._machine_removed = False
         state._host_powered_off = False
         _reconnect(state)
-        if state.boot_time < at:  # not already booted by the console's own boot sequence
+        # Not already booted by the console's own boot sequence, or by the same restart reported by a second platform
+        # (an ESXi host is both a vCenter host and a floor server).
+        if state.boot_time < at - 5:
             new_boot(shell, at)
     elif op == "hardware":
         state.set_hardware(cpu=event["cpu"], mem_mb=event["mem_mb"])

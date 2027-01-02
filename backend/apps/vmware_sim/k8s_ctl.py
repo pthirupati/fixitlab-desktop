@@ -148,7 +148,8 @@ def _nodes(state: dict) -> None:
         host = node.get("_host") or {}
         if host.get("kwok"):
             ready = ("True", "KubeletReady", "kubelet is posting ready status")
-        elif not kubelet.get("active", True) or host.get("hung") or host.get("powered_off"):  # the machine itself is silent
+        elif (not kubelet.get("active", True) or host.get("hung") or host.get("powered_off")
+              or host.get("link_down")):  # the machine itself is silent
             ready = ("Unknown", "NodeStatusUnknown", "Kubelet stopped posting node status.")
             taints += [{"key": "node.kubernetes.io/unreachable", "effect": "NoSchedule"},
                        {"key": "node.kubernetes.io/unreachable", "effect": "NoExecute"}]
@@ -184,7 +185,7 @@ def _nodes(state: dict) -> None:
                         {"type": "DiskPressure", "status": "False", "reason": "KubeletHasNoDiskPressure", "message": "kubelet has no disk pressure"},
                         {"type": "PIDPressure", "status": "False", "reason": "KubeletHasSufficientPID", "message": "kubelet has sufficient PID available"}]
         st["conditions"] = pressure + [{"type": "Ready", "status": ready[0], "reason": ready[1], "message": ready[2]}] + [
-            c for c in conds if c.get("type") == "GpuHealthy"]  # set by the hardware under the node, not by the kubelet
+            c for c in conds if c.get("type") in ("GpuHealthy", "HardwareHealthy")]  # set by the hardware, not the kubelet
         now = A.node_ready(node)
         if was is not None and was != now:
             A.record_event(state, node, "Normal" if now else "Warning", "NodeReady" if now else "NodeNotReady",
@@ -421,7 +422,7 @@ def _daemonsets(state: dict) -> None:
         spec = tpl["spec"]
         want_nodes = []
         for node in M.listing(state, "Node"):
-            if not _affinity_ok({"spec": spec}, node):
+            if (node.get("_host") or {}).get("gpu_lab") or not _affinity_ok({"spec": spec}, node):
                 continue
             tol = list(spec.get("tolerations") or [])
             blocked = [t for t in node["spec"].get("taints") or []
@@ -564,6 +565,8 @@ def _shortages(state: dict, pod: dict, node: dict) -> list[str]:
 def filter_node(state: dict, pod: dict, node: dict) -> tuple[str, list[str], bool]:
     """The scheduler's filters for one node: (plugin that refused, its reasons, is it a resource shortage).
     ("", [], False) means the node is feasible. The first plugin to refuse ends the run, as in the scheduler."""
+    if (node.get("_host") or {}).get("gpu_lab"):  # the GPU lab's server takes only what is run on it
+        return "NodeReserved", ["node(s) were reserved for the GPU lab"], False
     tol = pod["spec"].get("tolerations") or []
     taints = node["spec"].get("taints") or []
     unsched = next((t for t in taints if t["key"] == "node.kubernetes.io/unschedulable"), None)
@@ -1214,8 +1217,38 @@ def probe_check(defn: dict, c: dict, probe: dict, ip: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _lost_gpu_status(state: dict, pod: dict) -> None:
+    """A GPU the pod holds is gone. Kubernetes does not evict the pod: the program in the container dies on its next GPU
+    call, and the kubelet restarts it in place (or, with restartPolicy Never, the pod has failed)."""
+    spec = pod["spec"]
+    since = pod.setdefault("_gpu_lost_at", int(state.get("clock", 0)))
+    last = {"terminated": {"reason": "Error", "exitCode": 139}}
+    final = spec.get("restartPolicy") == "Never"
+    old = {c["name"]: c for c in (pod.get("status") or {}).get("containerStatuses") or []}
+    statuses = []
+    for c in spec.get("containers") or []:
+        count = (old.get(c["name"]) or {}).get("restartCount", 0)
+        if not final:
+            count = max(count, pod.get("_gpu_restarts_before", count) + 1 + min(20, (int(state.get("clock", 0)) - since) // 300))
+        statuses.append({"name": c["name"], "image": c["image"], "ready": False, "started": False, "restartCount": count,
+                         "state": last if final else {"waiting": {"reason": "CrashLoopBackOff",
+                                                                  "message": "back-off restarting failed container"}},
+                         "lastState": {} if final else last})
+    pod.setdefault("_gpu_restarts_before", (old.get((spec.get("containers") or [{}])[0].get("name")) or {}).get("restartCount", 0))
+    pod["status"] = {**(pod.get("status") or {}), "phase": "Failed" if final else "Running", "containerStatuses": statuses,
+                     "conditions": [{"type": "PodScheduled", "status": "True"}, {"type": "Initialized", "status": "True"},
+                                    {"type": "ContainersReady", "status": "False"}, {"type": "Ready", "status": "False"}]}
+    if final:
+        pod["_evicted"] = True  # finished: not evaluated again
+    else:
+        A.record_event(state, pod, "Warning", "BackOff", f"Back-off restarting failed container in pod {M.name_of(pod)}", bump=False)
+
+
 def _eval_pod(state: dict, pod: dict) -> None:
     if pod.get("_evicted"):
+        return
+    if pod.get("_gpu_lost") is not None and not pod["metadata"].get("deletionTimestamp"):
+        _lost_gpu_status(state, pod)
         return
     spec = pod["spec"]
     md = pod["metadata"]

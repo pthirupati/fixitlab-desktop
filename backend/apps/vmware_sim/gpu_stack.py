@@ -508,6 +508,36 @@ def pod_req(p: dict) -> dict:
     return out
 
 
+def assign_devices(S: dict) -> None:
+    """Which cards each running pod of the node holds, as the device plugin handed them out."""
+    running = [p for p in (S.get("k8s") or {}).get("pods") or [] if p["phase"] == "Running" and pod_gpu_req(p)]
+    taken = {i for p in running for i in p.get("devices") or []}
+    free = [g["idx"] for g in S.get("gpus") or [] if g["idx"] not in taken and not g["off_bus"]]
+    for p in running:
+        if "devices" not in p:
+            p["devices"], free = free[:pod_gpu_req(p)], free[pod_gpu_req(p):]
+
+
+def follow_lost_cards(S: dict) -> None:
+    """A pod holding a card that failed on the data center floor keeps running as far as Kubernetes is concerned: its
+    container dies on its next GPU call and is restarted with back-off, until the card is replaced or the pod is."""
+    dead = {g["idx"] for g in S.get("gpus") or [] if "floor_failed" in g}
+    for p in S["k8s"]["pods"]:
+        hit = bool(dead.intersection(p.get("devices") or [])) and p["phase"] == "Running"
+        if hit and not p.get("gpu_lost"):
+            p.update(gpu_lost=S["clock"], ready=False, ready_before=p.get("ready", True))
+            p["events"] = [*p["events"], ("Warning", "BackOff", f"Back-off restarting failed container in pod {p['name']}")]
+        elif not hit and p.get("gpu_lost"):
+            p["restarts"] = restarts(S, p)
+            p["ready"] = p.pop("ready_before", True)
+            p.pop("gpu_lost")
+
+
+def restarts(S: dict, p: dict) -> int:
+    extra = 1 + min(20, (S["clock"] - p["gpu_lost"]) // 300) if p.get("gpu_lost") else 0
+    return p.get("restarts", 0) + extra
+
+
 def gpus_in_use(S: dict) -> int:
     return sum(pod_gpu_req(p) for p in S["k8s"]["pods"] if p["phase"] == "Running" and p.get("node"))
 
@@ -570,6 +600,7 @@ def reconcile(S: dict) -> None:
             pp["restarts"] = pp.get("restarts", 0) + (1 if S["clock"] > pp.get("last_restart_inc", 0) + 300 else 0)
             if S["clock"] > pp.get("last_restart_inc", 0) + 300:
                 pp["last_restart_inc"] = S["clock"]
+    follow_lost_cards(S)
     n = node(S)
     alloc = alloc_resources(S)
     used = in_use(S)
@@ -587,6 +618,7 @@ def reconcile(S: dict) -> None:
                 p["events"] = [("Warning", "FailedScheduling", "0/1 nodes are available: " + ", ".join(f"1 Insufficient {x}" for x in short) + ". preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod.")]
             else:
                 start_pod(S, p)
+                assign_devices(S)
                 for name, cnt in need.items():
                     free[name] = free.get(name, 0) - cnt
     for h in k["hpas"].values():
@@ -753,7 +785,7 @@ def selector_ns(args: list[str]) -> tuple[str, bool, list[str]]:
 def pod_status(p: dict) -> str:
     if p["phase"] == "Running" and not p["ready"] and p.get("reason") == "":
         return "Running"
-    return "CrashLoopBackOff" if p["phase"] == "CrashLoopBackOff" else p["phase"]
+    return "CrashLoopBackOff" if p["phase"] == "CrashLoopBackOff" or p.get("gpu_lost") else p["phase"]
 
 
 def kubectl(S: dict, args: list[str]) -> R:
@@ -775,7 +807,7 @@ def kubectl(S: dict, args: list[str]) -> R:
             if out_fmt.startswith("jsonpath") or out_fmt == "json" or out_fmt.startswith("custom"):
                 return ok(node_json(S, out_fmt))
             st = "Ready,SchedulingDisabled" if n["unschedulable"] else "Ready"
-            return ok("NAME           STATUS   ROLES           AGE   VERSION\n" + f"{S['host']['name']:<14} {st:<8} control-plane   {age(S, n['created'])}   v1.29.4")
+            return ok("NAME           STATUS   ROLES           AGE   VERSION\n" + f"{S['host']['name']:<14} {st:<8} <none>          {age(S, n['created'])}   v1.29.4")
         if kind == "pods":
             pods = [p for p in k["pods"] if (allns or p["ns"] == ns) and (not name or p["name"] == name)]
             if name and not pods:
@@ -784,7 +816,7 @@ def kubectl(S: dict, args: list[str]) -> R:
             hdr = ("NAMESPACE        " if allns else "") + "NAME                                     READY   STATUS             RESTARTS   AGE"
             rows = [hdr]
             for p in pods:
-                rows.append((f"{p['ns']:<16} " if allns else "") + f"{p['name']:<40} {'1/1' if p['ready'] else '0/1'}     {pod_status(p):<18} {p.get('restarts', 0):<10} {age(S, p['created'])}")
+                rows.append((f"{p['ns']:<16} " if allns else "") + f"{p['name']:<40} {'1/1' if p['ready'] else '0/1'}     {pod_status(p):<18} {restarts(S, p):<10} {age(S, p['created'])}")
             M.note(S, "k8s-get-pods")
             return ok("\n".join(rows))
         if kind == "daemonsets":
@@ -984,18 +1016,19 @@ def describe_node(S: dict, name: str) -> str:
     alloc_res = ("  Resource           Requests     Limits\n  --------           --------     ------\n  cpu                1200m (0%)   0 (0%)\n  memory             840Mi (0%)   0 (0%)"
                  + "".join(f"\n  {k:<18} {use.get(k, 0)}            {use.get(k, 0)}" for k in res))
     taints = ", ".join(n["taints"]) or "<none>"
-    return (f"Name:               {S['host']['name']}\nRoles:              control-plane\nLabels:             " + "\n                    ".join(f"{k}={v}" for k, v in n["labels"].items())
+    return (f"Name:               {S['host']['name']}\nRoles:              <none>\nLabels:             " + "\n                    ".join(f"{k}={v}" for k, v in n["labels"].items())
             + f"\nTaints:             {taints}\nUnschedulable:      {'true' if n['unschedulable'] else 'false'}{condition}\nCapacity:\n{cap}\nAllocatable:\n{allocatable}\nNon-terminated Pods:          ({sum(1 for p in S['k8s']['pods'] if p['phase'] == 'Running')} in total)\nAllocated resources:\n{alloc_res}\n")
 
 
 def describe_pod(S: dict, p: dict) -> str:
     c0 = p["containers"][0]
     spec = c0.get("spec") or {}
-    lines = [f"Name:             {p['name']}", f"Namespace:        {p['ns']}", f"Node:             {p.get('node') or '<none>'}", f"Status:           {pod_status(p) if p['phase'] != 'CrashLoopBackOff' else 'Running'}",
+    lines = [f"Name:             {p['name']}", f"Namespace:        {p['ns']}", f"Node:             {p.get('node') or '<none>'}", f"Status:           {p['phase'] if p['phase'] != 'CrashLoopBackOff' else 'Running'}",
              "Containers:", f"  {c0['name']}:", f"    Image:          {c0['image']}",
-             f"    State:          {'Running' if p['phase'] == 'Running' else 'Waiting' if p['phase'] != 'Pending' else 'Waiting'}"
-             + ("\n      Reason:       CrashLoopBackOff" if p["phase"] == "CrashLoopBackOff" else ""),
-             f"    Ready:          {str(p['ready']).title()}", f"    Restart Count:  {p.get('restarts', 0)}"]
+             f"    State:          {'Running' if p['phase'] == 'Running' and not p.get('gpu_lost') else 'Waiting'}"
+             + ("\n      Reason:       CrashLoopBackOff" if pod_status(p) == "CrashLoopBackOff" else "")
+             + ("\n    Last State:     Terminated\n      Reason:       Error\n      Exit Code:    139" if p.get("gpu_lost") else ""),
+             f"    Ready:          {str(p['ready']).title()}", f"    Restart Count:  {restarts(S, p)}"]
     if c0.get("gpu") or c0.get("mig"):
         req = dict(({"nvidia.com/gpu": c0["gpu"]} if c0.get("gpu") else {}), **(c0.get("mig") or {}))
         lines += ["    Limits:"] + [f"      {k}:  {v}" for k, v in req.items()] + ["    Requests:"] + [f"      {k}:  {v}" for k, v in req.items()]
