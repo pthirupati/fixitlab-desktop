@@ -1904,6 +1904,7 @@ class RHELShell:
         return "".join(bits.get(d, "---") for d in digits)
 
     def _cmd_ls(self, p: list[str]) -> str:
+        p = self._short_form(p, {"all": "-a", "almost-all": "-A", "directory": "-d", "numeric-uid-gid": "-n", "human-readable": "-h"})
         opt = "".join(a[1:] for a in p[1:] if a.startswith("-") and len(a) > 1)
         numeric = "n" in opt and not any(a.startswith("--") for a in p[1:])    # -n: long listing with id numbers
         long_fmt = "l" in opt or numeric
@@ -2006,6 +2007,7 @@ class RHELShell:
         return ""
 
     def _cmd_rm(self, p: list[str]) -> str:
+        p = self._short_form(p, {"recursive": "-r", "force": "-f"})
         if len(p) < 2:
             return "rm: missing operand"
         recursive = any(a in ("-r", "-R", "-rf", "-fr", "-ra") or ("r" in a[1:] and a.startswith("-")) for a in p[1:] if a.startswith("-"))
@@ -2028,7 +2030,8 @@ class RHELShell:
         return ""
 
     def _cmd_cp(self, p: list[str]) -> str:
-        recursive = any(a in ("-r", "-R", "-a", "-rf", "-ra") for a in p[1:])
+        p = self._short_form(p, {"recursive": "-r", "archive": "-a"})
+        recursive = any(a.startswith("-") and set(a[1:]) & set("rRa") for a in p[1:])
         args = [a for a in p[1:] if not a.startswith("-")]
         if len(args) < 2:
             return "cp: missing file operand"
@@ -2162,6 +2165,7 @@ class RHELShell:
         return self.state.hostname
 
     def _cmd_uname(self, p: list[str]) -> str:
+        p = self._short_form(p, {"all": "-a", "kernel-name": "-s", "nodename": "-n", "kernel-release": "-r", "kernel-version": "-v", "machine": "-m", "processor": "-p", "hardware-platform": "-i", "operating-system": "-o"})
         flags = "".join(a.lstrip("-") for a in p[1:])
         parts = {"s": "Linux", "n": self.state.hostname, "r": self.state.kernel, "v": "#1 SMP PREEMPT_DYNAMIC Tue Nov 14 10:21:09 EST 2023",
                  "m": "x86_64", "p": "x86_64", "i": "x86_64", "o": "GNU/Linux"}
@@ -2865,6 +2869,7 @@ class RHELShell:
         return self.run(" ".join(rest))
 
     def _cmd_uniq(self, p: list[str]) -> str:
+        p = self._short_form(p, {"count": "-c", "repeated": "-d", "unique": "-u"})
         count = "-c" in p
         only_dupes = "-d" in p
         only_uniq = "-u" in p
@@ -3271,6 +3276,7 @@ class RHELShell:
         return default
 
     def _cmd_head(self, p: list[str]) -> str:
+        p = self._short_form(p, {"lines": "-n"})
         n = self._head_tail_count(p)
         files = [a for a in p[1:] if not a.startswith("-")]
         if not files and self._stdin_lines() is not None:
@@ -3286,6 +3292,7 @@ class RHELShell:
         return "\n".join(content.splitlines()[:n])
 
     def _cmd_tail(self, p: list[str]) -> str:
+        p = self._short_form(p, {"lines": "-n"})
         n = self._head_tail_count(p)
         # `-n +N` starts at line N; `-n 2` takes the last two. Neither number is a file.
         from_line = next((int(m[1]) for a in p[1:] if (m := re.fullmatch(r"(?:-n)?\+(\d+)", a))), 0)
@@ -5333,6 +5340,7 @@ class RHELShell:
         return "\n".join(out_lines)
 
     def _cmd_sort(self, p: list[str]) -> str:
+        p = self._short_form(p, {"reverse": "-r", "numeric-sort": "-n", "unique": "-u", "ignore-case": "-f", "key": "-k", "field-separator": "-t"})
         letters, files, key_field, separator = "", [], 0, None
         words = iter(p[1:])
         for word in words:
@@ -5377,50 +5385,80 @@ class RHELShell:
             ordered = unique
         return "\n".join(ordered)
 
+    # long option -> the short letter it stands for ("" : accepted, changes nothing here)
+    _TAR_LONG = {"create": "c", "extract": "x", "get": "x", "list": "t", "gzip": "z", "gunzip": "z", "ungzip": "z",
+                 "bzip2": "j", "xz": "J", "zstd": "", "auto-compress": "a", "verbose": "v", "file": "f", "directory": "C",
+                 "exclude": "E", "exclude-from": "X", "preserve-permissions": "p", "same-permissions": "p",
+                 "absolute-names": "P", "same-owner": "", "no-same-owner": "", "numeric-owner": "", "acls": "", "xattrs": "",
+                 "selinux": "", "one-file-system": "", "overwrite": "", "wildcards": "", "totals": ""}
+
     def _cmd_tar(self, p: list[str]) -> str:
         """Create/extract tar archives inside the VFS.
 
         The archive payload is stored as a JSON manifest (path -> content) so
         extraction can faithfully rebuild the captured files/dirs. Supports
-        -c/-x with optional -z and -v, -f <archive>, and -C <dir>.
+        -c/-x/-t with -z, -v, -f <archive>, -C <dir> and --exclude, in short, long or old style.
         """
         import json
         flags = ""
         archive = None
         change_dir = None
         members: list[str] = []
-        verbose = False
-        i = 1
-        if len(p) > 1 and re.fullmatch(r"[cxtrzjJvfpP]+", p[1]):  # `tar czf`: the first word is the options
-            p = [p[0], "-" + p[1].replace("f", "") + ("f" if "f" in p[1] else ""), *p[2:]]
-        while i < len(p):
-            tok = p[i]
-            if tok.startswith("-") and tok != "-":
-                opt = tok.lstrip("-")
-                # -f / -C may be glued to the flag cluster (e.g. -czf name).
-                if "f" in opt:
-                    flags += opt.replace("f", "")
-                    if i + 1 < len(p):
-                        archive = p[i + 1]
-                        i += 2
-                        continue
-                elif "C" in opt:
-                    flags += opt.replace("C", "")
-                    if i + 1 < len(p):
-                        change_dir = p[i + 1]
-                        i += 2
-                        continue
-                else:
-                    flags += opt
-                if "v" in opt:
-                    verbose = True
-                i += 1
-                continue
-            if archive is None and ("f" in flags) and archive is None:
-                archive = tok
+        patterns: list[str] = []
+        words = list(p[1:])
+        if words and re.fullmatch(r"[cxtrzjJvfpPCXa]+", words[0]):  # `tar czf`: the first word is the options
+            cluster = words.pop(0)
+            # each letter that takes a value takes the next unused word, in the order the letters are written
+            lead, takes = [], [ch for ch in cluster if ch in "fCX"]
+            for ch in takes:
+                if words:
+                    lead += ["-" + ch, words.pop(0)]
+            rest = "".join(ch for ch in cluster if ch not in "fCX")
+            words = (["-" + rest] if rest else []) + lead + words
+
+        def usage(text: str) -> str:
+            self.state.last_exit_code = 64
+            return f"tar: {text}\nTry 'tar --help' or 'tar --usage' for more information."
+
+        queue = iter(words)
+        for tok in queue:
+            if tok.startswith("--"):
+                name, eq, value = tok[2:].partition("=")
+                if name not in self._TAR_LONG:
+                    return usage(f"unrecognized option '{tok}'")
+                letters, glued = self._TAR_LONG[name], value if eq else None
+            elif tok.startswith("-") and tok != "-":
+                letters, glued = tok[1:], None
             else:
                 members.append(tok)
-            i += 1
+                continue
+            for at, ch in enumerate(letters):
+                if ch not in "fCXE":
+                    flags += ch
+                    continue
+                value = glued if glued is not None else (letters[at + 1:] or next(queue, None))
+                if value is None:
+                    return usage(f"option requires an argument -- '{ch}'")
+                if ch == "f":
+                    archive = value
+                elif ch == "C":
+                    change_dir = value
+                elif ch == "E":
+                    patterns.append(value)
+                else:
+                    listed = self.state.read_file(value)
+                    if listed is None:
+                        self.state.last_exit_code = 2
+                        return f"tar: {value}: Cannot open: No such file or directory"
+                    patterns += [line for line in listed.splitlines() if line]
+                break
+        verbose = "v" in flags
+
+        def excluded(path: str) -> bool:  # GNU matches an unanchored pattern against any part of the name
+            parts = [x for x in path.split("/") if x]
+            return any(fnmatch.fnmatchcase(text, pattern.rstrip("/")) for pattern in patterns
+                       for i in range(len(parts)) for j in range(i + 1, len(parts) + 1)
+                       for text in ["/".join(parts[i:j]), "/" + "/".join(parts[:j])])
 
         create = "c" in flags
         extract = "x" in flags
@@ -5431,12 +5469,15 @@ class RHELShell:
         if create:
             manifest: dict[str, str] = {}
             for member in members:
-                ap = self.state.resolve_path(member)
+                ap = self.state.resolve_path(member if not change_dir or member.startswith("/")
+                                             else change_dir.rstrip("/") + "/" + member)
+                if excluded(member):
+                    continue
                 if self.state.is_dir(ap):
                     prefix = ap.rstrip("/") + "/"
                     manifest[ap] = "\0DIR\0"
                     for path in sorted(self.state.vfs):
-                        if path.startswith(prefix):
+                        if path.startswith(prefix) and not excluded(member.rstrip("/") + "/" + path[len(prefix):]):
                             node = self.state.vfs.get(path)
                             if isinstance(node, dict) and node.get("type") == "dir":
                                 manifest[path] = "\0DIR\0"
@@ -5463,6 +5504,8 @@ class RHELShell:
             base = self.state.resolve_path(change_dir) if change_dir else None
             names = []
             for path, content in manifest.items():
+                if excluded(path):
+                    continue
                 target = path
                 if base:
                     target = base.rstrip("/") + "/" + path.lstrip("/")
@@ -6354,6 +6397,22 @@ class RHELShell:
         return f"semanage: unsupported object '{sub}' (lab)"
 
     @staticmethod
+    def _short_form(p: list[str], names: dict[str, str]) -> list[str]:
+        """Long options rewritten as the short ones the command reads (``--lines=5`` -> ``-n5``), so that the letters
+        of a long name are never taken for a bundle of short flags.  A long option not in ``names`` is left out."""
+        out = [p[0]]
+        for i, word in enumerate(p[1:], 1):
+            if word == "--":
+                return out + p[i + 1:]
+            if not word.startswith("--"):
+                out.append(word)
+                continue
+            name, _eq, value = word[2:].partition("=")
+            if name in names:
+                out.append(names[name] + value)
+        return out
+
+    @staticmethod
     def _opt_value(p: list[str], flag: str) -> str | None:
         if flag in p:
             idx = p.index(flag)
@@ -6362,6 +6421,7 @@ class RHELShell:
         return None
 
     def _cmd_restorecon(self, p: list[str]) -> str:
+        p = self._short_form(p, {"recursive": "-R", "verbose": "-v"})
         # restorecon -Rv /path : apply the matching fcontext rule to the file.
         paths = [a for a in p[1:] if not a.startswith("-")]
         verbose = any("v" in a for a in p[1:] if a.startswith("-"))
@@ -7224,6 +7284,7 @@ class RHELShell:
         return "\n".join(out)
 
     def _cmd_du(self, p: list[str]) -> str:
+        p = self._short_form(p, {"summarize": "-s", "human-readable": "-h"})
         summarize = "-s" in "".join(a for a in p[1:] if a.startswith("-"))
         human = "h" in "".join(a for a in p[1:] if a.startswith("-"))
         targets = [a for a in p[1:] if not a.startswith("-")] or [self.state.cwd]

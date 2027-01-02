@@ -218,3 +218,43 @@ class Reboot(Probe):
         lw_boot.reboot(self.sh)
         self.assertEqual(self.run_("cat /root/note"), "before")
         self.assertEqual(self.run_("cat /boot/note"), "cfg")
+
+
+class LongOptions(Probe):
+    """A long option is a word, not a bundle of the short flags that happen to spell it."""
+
+    def setUp(self):
+        super().setUp()
+        for line in ("mkdir -p /srv/app/logs", "echo code > /srv/app/main.py", "echo noise > /srv/app/logs/a.log"):
+            self.run_(line)
+
+    def test_tar_exclude_leaves_the_files_out(self):
+        for line in ("tar -czf /tmp/a.tgz --exclude=logs /srv/app", "tar --create --gzip --file=/tmp/b.tgz --exclude '*.log' /srv/app",
+                     "tar czf /tmp/c.tgz --exclude=/srv/app/logs /srv/app"):
+            self.run_(line)
+        for name in ("a", "b", "c"):
+            listed = self.run_(f"tar -tzf /tmp/{name}.tgz")
+            self.assertIn("/srv/app/main.py", listed, name)
+            self.assertNotIn("a.log", listed, name)
+        self.assertIn("/srv/app/main.py", self.run_("tar --list --file /tmp/a.tgz"))
+        self.run_("tar --extract --file=/tmp/a.tgz --directory=/opt/restore")
+        self.assertEqual(self.run_("cat /opt/restore/srv/app/main.py"), "code")
+
+    def test_tar_rejects_an_option_it_does_not_have(self):
+        self.assertIn("unrecognized option", self.run_("tar --nonsense -cf /tmp/a.tar /srv/app"))
+        self.assertEqual(self.rc, 64)
+
+    def test_force_is_not_recursive(self):
+        self.assertIn("Is a directory", self.run_("rm --force /srv/app"))
+        self.assertEqual(self.run_("cat /srv/app/main.py"), "code")
+        self.run_("rm --recursive --force /srv/app")
+        self.assertIn("No such file", self.run_("cat /srv/app/main.py"))
+
+    def test_other_long_options_mean_what_they_say(self):
+        self.assertEqual(self.run_("ls --color=auto /srv/app").split(), ["logs", "main.py"])
+        self.assertEqual(self.run_("uname --kernel-release"), self.sh.state.kernel)
+        self.run_("printf '1\\n3\\n2\\n' > /tmp/n")
+        self.assertEqual(self.run_("sort --numeric-sort /tmp/n").split(), ["1", "2", "3"])
+        self.assertEqual(self.run_("head --lines=2 /tmp/n").split(), ["1", "3"])
+        self.run_("cp --recursive /srv/app /srv/copy")
+        self.assertEqual(self.run_("cat /srv/copy/main.py"), "code")
