@@ -75,8 +75,12 @@ test('lesson: run the command, have the server check it, and keep the result', a
   const buttons = step.getByRole('button', { name: 'Check my work' });
   // The step this command completes is found by checking; the others answer with what is still missing.
   for (let i = 0; i < await buttons.count(); i += 1) {
-    await buttons.nth(i).click();
-    await expect(buttons.nth(i)).toBeEnabled();
+    // Wait for the answer before the next click: a long answer wraps and moves the buttons below it.
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/check/') && r.request().method() === 'POST'),
+      buttons.nth(i).click(),
+    ]);
+    await expect(page.getByRole('button', { name: 'Checking…' })).toHaveCount(0);
   }
   await expect(page.getByText(/^[1-9]\d* of \d+ steps verified/)).toBeVisible();
   await page.reload();
