@@ -2457,6 +2457,57 @@ class ActiveLabsView(APIView):
         return Response(serializer.data)
 
 
+def lab_page_scenario(scenario) -> dict:
+    """What the lab page is told about the scenario. It picks the screen from this (frontend/src/utils/labSurface.js), and
+    tests/test_lab_screens.py runs that choice over the whole catalogue."""
+    return {
+        "id": scenario.id,
+        "title": scenario.title,
+        "slug": scenario.slug,
+        "difficulty": scenario.difficulty,
+        "description": scenario.description,
+        "instructions": getattr(scenario, "instructions", "") or "",
+        # Expected-outcome objectives drive the right-hand panel in both
+        # the terminal sidebar and the coding IDE. Without them the panel
+        # rendered empty for running labs (the status endpoint omitted
+        # them while the detail serializer included them).
+        "objectives": public_objectives(scenario.objectives),
+        "lab_mode": scenario.lab_mode,
+        "simulation_type": scenario.simulation_type,
+        "coding_mode": bool(getattr(scenario, "coding_mode", False)),
+        "is_practice": scenario.is_practice,
+        # Cross-technology flags so the LabRunner surfaces the "Open VMware"
+        # link for a shared-server scenario (e.g. add a disk in VMware that
+        # then appears in this terminal after a rescan/reboot).
+        "cross_technology": bool(getattr(scenario, "cross_technology", False)),
+        "vmware_link": has_vcenter(scenario),
+        # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
+        "crosstech_consoles": consoles_for(scenario),
+        # The consoles the scenario lists, first one first: the lab page opens that one (utils/labSurface.js).
+        "consoles": list(scenario.consoles or []),
+        # The lab page keeps the terminal for a lab tagged "terminal-lab" (a helm or jenkins slug is not
+        # by itself a CI/CD console lab).
+        "tags": [t.slug for t in scenario.tags.all() if t.slug == "terminal-lab"],
+        # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
+        # mount the ITSM ticket panel (open ticket + raise sub-tickets to
+        # other teams) for this scenario.
+        "itsm_enabled": bool(getattr(scenario, "itsm_enabled", False)),
+        "itsm_ticket_type": getattr(scenario, "itsm_ticket_type", "") or "incident",
+        # coding_kind lets the frontend route coding_mode scenarios to the
+        # right surface without fetching the full spec — "prompt" opens the
+        # PromptPlayground, anything else opens the code IDE.
+        "coding_kind": (scenario.coding_spec or {}).get("kind", ""),
+        # Surfaced so the terminal can warn before sending a disallowed
+        # command (the consumer also enforces this server-side).
+        "blocked_commands": scenario.blocked_commands or [],
+        "dual_terminal": bool(getattr(scenario, "dual_terminal", False)),
+        "technology": {
+            "name": scenario.technology.name,
+            "slug": scenario.technology.slug,
+        } if scenario.technology else None,
+    }
+
+
 class LabSessionStatusView(APIView):
     """
     Lightweight endpoint for polling a single session's status.
@@ -2490,53 +2541,7 @@ class LabSessionStatusView(APIView):
             "untimed": session.is_untimed,
             "paused": session.is_paused,
             "started_at": session.started_at.isoformat() if session.started_at else None,
-            "scenario": {
-                "id": session.scenario.id,
-                "title": session.scenario.title,
-                "slug": session.scenario.slug,
-                "difficulty": session.scenario.difficulty,
-                "description": session.scenario.description,
-                "instructions": getattr(session.scenario, "instructions", "") or "",
-                # Expected-outcome objectives drive the right-hand panel in both
-                # the terminal sidebar and the coding IDE. Without them the panel
-                # rendered empty for running labs (the status endpoint omitted
-                # them while the detail serializer included them).
-                "objectives": public_objectives(session.scenario.objectives),
-                "lab_mode": session.scenario.lab_mode,
-                "simulation_type": session.scenario.simulation_type,
-                "coding_mode": bool(getattr(session.scenario, "coding_mode", False)),
-                "is_practice": session.scenario.is_practice,
-                # Cross-technology flags so the LabRunner surfaces the "Open VMware"
-                # link for a shared-server scenario (e.g. add a disk in VMware that
-                # then appears in this terminal after a rescan/reboot).
-                "cross_technology": bool(getattr(session.scenario, "cross_technology", False)),
-                "vmware_link": has_vcenter(session.scenario),
-                # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
-                "crosstech_consoles": consoles_for(session.scenario),
-                # A network lab's devices are reached only through the netlab console, and most of these slugs do not
-                # start with "net-", so the lab page has to be told. Other consoles are still chosen by slug.
-                "consoles": [c for c in (session.scenario.consoles or []) if c == "netlab"],
-                # The lab page keeps the terminal for a lab tagged "terminal-lab" (a helm or jenkins slug is not
-                # by itself a CI/CD console lab).
-                "tags": list(session.scenario.tags.filter(slug="terminal-lab").values_list("slug", flat=True)),
-                # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
-                # mount the ITSM ticket panel (open ticket + raise sub-tickets to
-                # other teams) for this scenario.
-                "itsm_enabled": bool(getattr(session.scenario, "itsm_enabled", False)),
-                "itsm_ticket_type": getattr(session.scenario, "itsm_ticket_type", "") or "incident",
-                # coding_kind lets the frontend route coding_mode scenarios to the
-                # right surface without fetching the full spec — "prompt" opens the
-                # PromptPlayground, anything else opens the code IDE.
-                "coding_kind": (session.scenario.coding_spec or {}).get("kind", ""),
-                # Surfaced so the terminal can warn before sending a disallowed
-                # command (the consumer also enforces this server-side).
-                "blocked_commands": session.scenario.blocked_commands or [],
-                "dual_terminal": bool(getattr(session.scenario, "dual_terminal", False)),
-                "technology": {
-                    "name": session.scenario.technology.name,
-                    "slug": session.scenario.technology.slug,
-                } if session.scenario.technology else None,
-            },
+            "scenario": lab_page_scenario(session.scenario),
             "score": session.score,
             "hints_used": session.hints_used,
             "validation_passed": session.validation_passed,

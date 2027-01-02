@@ -76,11 +76,13 @@ export function normalizeConsoles(consoles) {
 
 /**
  * First console key that maps to a primary overlay kind, or null.
+ * A list that starts with ``terminal`` keeps the terminal as the lab screen (the other consoles are chips).
  * When ``vyos`` is listed, never promote baremetal/maas to primary — VyOS stays
  * the intent and MAAS opens only as an explicit companion chip.
  */
 export function resolvePrimarySimFromConsoles(consoles) {
   const keys = normalizeConsoles(consoles)
+  if (keys[0] === 'terminal') return 'terminal'
   const hasVyos = keys.includes('vyos')
   for (const key of keys) {
     if (NON_PRIMARY.has(key)) continue
@@ -138,8 +140,8 @@ export function isKubernetesVmwareScenario(scenario) {
 }
 
 /**
- * The lab-session payload carries the LIST serializer of the scenario, which has no `consoles`. The dedicated OpenTelemetry and
- * service-mesh console labs are therefore recognised by their slug prefix as well, so that the Monitoring (technology
+ * The dedicated OpenTelemetry and service-mesh console labs are recognised by their slug prefix when a lab lists no
+ * consoles, so that the Monitoring (technology
  * opentelemetry) and Kubernetes (technology service-mesh) heuristics never win over their own console.
  */
 export function hasDedicatedConsoleSlug(scenario) {
@@ -147,8 +149,7 @@ export function hasDedicatedConsoleSlug(scenario) {
 }
 
 /**
- * The cloud whose console shows a managed Kubernetes lab's cluster ('aws', 'azure', 'gcp' or ''). By slug, because the
- * lab session payload has no `consoles`.
+ * The cloud whose console shows a managed Kubernetes lab's cluster ('aws', 'azure', 'gcp' or ''), by slug.
  */
 export function managedCloudOf(scenario) {
   const provider = /^k8s-(eks|aks|gke)-/.exec(String(scenario?.slug || ''))?.[1]
@@ -157,7 +158,7 @@ export function managedCloudOf(scenario) {
 
 /**
  * A lab that is solved and graded entirely in the terminal, in a technology that otherwise opens its own console. The
- * lab-session payload has no `consoles`, so the scenario says so with a tag.
+ * scenario says so with a tag.
  */
 export function isTerminalOnlyLab(scenario) {
   return (scenario?.tags || []).some((t) => (typeof t === 'string' ? t : (t?.slug || t?.name)) === 'terminal-lab')

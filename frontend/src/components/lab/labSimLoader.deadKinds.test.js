@@ -28,10 +28,10 @@ const SRC = path.resolve(HERE, '../..')
  * component fails here instead of at runtime.
  */
 async function kindsFromLabRunner() {
-  const src = await fs.readFile(path.join(SRC, 'pages/LabRunner.jsx'), 'utf8')
+  const src = await fs.readFile(path.join(SRC, 'utils/labSurface.js'), 'utf8')
   const start = src.indexOf('const primarySimKind =')
   expect(start).toBeGreaterThan(-1)
-  const chain = src.slice(start, src.indexOf('\n  const solved =', start))
+  const chain = src.slice(start, src.indexOf('\n  const isCrossTechMonitoring', start))
   return new Set([...chain.matchAll(/\?\s*'([a-z0-9]+)'/g)].map((m) => m[1]))
 }
 
