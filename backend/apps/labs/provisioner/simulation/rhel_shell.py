@@ -1757,6 +1757,16 @@ class RHELShell:
         if not redirect:
             return out
         out = out or ""
+        if out.startswith("tar: Removing leading") and not redirect.get("merge"):
+            # A warning on stderr beside a command that succeeded: each stream goes its own way.
+            warning, _, rest = out.partition("\n")
+            if redirect.get("stderr") is not None:
+                if redirect["stderr"] != "/dev/null":
+                    self._redirect_write(redirect["stderr"], warning + "\n", redirect.get("stderr_append", False))
+                warning = ""
+            if redirect.get("stdout") is not None:
+                rest = self._apply_redirect(rest, {**redirect, "stderr": None})
+            return "\n".join(part for part in (warning, rest) if part)
         is_err = self._looks_like_stderr(out)
         payload = out if out.endswith("\n") or out == "" else out + "\n"
 

@@ -487,7 +487,7 @@ class AwkTarCommandTests(SimpleTestCase):
         self.assertIsNotNone(shell.state.read_file("/tmp/proj.tar.gz"))
         shell.run("rm -rf /opt/proj")
         self.assertIsNone(shell.state.read_file("/opt/proj/main.py"))
-        shell.run("tar -xzf /tmp/proj.tar.gz")
+        shell.run("tar -xzf /tmp/proj.tar.gz -C /")
         self.assertEqual(shell.state.read_file("/opt/proj/main.py"), "print(1)")
         self.assertEqual(shell.state.read_file("/opt/proj/lib/util.py"), "x = 2")
 
