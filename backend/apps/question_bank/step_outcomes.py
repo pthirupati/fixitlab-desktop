@@ -1084,7 +1084,7 @@ OUTCOMES = {
     },
     'ci-wrong-working-directory': {
         'cache-path': "setup-node's cache dependency path names the lockfile under services/api.",
-        'working-directory': 'Every run step of the API workflow runs in services/api.',
+        'working-directory': 'No run step of the API workflow starts outside services/api.',
         'api-green': "The API workflow's run on the latest commit of main is green.",
     },
     'ci-flaky-vs-real-failure': {
@@ -1128,17 +1128,17 @@ OUTCOMES = {
     'gitops-argocd-appproject-source-repos': {
         'repo-allowed': 'The payments project lists the gitops-config repository as a source and has no wildcard.',
         'spec-valid': 'payments-api shows no InvalidSpecError.',
-        'synced': 'payments-api is Synced and Healthy.',
+        'synced': 'The payments-api application reports sync status Synced and health Healthy.',
     },
     'gitops-argocd-appproject-destination-and-namespace': {
         'destination-allowed': 'The project lists checkout-prod as a destination and has no wildcard.',
         'sync-succeeds': 'A sync of checkout finishes successfully.',
-        'running': 'checkout is Synced and Healthy in checkout-prod.',
+        'running': 'The checkout application reports Synced and Healthy, with its Deployment in the checkout-prod namespace.',
     },
     'gitops-argocd-degraded-probe-and-configmap': {
         'config-exists': 'Each ConfigMap the Deployment reads exists in Git.',
         'probe-port': "The readiness probe's port is one the container listens on.",
-        'healthy': 'inventory is Synced and Healthy.',
+        'healthy': 'The inventory application reports sync status Synced and health Healthy.',
     },
     'gitops-argocd-app-of-apps-children': {
         'all-children-exist': 'Argo CD lists orders, billing and search as Applications.',
@@ -1152,7 +1152,7 @@ OUTCOMES = {
     },
     'gitops-argocd-helm-source-values': {
         'values-file-exists': "The Application's helm source names the production values file that is in the repository.",
-        'renders-and-synced': 'The chart renders and orders-prod is Synced.',
+        'renders-and-synced': 'The orders-prod application has no rendering error and reports Synced.',
         'prod-config': 'orders runs with the production values and a pinned image tag, and is Healthy.',
     },
     'cv-aging-blocked-aux-copy': {
