@@ -41,7 +41,7 @@ export default function LearningPreferencesCard() {
     e.preventDefault()
     setSaving(true)
     try {
-      await saveLearnerPrefs({ experience, interests, role })
+      await saveLearnerPrefs({ experience, interests, ...(role && { role }) })
       toast.success('Learning preferences saved')
     } catch {
       toast.error('Could not save your preferences')

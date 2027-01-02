@@ -38,7 +38,7 @@ describe('choosing a version in Settings', () => {
 
   it('starts on the latest and downloads it', async () => {
     await show()
-    expect(screen.getByRole('combobox').value).toBe('1.7.0')
+    expect(screen.getByRole('combobox', { name: 'Version to install' }).value).toBe('1.7.0')
     expect(screen.getByRole('option', { name: '1.7.0 (latest)' })).toBeTruthy()
     expect(screen.getByText('notes 1.7.0')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Download 1.7.0' }))
@@ -49,7 +49,7 @@ describe('choosing a version in Settings', () => {
   it('downloads and offers to install the version picked, with its notes', async () => {
     api.downloadApp.mockResolvedValue({ id: 'j', state: 'running', tag: '1.6.0' })
     await show({ auto_update: true })
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '1.6.0' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Version to install' }), { target: { value: '1.6.0' } })
     expect(screen.getByText('notes 1.6.0')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Download 1.6.0' }))
     await screen.findByRole('button', { name: 'Install 1.6.0' })
