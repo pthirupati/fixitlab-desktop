@@ -42,7 +42,7 @@ export default function NewUserWizard({ open, onClose, ous = ['Users'], busy, on
         </div>
         <div className="px-4 py-2 bg-[#f3f3f3] border-b flex gap-1 overflow-x-auto">
           {STEPS.map((s, i) => (
-            <span key={s} className={`text-[10px] px-2 py-1 rounded ${i === step ? 'bg-[#0078D4] text-white' : 'text-[#616161]'}`}>{i + 1}. {s}</span>
+            <span key={s} className={`text-2xs px-2 py-1 rounded ${i === step ? 'bg-[#0078D4] text-white' : 'text-[#616161]'}`}>{i + 1}. {s}</span>
           ))}
         </div>
         <div className="p-5 space-y-3 text-sm min-h-[220px]">

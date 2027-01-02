@@ -4,14 +4,14 @@ const ACTION_COLOR = { ALLOW: '#5DB85D', DROP: '#D9534F', REJECT: '#F5A623' }
 const PROBE_SERVICES = ['SSH', 'HTTP', 'HTTPS', 'MySQL', 'RDP']
 
 function Chips({ items }) {
-  return <span className="flex flex-wrap gap-1">{(items || []).map((i) => <span key={i} className="px-1.5 rounded bg-[#22303f] text-[10px]">{i}</span>)}</span>
+  return <span className="flex flex-wrap gap-1">{(items || []).map((i) => <span key={i} className="px-1.5 rounded bg-[#22303f] text-2xs">{i}</span>)}</span>
 }
 
 function Pick({ label, options, value, onChange, testId }) {
   const toggle = (o) => onChange(value.includes(o) ? value.filter((v) => v !== o) : [...value, o])
   return (
     <fieldset className="text-xs" data-testid={testId}>
-      <legend className="text-[10px] uppercase text-[#8FA5B8] mb-1">{label}</legend>
+      <legend className="text-2xs uppercase text-[#8FA5B8] mb-1">{label}</legend>
       <div className="flex flex-wrap gap-x-3 gap-y-1">
         {options.map((o) => (
           <label key={o} className="flex items-center gap-1">
@@ -94,7 +94,7 @@ export default function NsxMicroSegmentationPanel({ nsx, vms = [], onAction, act
                   {rules.map((r, i) => (
                     <tr key={r.id} data-testid={`nsx-rule-${r.id}`} style={r.enabled === false ? { opacity: 0.5 } : undefined}>
                       <td>{i + 1}</td>
-                      <td>{r.name}{r.default && <span className="ml-1 text-[10px] text-[#8FA5B8]">(default)</span>}</td>
+                      <td>{r.name}{r.default && <span className="ml-1 text-2xs text-[#8FA5B8]">(default)</span>}</td>
                       <td><Chips items={r.sources} /></td>
                       <td><Chips items={r.destinations} /></td>
                       <td><Chips items={r.services} /></td>
@@ -112,11 +112,11 @@ export default function NsxMicroSegmentationPanel({ nsx, vms = [], onAction, act
                       <td className="whitespace-nowrap">
                         {!r.default && (
                           <>
-                            <button type="button" className="vm-btn text-[10px] py-0.5 px-1.5" disabled={acting || i === 0} aria-label={`Move ${r.name} up`}
+                            <button type="button" className="vm-btn text-2xs py-0.5 px-1.5" disabled={acting || i === 0} aria-label={`Move ${r.name} up`}
                               onClick={() => onAction('nsx_rule_move', { rule_id: r.id, position: i - 1 })}>↑</button>
-                            <button type="button" className="vm-btn text-[10px] py-0.5 px-1.5 ml-1" disabled={acting || i >= rules.length - 2} aria-label={`Move ${r.name} down`}
+                            <button type="button" className="vm-btn text-2xs py-0.5 px-1.5 ml-1" disabled={acting || i >= rules.length - 2} aria-label={`Move ${r.name} down`}
                               onClick={() => onAction('nsx_rule_move', { rule_id: r.id, position: i + 1 })}>↓</button>
-                            <button type="button" className="vm-btn vm-btn-red text-[10px] py-0.5 px-1.5 ml-1" disabled={acting} aria-label={`Delete ${r.name}`}
+                            <button type="button" className="vm-btn vm-btn-red text-2xs py-0.5 px-1.5 ml-1" disabled={acting} aria-label={`Delete ${r.name}`}
                               onClick={() => onAction('nsx_rule_delete', { rule_id: r.id })}>Delete</button>
                           </>
                         )}
@@ -127,7 +127,7 @@ export default function NsxMicroSegmentationPanel({ nsx, vms = [], onAction, act
               </table>
 
               <div className="mt-4 space-y-3 border-t border-[#22303f] pt-3">
-                <p className="text-[11px] uppercase text-[#8FA5B8] m-0">Add rule</p>
+                <p className="text-2xs uppercase text-[#8FA5B8] m-0">Add rule</p>
                 <div className="grid grid-cols-2 gap-2">
                   <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rule name" aria-label="Rule name" className="vm-input !pl-2 text-xs" />
                   <select value={action} onChange={(e) => setAction(e.target.value)} aria-label="Rule action" className="vm-input !pl-2 text-xs">

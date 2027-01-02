@@ -51,15 +51,15 @@ export default function CodePanel({ view, act, busy }) {
 
   const sidebarTop = (
     <div className="space-y-1 px-2">
-      <label className="flex items-center gap-1 text-[11px]"><GitBranch size={12} aria-hidden="true" />
-        <select aria-label="Branch" data-testid="branch-select" className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-[var(--vsc-sidebar)] text-[11px]" value={branch}
+      <label className="flex items-center gap-1 text-2xs"><GitBranch size={12} aria-hidden="true" />
+        <select aria-label="Branch" data-testid="branch-select" className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-[var(--vsc-sidebar)] text-2xs" value={branch}
           onChange={(e) => pickBranch(e.target.value)}>
           {branches.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       </label>
       <div className="flex gap-1">
         <input aria-label="New branch name" placeholder="new-branch" value={newBranch} onChange={(e) => setNewBranch(e.target.value)}
-          className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 text-[11px]" />
+          className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 text-2xs" />
         <button type="button" className="vsc-btn" disabled={busy || !newBranch.trim()} onClick={async () => {
           const r = await act('create_branch', { name: newBranch.trim(), from: branch }, 'Branch created')
           if (r && r.ok !== false) { pickBranch(newBranch.trim()); setNewBranch('') }
@@ -91,10 +91,10 @@ export default function CodePanel({ view, act, busy }) {
         terminal={<LabShell testPrefix="cicd" prompt={view.cli?.prompt || '$'} intro="Workstation terminal. Type help. It shares the working copy with the editor above."
           run={(command) => act('cli', { command })} />}
       />
-      <p className="text-[11px] text-slate-500">Committing to a branch with an open pull request starts its checks; pushes to main start the workflows.</p>
+      <p className="text-2xs text-slate-500">Committing to a branch with an open pull request starts its checks; pushes to main start the workflows.</p>
       {rendered && (
         <Card title={`${rendered.kind === 'kustomize_build' ? 'kustomize build' : 'helm template'} ${rendered.dir}`} right={<Btn onClick={() => setRendered(null)}>Close</Btn>}>
-          <pre className={`rounded p-2 text-[11px] font-mono overflow-auto max-h-72 ${rendered.ok ? 'bg-slate-50' : 'bg-red-50 text-red-800'}`} data-testid="render-output">{rendered.text}</pre>
+          <pre className={`rounded p-2 text-2xs font-mono overflow-auto max-h-72 ${rendered.ok ? 'bg-slate-50' : 'bg-red-50 text-red-800'}`} data-testid="render-output">{rendered.text}</pre>
         </Card>
       )}
       <div className="grid grid-cols-1 xl:grid-cols-[260px_minmax(0,1fr)] gap-3">
@@ -103,7 +103,7 @@ export default function CodePanel({ view, act, busy }) {
             {tags.length === 0 && <li className="text-slate-500">No tags.</li>}
             {tags.map(([name, sha]) => (
               <li key={name} className="flex items-center gap-2"><Mono>{name}</Mono><Mono className="text-slate-500">{String(sha).slice(0, 7)}</Mono>
-                {releases.some((r) => r.tag === name) && <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 text-[10px]">release</span>}
+                {releases.some((r) => r.tag === name) && <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 text-2xs">release</span>}
                 <button type="button" className="ml-auto text-red-700 hover:underline" data-testid={`delete-tag-${name}`} disabled={busy} onClick={() => act('delete_tag', { name }, 'Tag deleted')}>delete</button></li>
             ))}
           </ul>
@@ -114,7 +114,7 @@ export default function CodePanel({ view, act, busy }) {
             </Btn>
           </div>
           {releases.length > 0 && (
-            <ul className="mt-2 text-[11px] text-slate-600 space-y-0.5" data-testid="release-list">
+            <ul className="mt-2 text-2xs text-slate-600 space-y-0.5" data-testid="release-list">
               {releases.map((r) => <li key={r.tag}>Release <Mono>{r.tag}</Mono>{r.assets?.length ? ` with ${r.assets.join(', ')}` : ''}</li>)}
             </ul>
           )}

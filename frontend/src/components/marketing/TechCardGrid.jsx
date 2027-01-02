@@ -41,7 +41,7 @@ function TechCard({ tech, index, linkTo, heading: Heading = 'h3', chosen = false
               : (tech.tag || 'Hands-on labs')}
             {tech.practice_count > 0 && ` · ${tech.practice_count} practice`}
           </p>
-          {chosen && <p className="text-[11px] font-semibold text-accent-amber m-0">Your interest</p>}
+          {chosen && <p className="text-2xs font-semibold text-accent-amber m-0">Your interest</p>}
           <ArrowRight size={15} className="fx-tech-arrow" style={{ color }} />
         </>
       )}

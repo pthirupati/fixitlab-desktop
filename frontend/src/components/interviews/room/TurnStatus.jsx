@@ -64,13 +64,13 @@ export default function TurnStatus({
         </span>
         {listening && stream && <span className="w-24 shrink-0"><MicLevelMeter stream={stream} /></span>}
         {listening && interimStore && (
-          <InterimLine store={interimStore} max={60} className="text-[11px] italic text-surface-400 truncate max-w-[40ch]" />
+          <InterimLine store={interimStore} max={60} className="text-2xs italic text-surface-400 truncate max-w-[40ch]" />
         )}
         <span className="flex-1" />
         {listening && mode === 'hands_free' && onDone && (
           <button
             type="button" onClick={onDone}
-            className="text-[11px] px-2 py-1 rounded-md border border-emerald-500/40 text-emerald-200 hover:border-emerald-400 inline-flex items-center gap-1"
+            className="text-2xs px-2 py-1 rounded-md border border-emerald-500/40 text-emerald-200 hover:border-emerald-400 inline-flex items-center gap-1"
           >
             <Check size={12} /> Done answering
           </button>
@@ -78,7 +78,7 @@ export default function TurnStatus({
         {listening && !held && mode === 'hands_free' && (
           <button
             type="button" onClick={onHold}
-            className="text-[11px] px-2 py-1 rounded-md border border-surface-700 text-surface-300 hover:text-white hover:border-surface-500 inline-flex items-center gap-1"
+            className="text-2xs px-2 py-1 rounded-md border border-surface-700 text-surface-300 hover:text-white hover:border-surface-500 inline-flex items-center gap-1"
             title="Pause the end-of-answer detection while you think"
           >
             <Hand size={12} /> I&apos;m still thinking
@@ -87,7 +87,7 @@ export default function TurnStatus({
         {listening && held && (
           <button
             type="button" onClick={onRelease}
-            className="text-[11px] px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 inline-flex items-center gap-1"
+            className="text-2xs px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 inline-flex items-center gap-1"
           >
             I&apos;m ready, carry on
           </button>
@@ -96,18 +96,18 @@ export default function TurnStatus({
       <Countdown store={countdownStore} />
       <div className="min-h-[1.75rem] pt-1 flex flex-wrap items-center gap-2" aria-live="polite">
         {silencePrompt === 'nudge' && (
-          <p className="text-[11px] text-amber-300">No rush. Take your time, I am here when you are ready.</p>
+          <p className="text-2xs text-amber-300">No rush. Take your time, I am here when you are ready.</p>
         )}
         {silencePrompt === 'offer' && (
           <>
-            <p className="text-[11px] text-amber-300">Would it help if I&hellip;</p>
-            <button type="button" onClick={onRepeat} className="text-[11px] px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
+            <p className="text-2xs text-amber-300">Would it help if I&hellip;</p>
+            <button type="button" onClick={onRepeat} className="text-2xs px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
               <RotateCcw size={11} /> repeated the question
             </button>
-            <button type="button" onClick={onRephrase} className="text-[11px] px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
+            <button type="button" onClick={onRephrase} className="text-2xs px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
               <MessageCircleQuestion size={11} /> asked it another way
             </button>
-            <button type="button" onClick={onMoveOn} className="text-[11px] px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
+            <button type="button" onClick={onMoveOn} className="text-2xs px-2 py-0.5 rounded-md border border-surface-600 text-surface-200 hover:text-white inline-flex items-center gap-1">
               <SkipForward size={11} /> moved on
             </button>
           </>

@@ -573,7 +573,7 @@ function AimlPlaygroundPanel({ st, sessionId, busy, run }) {
       {playground.last_response && (
         <div className="rounded border border-[#2A2B3D] bg-[#12131C] p-3 text-sm text-[#E2E2F0] whitespace-pre-wrap">
           {playground.last_response}
-          <div className="text-[10px] text-[#9CA3AF] mt-2">
+          <div className="text-2xs text-[#9CA3AF] mt-2">
             Tokens (estimated) · in {usage.input || 0} · out {usage.output || 0}
             {playground.last_model ? ` · ${playground.last_model}` : ''}
           </div>

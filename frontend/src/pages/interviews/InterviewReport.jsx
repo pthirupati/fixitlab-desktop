@@ -97,10 +97,10 @@ h1{font-size:24px;margin-bottom:4px}h3{margin-top:24px;border-bottom:1px solid #
 .rec{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:bold;border:1px solid #999;margin:8px 0}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
 .card{border:1px solid #ddd;border-radius:8px;padding:12px;text-align:center}
-.label{font-size:10px;text-transform:uppercase;color:#666}.score{font-size:22px;font-weight:bold}
-table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+.label{font-size:0.75rem;text-transform:uppercase;color:#666}.score{font-size:22px;font-weight:bold}
+table{width:100%;border-collapse:collapse;font-size:0.875rem;margin-top:8px}
 td,th{padding:6px 8px;border-bottom:1px solid #eee;text-align:left}
-ul{padding-left:20px;font-size:14px;line-height:1.6}.muted{color:#666;font-size:12px}</style></head><body>
+ul{padding-left:20px;font-size:0.875rem;line-height:1.6}.muted{color:#666;font-size:0.75rem}</style></head><body>
 <h1>FixitLab Interview Scorecard</h1>
 <p class="muted">${escapeHtml(round?.title || '')} · ${r.passed ? 'Passed' : 'Complete'} · Overall ${Math.round(r.overall_score || 0)}/100</p>
 ${recLabel ? `<div class="rec">Recommendation: ${recLabel}</div>` : ''}
@@ -118,7 +118,7 @@ ${conf.phrase_coaching?.phrases_referenced?.length ? `<h3>Phrases from your answ
 ${conf.phrase_coaching?.improvements?.length ? `<h3>Phrase-level coaching</h3><ul>${conf.phrase_coaching.improvements.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : ''}
 <h3>${t('Strengths')}</h3><ul>${(r.strengths || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 <h3>${t('Areas to Improve')}</h3><ul>${(r.improvements || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
-${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.transcript.filter(m => m.role !== 'system').map(m => `<p style="font-size:13px"><b>${m.role === 'candidate' ? 'You' : 'Interviewer'}:</b> ${escapeHtml(m.content)}</p>`).join('')}` : ''}
+${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.transcript.filter(m => m.role !== 'system').map(m => `<p style="font-size:0.8125rem"><b>${m.role === 'candidate' ? 'You' : 'Interviewer'}:</b> ${escapeHtml(m.content)}</p>`).join('')}` : ''}
 </body></html>`
     const w = window.open('', '_blank')
     if (!w) { toast.error('Allow pop-ups to print PDF'); return }
@@ -171,7 +171,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
           ['Presence', r.presence_score],
         ].map(([label, val]) => (
           <div key={label} className="glass-card p-3 border border-surface-800 text-center">
-            <p className="text-[10px] text-surface-500 uppercase">{t(label)}</p>
+            <p className="text-2xs text-surface-500 uppercase">{t(label)}</p>
             <p className="text-xl font-bold text-white">{Math.round(val || 0)}</p>
           </div>
         ))}

@@ -6,6 +6,8 @@ import { scenarioApi } from '../api/scenarios'
 import { tutorialApi } from '../api/tutorials'
 import { certApi } from '../api/certifications'
 import { journeyApi } from '../api/journeys'
+import { jiraApi } from '../api/jira'
+import NextLabCard from '../desktop/NextLabCard'
 import { projectApi } from '../api/projects'
 import { interviewsApi } from '../api/interviews'
 import { useAuthStore } from '../store/authStore'
@@ -69,15 +71,24 @@ function ItemLink({ to, title, detail }) {
   )
 }
 
-/** What the learner was doing: running labs first, then recent labs, tutorials and the journey. */
+/** What the learner was doing: paused and running labs, the lesson and the ticket left open, then the rest. */
 async function loadContinue() {
-  const [labs, progress, tutorials, journey] = await Promise.allSettled([
+  const [labs, progress, tutorials, journey, lessons, tickets] = await Promise.allSettled([
     labApi.getActiveLabs(), labApi.getProgress(), tutorialApi.getContinue(), journeyApi.getNext(),
+    tutorialApi.lessons(), jiraApi.getUserTickets(),
   ])
   const running = asList(labs.value, 'results').filter((l) => l.status === 'RUNNING')
   const items = running.map((l) => ({
-    to: `/lab/${l.id}`, title: l.scenario_detail?.title || 'Running lab', detail: 'Lab is running',
+    to: `/lab/${l.id}`, title: l.scenario_detail?.title || 'Running lab', detail: l.paused ? 'Paused lab' : 'Lab is running',
   }))
+  const lesson = (lessons.value ?? []).find((l) => !l.completed && l.steps_passed > 0)
+  if (lesson) {
+    items.push({ to: `/tutorials/learn/${lesson.slug}`, title: lesson.title, detail: `Next lesson: ${lesson.steps_passed} of ${lesson.steps_total} steps checked` })
+  }
+  const ticket = tickets.value?.data?.open_tickets?.[0]
+  if (ticket) {
+    items.push({ to: `/jira/${ticket.issue_key}`, title: `${ticket.issue_key}: ${ticket.scenario.title}`, detail: 'Open ticket' })
+  }
 
   const seen = new Set(running.map((l) => l.scenario_detail?.slug))
   for (const a of progress.value?.recent_activity ?? []) {
@@ -96,7 +107,7 @@ async function loadContinue() {
   if (next?.journey && next?.next_step) {
     items.push({ to: `/journeys/${next.journey.slug}`, title: next.journey.title, detail: 'Continue your journey' })
   }
-  return { items, failed: [labs, progress, tutorials, journey].some((r) => r.status === 'rejected') }
+  return { items, failed: [labs, progress, tutorials, journey, lessons, tickets].some((r) => r.status === 'rejected') }
 }
 
 export default function Home() {
@@ -139,6 +150,19 @@ export default function Home() {
 
   return (
     <div className="flex flex-col gap-6 w-full animate-fade-in">
+      {(!resume || resume.failed || resume.items.length > 0) && (
+        <section aria-labelledby="home-continue" className="glass-card p-5">
+          <h2 id="home-continue" className="text-base font-bold text-white mt-0 mb-3">Continue where you were</h2>
+          {!resume && <p className="text-sm text-surface-400 m-0">Loading…</p>}
+          {resume?.failed && <p role="alert" className="text-sm text-amber-300">Some of your recent activity could not be loaded.</p>}
+          <ul className="list-none p-0 m-0 space-y-2">
+            {resume?.items.map((i) => <ItemLink key={i.to} {...i} />)}
+          </ul>
+        </section>
+      )}
+
+      <NextLabCard />
+
       <div className="fx-marketing-page home-showcase !min-h-0 rounded-2xl">
         <HomeHero name={name} counts={counts} resume={resume?.items[0]} />
         <TechMarquee technologies={techs} />
@@ -156,21 +180,7 @@ export default function Home() {
         ))}
       </nav>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section aria-labelledby="home-continue" className="glass-card p-5">
-          <h2 id="home-continue" className="text-base font-bold text-white mt-0 mb-3">Continue where you left off</h2>
-          {!resume && <p className="text-sm text-surface-400 m-0">Loading…</p>}
-          {resume?.failed && <p role="alert" className="text-sm text-amber-300">Some of your recent activity could not be loaded.</p>}
-          {resume && !resume.failed && resume.items.length === 0 && (
-            <p className="text-sm text-surface-400 m-0">
-              Nothing in progress yet. <Link to="/scenarios" className="text-accent-cyan">Start your first lab</Link>.
-            </p>
-          )}
-          <ul className="list-none p-0 m-0 space-y-2">
-            {resume?.items.map((i) => <ItemLink key={i.to} {...i} />)}
-          </ul>
-        </section>
-
+      <div>
         <section aria-labelledby="home-recs" className="glass-card p-5">
           <h2 id="home-recs" className="text-base font-bold text-white mt-0 mb-3">Recommended for you</h2>
           {!recs && <p className="text-sm text-surface-400 m-0">Loading…</p>}

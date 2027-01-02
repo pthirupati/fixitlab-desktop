@@ -61,7 +61,7 @@ export default function ClusterPanel({ view, act, busy }) {
       <Card title="Objects" className="min-h-0 overflow-auto">
         {Object.entries(grouped).map(([ns, list]) => (
           <div key={ns} className="mb-2">
-            <h3 className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">namespace {ns === '-' ? '(cluster)' : ns}</h3>
+            <h3 className="text-2xs uppercase tracking-wide text-slate-500 mb-1">namespace {ns === '-' ? '(cluster)' : ns}</h3>
             <ul className="space-y-0.5">
               {list.map((x) => (
                 <li key={x.key}>
@@ -98,7 +98,7 @@ export default function ClusterPanel({ view, act, busy }) {
         )}>
           <textarea aria-label="Live manifest" data-testid="live-yaml" rows={14} readOnly={!o.editable} spellCheck={false} className={`${areaCls} h-72`}
             value={draft ?? o.yaml} onChange={(e) => setDraft(e.target.value)} />
-          <p className="mt-1 text-[11px] text-slate-500">Editing live objects is allowed, as with kubectl edit. If a GitOps controller owns the object it may put it back.</p>
+          <p className="mt-1 text-2xs text-slate-500">Editing live objects is allowed, as with kubectl edit. If a GitOps controller owns the object it may put it back.</p>
         </Card>
         {(view.cluster.events || []).length > 0 && (
           <Card title="Events">

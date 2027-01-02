@@ -32,7 +32,7 @@ export default function SimSidebar({
           <div key={section.key} className="mb-0.5">
             <button type="button"
               onClick={() => setOpen((p) => ({ ...p, [section.key]: !isOpen }))}
-              className={`w-full flex items-center gap-1 px-3 py-2 text-[11px] uppercase tracking-wide font-semibold text-slate-500 hover:text-slate-300 ${sectionActive ? 'text-slate-300' : ''}`}>
+              className={`w-full flex items-center gap-1 px-3 py-2 text-2xs uppercase tracking-wide font-semibold text-slate-500 hover:text-slate-300 ${sectionActive ? 'text-slate-300' : ''}`}>
               {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
               {section.label}
             </button>

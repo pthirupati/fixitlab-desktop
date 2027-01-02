@@ -65,11 +65,11 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
         <div className="vm-panel-header">VM options</div>
         <div className="vm-panel-body space-y-3.5">
           <div>
-            <label className="block text-[11px] text-[#8FA5B8] mb-1.5">Name</label>
+            <label className="block text-2xs text-[#8FA5B8] mb-1.5">Name</label>
             <input aria-label="Name" value={name} onChange={e => setName(e.target.value)} className="vm-input !pl-3 max-w-xs" />
           </div>
           <div>
-            <label className="block text-[11px] text-[#8FA5B8] mb-1.5">Notes</label>
+            <label className="block text-2xs text-[#8FA5B8] mb-1.5">Notes</label>
             <textarea aria-label="Notes" value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Add notes…" className="vm-input !pl-3 resize-none max-w-md" />
           </div>
           <div className="vm-info-row">
@@ -97,7 +97,7 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
               <button type="button" disabled={poweredOn || cpu >= 16 || acting} onClick={() => setCpu(c => c + 1)}
                 className="w-7 h-7 rounded-md border border-[#2D3A4A] bg-[#243447] text-[#E8EDF2] text-base disabled:opacity-40">+</button>
             </div>
-            {poweredOn && <span className="text-[10px] text-[#8FA5B8]">Power off to change CPU</span>}
+            {poweredOn && <span className="text-2xs text-[#8FA5B8]">Power off to change CPU</span>}
           </div>
 
           <div className="flex items-center gap-3.5 flex-wrap">
@@ -114,7 +114,7 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
               className="vm-input !pl-3 w-24" />
             <span className="text-xs text-[#8FA5B8]">GB (guaranteed memory; counts toward HA admission control)</span>
             {onSetReservation && (
-              <button type="button" disabled={acting} className="vm-btn text-[11px] py-1 px-3"
+              <button type="button" disabled={acting} className="vm-btn text-2xs py-1 px-3"
                 onClick={() => onSetReservation(vm.id, resGb === '' ? null : Number(resGb) * 1024)}>Apply reservation</button>
             )}
           </div>
@@ -124,19 +124,19 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
               <span className="w-[120px] text-[#8FA5B8] text-xs shrink-0">{d.label || `Hard disk ${i + 1}`}</span>
               <div className="flex-1 min-w-[200px]">
                 <p className="text-xs text-[#E8EDF2] m-0">{fmtDisk(d, datastores)}</p>
-                <p className="text-[10px] text-[#8FA5B8] font-mono mt-0.5 m-0">
+                <p className="text-2xs text-[#8FA5B8] font-mono mt-0.5 m-0">
                   SCSI {d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`} · UUID {d.uuid || '—'}
                 </p>
               </div>
               {onRemoveDisk && ((d.scsi_controller || 0) === 0 && (d.scsi_unit ?? i) === 0
-                ? <span className="text-[10px] text-[#8FA5B8]">Boot disk — cannot be removed</span>
+                ? <span className="text-2xs text-[#8FA5B8]">Boot disk — cannot be removed</span>
                 : (
                   <button type="button" onClick={() => onRemoveDisk(d)} disabled={acting} aria-label={`Remove ${d.label || `Hard disk ${i + 1}`}`}
-                    className="vm-btn vm-btn-red text-[11px] py-1 px-3">Remove</button>
+                    className="vm-btn vm-btn-red text-2xs py-1 px-3">Remove</button>
                 ))}
             </div>
           ))}
-          <button type="button" onClick={onAddDisk} disabled={acting} className="vm-btn vm-btn-blue text-[11px] py-1 px-3">
+          <button type="button" onClick={onAddDisk} disabled={acting} className="vm-btn vm-btn-blue text-2xs py-1 px-3">
             Add hard disk…
           </button>
 
@@ -147,22 +147,22 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
                 <p className="text-xs text-[#E8EDF2] m-0">
                   {nic.network_name || networks.find(n => n.id === nic.network_id)?.name || 'VM Network'} · {nic.adapter_type || 'Vmxnet3'}
                 </p>
-                <p className="text-[10px] text-[#8FA5B8] font-mono mt-0.5 m-0">
+                <p className="text-2xs text-[#8FA5B8] font-mono mt-0.5 m-0">
                   MAC {nic.mac_address || nic.mac} · VLAN {nic.vlan_id ?? '—'} · {nic.connected !== false ? 'Connected' : 'Disconnected'}
                 </p>
                 {nic.portgroup_key && (
-                  <p className="text-[10px] text-[#5a6a7d] mt-0.5 m-0">Port group key: {nic.portgroup_key}</p>
+                  <p className="text-2xs text-[#5a6a7d] mt-0.5 m-0">Port group key: {nic.portgroup_key}</p>
                 )}
               </div>
-              <button type="button" onClick={() => onEditNetwork?.(nic)} disabled={acting} className="vm-btn text-[11px] py-1 px-3">
+              <button type="button" onClick={() => onEditNetwork?.(nic)} disabled={acting} className="vm-btn text-2xs py-1 px-3">
                 Edit
               </button>
               {onRemoveNic && (nics.length > 1
                 ? (
                   <button type="button" onClick={() => onRemoveNic(nic)} disabled={acting} aria-label={`Remove ${nic.label || `Network adapter ${i + 1}`}`}
-                    className="vm-btn vm-btn-red text-[11px] py-1 px-3">Remove</button>
+                    className="vm-btn vm-btn-red text-2xs py-1 px-3">Remove</button>
                 )
-                : <span className="text-[10px] text-[#8FA5B8]">Only adapter — add another before removing it</span>)}
+                : <span className="text-2xs text-[#8FA5B8]">Only adapter — add another before removing it</span>)}
             </div>
           ))}
         </div>

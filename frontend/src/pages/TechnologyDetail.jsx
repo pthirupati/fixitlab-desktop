@@ -106,8 +106,8 @@ function ProjectCard({ project, onStart }) {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h3 className="text-base font-bold text-white leading-tight">{project.title}</h3>
-              {done && <span className="text-[10px] font-bold bg-green-500/15 text-green-400 border border-green-500/30 px-2 py-0.5 rounded-full">COMPLETED</span>}
-              {started && !done && <span className="text-[10px] font-bold bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30 px-2 py-0.5 rounded-full">IN PROGRESS</span>}
+              {done && <span className="text-2xs font-bold bg-green-500/15 text-green-400 border border-green-500/30 px-2 py-0.5 rounded-full">COMPLETED</span>}
+              {started && !done && <span className="text-2xs font-bold bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30 px-2 py-0.5 rounded-full">IN PROGRESS</span>}
             </div>
             <p className="text-sm text-surface-400 line-clamp-2">{project.description}</p>
           </div>
@@ -123,7 +123,7 @@ function ProjectCard({ project, onStart }) {
         </div>
         {started && totalTasks > 0 && (
           <div className="mt-3">
-            <div className="flex justify-between text-[11px] text-surface-500 mb-1">
+            <div className="flex justify-between text-2xs text-surface-500 mb-1">
               <span>{completedTasks}/{totalTasks} tasks done</span>
               <span>{pct}%</span>
             </div>
@@ -156,7 +156,7 @@ function ProjectCard({ project, onStart }) {
                 <div className="w-5 shrink-0">
                   {taskDone ? <CheckCircle2 size={15} className="text-green-400" /> : taskActive ? <Circle size={15} className="text-accent-cyan fill-accent-cyan/20" /> : <Circle size={15} className="text-surface-500" />}
                 </div>
-                <span className="text-[10px] font-bold text-surface-500 font-mono w-16 shrink-0">{task.jira_key}</span>
+                <span className="text-2xs font-bold text-surface-500 font-mono w-16 shrink-0">{task.jira_key}</span>
                 <span className={`flex-1 font-medium ${taskDone ? 'line-through text-surface-500' : 'text-white'}`}>{task.title}</span>
                 {task.depends_on && i > 0 && <AlertCircle size={12} className="text-surface-500" title="Has dependency" />}
               </div>
@@ -337,7 +337,7 @@ export default function TechnologyDetail() {
             </span>
             <div className="flex-1 min-w-[240px]">
               <h1 className="font-display font-extrabold text-[28px] sm:text-[30px] tracking-tight text-white m-0">{tech.name}</h1>
-              <p className="text-[14.5px] text-surface-400 mt-2.5 leading-relaxed max-w-xl">{tech.description}</p>
+              <p className="text-[0.90625rem] text-surface-400 mt-2.5 leading-relaxed max-w-xl">{tech.description}</p>
               {hasScenarios && (
                 <div className="mt-[18px] max-w-md">
                   <div className="flex justify-between text-xs text-surface-400 mb-1.5">
@@ -358,13 +358,13 @@ export default function TechnologyDetail() {
             <div className="flex flex-col gap-2.5 items-stretch sm:items-end w-full sm:w-auto">
               <Link
                 to={nextScenario ? `/scenarios/${nextScenario.slug}` : hasScenarios ? `/scenarios?technology=${tech.slug}` : '/technologies'}
-                className="inline-flex items-center justify-center gap-2 px-[18px] py-3 rounded-[11px] text-[13.5px] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple shadow-[0_8px_22px_-8px_rgb(var(--a-cyan))] hover:opacity-95 transition-opacity"
+                className="inline-flex items-center justify-center gap-2 px-[18px] py-3 rounded-[11px] text-[0.84375rem] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple shadow-[0_8px_22px_-8px_rgb(var(--a-cyan))] hover:opacity-95 transition-opacity"
               >
                 <PlayCircle size={14} /> {nextScenario ? 'Start Lab' : 'Browse labs'}
               </Link>
               <Link
                 to={`/interviews/setup?tech=${tech.slug}`}
-                className="inline-flex items-center justify-center gap-2 px-[18px] py-2.5 rounded-[11px] text-[13px] font-bold text-surface-300 bg-white/[0.06] border border-white/12 hover:bg-white/[0.1] hover:border-accent-cyan/40 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-[18px] py-2.5 rounded-[11px] text-[0.8125rem] font-bold text-surface-300 bg-white/[0.06] border border-white/12 hover:bg-white/[0.1] hover:border-accent-cyan/40 transition-colors"
               >
                 <MessageSquare size={14} /> Practice interview questions
               </Link>
@@ -398,11 +398,11 @@ export default function TechnologyDetail() {
           </div>
           {difficultyCounts.length > 0 && (
             <div className="flex flex-wrap items-center gap-2" aria-label="Difficulty mix">
-              <span className="text-[11px] font-semibold uppercase tracking-widest text-surface-500">Depth</span>
+              <span className="text-2xs font-semibold uppercase tracking-widest text-surface-500">Depth</span>
               {difficultyCounts.map(({ key, count }) => (
                 <span
                   key={key}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-surface-300 capitalize"
+                  className="inline-flex items-center gap-1.5 text-2xs font-semibold px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-surface-300 capitalize"
                 >
                   {key}
                   <span className="text-surface-500 font-medium">({count})</span>
@@ -419,11 +419,11 @@ export default function TechnologyDetail() {
           <FxPanel padding="p-6">
             <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
               <h2 className="font-display font-bold text-base text-white m-0">Start here — guided path</h2>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/25">
+              <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/25">
                 {curatedSteps.length} steps
               </span>
             </div>
-            <p className="text-[13px] text-surface-400 m-0 mb-4">
+            <p className="text-[0.8125rem] text-surface-400 m-0 mb-4">
               Follow these labs in order — from fundamentals through production-ready skills.
             </p>
             <div className="flex flex-col gap-2">
@@ -446,10 +446,10 @@ export default function TechnologyDetail() {
                       {done ? <CheckCircle2 size={14} className="text-accent-green" /> : step.order}
                     </span>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[13px] font-semibold text-white m-0 truncate">{step.title}</p>
-                      <p className="text-[11px] text-surface-500 mt-0.5 capitalize">{step.scenario.category || 'Lab'}</p>
+                      <p className="text-[0.8125rem] font-semibold text-white m-0 truncate">{step.title}</p>
+                      <p className="text-2xs text-surface-500 mt-0.5 capitalize">{step.scenario.category || 'Lab'}</p>
                     </div>
-                    <span className="text-[11px] font-semibold text-accent-cyan shrink-0">
+                    <span className="text-2xs font-semibold text-accent-cyan shrink-0">
                       {done ? 'Review' : inProgress ? 'Continue' : 'Start'}
                     </span>
                   </Link>
@@ -457,7 +457,7 @@ export default function TechnologyDetail() {
               })}
             </div>
             {curatedSteps.length > 12 && (
-              <p className="text-[11px] text-surface-500 mt-3 mb-0">
+              <p className="text-2xs text-surface-500 mt-3 mb-0">
                 +{curatedSteps.length - 12} more steps in the full path below
               </p>
             )}
@@ -475,7 +475,7 @@ export default function TechnologyDetail() {
                 All tutorials
               </Link>
             </div>
-            <p className="text-[13px] text-surface-400 m-0 mb-4">
+            <p className="text-[0.8125rem] text-surface-400 m-0 mb-4">
               Read theory first, then launch the linked hands-on lab for each module.
             </p>
             <div className="grid sm:grid-cols-2 gap-2">
@@ -489,8 +489,8 @@ export default function TechnologyDetail() {
                     <BookOpen size={15} />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-[13px] font-semibold text-white m-0 line-clamp-2">{tutorial.title}</p>
-                    <p className="text-[11px] text-surface-500 mt-1">
+                    <p className="text-[0.8125rem] font-semibold text-white m-0 line-clamp-2">{tutorial.title}</p>
+                    <p className="text-2xs text-surface-500 mt-1">
                       {tutorial.estimated_minutes ? `~${tutorial.estimated_minutes} min` : tutorial.difficulty || 'Course module'}
                       {tutorial.scenario_slug ? ' · includes lab' : ''}
                     </p>
@@ -499,7 +499,7 @@ export default function TechnologyDetail() {
               ))}
             </div>
             {techTutorials.length > 8 && (
-              <p className="text-[11px] text-surface-500 mt-3 mb-0">
+              <p className="text-2xs text-surface-500 mt-3 mb-0">
                 +{techTutorials.length - 8} more tutorial modules for {tech.name}
               </p>
             )}
@@ -531,7 +531,7 @@ export default function TechnologyDetail() {
                     <p className="text-xs text-surface-500 mt-0.5">{mod.total} labs · {mod.level}</p>
                   </div>
                   <div className="w-[130px] min-w-[130px]">
-                    <div className="flex justify-between text-[11px] text-surface-400 mb-1">
+                    <div className="flex justify-between text-2xs text-surface-400 mb-1">
                       <span>{mod.done}/{mod.total}</span>
                       <span>{mod.pct}%</span>
                     </div>
@@ -571,7 +571,7 @@ export default function TechnologyDetail() {
                 }`}
               >
                 <Icon size={14} /> {tab.label}
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${activeTab === tab.id ? 'bg-accent-cyan/20' : 'bg-white/[0.06]'}`}>
+                <span className={`text-2xs px-1.5 py-0.5 rounded-full font-bold ${activeTab === tab.id ? 'bg-accent-cyan/20' : 'bg-white/[0.06]'}`}>
                   {tab.count}
                 </span>
               </button>
@@ -605,12 +605,12 @@ export default function TechnologyDetail() {
 
           <div className="flex flex-col gap-[22px]">
             <FxPanel padding="p-[22px]">
-              <h2 className="font-display font-bold text-[15px] text-white m-0 mb-1.5 flex items-center gap-2">
+              <h2 className="font-display font-bold text-[0.9375rem] text-white m-0 mb-1.5 flex items-center gap-2">
                 <Award size={16} className="text-accent-amber" /> Certification
               </h2>
               {certTracks.length > 0 ? (
                 <>
-                  <p className="text-[12.5px] text-surface-400 m-0 mb-3 leading-relaxed">
+                  <p className="text-[0.78125rem] text-surface-400 m-0 mb-3 leading-relaxed">
                     Vendor certification labs for {tech.name} live in a separate track — not mixed with regular scenarios.
                   </p>
                   <div className="space-y-2">
@@ -627,13 +627,13 @@ export default function TechnologyDetail() {
                 </>
               ) : (
                 <>
-                  <p className="text-[12.5px] text-surface-400 m-0 mb-3.5 leading-relaxed">
+                  <p className="text-[0.78125rem] text-surface-400 m-0 mb-3.5 leading-relaxed">
                     Complete all {stats?.total || 0} labs to earn the {tech.name} platform certificate.
                   </p>
                   <div className="h-[7px] rounded bg-white/[0.06] overflow-hidden mb-2">
                     <div className="h-full rounded bg-gradient-to-r from-accent-amber to-orange-400" style={{ width: `${progressPct}%` }} />
                   </div>
-                  <p className="text-[11.5px] text-surface-500 m-0">
+                  <p className="text-2xs text-surface-500 m-0">
                     {(stats?.total || 0) - (stats?.completed || 0)} labs to go
                   </p>
                 </>
@@ -642,7 +642,7 @@ export default function TechnologyDetail() {
 
             {skills.length > 0 && (
               <FxPanel padding="p-[22px]">
-                <h3 className="font-display font-bold text-[15px] text-white m-0 mb-3.5">Skills covered</h3>
+                <h3 className="font-display font-bold text-[0.9375rem] text-white m-0 mb-3.5">Skills covered</h3>
                 <div className="flex flex-wrap gap-2">
                   {skills.map(skill => (
                     <span key={skill} className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-surface-300">

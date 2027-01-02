@@ -28,7 +28,7 @@ function Row({ r, act, busy }) {
             : <Btn testId={`suspend-${r.kind}-${r.name}`} disabled={busy} onClick={() => act('flux_suspend', { kind: r.kind, name: r.name }, 'Suspended')}><Pause size={12} /> Suspend</Btn>}
         </td>
       </tr>
-      {open && <tr><td colSpan={4}><pre className="rounded bg-slate-50 p-2 text-[11px] font-mono overflow-auto" data-testid="flux-yaml">{r.yaml}</pre></td></tr>}
+      {open && <tr><td colSpan={4}><pre className="rounded bg-slate-50 p-2 text-2xs font-mono overflow-auto" data-testid="flux-yaml">{r.yaml}</pre></td></tr>}
     </>
   )
 }

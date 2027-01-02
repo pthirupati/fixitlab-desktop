@@ -74,7 +74,7 @@ const SCOPED_CSS = `
 }
 .nmap-sim .nm-menu-item {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: .35rem .55rem; border-radius: 3px; font-size: .74rem; white-space: nowrap;
+  padding: .35rem .55rem; border-radius: 3px; font-size: 0.75rem; white-space: nowrap;
 }
 .nmap-sim .nm-menu-item:hover { background: #dcfce7; }
 .nmap-sim .nm-btn {
@@ -99,7 +99,7 @@ const SCOPED_CSS = `
   background: var(--nm-panel); border: 1px solid var(--nm-border); border-radius: 8px;
 }
 .nmap-sim .nm-chip {
-  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600;
   padding: 0.2rem 0.55rem; border-radius: 6px; cursor: pointer; white-space: nowrap;
   border: 1px solid var(--nm-border); background: #0c140c; color: var(--nm-muted);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -121,7 +121,7 @@ const SCOPED_CSS = `
 .nmap-sim .nm-table tr:hover td { background: #0f190f; }
 .nmap-sim .nm-mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
 .nmap-sim .nm-badge {
-  display: inline-flex; align-items: center; font-size: 0.66rem; font-weight: 700;
+  display: inline-flex; align-items: center; font-size: 0.75rem; font-weight: 700;
   padding: 0.12rem 0.45rem; border-radius: 999px; letter-spacing: 0.02em;
 }
 .nmap-sim .nm-b-open { background: rgba(74,222,128,.16); color: var(--nm-green); }
@@ -144,7 +144,7 @@ const SCOPED_CSS = `
   background: #081008; border: 1px solid var(--nm-border); border-radius: 8px; overflow: hidden;
 }
 .nmap-sim .nm-sidebar-head {
-  padding: .5rem .7rem; font-size: .68rem; font-weight: 700; text-transform: uppercase;
+  padding: .5rem .7rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;
   letter-spacing: .08em; color: var(--nm-muted); background: #101a10; border-bottom: 1px solid var(--nm-border);
 }
 .nmap-sim .nm-side-row {
@@ -160,7 +160,7 @@ const SCOPED_CSS = `
 }
 .nmap-sim .nm-node {
   position: absolute; transform: translate(-50%, -50%); min-width: 76px; text-align: center;
-  color: var(--nm-text); font-size: .7rem; cursor: pointer;
+  color: var(--nm-text); font-size: 0.75rem; cursor: pointer;
 }
 .nmap-sim .nm-node-icon {
   margin: 0 auto .25rem; width: 38px; height: 38px; border-radius: 999px;
@@ -682,7 +682,7 @@ export default function NmapSimulator({
             ['Scans run', summary.scans_run ?? 0, 'var(--nm-text)', Radar],
           ].map(([label, val, color, Icon]) => (
             <div key={label} className="nm-card p-3">
-              <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--nm-muted)' }}>
+              <div className="flex items-center gap-1.5 text-2xs" style={{ color: 'var(--nm-muted)' }}>
                 <Icon size={12} /> {label}
               </div>
               <div className="text-lg font-bold mt-0.5 nm-mono" style={{ color }}>{val}</div>
@@ -692,7 +692,7 @@ export default function NmapSimulator({
 
         {/* network context strip */}
         {(inventory.gateway || inventory.scanner_ip || firewall) && (
-          <div className="flex flex-wrap items-center gap-2 mb-4 text-[11px]" style={{ color: 'var(--nm-muted)' }}>
+          <div className="flex flex-wrap items-center gap-2 mb-4 text-2xs" style={{ color: 'var(--nm-muted)' }}>
             {inventory.scanner_ip && <span className="nm-chip" style={{ cursor: 'default' }}>scanner {inventory.scanner_ip}</span>}
             {inventory.gateway && <span className="nm-chip" style={{ cursor: 'default' }}>gateway {inventory.gateway}</span>}
             {firewall && (
@@ -705,7 +705,7 @@ export default function NmapSimulator({
 
         {/* rules of engagement: scope, privileges, window, consequences */}
         {scope && (
-          <div className="nm-card p-3 mb-4 text-[12px] space-y-1" data-testid="nmap-roe">
+          <div className="nm-card p-3 mb-4 text-[0.75rem] space-y-1" data-testid="nmap-roe">
             <div className="font-semibold flex items-center gap-1.5"><ShieldAlert size={13} style={{ color: 'var(--nm-amber)' }} /> Rules of engagement</div>
             <div>In scope: <span className="nm-mono">{(scope.include || []).join(', ')}</span></div>
             {(scope.exclude || []).length > 0 && (
@@ -737,7 +737,7 @@ export default function NmapSimulator({
         {/* scan builder */}
         <div className="nm-card p-4 mb-4">
           <div className="grid grid-cols-1 lg:grid-cols-[1fr_260px_auto_auto] gap-3 items-end mb-3">
-            <label className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>
+            <label className="text-2xs font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>
               Target
               <input
                 className="nm-input w-full mt-1"
@@ -748,7 +748,7 @@ export default function NmapSimulator({
                 onKeyDown={e => { if (e.key === 'Enter') runScan() }}
               />
             </label>
-            <label className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>
+            <label className="text-2xs font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>
               Profile
               <select
                 className="nm-input w-full mt-1"
@@ -771,7 +771,7 @@ export default function NmapSimulator({
           </div>
           <div className="flex flex-col lg:flex-row gap-3">
             <div className="w-full lg:w-56">
-              <label className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>Ports</label>
+              <label className="text-2xs font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>Ports</label>
               <input aria-label="Ports"
                 className="nm-input w-full mt-1"
                 value={ports}
@@ -807,7 +807,7 @@ export default function NmapSimulator({
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mt-3">
-            <label className="nm-console flex-1 !py-2 !text-[12px] flex items-center gap-2">
+            <label className="nm-console flex-1 !py-2 !text-[0.75rem] flex items-center gap-2">
               <span style={{ color: 'var(--nm-green)' }}>$</span>
               <input
                 className="flex-1 bg-transparent outline-none nm-mono"
@@ -891,7 +891,7 @@ export default function NmapSimulator({
         {lastScan && tab === 'ports' && (
           <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-3">
             {pendingTransitions.length > 0 && (
-              <div className="lg:col-span-2 nm-card p-2 text-[12px] flex items-center gap-2 flex-wrap"
+              <div className="lg:col-span-2 nm-card p-2 text-[0.75rem] flex items-center gap-2 flex-wrap"
                    style={{ borderColor: 'rgba(240,200,80,.5)', background: 'rgba(240,200,80,.08)' }}>
                 <Radar size={13} style={{ color: 'var(--nm-muted)' }} />
                 <span style={{ color: 'var(--nm-muted)' }}>Service change in progress —</span>
@@ -909,7 +909,7 @@ export default function NmapSimulator({
                 const Icon = hostIcon(h)
                 return (
                   <button key={h.ip} className={`nm-side-row ${h.ip === selectedHost ? 'nm-active' : ''}`} onClick={() => setSelectedHost(h.ip)}>
-                    <Icon size={14} /><span className="nm-mono">{h.ip}</span><span className="ml-auto text-[10px]">{h.state || 'up'}</span>
+                    <Icon size={14} /><span className="nm-mono">{h.ip}</span><span className="ml-auto text-2xs">{h.state || 'up'}</span>
                   </button>
                 )
               })}
@@ -920,7 +920,7 @@ export default function NmapSimulator({
               <div className="flex items-center gap-2 p-2 border-b" style={{ borderColor: 'var(--nm-border)' }}>
                 <Search size={14} style={{ color: 'var(--nm-muted)' }} />
                 <input aria-label="Filter ports — host, port, state, service, or version"
-                  className="nm-input flex-1 !py-1.5 !text-[13px]"
+                  className="nm-input flex-1 !py-1.5 !text-[0.8125rem]"
                   value={portFilter}
                   spellCheck={false}
                   placeholder="Filter ports — host, port, state, service, or version"
@@ -929,7 +929,7 @@ export default function NmapSimulator({
                 {portFilter && (
                   <button className="nm-btn !py-1 !text-xs" onClick={() => setPortFilter('')}><X size={12} /> Clear</button>
                 )}
-                <span className="text-[11px] nm-mono" style={{ color: 'var(--nm-muted)' }}>{filteredPorts.length}/{allPorts.length}</span>
+                <span className="text-2xs nm-mono" style={{ color: 'var(--nm-muted)' }}>{filteredPorts.length}/{allPorts.length}</span>
               </div>
               <table className="nm-table">
                 <thead><tr><th>Host</th><th>Port</th><th>Protocol</th><th>State</th><th>Service</th><th>Version</th>{!graded && <th>Service control</th>}</tr></thead>
@@ -941,17 +941,17 @@ export default function NmapSimulator({
                     return (
                     <tr key={`${p.host}-${p.port}-${p.proto}`} {...pressable(() => setSelectedHost(p.host), { role: null })}>
                       <td className="nm-mono">{p.host}</td><td className="nm-mono">{p.port}</td><td>{p.proto || 'tcp'}</td><td><StateBadge state={p.state} /></td><td>{p.service || '—'}</td>
-                      <td className="nm-mono text-[11px]" style={{ color: 'var(--nm-muted)' }}>{fmtVersion(p) || '—'}</td>
+                      <td className="nm-mono text-2xs" style={{ color: 'var(--nm-muted)' }}>{fmtVersion(p) || '—'}</td>
                       {!graded && <td>
                         {pending ? (
-                          <span className="text-[11px] nm-mono" style={{ color: 'var(--nm-muted)' }}>→ {pending.to}…</span>
+                          <span className="text-2xs nm-mono" style={{ color: 'var(--nm-muted)' }}>→ {pending.to}…</span>
                         ) : p.state === 'open' ? (
-                          <button className="nm-btn !py-0.5 !px-2 !text-[11px]"
+                          <button className="nm-btn !py-0.5 !px-2 !text-2xs"
                                   onClick={(e) => { e.stopPropagation(); serviceControl(p.host, p.port, 'stop_service') }}>
                             Stop service
                           </button>
                         ) : p.state === 'closed' ? (
-                          <button className="nm-btn !py-0.5 !px-2 !text-[11px]"
+                          <button className="nm-btn !py-0.5 !px-2 !text-2xs"
                                   onClick={(e) => { e.stopPropagation(); serviceControl(p.host, p.port, 'start_service') }}>
                             Start service
                           </button>
@@ -971,7 +971,7 @@ export default function NmapSimulator({
               <button className="nm-btn !text-xs" onClick={() => setTopoZoom((z) => Math.min(2, +(z + 0.2).toFixed(2)))} disabled={topoZoom >= 2}>Zoom +</button>
               <button className="nm-btn !text-xs" onClick={() => setTopoZoom((z) => Math.max(0.6, +(z - 0.2).toFixed(2)))} disabled={topoZoom <= 0.6}>Zoom -</button>
               <button className="nm-btn !text-xs" onClick={() => setTopoZoom(1)} disabled={topoZoom === 1}>Reset</button>
-              <span className="text-[11px] nm-mono ml-1" style={{ color: 'var(--nm-muted)' }}>{Math.round(topoZoom * 100)}%</span>
+              <span className="text-2xs nm-mono ml-1" style={{ color: 'var(--nm-muted)' }}>{Math.round(topoZoom * 100)}%</span>
             </div>
             <div className="nm-topology">
               <div style={{ position: 'absolute', inset: 0, transform: `scale(${topoZoom})`, transformOrigin: 'center center', transition: 'transform 0.2s ease' }}>
@@ -1015,7 +1015,7 @@ export default function NmapSimulator({
                     ['Open ports', (activeHost.ports || []).filter((p) => p.state === 'open').length],
                     ['OS accuracy', activeHost.os_accuracy ? `${activeHost.os_accuracy}%` : '—'],
                   ].map(([k, v]) => (
-                    <div key={k} className="nm-card p-3"><div className="text-[10px]" style={{ color: 'var(--nm-muted)' }}>{k}</div><div className="nm-mono text-sm">{v}</div></div>
+                    <div key={k} className="nm-card p-3"><div className="text-2xs" style={{ color: 'var(--nm-muted)' }}>{k}</div><div className="nm-mono text-sm">{v}</div></div>
                   ))}
                 </div>
                 <div>
@@ -1055,7 +1055,7 @@ export default function NmapSimulator({
                 {(state.scan_log || []).slice().reverse().map((entry, i) => {
                   const text = typeof entry === 'string' ? entry : (entry.command || entry.summary || JSON.stringify(entry))
                   return (
-                    <button key={i} className="nm-console !py-2 !text-[12px] w-full text-left flex items-start gap-2" onClick={() => setTab('output')}>
+                    <button key={i} className="nm-console !py-2 !text-[0.75rem] w-full text-left flex items-start gap-2" onClick={() => setTab('output')}>
                       <span style={{ color: 'var(--nm-green)' }}>$</span>
                       <span className="flex-1">{text}</span>
                     </button>
@@ -1068,46 +1068,46 @@ export default function NmapSimulator({
 
         {/* findings: the report the learner writes from what the scans showed */}
         <div className="mt-4 nm-card p-3" data-testid="nmap-findings">
-          <div className="text-[11px] font-semibold uppercase tracking-wider mb-2 flex items-center gap-1.5" style={{ color: 'var(--nm-muted)' }}>
+          <div className="text-2xs font-semibold uppercase tracking-wider mb-2 flex items-center gap-1.5" style={{ color: 'var(--nm-muted)' }}>
             <FileWarning size={12} /> Findings report
           </div>
           <div className="grid grid-cols-2 md:grid-cols-[1.2fr_120px_80px_120px_1.2fr_130px] gap-2 items-end">
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>Host
-              <input className="nm-input w-full mt-1 !py-1.5 !text-[12px]" list="nmap-fnd-hosts" value={fnd.host} spellCheck={false}
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>Host
+              <input className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" list="nmap-fnd-hosts" value={fnd.host} spellCheck={false}
                 placeholder="10.10.10.x" data-testid="nmap-f-host" onChange={(e) => setFnd({ ...fnd, host: e.target.value })} />
               <datalist id="nmap-fnd-hosts">{(inventory.discovered_hosts || []).map((h) => <option key={h.ip} value={h.ip} />)}</datalist>
             </label>
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>Port
-              <input className="nm-input w-full mt-1 !py-1.5 !text-[12px]" value={fnd.port} placeholder="(host-level)" inputMode="numeric"
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>Port
+              <input className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" value={fnd.port} placeholder="(host-level)" inputMode="numeric"
                 data-testid="nmap-f-port" onChange={(e) => setFnd({ ...fnd, port: e.target.value })} />
             </label>
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>Proto
-              <select className="nm-input w-full mt-1 !py-1.5 !text-[12px]" value={fnd.proto} data-testid="nmap-f-proto"
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>Proto
+              <select className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" value={fnd.proto} data-testid="nmap-f-proto"
                 onChange={(e) => setFnd({ ...fnd, proto: e.target.value })}><option>tcp</option><option>udp</option></select>
             </label>
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>State seen
-              <select className="nm-input w-full mt-1 !py-1.5 !text-[12px]" value={fnd.state} data-testid="nmap-f-state"
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>State seen
+              <select className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" value={fnd.state} data-testid="nmap-f-state"
                 onChange={(e) => setFnd({ ...fnd, state: e.target.value })}>
                 {['open', 'closed', 'filtered', 'unfiltered', 'open|filtered', 'closed|filtered'].map((x) => <option key={x}>{x}</option>)}
               </select>
             </label>
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>Service
-              <input className="nm-input w-full mt-1 !py-1.5 !text-[12px]" value={fnd.service} placeholder="what really runs there" spellCheck={false}
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>Service
+              <input className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" value={fnd.service} placeholder="what really runs there" spellCheck={false}
                 data-testid="nmap-f-service" onChange={(e) => setFnd({ ...fnd, service: e.target.value })} />
             </label>
-            <label className="text-[10px] uppercase" style={{ color: 'var(--nm-muted)' }}>Risk
-              <select className="nm-input w-full mt-1 !py-1.5 !text-[12px]" value={fnd.risk} data-testid="nmap-f-risk"
+            <label className="text-2xs uppercase" style={{ color: 'var(--nm-muted)' }}>Risk
+              <select className="nm-input w-full mt-1 !py-1.5 !text-[0.75rem]" value={fnd.risk} data-testid="nmap-f-risk"
                 onChange={(e) => setFnd({ ...fnd, risk: e.target.value })}>
                 {['informational', 'low', 'medium', 'high', 'critical'].map((x) => <option key={x}>{x}</option>)}
               </select>
             </label>
           </div>
           <div className="flex items-center gap-2 mt-2">
-            <input aria-label="Note (optional)" className="nm-input flex-1 !py-1.5 !text-[12px]" value={fnd.note} placeholder="Note (optional)" data-testid="nmap-f-note"
+            <input aria-label="Note (optional)" className="nm-input flex-1 !py-1.5 !text-[0.75rem]" value={fnd.note} placeholder="Note (optional)" data-testid="nmap-f-note"
               onChange={(e) => setFnd({ ...fnd, note: e.target.value })} />
             <button className="nm-btn nm-btn-primary" onClick={recordFinding} data-testid="nmap-f-record">Record finding</button>
           </div>
-          {fndMsg && <div className="text-[12px] mt-2" style={{ color: 'var(--nm-muted)' }} data-testid="nmap-f-msg">{fndMsg}</div>}
+          {fndMsg && <div className="text-[0.75rem] mt-2" style={{ color: 'var(--nm-muted)' }} data-testid="nmap-f-msg">{fndMsg}</div>}
           {findings.length > 0 && (
             <table className="nm-table mt-3">
               <thead><tr><th>#</th><th>Host</th><th>Port</th><th>State</th><th>Service</th><th>Risk</th><th /></tr></thead>
@@ -1116,7 +1116,7 @@ export default function NmapSimulator({
                   <tr key={f.id} data-testid={`nmap-finding-${f.id}`}>
                     <td>{f.id}</td><td className="nm-mono">{f.host}</td><td className="nm-mono">{f.port ? `${f.port}/${f.proto}` : 'host'}</td>
                     <td>{f.state}</td><td>{f.service}</td><td>{f.risk}</td>
-                    <td><button className="nm-btn !py-0.5 !px-2 !text-[11px]" aria-label={`Remove finding ${f.id}`} onClick={() => removeFinding(f.id)}><Trash2 size={11} /></button></td>
+                    <td><button className="nm-btn !py-0.5 !px-2 !text-2xs" aria-label={`Remove finding ${f.id}`} onClick={() => removeFinding(f.id)}><Trash2 size={11} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -1127,7 +1127,7 @@ export default function NmapSimulator({
         {/* events feed */}
         {(state?.events || []).length > 0 && (
           <div className="mt-4 nm-card p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--nm-muted)' }}>Events</div>
+            <div className="text-2xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--nm-muted)' }}>Events</div>
             <div className="space-y-1.5">
               {(state.events || []).slice(-6).map((ev, i) => (
                 <div key={i} className="flex items-start gap-2 text-xs">

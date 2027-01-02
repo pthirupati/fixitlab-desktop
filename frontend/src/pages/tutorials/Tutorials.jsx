@@ -28,15 +28,15 @@ function TutorialCard({ t, pct }) {
       className="tech-scope group tutorial-track-card p-5 flex flex-col hover:border-accent-cyan/40 transition-all hover:shadow-lg hover:shadow-accent-cyan/5"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[t.difficulty] || DIFFICULTY_CLASS.beginner}`}>
+        <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[t.difficulty] || DIFFICULTY_CLASS.beginner}`}>
           {t.difficulty}
         </span>
         {t.level_track && (
-          <span className={`text-[10px] font-medium capitalize tutorial-level-${t.level_track}`}>{t.level_track}</span>
+          <span className={`text-2xs font-medium capitalize tutorial-level-${t.level_track}`}>{t.level_track}</span>
         )}
-        <span className="text-[10px] text-surface-500 ml-auto">{t.section_count} sections</span>
+        <span className="text-2xs text-surface-500 ml-auto">{t.section_count} sections</span>
       </div>
-      <p className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan mb-1">{t.topic}</p>
+      <p className="text-2xs font-bold uppercase tracking-wider text-accent-cyan mb-1">{t.topic}</p>
       <h3 className="font-display font-semibold text-white text-base leading-snug mb-2 group-hover:text-accent-cyan transition-colors">
         {t.title}
       </h3>
@@ -64,7 +64,7 @@ function CourseTrack({ course, defaultOpen }) {
           <span className="text-accent-cyan"><TechIcon topic={course.topic} /></span>
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-accent-purple mb-0.5">{course.topic}</p>
+          <p className="text-2xs font-bold uppercase tracking-wider text-accent-purple mb-0.5">{course.topic}</p>
           <h2 className="font-display font-bold text-white text-lg">{course.course_title}</h2>
           <p className="text-xs text-surface-400 mt-0.5">
             {course.module_count} modules · {course.total_sections} sections · beginner → enterprise · full textbook + notes per module
@@ -85,10 +85,10 @@ function CourseTrack({ course, defaultOpen }) {
               </span>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-white truncate group-hover:text-accent-cyan">{t.title}</p>
-                <p className="text-[11px] text-surface-500 truncate">{t.summary}</p>
+                <p className="text-2xs text-surface-500 truncate">{t.summary}</p>
               </div>
               {t.level_track && (
-                <span className={`hidden sm:inline text-[10px] px-2 py-0.5 rounded-full border border-surface-700 capitalize tutorial-level-${t.level_track}`}>{t.level_track}</span>
+                <span className={`hidden sm:inline text-2xs px-2 py-0.5 rounded-full border border-surface-700 capitalize tutorial-level-${t.level_track}`}>{t.level_track}</span>
               )}
               <ArrowRight size={14} className="text-surface-600 group-hover:text-accent-cyan shrink-0" />
             </Link>

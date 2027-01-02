@@ -85,7 +85,7 @@ export function AddDiskModal({ vm, datastores = [], onClose, onAction }) {
           <input value={`SCSI 0:${nextUnit}`} disabled className="vm-input !pl-3 opacity-70" />
         </Field>
       </div>
-      <p className="text-[10px] text-[#8fa5b8]">A new virtual disk is attached on the next free SCSI node. Boot disk stays at 0:0.</p>
+      <p className="text-2xs text-[#8fa5b8]">A new virtual disk is attached on the next free SCSI node. Boot disk stays at 0:0.</p>
       {error && <p className="text-xs text-[#D9534F]">{error}</p>}
     </Modal>
   )
@@ -116,7 +116,7 @@ export function AddNicModal({ vm, networks = [], onClose, onAction }) {
           {['Vmxnet3', 'E1000E', 'E1000', 'PVRDMA'].map(a => <option key={a} value={a}>{a}</option>)}
         </select>
       </Field>
-      <p className="text-[10px] text-[#8fa5b8]">A VMware MAC (00:50:56:xx:xx:xx) is auto-assigned to the new adapter.</p>
+      <p className="text-2xs text-[#8fa5b8]">A VMware MAC (00:50:56:xx:xx:xx) is auto-assigned to the new adapter.</p>
       {error && <p className="text-xs text-[#D9534F]">{error}</p>}
     </Modal>
   )
@@ -358,7 +358,7 @@ export function AddHostModal({ datacenters = [], cluster = null, onClose, onActi
           </select>
         </Field>
       )}
-      <p className="text-[10px] text-[#8fa5b8]">The host is added in connected state and attached to the datacenter's first cluster.</p>
+      <p className="text-2xs text-[#8fa5b8]">The host is added in connected state and attached to the datacenter's first cluster.</p>
       {error && <p className="text-xs text-[#D9534F]">{error}</p>}
     </Modal>
   )
@@ -432,7 +432,7 @@ export function CreateVappModal({ parentName = 'Cluster-01', vms = [], onClose, 
       </Field>
       <Field label="Add virtual machines (optional)">
         <div className="max-h-40 overflow-y-auto border border-[#2d3a4a] rounded bg-[#16222f] p-2 space-y-1">
-          {vms.length === 0 ? <p className="text-[10px] text-[#8fa5b8]">No VMs available</p> : vms.map(v => (
+          {vms.length === 0 ? <p className="text-2xs text-[#8fa5b8]">No VMs available</p> : vms.map(v => (
             <label key={v.id} className="flex items-center gap-2 text-xs text-[#E8EDF2] cursor-pointer">
               <input type="checkbox" checked={selected.includes(v.id)} onChange={() => toggleVm(v.id)} />
               {v.name}
@@ -440,7 +440,7 @@ export function CreateVappModal({ parentName = 'Cluster-01', vms = [], onClose, 
           ))}
         </div>
       </Field>
-      <p className="text-[10px] text-[#8fa5b8]">Powering the vApp on/off cascades to its member VMs in start order.</p>
+      <p className="text-2xs text-[#8fa5b8]">Powering the vApp on/off cascades to its member VMs in start order.</p>
       {error && <p className="text-xs text-[#D9534F]">{error}</p>}
     </Modal>
   )
@@ -481,10 +481,10 @@ export function CreateDatastoreClusterModal({ datastores = [], onClose, onAction
       )}
       <Field label="Member datastores">
         <div className="max-h-40 overflow-y-auto border border-[#2d3a4a] rounded bg-[#16222f] p-2 space-y-1">
-          {datastores.length === 0 ? <p className="text-[10px] text-[#8fa5b8]">No datastores available</p> : datastores.map(d => (
+          {datastores.length === 0 ? <p className="text-2xs text-[#8fa5b8]">No datastores available</p> : datastores.map(d => (
             <label key={d.id} className="flex items-center gap-2 text-xs text-[#E8EDF2] cursor-pointer">
               <input type="checkbox" checked={selected.includes(d.id)} onChange={() => toggleDs(d.id)} />
-              {d.name} <span className="text-[10px] text-[#8fa5b8]">({d.type})</span>
+              {d.name} <span className="text-2xs text-[#8fa5b8]">({d.type})</span>
             </label>
           ))}
         </div>

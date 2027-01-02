@@ -7,17 +7,17 @@ function VmkernelRow({ host, vmk, acting, onAction }) {
   return (
     <tr>
       <td>{host.name}</td>
-      <td className="font-mono text-[10px]">{vmk.name}</td>
+      <td className="font-mono text-2xs">{vmk.name}</td>
       <td>{vmk.service}</td>
       <td>{vmk.switch}</td>
       <td>
-        <select aria-label={`MTU of ${vmk.name} on ${host.name}`} value={mtu} onChange={e => setMtu(e.target.value)} className="vm-input !pl-2 text-[11px] py-0.5">
+        <select aria-label={`MTU of ${vmk.name} on ${host.name}`} value={mtu} onChange={e => setMtu(e.target.value)} className="vm-input !pl-2 text-2xs py-0.5">
           {MTU_OPTIONS.map(m => <option key={m} value={m}>{m}</option>)}
           {!MTU_OPTIONS.includes(vmk.mtu) && <option value={vmk.mtu}>{vmk.mtu}</option>}
         </select>
       </td>
       <td>
-        <button type="button" disabled={acting || Number(mtu) === vmk.mtu} className="vm-btn text-[10px] py-0.5 px-2"
+        <button type="button" disabled={acting || Number(mtu) === vmk.mtu} className="vm-btn text-2xs py-0.5 px-2"
           onClick={() => onAction('set_vmkernel_mtu', { host_id: host.id, vmk: vmk.name, mtu: parseInt(mtu, 10) })}>
           Set MTU
         </button>
@@ -44,7 +44,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
       <div className="vm-panel-header">Distributed switch editor</div>
       <div className="vm-panel-body space-y-3">
         <div>
-          <label className="block text-[10px] text-[#8fa5b8] mb-1 uppercase">Distributed switch</label>
+          <label className="block text-2xs text-[#8fa5b8] mb-1 uppercase">Distributed switch</label>
           <select aria-label="Distributed switch" value={dvs?.name || ''} onChange={e => { setSelected(e.target.value); const d = dvsList.find(v => v.name === e.target.value); setMtu(String(d?.mtu || 1500)) }} className="vm-input !pl-3 w-full">
             {dvsList.map(v => <option key={v.id} value={v.name}>{v.name}</option>)}
           </select>
@@ -59,14 +59,14 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
               <div><span className="text-[#8fa5b8]">Current MTU</span><p className="text-white m-0" data-testid="dvs-current-mtu">{dvs.mtu}</p></div>
             </div>
             <div>
-              <label htmlFor="dvs-mtu" className="block text-[10px] text-[#8fa5b8] mb-1">MTU</label>
+              <label htmlFor="dvs-mtu" className="block text-2xs text-[#8fa5b8] mb-1">MTU</label>
               <select id="dvs-mtu" value={mtu} onChange={e => setMtu(e.target.value)} className="vm-input !pl-3 w-full">
                 <option value="1500">1500 (Standard)</option>
                 <option value="9000">9000 (Jumbo frames)</option>
               </select>
             </div>
             <div>
-              <label className="block text-[10px] text-[#8fa5b8] mb-1">Teaming policy</label>
+              <label className="block text-2xs text-[#8fa5b8] mb-1">Teaming policy</label>
               <select aria-label="Teaming policy" value={teaming} onChange={e => setTeaming(e.target.value)} className="vm-input !pl-3 w-full">
                 <option value="loadbalance_srcmac">Route based on originating virtual port</option>
                 <option value="loadbalance_ip">Route based on IP hash</option>
@@ -81,7 +81,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
         )}
         {vmkHosts.length > 0 && (
           <div data-testid="vmk-table">
-            <p className="text-[11px] font-semibold text-white mb-2">VMkernel adapters</p>
+            <p className="text-2xs font-semibold text-white mb-2">VMkernel adapters</p>
             <table className="vm-table">
               <thead><tr>{['Host', 'Adapter', 'Service', 'Switch', 'MTU', ''].map(h => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
@@ -90,7 +90,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
                 )))}
               </tbody>
             </table>
-            <p className="text-[10px] text-[#8fa5b8] mt-2">
+            <p className="text-2xs text-[#8fa5b8] mt-2">
               {vmkHosts.map(h => `${h.name}: vMotion path MTU ${h.vmotion_path_mtu ?? '—'}`).join(' · ')}
             </p>
           </div>

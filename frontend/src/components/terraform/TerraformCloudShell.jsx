@@ -171,7 +171,7 @@ export default function TerraformCloudShell({
                 ['Terraform version', '1.7.5'], ['Working directory', '/'], ['VCS repository', 'github.com/fixitlab/infra'],
               ].map(([k, v]) => (
                 <div key={k} className="tfc-card p-3">
-                  <div className="text-[10px] uppercase text-slate-500 mb-1">{k}</div>
+                  <div className="text-2xs uppercase text-slate-500 mb-1">{k}</div>
                   <div className="text-sm">{v}</div>
                 </div>
               ))}
@@ -349,7 +349,7 @@ export default function TerraformCloudShell({
         <div className="p-5 grid gap-4 md:grid-cols-2">
           {(orgSettings.general || TFC_SETTINGS_GENERAL).map(([k, v]) => (
             <div key={k} className="tfc-card p-3">
-              <div className="text-[10px] uppercase text-slate-500 mb-1">{k}</div>
+              <div className="text-2xs uppercase text-slate-500 mb-1">{k}</div>
               <input aria-label={k} className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
                 defaultValue={v} disabled={busy}
                 onBlur={(e) => { if (e.target.value !== v) run(() => terraformApi.updateOrgSetting(sessionId, 'general', k, e.target.value), 'Saved') }} />
@@ -363,7 +363,7 @@ export default function TerraformCloudShell({
         <div className="p-5 grid gap-4 md:grid-cols-2">
           {(orgSettings.sso || TFC_SETTINGS_SSO).map(([k, v]) => (
             <div key={k} className="tfc-card p-3">
-              <div className="text-[10px] uppercase text-slate-500 mb-1">{k}</div>
+              <div className="text-2xs uppercase text-slate-500 mb-1">{k}</div>
               <input aria-label={k} className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
                 defaultValue={v} disabled={busy}
                 onBlur={(e) => { if (e.target.value !== v) run(() => terraformApi.updateOrgSetting(sessionId, 'sso', k, e.target.value), 'Saved') }} />
@@ -413,7 +413,7 @@ export default function TerraformCloudShell({
         <div className="p-5 grid gap-4 md:grid-cols-3">
           {(orgSettings.usage || TFC_USAGE).map((u) => (
             <div key={u.metric} className="tfc-card p-4">
-              <div className="text-[10px] uppercase text-slate-500">{u.metric}</div>
+              <div className="text-2xs uppercase text-slate-500">{u.metric}</div>
               <div className="text-2xl font-bold text-violet-300 mt-1">{u.value}</div>
               <div className="text-xs text-slate-500 mt-1">Limit: {u.limit}</div>
             </div>

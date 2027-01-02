@@ -121,7 +121,7 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
 
   return (
     <div className="flex flex-col h-full min-h-0 bg-[var(--vsc-editor-bg,#1e1e1e)]">
-      <div className="flex items-center justify-between gap-2 px-2 py-1.5 border-b border-[var(--vsc-border,#333)] text-[10px] uppercase tracking-wider text-[var(--vsc-muted)]">
+      <div className="flex items-center justify-between gap-2 px-2 py-1.5 border-b border-[var(--vsc-border,#333)] text-2xs uppercase tracking-wider text-[var(--vsc-muted)]">
         <span className="inline-flex items-center gap-1"><Eye size={11} /> Preview</span>
         <div className="flex items-center gap-1">
           {DEVICE_PRESETS.map(({ id, label, icon: Icon }) => (
@@ -180,19 +180,19 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
         </div>
       </div>
       {unused.length > 0 && (
-        <div data-testid="preview-unlinked" className="px-2 py-1 text-[10px] border-b border-[var(--vsc-border,#333)] text-amber-400">
+        <div data-testid="preview-unlinked" className="px-2 py-1 text-2xs border-b border-[var(--vsc-border,#333)] text-amber-400">
           Not applied: {unused.join(', ')}. The page does not link {unused.length === 1 ? 'it' : 'them'}.
         </div>
       )}
       {skipped.length > 0 && (
-        <div data-testid="preview-skipped" className="px-2 py-1 text-[10px] border-b border-[var(--vsc-border,#333)] text-amber-400">
+        <div data-testid="preview-skipped" className="px-2 py-1 text-2xs border-b border-[var(--vsc-border,#333)] text-amber-400">
           Not run in the preview: {skipped.join(', ')}. The preview has no bundler, so module and JSX files the page does not load are left out; edits to them do not change what you see.
         </div>
       )}
       {inspect && (
         <div
           data-testid="preview-inspect"
-          className="px-2 py-1 text-[10px] font-mono border-b border-[var(--vsc-border,#333)] text-[var(--vsc-muted)]"
+          className="px-2 py-1 text-2xs font-mono border-b border-[var(--vsc-border,#333)] text-[var(--vsc-muted)]"
         >
           {inspectHit
             ? `${formatInspectHit(inspectHit)}${inspectHit.text ? ` · “${inspectHit.text}”` : ''}`

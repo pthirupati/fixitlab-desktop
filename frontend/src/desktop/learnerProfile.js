@@ -17,7 +17,9 @@ const MAX_INTERESTS = 100
 
 function clean(value) {
   const v = value && typeof value === 'object' ? value : {}
+  const role = typeof v.role === 'string' ? v.role.slice(0, 200) : ''
   return {
+    ...(role && { role }),
     experience: LEVELS.some((l) => l.value === v.experience) ? v.experience : '',
     interests: Array.isArray(v.interests)
       ? v.interests.filter((s) => typeof s === 'string').slice(0, MAX_INTERESTS)

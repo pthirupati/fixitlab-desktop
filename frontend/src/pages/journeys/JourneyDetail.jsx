@@ -113,11 +113,11 @@ function StepRow({ step, index, isLast }) {
 
       <div className="pb-8 flex-1 min-w-0">
         <div className="flex flex-wrap items-center gap-2 mb-1">
-          <span className="text-[10px] font-medium uppercase tracking-wider text-surface-500">
+          <span className="text-2xs font-medium uppercase tracking-wider text-surface-500">
             Step {index + 1} · {KIND_LABEL[step.kind] || step.kind}
           </span>
           {step.est_minutes > 0 && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-surface-500">
+            <span className="inline-flex items-center gap-1 text-2xs text-surface-500">
               <Clock size={10} />
               {step.est_minutes >= 60 ? `~${Math.round(step.est_minutes / 60)}h` : `~${step.est_minutes}m`}
             </span>
@@ -207,13 +207,13 @@ export default function JourneyDetail() {
         />
 
         <header className="mb-10">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-surface-500 mb-1">
+          <p className="text-2xs font-medium uppercase tracking-wider text-surface-500 mb-1">
             {journey.role_label}
           </p>
           <h1 className="font-display text-3xl font-bold text-white leading-tight mb-3">{journey.title}</h1>
           <p className="text-surface-400 leading-relaxed">{journey.description}</p>
           <div className="flex flex-wrap items-center gap-2 mt-4">
-            <span className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-surface-700 text-surface-400 capitalize">
+            <span className="text-2xs font-medium px-2 py-0.5 rounded-full border border-surface-700 text-surface-400 capitalize">
               {journey.level}
             </span>
             <span className="text-xs text-surface-500">{steps.length} steps</span>

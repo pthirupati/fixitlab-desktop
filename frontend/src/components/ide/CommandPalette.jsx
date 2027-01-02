@@ -150,7 +150,7 @@ export default function CommandPalette({ open, commands, onClose }) {
                 {c.group && <span className="text-[var(--vsc-muted)]">{c.group}: </span>}
                 {c.label}
               </span>
-              {c.hint && <span className="text-[10px] text-[var(--vsc-muted)] shrink-0 font-mono">{c.hint}</span>}
+              {c.hint && <span className="text-2xs text-[var(--vsc-muted)] shrink-0 font-mono">{c.hint}</span>}
             </button>
           ))}
         </div>

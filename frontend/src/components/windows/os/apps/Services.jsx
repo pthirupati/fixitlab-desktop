@@ -135,7 +135,7 @@ function ServiceProps({ svc, onClose }) {
             <span style={{ color: '#666' }}>Service name:</span><span>{live.name}</span>
             <span style={{ color: '#666' }}>Display name:</span><span>{live.display}</span>
             <span style={{ color: '#666', alignSelf: 'start' }}>Description:</span><textarea aria-label="Description" className="winos-input" rows={3} readOnly value={live.desc} />
-            <span style={{ color: '#666' }}>Path to executable:</span><span style={{ fontSize: 11 }}>{live.binary || 'C:\\Windows\\system32\\svchost.exe -k netsvcs -p'}</span>
+            <span style={{ color: '#666' }}>Path to executable:</span><span style={{ fontSize: '0.75rem' }}>{live.binary || 'C:\\Windows\\system32\\svchost.exe -k netsvcs -p'}</span>
             <span style={{ color: '#666' }}>Startup type:</span>
             <select aria-label="Startup type" className="winos-input" value={startup} onChange={(e) => setStartup(e.target.value)}>
               {['Automatic (Delayed)', 'Automatic', 'Manual', 'Disabled'].map((o) => <option key={o}>{o}</option>)}

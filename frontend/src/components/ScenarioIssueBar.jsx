@@ -84,7 +84,7 @@ export default function ScenarioIssueBar({
         <div className="flex items-start gap-3 min-w-0">
           <Ticket size={18} className="text-[#4C9AFF] mt-0.5 shrink-0" />
           <div className="min-w-0">
-            <p className="fx-page-eyebrow m-0 mb-1 !text-[10px]">
+            <p className="fx-page-eyebrow m-0 mb-1 !text-2xs">
               Issue
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -94,10 +94,10 @@ export default function ScenarioIssueBar({
                 showIcon
               />
               {jiraTicket.jira_status && (
-                <StatusLozenge status={jiraTicket.jira_status} className="!text-[10px]" />
+                <StatusLozenge status={jiraTicket.jira_status} className="!text-2xs" />
               )}
               {jiraTicket.run_count > 1 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
+                <span className="text-2xs px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
                   Attempt #{jiraTicket.run_count}
                 </span>
               )}
@@ -126,7 +126,7 @@ export default function ScenarioIssueBar({
       </div>
       {jiraComments.length > 0 && (
         <div className="mt-3 space-y-2">
-          <p className="text-[10px] uppercase tracking-wide text-surface-500 flex items-center gap-1">
+          <p className="text-2xs uppercase tracking-wide text-surface-500 flex items-center gap-1">
             <MessageSquare size={11} /> Recent updates
           </p>
           {jiraComments.slice(0, 2).map((c, i) => (

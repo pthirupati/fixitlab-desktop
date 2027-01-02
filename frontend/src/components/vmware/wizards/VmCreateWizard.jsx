@@ -122,7 +122,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
                   disabled={opt !== 'Create a new virtual machine'}
                 />
                 {opt}
-                {opt !== 'Create a new virtual machine' && <span className="text-[10px] text-[#8fa5b8]">(use inventory actions)</span>}
+                {opt !== 'Create a new virtual machine' && <span className="text-2xs text-[#8fa5b8]">(use inventory actions)</span>}
               </label>
             ))}
           </div>

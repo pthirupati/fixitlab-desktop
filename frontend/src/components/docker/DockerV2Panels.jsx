@@ -56,11 +56,11 @@ function SecretsPanel({ daemon, sessionId, busy, run }) {
             <div className="flex flex-col gap-1">
               {r.mounts.map((m) => (
                 <div key={`${m.container}:${m.target}`} className="flex items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-2xs">
                     <span className="font-medium">{m.container}</span>
                     <span className="text-slate-500 font-mono">{m.target}</span>
                   </span>
-                  <button type="button" className="docker-btn-ghost text-[11px]" disabled={busy}
+                  <button type="button" className="docker-btn-ghost text-2xs" disabled={busy}
                     onClick={(e) => {
                       e.stopPropagation()
                       run(() => dockerApi.unmountSecret(sessionId, m.container, r.name), 'Unmounted')

@@ -74,19 +74,19 @@ export default function SimLabTips({ scenario }) {
 
   return (
     <div className="bg-indigo-500/5 border border-indigo-500/20 rounded-lg p-3">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400 mb-2">
+      <p className="text-2xs font-semibold uppercase tracking-wider text-indigo-400 mb-2">
         Lab Tips
       </p>
       <ul className="space-y-1.5">
         {tips.map((tip, i) => (
-          <li key={i} className="text-[11px] text-surface-400 leading-relaxed flex gap-1.5">
+          <li key={i} className="text-2xs text-surface-400 leading-relaxed flex gap-1.5">
             <span className="text-indigo-400 shrink-0">›</span>
             <span>{tip}</span>
           </li>
         ))}
       </ul>
       {scenario?.dual_terminal && (
-        <p className="text-[10px] text-surface-500 mt-2 pt-2 border-t border-indigo-500/15">
+        <p className="text-2xs text-surface-500 mt-2 pt-2 border-t border-indigo-500/15">
           Dual terminals enabled — use host tabs or SSH Client to reach companion servers.
         </p>
       )}

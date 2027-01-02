@@ -198,7 +198,7 @@ export default function LaunchWizard() {
                 {...pressable(() => { const el = document.getElementById(`launch-${s.key}`); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }) })}
                 style={{ display: 'block', padding: '6px 0', fontSize: 13 }}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: '50%', border: '1px solid var(--aws-border)', fontSize: 11, marginRight: 8 }}>{i + 1}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: '50%', border: '1px solid var(--aws-border)', fontSize: '0.75rem', marginRight: 8 }}>{i + 1}</span>
                 {s.label}
               </a>
             ))}
@@ -243,7 +243,7 @@ export default function LaunchWizard() {
               {filteredAmis.map((a) => (
                 <div key={a.id} {...pressable(() => setAmiId(a.id))} className="aws-card" style={{ cursor: 'pointer', borderColor: amiId === a.id ? 'var(--aws-input-focus)' : undefined, borderWidth: amiId === a.id ? 2 : 1, padding: 12 }}>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{a.name}</div>
-                  <div className="aws-mono" style={{ fontSize: 11, color: 'var(--aws-text-secondary)' }}>{a.id}</div>
+                  <div className="aws-mono" style={{ fontSize: '0.75rem', color: 'var(--aws-text-secondary)' }}>{a.id}</div>
                   <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <span className="aws-badge aws-badge-terminated" style={{ height: 18 }}>{a.arch}</span>
                     {a.my && <span className="aws-badge aws-badge-creating" style={{ height: 18 }}>My AMI</span>}

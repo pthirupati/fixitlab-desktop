@@ -36,7 +36,7 @@ export default function XpLevelCard({ className = '' }) {
 
       <div className="flex items-center gap-4 relative">
         <div className="w-14 h-14 rounded-2xl bg-accent-purple/15 border border-accent-purple/25 flex flex-col items-center justify-center shrink-0">
-          <span className="text-[9px] uppercase tracking-wider text-[rgb(199,140,238)] leading-none">Lvl</span>
+          <span className="text-2xs uppercase tracking-wider text-[rgb(199,140,238)] leading-none">Lvl</span>
           <span className="text-2xl font-black text-accent-purple leading-none tabular-nums">{level}</span>
         </div>
         <div className="flex-1 min-w-0">
@@ -50,7 +50,7 @@ export default function XpLevelCard({ className = '' }) {
               style={{ width: `${Math.min(100, Math.max(0, progress_pct))}%` }}
             />
           </div>
-          <p className="text-[11px] text-surface-500 mt-1.5 tabular-nums">
+          <p className="text-2xs text-surface-500 mt-1.5 tabular-nums">
             {xp_into_level.toLocaleString()} / {xp_for_next_level.toLocaleString()} XP this level
           </p>
         </div>

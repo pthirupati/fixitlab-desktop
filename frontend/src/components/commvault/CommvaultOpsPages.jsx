@@ -103,7 +103,7 @@ function Databases({ st, sessionId, busy, run }) {
             <option>FULL</option><option>BULK_LOGGED</option><option>SIMPLE</option>
           </select>) },
         { key: 'log_used_pct', label: 'Log used', render: (r) => (
-          <div className="w-32"><Bar pct={r.log_used_pct || 0} warn={80} /><span className="text-[10px] text-slate-500">{Math.round(r.log_used_pct)}% · {r.log_disk_free_gb} GB free on log disk</span></div>) },
+          <div className="w-32"><Bar pct={r.log_used_pct || 0} warn={80} /><span className="text-2xs text-slate-500">{Math.round(r.log_used_pct)}% · {r.log_disk_free_gb} GB free on log disk</span></div>) },
         { key: 'chain_ok', label: 'Log chain', render: (r) => <SimStatusBadge status={r.chain_ok ? 'success' : 'warning'} label={r.chain_ok ? 'anchored' : 'no full backup'} /> },
         { key: 'state', label: 'State', render: (r) => <SimStatusBadge status={String(r.state).startsWith('read-only') ? 'error' : 'success'} label={r.state} /> },
         { key: 'actions', label: 'Actions', render: (r) => (
@@ -242,7 +242,7 @@ export function LibraryExtras({ lib, st, sessionId, busy, run }) {
         <table className="text-xs w-full"><thead><tr className="text-left text-slate-500"><th>Mount path</th><th>MediaAgent</th><th>Write</th><th /></tr></thead>
           <tbody>{paths.map((m) => (
             <tr key={m.path}>
-              <td className="font-mono">{m.path}{m.note ? <span className="block text-[10px] text-slate-500 font-sans">{m.note}</span> : null}</td>
+              <td className="font-mono">{m.path}{m.note ? <span className="block text-2xs text-slate-500 font-sans">{m.note}</span> : null}</td>
               <td>{m.ma}</td>
               <td><SimStatusBadge status={m.write ? 'success' : 'disabled'} label={m.write ? 'enabled' : 'disabled'} /></td>
               <td><button type="button" className="cv-btn-sm cv-btn-outline" disabled={busy}

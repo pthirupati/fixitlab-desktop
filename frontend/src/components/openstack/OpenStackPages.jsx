@@ -148,7 +148,7 @@ export function GradedSecurityGroups({ st, ui, busy }) {
           <SimDataTable searchKeys={['remote', 'protocol']} rows={cur.rules || []} columns={[
             { key: 'direction', label: 'Direction' }, { key: 'protocol', label: 'Protocol' },
             { key: 'ports', label: 'Port range', render: ports }, { key: 'remote', label: 'Remote prefix' },
-            { key: 'id', label: 'Rule ID', render: (r) => <span className="font-mono text-[11px]">{r.id}</span> },
+            { key: 'id', label: 'Rule ID', render: (r) => <span className="font-mono text-2xs">{r.id}</span> },
             { key: 'actions', label: '', render: (r) => <button type="button" className="text-xs text-red-700 underline" onClick={() => ui.open('delete_security_group_rule', { rule_id: r.id })}>Delete rule</button> },
           ]} />
         </div>
@@ -249,7 +249,7 @@ export function GradedKeyPairs({ st, ui, busy }) {
         <button type="button" className={primary} onClick={() => ui.open('create_keypair')} disabled={busy}><Plus size={14} /> Create Key Pair</button>
       </div>
       <SimDataTable searchKeys={['name']} rows={st.keypairs || []} columns={[
-        { key: 'name', label: 'Name', sortable: true }, { key: 'type', label: 'Type' }, { key: 'fingerprint', label: 'Fingerprint', render: (r) => <span className="font-mono text-[11px]">{r.fingerprint}</span> },
+        { key: 'name', label: 'Name', sortable: true }, { key: 'type', label: 'Type' }, { key: 'fingerprint', label: 'Fingerprint', render: (r) => <span className="font-mono text-2xs">{r.fingerprint}</span> },
         { key: 'actions', label: '', render: (r) => <button type="button" className="text-xs text-red-700 underline" onClick={() => ui.open('delete_keypair', { name: r.name })}>Delete</button> },
       ]} />
     </div>

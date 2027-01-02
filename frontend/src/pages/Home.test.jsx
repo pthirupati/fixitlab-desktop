@@ -6,11 +6,14 @@ import { MemoryRouter } from 'react-router-dom'
 const api = vi.hoisted(() => ({
   getTechnologies: vi.fn(), getScenarios: vi.fn(), tutorials: vi.fn(), getContinue: vi.fn(),
   certs: vi.fn(), journeys: vi.fn(), next: vi.fn(), projects: vi.fn(), campaigns: vi.fn(),
-  active: vi.fn(), progress: vi.fn(), prefs: vi.fn(),
+  active: vi.fn(), progress: vi.fn(), prefs: vi.fn(), lessons: vi.fn(), tickets: vi.fn(),
 }))
 
 vi.mock('../api/scenarios', () => ({ scenarioApi: { getTechnologies: api.getTechnologies, getScenarios: api.getScenarios } }))
-vi.mock('../api/tutorials', () => ({ tutorialApi: { list: api.tutorials, getContinue: api.getContinue } }))
+vi.mock('../api/tutorials', () => ({ tutorialApi: { list: api.tutorials, getContinue: api.getContinue, lessons: api.lessons } }))
+vi.mock('../api/jira', () => ({ jiraApi: { getUserTickets: api.tickets } }))
+// The card has its own test.
+vi.mock('../desktop/NextLabCard', () => ({ default: () => null }))
 vi.mock('../api/certifications', () => ({ certApi: { list: api.certs } }))
 vi.mock('../api/journeys', () => ({ journeyApi: { list: api.journeys, getNext: api.next } }))
 vi.mock('../api/projects', () => ({ projectApi: { list: api.projects } }))
@@ -50,6 +53,8 @@ describe('desktop Home page', () => {
       recommended_scenarios: [{ slug: 'starter', title: 'Starter lab', difficulty: 'easy', technology: 'Linux' }],
     })
     api.prefs.mockReset().mockResolvedValue({ experience: 'advanced', interests: ['docker'] })
+    api.lessons.mockReset().mockResolvedValue([])
+    api.tickets.mockReset().mockResolvedValue({ data: { open_tickets: [] } })
   })
   afterEach(cleanup)
 
@@ -76,6 +81,16 @@ describe('desktop Home page', () => {
     expect(screen.getAllByRole('link', { name: /Nginx is down/ })).toHaveLength(1)
     expect(screen.getByRole('link', { name: /Broken DNS/ }).getAttribute('href')).toBe('/scenarios/dns')
     expect(screen.getByRole('link', { name: /Bash 101/ }).getAttribute('href')).toBe('/tutorials/bash-101')
+  })
+
+  it('offers the paused lab, the next lesson and the open ticket', async () => {
+    api.active.mockResolvedValue([{ id: 's2', status: 'RUNNING', paused: true, scenario_detail: { slug: 'x', title: 'Disk is full' } }])
+    api.lessons.mockResolvedValue([{ slug: 'linux-permissions', title: 'Permissions', steps_passed: 2, steps_total: 5 }])
+    api.tickets.mockResolvedValue({ data: { open_tickets: [{ issue_key: 'OPS-7', scenario: { title: 'Site is down' } }] } })
+    mount()
+    expect((await screen.findByRole('link', { name: /Disk is full.*Paused lab/ })).getAttribute('href')).toBe('/lab/s2')
+    expect(screen.getByRole('link', { name: /Permissions/ }).getAttribute('href')).toBe('/tutorials/learn/linux-permissions')
+    expect(screen.getByRole('link', { name: /OPS-7/ }).getAttribute('href')).toBe('/jira/OPS-7')
   })
 
   it('recommends unsolved labs for the chosen interest and level', async () => {

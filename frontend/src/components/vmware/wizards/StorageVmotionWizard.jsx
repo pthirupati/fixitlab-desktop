@@ -68,7 +68,7 @@ export default function StorageVmotionWizard({ vm, datastores, onClose, onAction
         </div>
         <div className="px-4 py-2 border-b border-[#2d3a4a] flex gap-1 flex-wrap">
           {STEPS.map((s, i) => (
-            <span key={s} className={`text-[10px] px-2 py-0.5 rounded ${i <= step ? 'bg-[#2D7CFF] text-white' : 'bg-[#243447] text-[#8fa5b8]'}`}>{i + 1}. {s}</span>
+            <span key={s} className={`text-2xs px-2 py-0.5 rounded ${i <= step ? 'bg-[#2D7CFF] text-white' : 'bg-[#243447] text-[#8fa5b8]'}`}>{i + 1}. {s}</span>
           ))}
         </div>
         <div className="vm-modal-body space-y-3 min-h-[180px]">
@@ -83,7 +83,7 @@ export default function StorageVmotionWizard({ vm, datastores, onClose, onAction
                 <label key={ds.id} className="flex items-center gap-2 cursor-pointer text-sm p-2 rounded border border-[#2d3a4a] hover:bg-[#243447]">
                   <input type="radio" checked={targetDs === ds.id} onChange={() => setTargetDs(ds.id)} />
                   <span className="text-[#E8EDF2] flex-1">{ds.name}</span>
-                  <span className="text-[10px] text-[#8fa5b8]">{ds.free_gb} GB free</span>
+                  <span className="text-2xs text-[#8fa5b8]">{ds.free_gb} GB free</span>
                 </label>
               ))}
             </>

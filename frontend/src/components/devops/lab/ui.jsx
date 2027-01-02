@@ -25,7 +25,7 @@ const TONES = {
 }
 
 export function Pill({ tone = 'slate', children, testId }) {
-  return <span data-testid={testId} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${TONES[tone] || TONES.slate}`}>{children}</span>
+  return <span data-testid={testId} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium ${TONES[tone] || TONES.slate}`}>{children}</span>
 }
 
 export function toneFor(v) {
@@ -63,7 +63,7 @@ export function Card({ title, right, children, className = '' }) {
 }
 
 export function Mono({ children, className = '' }) {
-  return <code className={`font-mono text-[11px] ${className}`}>{children}</code>
+  return <code className={`font-mono text-2xs ${className}`}>{children}</code>
 }
 
 export function Field({ label, children }) {

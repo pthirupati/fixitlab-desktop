@@ -71,8 +71,8 @@ function DataDomain({ st, busy, ...ctx }) {
         <div className="text-xs text-slate-500">{dd.system} filesystem</div>
         <div className="text-xl font-semibold mt-1">{stats.used_pct}% used</div>
         <Bar pct={stats.used_pct} tone={stats.used_pct >= 90 ? 'error' : stats.used_pct >= 80 ? 'warning' : 'ok'} />
-        <div className="text-[11px] text-slate-500 mt-1">{Math.round(stats.used_gb)} of {Math.round(stats.usable_gb)} GB · <strong data-testid="de-dd-reclaimable">{stats.reclaimable_gb} GB waiting for cleaning</strong> · dedupe {stats.dedupe}x</div>
-        <div className="text-[11px] text-slate-500 mt-1" data-testid="de-dd-fs">Filesystem {stats.filesys_status} · up {stats.filesys_uptime} (boot {stats.filesys_boot_epoch}) · {stats.boost_sessions} DD Boost sessions · cache {stats.cache_warm_pct}% warm</div>
+        <div className="text-2xs text-slate-500 mt-1">{Math.round(stats.used_gb)} of {Math.round(stats.usable_gb)} GB · <strong data-testid="de-dd-reclaimable">{stats.reclaimable_gb} GB waiting for cleaning</strong> · dedupe {stats.dedupe}x</div>
+        <div className="text-2xs text-slate-500 mt-1" data-testid="de-dd-fs">Filesystem {stats.filesys_status} · up {stats.filesys_uptime} (boot {stats.filesys_boot_epoch}) · {stats.boost_sessions} DD Boost sessions · cache {stats.cache_warm_pct}% warm</div>
       </div>
       <SimDataTable columns={[
         { key: 'name', label: 'MTree', sortable: true },
@@ -238,8 +238,8 @@ function Idrac({ st, busy, ...ctx }) {
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('idrac_clear_sel', {}, 'Event log cleared')}>Clear event log</button>
       </Header>
       <div className="grid md:grid-cols-3 gap-3">
-        <div className="de-panel p-3"><div className="text-xs text-slate-500">Health</div><div className="mt-1"><SimStatusBadge status={s.health === 'OK' ? 'success' : s.health === 'Warning' ? 'warning' : 'error'} label={s.health || '—'} /></div><div className="text-[11px] text-slate-500 mt-1">Service tag {d.service_tag} · power {d.power}</div><div className="text-[11px] text-slate-500" data-testid="de-idrac-boot">Server up {s.uptime} (boot {s.boot_epoch}) · POST {s.post} · iDRAC up {s.bmc_uptime}</div></div>
-        <div className="de-panel p-3"><div className="text-xs text-slate-500">CPU temperature</div><div className="text-xl font-semibold mt-1" data-testid="de-idrac-temp">{s.cpu_temp_c} °C</div>{s.throttling && <div className="text-[11px] text-red-700">Throttling above 85 °C</div>}</div>
+        <div className="de-panel p-3"><div className="text-xs text-slate-500">Health</div><div className="mt-1"><SimStatusBadge status={s.health === 'OK' ? 'success' : s.health === 'Warning' ? 'warning' : 'error'} label={s.health || '—'} /></div><div className="text-2xs text-slate-500 mt-1">Service tag {d.service_tag} · power {d.power}</div><div className="text-2xs text-slate-500" data-testid="de-idrac-boot">Server up {s.uptime} (boot {s.boot_epoch}) · POST {s.post} · iDRAC up {s.bmc_uptime}</div></div>
+        <div className="de-panel p-3"><div className="text-xs text-slate-500">CPU temperature</div><div className="text-xl font-semibold mt-1" data-testid="de-idrac-temp">{s.cpu_temp_c} °C</div>{s.throttling && <div className="text-2xs text-red-700">Throttling above 85 °C</div>}</div>
         <div className="de-panel p-3"><div className="text-xs text-slate-500">Power redundancy</div><div className="text-sm mt-1">{s.redundant_power ? 'Redundant' : 'Lost'}</div></div>
       </div>
       <SimDataTable columns={[

@@ -127,7 +127,7 @@ export default function K8sLabBrowser({ sessionId, cluster, forwards = [] }) {
         ))}
       </div>
       {page && (
-        <p className="text-[11px] text-slate-500" data-testid="k8s-browser-status">
+        <p className="text-2xs text-slate-500" data-testid="k8s-browser-status">
           {page.status ? `HTTP ${page.status}` : 'No response'}{page.route ? ` via ${page.route}` : ''}
           {page.trace?.length ? ` (${page.trace.join('; ')})` : ''}
         </p>

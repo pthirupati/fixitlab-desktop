@@ -133,7 +133,7 @@ export default function SimLabWizard({ open, onClose, scenario, labHosts = [], o
                   key={s.title}
                   type="button"
                   onClick={() => setStepIdx(i)}
-                  className={`shrink-0 px-2 py-1 rounded text-[10px] border ${
+                  className={`shrink-0 px-2 py-1 rounded text-2xs border ${
                     i === stepIdx ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-surface-800 text-surface-500'
                   }`}
                 >
@@ -148,11 +148,11 @@ export default function SimLabWizard({ open, onClose, scenario, labHosts = [], o
                   <div>
                     <p className="text-sm font-medium text-white">{step.title}</p>
                     <p className="text-xs text-surface-400 mt-1">{step.detail}</p>
-                    <p className="text-[10px] text-surface-500 mt-1">
+                    <p className="text-2xs text-surface-500 mt-1">
                       Terminal: <span className="text-surface-300">{step.host || 'primary'}</span>
                     </p>
                   </div>
-                  <span className="text-[10px] text-surface-600 shrink-0">
+                  <span className="text-2xs text-surface-600 shrink-0">
                     {stepIdx + 1}/{wizard.steps.length}
                   </span>
                 </div>

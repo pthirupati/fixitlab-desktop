@@ -101,7 +101,7 @@ const SCOPED_CSS = `
 .win-sim .win-table td { padding: 0.55rem 0.85rem; border-bottom: 1px solid #f0f0f0; }
 .win-sim .win-table tr:hover td { background: #f7fbff; }
 .win-sim .win-badge {
-  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 700;
   padding: 0.1rem 0.5rem; border-radius: 3px; letter-spacing: 0.01em; white-space: nowrap;
 }
 .win-sim .win-b-ok { background: rgba(16,124,16,.12); color: var(--win-green); }
@@ -175,11 +175,11 @@ const SCOPED_CSS = `
 }
 .win-sim .win-lock-input::placeholder { color: rgba(255,255,255,.6); }
 .win-sim .win-lock-error {
-  width: 260px; font-size: 0.72rem; color: #fff; background: rgba(232,17,35,.35);
+  width: 260px; font-size: 0.75rem; color: #fff; background: rgba(232,17,35,.35);
   border: 1px solid rgba(255,255,255,.35); border-radius: 4px; padding: 0.4rem 0.55rem; margin-bottom: 0.6rem;
 }
 .win-sim .win-lock-hint {
-  width: 260px; font-size: 0.7rem; color: rgba(255,255,255,.7); text-align: center; margin-top: 0.4rem;
+  width: 260px; font-size: 0.75rem; color: rgba(255,255,255,.7); text-align: center; margin-top: 0.4rem;
 }
 .win-sim .win-lock-hint b { color: #fff; font-weight: 600; }
 `
@@ -322,7 +322,7 @@ function ServerManager({ state, busy, onAction }) {
                 <Icon size={16} className="text-[#616161]" />
                 <div>
                   <div className="text-base font-semibold leading-none">{val}</div>
-                  <div className="text-[11px] text-[#616161] mt-0.5">{label}</div>
+                  <div className="text-2xs text-[#616161] mt-0.5">{label}</div>
                 </div>
               </div>
             ))}
@@ -345,7 +345,7 @@ function ServerManager({ state, busy, onAction }) {
               <tr key={r.id}>
                 <td>
                   <div className="font-medium">{r.name}</div>
-                  {r.description && <div className="text-[11px] text-[#616161]">{r.description}</div>}
+                  {r.description && <div className="text-2xs text-[#616161]">{r.description}</div>}
                 </td>
                 <td><span className="capitalize text-[#616161]">{r.category}</span></td>
                 <td>{r.installed ? <Badge kind="ok"><CheckCircle2 size={11} /> Installed</Badge> : <Badge kind="muted">Available</Badge>}</td>
@@ -419,7 +419,7 @@ function ActiveDirectory({ state, busy, onAction }) {
                 onClick={() => { setSelectedOu(ou); setSelectedUser(null) }}
                 className={`w-full text-left px-3 py-2 rounded text-[0.82rem] flex items-center gap-2 ${ou === selectedOu ? 'bg-[#eef6fd] text-[#0a2342] font-medium' : 'hover:bg-[#f5f5f5]'}`}>
                 <Users size={13} className="text-[#616161]" /> {ou}
-                <span className="ml-auto text-[11px] text-[#999]">{users.filter(u => (u.ou || 'Users') === ou).length}</span>
+                <span className="ml-auto text-2xs text-[#999]">{users.filter(u => (u.ou || 'Users') === ou).length}</span>
               </button>
             ))}
           </div>
@@ -437,7 +437,7 @@ function ActiveDirectory({ state, busy, onAction }) {
                 <tr key={u.name} {...pressable(() => setSelectedUser(u.name), { role: null })} style={{ cursor: 'pointer', background: u.name === active?.name ? '#f7fbff' : undefined }}>
                   <td>
                     <div className="font-medium">{u.display}</div>
-                    <div className="text-[11px] text-[#616161]">{u.name}</div>
+                    <div className="text-2xs text-[#616161]">{u.name}</div>
                   </td>
                   <td className="space-x-1">
                     {u.locked && <Badge kind="bad"><Lock size={10} /> Locked</Badge>}
@@ -460,14 +460,14 @@ function ActiveDirectory({ state, busy, onAction }) {
             <div className="p-3.5 space-y-3">
               <div>
                 <div className="font-semibold text-sm">{active.display}</div>
-                <div className="text-[11px] text-[#616161]">{(state.domain || {}).netbios || 'CORP'}\\{active.name}</div>
+                <div className="text-2xs text-[#616161]">{(state.domain || {}).netbios || 'CORP'}\\{active.name}</div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {active.locked && <Badge kind="bad"><Lock size={10} /> Locked out</Badge>}
                 <Badge kind={active.enabled ? 'ok' : 'warn'}>{active.enabled ? 'Account enabled' : 'Account disabled'}</Badge>
               </div>
               <div>
-                <div className="text-[11px] text-[#616161] mb-1">Member of</div>
+                <div className="text-2xs text-[#616161] mb-1">Member of</div>
                 <div className="flex flex-wrap gap-1">
                   {(active.groups || []).map(g => <Badge key={g} kind="info">{g}</Badge>)}
                 </div>
@@ -533,7 +533,7 @@ function AddToGroupDialog({ userName, groups, currentGroups, busy, onCancel, onA
         <div className="win-dialog-head">Member Of — {userName}</div>
         <div className="win-dialog-body space-y-3">
           <div>
-            <div className="text-[11px] text-[#616161] mb-1">Current membership</div>
+            <div className="text-2xs text-[#616161] mb-1">Current membership</div>
             <div className="flex flex-wrap gap-1">
               {(currentGroups || []).map(g => (
                 <span key={g} className="win-badge win-b-info flex items-center gap-1">
@@ -544,7 +544,7 @@ function AddToGroupDialog({ userName, groups, currentGroups, busy, onCancel, onA
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-[#616161] mb-1">Add to group</div>
+            <div className="text-2xs text-[#616161] mb-1">Add to group</div>
             {available.length === 0 ? (
               <p className="text-[0.8rem] text-[#616161]">Already a member of every group.</p>
             ) : (
@@ -595,7 +595,7 @@ function WindowsUpdate({ state, busy, onAction }) {
                 <tr key={u.kb}>
                   <td>
                     <div className="font-medium">{u.title}</div>
-                    <div className="text-[11px] text-[#616161]">
+                    <div className="text-2xs text-[#616161]">
                       {u.kb}{u.reboot_required ? ' · restart required' : ''}{failed && u.error_code ? ` · error ${u.error_code}` : ''}
                     </div>
                   </td>
@@ -642,7 +642,7 @@ function ServicesConsole({ state, busy, onAction }) {
                 <tr key={s.name}>
                   <td>
                     <div className="font-medium">{s.display}</div>
-                    <div className="text-[11px] text-[#616161]">{s.name}</div>
+                    <div className="text-2xs text-[#616161]">{s.name}</div>
                   </td>
                   <td>{running ? <Badge kind="ok"><Play size={10} /> Running</Badge> : <Badge kind="bad"><Square size={10} /> Stopped</Badge>}</td>
                   <td>
@@ -738,7 +738,7 @@ function GroupPolicyEditor({ state, busy, onAction }) {
               </div>
               <div className="p-3 space-y-3">
                 <div>
-                  <div className="text-[11px] font-semibold text-[#616161] mb-1">Links</div>
+                  <div className="text-2xs font-semibold text-[#616161] mb-1">Links</div>
                   <div className="flex flex-wrap gap-1 mb-2">
                     {(selected.links || []).length === 0 ? (
                       <span className="text-xs text-[#999]">Not linked</span>
@@ -757,7 +757,7 @@ function GroupPolicyEditor({ state, busy, onAction }) {
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] font-semibold text-[#616161] mb-2">Settings</div>
+                  <div className="text-2xs font-semibold text-[#616161] mb-2">Settings</div>
                   <table className="win-table text-xs">
                     <thead><tr><th>Setting</th><th>Value</th><th /></tr></thead>
                     <tbody>
@@ -844,7 +844,7 @@ function SoftwareCenter({ state, busy, onAction }) {
                 <tr key={d.id}>
                   <td>
                     <div className="font-medium">{d.name}</div>
-                    <div className="text-[11px] text-[#616161]">
+                    <div className="text-2xs text-[#616161]">
                       {d.kb}{failed && d.error ? ` · error ${d.error}` : ''}
                     </div>
                   </td>
@@ -961,7 +961,7 @@ function StoragePanel({ state, busy, onAction }) {
             <tbody>
               {disks.map((d) => (
                 <tr key={d.id} className="border-b border-[#f3f3f3]">
-                  <td className="px-3 py-2">Disk {d.number}<div className="text-[11px] text-[#616161]">{d.model}</div></td>
+                  <td className="px-3 py-2">Disk {d.number}<div className="text-2xs text-[#616161]">{d.model}</div></td>
                   <td className="px-3 py-2">{d.size_gb} GB</td>
                   <td className="px-3 py-2 font-mono text-xs">{d.partition_style}</td>
                   <td className="px-3 py-2"><Badge kind={d.status === 'Online' ? 'ok' : 'warn'}>{d.status}</Badge></td>
@@ -987,8 +987,8 @@ function StoragePanel({ state, busy, onAction }) {
           </table>
           {rawDisk && (
             <div className="p-3 border-t flex flex-wrap gap-2 items-end">
-              <div><label className="text-[11px] text-[#616161]">Letter</label><input aria-label="Letter" className="win-input w-20" value={letter} onChange={(e) => setLetter(e.target.value)} /></div>
-              <div><label className="text-[11px] text-[#616161]">Label</label><input aria-label="Label" className="win-input" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
+              <div><label className="text-2xs text-[#616161]">Letter</label><input aria-label="Letter" className="win-input w-20" value={letter} onChange={(e) => setLetter(e.target.value)} /></div>
+              <div><label className="text-2xs text-[#616161]">Label</label><input aria-label="Label" className="win-input" value={label} onChange={(e) => setLabel(e.target.value)} /></div>
               <button className="win-light-btn win-primary !text-white" disabled={busy}
                 onClick={() => onAction('create_volume', { disk_id: rawDisk.id, letter, label, size_gb: rawDisk.size_gb })}>
                 <Plus size={13} /> New simple volume
@@ -1090,7 +1090,7 @@ function SettingsPanel({ state }) {
           ['Domain', state.domain?.joined ? state.domain.name : 'WORKGROUP'],
         ].map(([k, v]) => (
           <div key={k} className="win-card p-3">
-            <div className="text-[11px] text-[#616161]">{k}</div>
+            <div className="text-2xs text-[#616161]">{k}</div>
             <div className="font-medium text-sm mt-0.5">{v}</div>
           </div>
         ))}
@@ -1119,7 +1119,7 @@ function SystemPanel({ state, busy, onAction }) {
           {!domain.joined ? (
             <>
               <div>
-                <label className="text-[11px] text-[#616161] block mb-1">Domain to join</label>
+                <label className="text-2xs text-[#616161] block mb-1">Domain to join</label>
                 <input aria-label="Domain to join" className="win-input" value={target} spellCheck={false} onChange={e => setTarget(e.target.value)} />
               </div>
               <button className="win-light-btn win-primary !text-white" disabled={busy || !target.trim()}
@@ -1268,7 +1268,7 @@ export default function WindowsServerSimulator({
         <div className="flex items-center gap-2.5 min-w-0">
           <Server size={17} />
           <span className="font-semibold text-sm">Windows Server 2022</span>
-          <span className="text-[11px] opacity-80 hidden sm:inline truncate">{scenario?.title || slug}</span>
+          <span className="text-2xs opacity-80 hidden sm:inline truncate">{scenario?.title || slug}</span>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
           <button type="button" className={`win-btn ${desktopMode ? 'ring-2 ring-white/60' : ''}`} onClick={() => setDesktopMode((d) => !d)}>
@@ -1333,7 +1333,7 @@ export default function WindowsServerSimulator({
               <Icon size={16} /> {label}
             </button>
           ))}
-          <div className="mt-auto px-4 py-3 text-[11px] text-[#9a9a9a] border-t border-[#2d2d2d]">
+          <div className="mt-auto px-4 py-3 text-2xs text-[#9a9a9a] border-t border-[#2d2d2d]">
             <div className="flex items-center gap-1.5"><HardDrive size={12} /> {state?.computer_name || 'WIN-SRV'}</div>
             <div className="mt-1 truncate">{currentUser || 'CORP\\Administrator'}</div>
           </div>
@@ -1384,7 +1384,7 @@ export default function WindowsServerSimulator({
                       <div key={i} className="win-event border-b border-[#f3f3f3] last:border-0">
                         <CheckCircle2 size={13} className="text-[#107c10] mt-0.5 shrink-0" />
                         <span className="flex-1">{ev.message}</span>
-                        <span className="text-[#999] text-[11px] shrink-0">{(ev.time || '').replace('T', ' ').replace('Z', '')}</span>
+                        <span className="text-[#999] text-2xs shrink-0">{(ev.time || '').replace('T', ' ').replace('Z', '')}</span>
                       </div>
                     ))}
                   </div>

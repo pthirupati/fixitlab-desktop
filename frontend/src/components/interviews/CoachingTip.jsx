@@ -22,10 +22,10 @@ export default function CoachingTip({ coaching }) {
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold text-white flex items-center gap-2">
             Coaching tip
-            <span className="text-[10px] font-normal text-surface-400">· {Math.round(score)}/100 · {coaching.quality}</span>
+            <span className="text-2xs font-normal text-surface-400">· {Math.round(score)}/100 · {coaching.quality}</span>
           </p>
           {coaching.quoted_phrase && (
-            <p className="text-[10px] text-indigo-300/90 mt-1">
+            <p className="text-2xs text-indigo-300/90 mt-1">
               Thread: “{coaching.quoted_phrase}”
             </p>
           )}

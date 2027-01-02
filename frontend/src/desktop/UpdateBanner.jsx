@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import toast from 'react-hot-toast'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { desktopApi } from './api'
+import { takesUpdateCard } from './quietScreens'
 import { RefreshCw } from '../ui/eagerIcons'
 
 const POLL_MS = 30 * 60 * 1000
@@ -30,10 +30,10 @@ export function updateDetail(res) {
  */
 export default function UpdateBanner() {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const [sig, setSig] = useState('')
   const [detail, setDetail] = useState('')
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(DISMISS_KEY) || '' } catch { return '' } })
-  const toasted = useRef('')
 
   useEffect(() => {
     let cancelled = false
@@ -44,10 +44,6 @@ export default function UpdateBanner() {
         const s = res.any_update ? updateSignature(res) : ''
         setSig(s)
         setDetail(updateDetail(res))
-        if (s && toasted.current !== s && s !== dismissed) {
-          toasted.current = s
-          toast('A FixItLab update is available', { icon: '⬇️', id: 'fxl-update', duration: 6000 })
-        }
       } catch { /* offline or backend restarting: stay quiet */ }
     }
     run(true)
@@ -55,9 +51,9 @@ export default function UpdateBanner() {
     const onOnline = () => run(true)
     window.addEventListener('online', onOnline)
     return () => { cancelled = true; clearInterval(timer); window.removeEventListener('online', onOnline) }
-  }, [dismissed])
+  }, [])
 
-  if (!sig || sig === dismissed) return null
+  if (!sig || sig === dismissed || !takesUpdateCard(pathname)) return null
   const dismiss = () => { try { localStorage.setItem(DISMISS_KEY, sig) } catch { /* private mode */ } setDismissed(sig) }
   return (
     <div role="status" className="fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border border-accent-cyan/40 bg-[#0d1224] shadow-xl p-4">

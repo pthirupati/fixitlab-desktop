@@ -620,7 +620,7 @@ export default function CicdPipelineSim({
 
       {/* Provider + trigger toolbar */}
       <div className="cicd-toolbar flex flex-wrap items-center gap-2 px-4 py-2 shrink-0">
-        <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--cicd-muted)' }}>
+        <label className="flex items-center gap-1.5 text-2xs" style={{ color: 'var(--cicd-muted)' }}>
           Provider
           <select
             className="cicd-select"
@@ -633,13 +633,13 @@ export default function CicdPipelineSim({
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--cicd-muted)' }}>
+        <label className="flex items-center gap-1.5 text-2xs" style={{ color: 'var(--cicd-muted)' }}>
           Definition
           <select className="cicd-select max-w-[240px]" value={seedSlug} onChange={(e) => selectSeed(e.target.value)}>
             {providerSeeds.map((s) => <option key={s.slug} value={s.slug}>{s.title}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--cicd-muted)' }}>
+        <label className="flex items-center gap-1.5 text-2xs" style={{ color: 'var(--cicd-muted)' }}>
           <GitBranch size={12} />
           <select className="cicd-select" value={branch} onChange={(e) => setBranch(e.target.value)}>
             <option value="main">main</option>
@@ -690,7 +690,7 @@ export default function CicdPipelineSim({
           </button>
         ))}
         {scenarioFault && (
-          <label className="ml-auto flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--cicd-amber)' }} title="Fault injected into this run, seeded from the lab scenario">
+          <label className="ml-auto flex items-center gap-1.5 text-2xs" style={{ color: 'var(--cicd-amber)' }} title="Fault injected into this run, seeded from the lab scenario">
             <Zap size={12} /> Fault
             <select className="cicd-select" value={activeFaultKey} onChange={(e) => setActiveFaultKey(e.target.value)} disabled={running}>
               <option value="">None</option>
@@ -709,12 +709,12 @@ export default function CicdPipelineSim({
         {tab === 'pipeline' && (
           <div className="max-w-6xl mx-auto space-y-4">
             {allGreen && !running && (
-              <div className="cicd-card p-3 flex items-center gap-2 text-[13px]" style={{ borderColor: 'rgba(63,185,80,.35)', color: 'var(--cicd-green)' }}>
+              <div className="cicd-card p-3 flex items-center gap-2 text-[0.8125rem]" style={{ borderColor: 'rgba(63,185,80,.35)', color: 'var(--cicd-green)' }}>
                 <CheckCircle2 size={16} /> Pipeline green — return to the lab and click <strong>Check</strong> to validate.
               </div>
             )}
             {anyFailed && !running && (
-              <div className="cicd-card p-3 flex items-center gap-2 text-[13px]" style={{ borderColor: 'rgba(248,81,73,.35)', color: 'var(--cicd-red)' }}>
+              <div className="cicd-card p-3 flex items-center gap-2 text-[0.8125rem]" style={{ borderColor: 'rgba(248,81,73,.35)', color: 'var(--cicd-red)' }}>
                 <XCircle size={16} /> A job failed. Inspect its console, fix the definition or variables, then re-run.
               </div>
             )}
@@ -731,14 +731,14 @@ export default function CicdPipelineSim({
             {/* Approval gate controls */}
             {awaiting.size > 0 && (
               <div className="cicd-card p-3 space-y-2">
-                <div className="flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--cicd-amber)' }}>
+                <div className="flex items-center gap-2 text-[0.75rem] font-semibold" style={{ color: 'var(--cicd-amber)' }}>
                   <AlertTriangle size={14} /> Awaiting manual approval
                 </div>
                 {[...awaiting].map((jobId) => {
                   const job = pipeline.jobs.find((j) => j.id === jobId)
                   return (
                     <div key={jobId} className="flex items-center gap-2">
-                      <span className="text-[12px] flex-1">{job?.name || jobId}{job?.environment ? ` → ${job.environment}` : ''}</span>
+                      <span className="text-[0.75rem] flex-1">{job?.name || jobId}{job?.environment ? ` → ${job.environment}` : ''}</span>
                       <button type="button" className="cicd-btn cicd-btn-approve" onClick={() => approve(jobId)}>
                         <ThumbsUp size={12} /> Approve
                       </button>
@@ -760,7 +760,7 @@ export default function CicdPipelineSim({
 
             {selectedJobModel && artifacts[selectedJobModel.id]?.length > 0 && (
               <div className="cicd-card p-3">
-                <div className="text-[11px] uppercase tracking-wide mb-2" style={{ color: 'var(--cicd-muted)' }}>Artifacts</div>
+                <div className="text-2xs uppercase tracking-wide mb-2" style={{ color: 'var(--cicd-muted)' }}>Artifacts</div>
                 <div className="flex flex-wrap gap-2">
                   {artifacts[selectedJobModel.id].map((a) => (
                     <span key={a} className="cicd-artifact"><Download size={11} /> {a}</span>
@@ -774,15 +774,15 @@ export default function CicdPipelineSim({
         {tab === 'editor' && (
           <div className="max-w-5xl mx-auto space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-[12px]" style={{ color: 'var(--cicd-muted)' }}>
+              <span className="text-[0.75rem]" style={{ color: 'var(--cicd-muted)' }}>
                 Editing <code style={{ color: 'var(--cicd-accent)' }}>{providerSeeds.find((s) => s.slug === seedSlug)?.file || 'pipeline'}</code>
                 {' '}— the parsed model drives the graph live.
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 {errors.length === 0 ? (
-                  <span className="cicd-lint-ok flex items-center gap-1.5 text-[12px]"><CheckCircle2 size={14} /> Pipeline is valid</span>
+                  <span className="cicd-lint-ok flex items-center gap-1.5 text-[0.75rem]"><CheckCircle2 size={14} /> Pipeline is valid</span>
                 ) : (
-                  <span className="flex items-center gap-1.5 text-[12px]" style={{ color: 'var(--cicd-red)' }}>
+                  <span className="flex items-center gap-1.5 text-[0.75rem]" style={{ color: 'var(--cicd-red)' }}>
                     <XCircle size={14} /> {errors.length} problem{errors.length > 1 ? 's' : ''}
                   </span>
                 )}
@@ -824,10 +824,10 @@ export default function CicdPipelineSim({
           <div className="max-w-4xl mx-auto space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-[14px] font-semibold flex items-center gap-2">
+                <div className="text-[0.875rem] font-semibold flex items-center gap-2">
                   <KeyRound size={15} style={{ color: 'var(--cicd-accent)' }} /> Actions secrets
                 </div>
-                <p className="text-[12px] mt-1" style={{ color: 'var(--cicd-muted)' }}>
+                <p className="text-[0.75rem] mt-1" style={{ color: 'var(--cicd-muted)' }}>
                   Repository and environment secrets available to workflow jobs (GitHub Actions style).
                 </p>
               </div>
@@ -848,7 +848,7 @@ export default function CicdPipelineSim({
               </button>
             </div>
             <div className="cicd-card overflow-hidden">
-              <table className="w-full text-[12px]">
+              <table className="w-full text-[0.75rem]">
                 <thead>
                   <tr style={{ color: 'var(--cicd-muted)' }} className="text-left">
                     <th className="p-2.5 font-medium">Name</th>
@@ -863,7 +863,7 @@ export default function CicdPipelineSim({
                       <td className="p-2.5 font-mono">
                         {sec.name}
                         {sec.empty && (
-                          <span className="ml-2 text-[10px] uppercase" style={{ color: 'var(--cicd-amber)' }}>unset</span>
+                          <span className="ml-2 text-2xs uppercase" style={{ color: 'var(--cicd-amber)' }}>unset</span>
                         )}
                       </td>
                       <td className="p-2.5" style={{ color: 'var(--cicd-muted)' }}>{sec.scope}</td>
@@ -910,14 +910,14 @@ export default function CicdPipelineSim({
 
         {tab === 'variables' && (
           <div className="max-w-4xl mx-auto space-y-3">
-            <div className="text-[14px] font-semibold flex items-center gap-2">
+            <div className="text-[0.875rem] font-semibold flex items-center gap-2">
               <Variable size={15} style={{ color: 'var(--cicd-accent)' }} /> Variables
             </div>
-            <p className="text-[12px]" style={{ color: 'var(--cicd-muted)' }}>
+            <p className="text-[0.75rem]" style={{ color: 'var(--cicd-muted)' }}>
               Configuration variables injected into workflow steps (visible in job logs as env).
             </p>
             <div className="cicd-card overflow-hidden">
-              <table className="w-full text-[12px]">
+              <table className="w-full text-[0.75rem]">
                 <thead>
                   <tr style={{ color: 'var(--cicd-muted)' }} className="text-left">
                     <th className="p-2.5 font-medium">Name</th>
@@ -993,11 +993,11 @@ export default function CicdPipelineSim({
                 <div key={env} className={`cicd-env-card p-4 ${isProd ? 'cicd-env-prod' : 'cicd-env-staging'}`}>
                   <div className="flex items-center gap-2 mb-2">
                     <Rocket size={15} style={{ color: isProd ? 'var(--cicd-amber)' : 'var(--cicd-accent)' }} />
-                    <span className="text-[14px] font-semibold capitalize">{env}</span>
+                    <span className="text-[0.875rem] font-semibold capitalize">{env}</span>
                     {info && <SimStatusBadge status="success" label="deployed" className="ml-auto" />}
                   </div>
                   {info ? (
-                    <div className="text-[12px] space-y-1" style={{ color: 'var(--cicd-muted)' }}>
+                    <div className="text-[0.75rem] space-y-1" style={{ color: 'var(--cicd-muted)' }}>
                       <div>Revision <span className="cicd-sha">{info.sha}</span></div>
                       <div>Run {info.runId} · {new Date(info.at).toLocaleTimeString()}</div>
                       <button
@@ -1017,7 +1017,7 @@ export default function CicdPipelineSim({
                       </button>
                     </div>
                   ) : (
-                    <div className="text-[12px]" style={{ color: 'var(--cicd-muted)' }}>No deployment yet.</div>
+                    <div className="text-[0.75rem]" style={{ color: 'var(--cicd-muted)' }}>No deployment yet.</div>
                   )}
                 </div>
               )
@@ -1028,12 +1028,12 @@ export default function CicdPipelineSim({
         {tab === 'history' && (
           <div className="max-w-5xl mx-auto">
             {runHistory.length === 0 ? (
-              <div className="cicd-card p-6 text-center text-[13px]" style={{ color: 'var(--cicd-muted)' }}>
+              <div className="cicd-card p-6 text-center text-[0.8125rem]" style={{ color: 'var(--cicd-muted)' }}>
                 No runs yet — click <strong>Run workflow</strong>.
               </div>
             ) : (
               <div className="cicd-card overflow-hidden">
-                <table className="w-full text-[12px]">
+                <table className="w-full text-[0.75rem]">
                   <thead>
                     <tr style={{ color: 'var(--cicd-muted)' }} className="text-left">
                       <th className="p-2.5 font-medium">Run</th>

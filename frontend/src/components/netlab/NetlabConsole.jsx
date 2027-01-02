@@ -346,7 +346,7 @@ export default function NetlabConsole({
             <div className="px-4 py-2 bg-[#101a2c] border-b border-slate-700 text-xs" data-testid="netlab-clab-panel">
               <textarea aria-label="containerlab topology YAML" data-testid="netlab-clab-input" value={clabText} onChange={(e) => setClabText(e.target.value)}
                 rows={8} spellCheck={false} placeholder={'name: mylab\ntopology:\n  nodes:\n    pc1: {kind: linux, image: alpine}\n'}
-                className="w-full font-mono text-[12px] bg-[#0d1117] border border-slate-700 rounded p-2 text-slate-200" />
+                className="w-full font-mono text-[0.75rem] bg-[#0d1117] border border-slate-700 rounded p-2 text-slate-200" />
               <div className="flex items-center gap-3 mt-1">
                 <button type="button" className="px-3 py-1 rounded bg-teal-600 text-white disabled:opacity-40" disabled={!clabText.trim()} onClick={importClab} data-testid="netlab-clab-import">Import (replaces this network)</button>
                 {clabNote && <span role="status" className={clabNote.ok ? 'text-emerald-300' : 'text-red-300'} data-testid="netlab-clab-note">{clabNote.text}</span>}
@@ -360,7 +360,7 @@ export default function NetlabConsole({
           )}
           <div className="h-[34%] min-h-[190px] border-b border-slate-700 bg-[#0d1626] relative">
             <Topology state={state} selected={current} onSelect={select} />
-            <div className="absolute left-3 bottom-2 text-[10px] text-slate-500 flex gap-3">
+            <div className="absolute left-3 bottom-2 text-2xs text-slate-500 flex gap-3">
               <span><span style={{ color: LINK_COLOR.up }}>--</span> up</span>
               <span><span style={{ color: LINK_COLOR.warn }}>--</span> degraded</span>
               <span><span style={{ color: LINK_COLOR.down }}>- -</span> down</span>
@@ -379,7 +379,7 @@ export default function NetlabConsole({
           <div className="flex-1 min-h-[180px] flex flex-col bg-[#0d1117] border-t border-slate-600 mx-3 mb-3 rounded-b border border-slate-700 overflow-hidden"
             {...mouseOnly(() => inputRef.current?.focus())}>
             {dev && (
-              <div className="px-3 py-1 text-[11px] text-slate-400 bg-[#161b22] border-b border-slate-700 flex flex-wrap gap-x-4" data-testid="netlab-device-info">
+              <div className="px-3 py-1 text-2xs text-slate-400 bg-[#161b22] border-b border-slate-700 flex flex-wrap gap-x-4" data-testid="netlab-device-info">
                 <span className="font-semibold text-slate-200">{dev.name}</span>
                 <span>{dev.role || KIND_STYLE[dev.kind]?.label}</span>
                 {dev.uptime && <span data-testid="netlab-uptime" title="Time since the last boot of this device (a reload or reboot restarts it)">up {dev.uptime}{dev.boot_epoch ? ` (boot #${dev.boot_epoch})` : ''}</span>}
@@ -390,7 +390,7 @@ export default function NetlabConsole({
                 ))}
               </div>
             )}
-            <pre className="flex-1 overflow-auto m-0 p-3 text-[12px] leading-relaxed font-mono text-slate-200 whitespace-pre-wrap break-words" data-testid="netlab-terminal-output" aria-live="polite">
+            <pre className="flex-1 overflow-auto m-0 p-3 text-[0.75rem] leading-relaxed font-mono text-slate-200 whitespace-pre-wrap break-words" data-testid="netlab-terminal-output" aria-live="polite">
               <span className="text-slate-500">{dev?.os === 'ios' ? 'IOS-style console. `?` lists commands, `enable` / `configure terminal` as usual. Commands this lab does not model say so.\n' : 'Linux shell. Type `help` for the modelled commands (ip, ping, traceroute, curl, dig, dhclient, ...). Commands that are not modelled say so.\n'}</span>
               {scroll.map((l, i) => (
                 <span key={i}>
@@ -401,9 +401,9 @@ export default function NetlabConsole({
               <span ref={endRef} />
             </pre>
             <form onSubmit={submit} className="flex items-center gap-2 border-t border-slate-700 px-3 py-2 bg-[#161b22]">
-              <span className="font-mono text-[12px] text-emerald-400 shrink-0" data-testid="netlab-prompt">{dev?.prompt || '$'}</span>
+              <span className="font-mono text-[0.75rem] text-emerald-400 shrink-0" data-testid="netlab-prompt">{dev?.prompt || '$'}</span>
               <input ref={inputRef} aria-label="Console command" data-testid="netlab-terminal-input"
-                className="flex-1 bg-transparent outline-none font-mono text-[12px] text-white placeholder-slate-600"
+                className="flex-1 bg-transparent outline-none font-mono text-[0.75rem] text-white placeholder-slate-600"
                 value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={onKeyDown}
                 placeholder={placeholder} autoComplete="off" spellCheck={false} autoFocus />
               <button type="submit" disabled={busy || !value.trim()} className="px-3 py-1 text-xs rounded bg-teal-600 text-white disabled:opacity-40">Run</button>

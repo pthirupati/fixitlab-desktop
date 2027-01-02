@@ -106,7 +106,7 @@ export default function VmwareClusterConfigurePanel({ inv, hosts = [], vms = [],
           </label>
         )}
         <div>
-          <p className="text-[11px] font-semibold text-[#e8edf2] m-0 mb-1">Heartbeat datastores (datastores both hosts can see)</p>
+          <p className="text-2xs font-semibold text-[#e8edf2] m-0 mb-1">Heartbeat datastores (datastores both hosts can see)</p>
           <div className="flex flex-wrap gap-3">
             {shared.map((d) => (
               <label key={d.id} className="flex items-center gap-1 text-xs text-[#e8edf2]">
@@ -115,15 +115,15 @@ export default function VmwareClusterConfigurePanel({ inv, hosts = [], vms = [],
             ))}
           </div>
         </div>
-        <button type="button" disabled={acting} onClick={saveHa} className="vm-btn vm-btn-blue text-[11px]">Apply vSphere HA settings</button>
+        <button type="button" disabled={acting} onClick={saveHa} className="vm-btn vm-btn-blue text-2xs">Apply vSphere HA settings</button>
         {cap && (
           <div data-testid="ha-capacity" className="pt-2 border-t border-[#22303f]">
-            <p className="text-[11px] text-[#8fa5b8] m-0 mb-1">
+            <p className="text-2xs text-[#8fa5b8] m-0 mb-1">
               Memory reservations: {gb(cap.used_mb)} of {gb(cap.allowable_mb)} allowed
               ({gb(cap.reserve_mb)} of {gb(cap.total_mb)} kept as failover reserve)
             </p>
             <Bar pct={usedPct} color={cap.ok ? '#5DB85D' : '#D9534F'} />
-            {!cap.ok && <p className="text-[11px] text-[#D9534F] m-0 mt-1">Configured failover level is not satisfied.</p>}
+            {!cap.ok && <p className="text-2xs text-[#D9534F] m-0 mt-1">Configured failover level is not satisfied.</p>}
           </div>
         )}
       </Section>
@@ -163,23 +163,23 @@ export default function VmwareClusterConfigurePanel({ inv, hosts = [], vms = [],
           <input type="number" min={1} max={5} className="vm-input mt-1 w-24" value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-label="DRS migration threshold" />
         </label>
         <div className="flex gap-2">
-          <button type="button" disabled={acting} onClick={saveDrs} className="vm-btn vm-btn-blue text-[11px]">Apply vSphere DRS settings</button>
-          <button type="button" disabled={acting || !drs.enabled} onClick={() => run('run_drs')} className="vm-btn text-[11px]">Run DRS now</button>
+          <button type="button" disabled={acting} onClick={saveDrs} className="vm-btn vm-btn-blue text-2xs">Apply vSphere DRS settings</button>
+          <button type="button" disabled={acting || !drs.enabled} onClick={() => run('run_drs')} className="vm-btn text-2xs">Run DRS now</button>
         </div>
         <div className="pt-2 border-t border-[#22303f]">
-          <p className="text-[11px] font-semibold text-[#e8edf2] m-0 mb-1">Host CPU load</p>
+          <p className="text-2xs font-semibold text-[#e8edf2] m-0 mb-1">Host CPU load</p>
           {hosts.map((h) => (
             <div key={h.id} className="mb-1">
-              <div className="flex justify-between text-[11px] text-[#8fa5b8]"><span>{h.name}</span><span>{h.cpu_pct}%</span></div>
+              <div className="flex justify-between text-2xs text-[#8fa5b8]"><span>{h.name}</span><span>{h.cpu_pct}%</span></div>
               <Bar pct={h.cpu_pct} color={h.cpu_pct > 60 ? '#F5A623' : '#2D7CFF'} />
             </div>
           ))}
-          <p className="text-[11px] text-[#8fa5b8] m-0 mt-1" data-testid="drs-imbalance">Difference between the busiest and idlest host: {inv.drs_imbalance ?? 0} points</p>
+          <p className="text-2xs text-[#8fa5b8] m-0 mt-1" data-testid="drs-imbalance">Difference between the busiest and idlest host: {inv.drs_imbalance ?? 0} points</p>
         </div>
         <div data-testid="drs-recommendations">
-          <p className="text-[11px] font-semibold text-[#e8edf2] m-0 mb-1">DRS recommendations</p>
+          <p className="text-2xs font-semibold text-[#e8edf2] m-0 mb-1">DRS recommendations</p>
           {recs.length === 0 ? (
-            <p className="text-[11px] text-[#8fa5b8] m-0">{drs.enabled ? 'None — the cluster is balanced.' : 'DRS is off, so no recommendations are generated.'}</p>
+            <p className="text-2xs text-[#8fa5b8] m-0">{drs.enabled ? 'None — the cluster is balanced.' : 'DRS is off, so no recommendations are generated.'}</p>
           ) : (
             <table className="vm-table">
               <thead><tr>{['Virtual machine', 'From', 'To', 'Reason', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead>
@@ -187,7 +187,7 @@ export default function VmwareClusterConfigurePanel({ inv, hosts = [], vms = [],
                 {recs.map((r) => (
                   <tr key={r.vm_id}>
                     <td>{r.vm_name}</td><td>{r.from_name}</td><td>{r.to_name}</td><td>{r.reason}</td>
-                    <td><button type="button" disabled={acting} className="vm-btn vm-btn-blue text-[10px]"
+                    <td><button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
                       onClick={() => run('apply_drs_recommendation', { vm_id: r.vm_id })}>Apply</button></td>
                   </tr>
                 ))}

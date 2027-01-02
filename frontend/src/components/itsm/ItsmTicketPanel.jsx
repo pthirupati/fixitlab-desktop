@@ -35,7 +35,7 @@ const TYPE_BADGE = {
 function StateLozenge({ state, label }) {
   const s = STATE_STYLE[state] || STATE_STYLE.new
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wide ${s.bg} ${s.text}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-2xs font-semibold uppercase tracking-wide ${s.bg} ${s.text}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />
       {label || state}
     </span>
@@ -46,7 +46,7 @@ function SlaBadge({ ticket }) {
   if (!ticket.sla_due_at || ticket.is_closed) return null
   if (ticket.sla_breached) {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#BF2600]">
+      <span className="inline-flex items-center gap-1 text-2xs font-semibold text-[#BF2600]">
         <AlertTriangle size={11} /> SLA breached
       </span>
     )
@@ -57,7 +57,7 @@ function SlaBadge({ ticket }) {
   const mins = Math.floor((secs % 3600) / 60)
   const txt = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`
   return (
-    <span className="inline-flex items-center gap-1 text-[11px] text-surface-400">
+    <span className="inline-flex items-center gap-1 text-2xs text-surface-400">
       <Clock size={11} /> SLA {txt}
     </span>
   )
@@ -81,7 +81,7 @@ function ActivityStream({ notes = [] }) {
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-medium text-surface-300">{n.author}</span>
               <span className="text-surface-600">·</span>
-              <span className="text-surface-500 text-[10px]">{new Date(n.created_at).toLocaleString()}</span>
+              <span className="text-surface-500 text-2xs">{new Date(n.created_at).toLocaleString()}</span>
             </div>
             <p className="text-surface-400 mt-0.5 leading-relaxed whitespace-pre-wrap break-words">
               {renderInline(n.body)}
@@ -108,13 +108,13 @@ function SubTicketRow({ sub }) {
   return (
     <div className="rounded border border-surface-800 bg-surface-900/40 p-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[11px] text-accent-cyan">{sub.number}</span>
+        <span className="font-mono text-2xs text-accent-cyan">{sub.number}</span>
         <StateLozenge state={sub.state} label={sub.state_label} />
       </div>
       <p className="text-xs text-surface-300 mt-1">{sub.short_description}</p>
-      <p className="text-[10px] text-surface-500 mt-0.5">→ {sub.assignment_group_label}</p>
+      <p className="text-2xs text-surface-500 mt-0.5">→ {sub.assignment_group_label}</p>
       {sub.action_result?.device && (
-        <p className="text-[10px] text-[#36B37E] mt-1 flex items-center gap-1">
+        <p className="text-2xs text-[#36B37E] mt-1 flex items-center gap-1">
           <CheckCircle2 size={10} /> Attached as <code className="font-mono">{sub.action_result.device}</code>
         </p>
       )}
@@ -175,7 +175,7 @@ export default function ItsmTicketPanel({
         <Ticket size={16} className="text-accent-cyan mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className={`text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold ${TYPE_BADGE[view.ticket_type] || TYPE_BADGE.incident}`}>
+            <span className={`text-2xs uppercase tracking-wider px-1.5 py-0.5 rounded font-semibold ${TYPE_BADGE[view.ticket_type] || TYPE_BADGE.incident}`}>
               {view.ticket_type_label}
             </span>
             <span className="font-mono text-xs text-surface-200">{view.number}</span>
@@ -187,17 +187,17 @@ export default function ItsmTicketPanel({
       {/* Meta row */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <StateLozenge state={view.state} label={view.state_label} />
-        <span className={`text-[11px] font-semibold ${PRIORITY_STYLE[view.priority] || PRIORITY_STYLE['3']}`}>
+        <span className={`text-2xs font-semibold ${PRIORITY_STYLE[view.priority] || PRIORITY_STYLE['3']}`}>
           {view.priority_label}
         </span>
         <SlaBadge ticket={view} />
       </div>
-      <div className="text-[11px] text-surface-400">
+      <div className="text-2xs text-surface-400">
         Assignment group: <span className="text-surface-200 font-medium">{view.assignment_group_label}</span>
       </div>
 
       {view.description && (
-        <div className="text-[11px] text-surface-400 bg-surface-950 border border-surface-800 rounded p-2.5 max-h-32 overflow-y-auto leading-relaxed whitespace-pre-wrap">
+        <div className="text-2xs text-surface-400 bg-surface-950 border border-surface-800 rounded p-2.5 max-h-32 overflow-y-auto leading-relaxed whitespace-pre-wrap">
           {renderInline(view.description)}
         </div>
       )}
@@ -221,7 +221,7 @@ export default function ItsmTicketPanel({
                     onTransition?.(st)
                   }
                 }}
-                className="px-2 py-1 text-[11px] rounded border border-accent-cyan/30 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 disabled:opacity-50 transition-colors inline-flex items-center gap-1"
+                className="px-2 py-1 text-2xs rounded border border-accent-cyan/30 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 disabled:opacity-50 transition-colors inline-flex items-center gap-1"
               >
                 {busy ? <Loader2 size={11} className="animate-spin" /> : <ChevronRight size={11} />}
                 {label}
@@ -237,7 +237,7 @@ export default function ItsmTicketPanel({
       {/* Sub-tickets */}
       {view.children?.length > 0 && (
         <div className="space-y-2">
-          <p className="text-[10px] uppercase tracking-wide text-surface-500 flex items-center gap-1">
+          <p className="text-2xs uppercase tracking-wide text-surface-500 flex items-center gap-1">
             <GitBranch size={11} /> Sub-tickets ({view.children.length})
           </p>
           {view.children.map((sub) => <SubTicketRow key={sub.id} sub={sub} />)}
@@ -250,14 +250,14 @@ export default function ItsmTicketPanel({
           <button
             type="button"
             onClick={() => { setShowRaise((v) => !v); setShowTransfer(false) }}
-            className="btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+            className="btn-secondary px-2.5 py-1 text-2xs inline-flex items-center gap-1"
           >
             <Plus size={12} /> Raise sub-ticket
           </button>
           <button
             type="button"
             onClick={() => { setShowTransfer((v) => !v); setShowRaise(false) }}
-            className="btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+            className="btn-secondary px-2.5 py-1 text-2xs inline-flex items-center gap-1"
           >
             <ArrowRightLeft size={12} /> Transfer
           </button>
@@ -292,7 +292,7 @@ export default function ItsmTicketPanel({
       {/* Activity stream */}
       {view.notes?.length > 0 && (
         <div className="pt-2 border-t border-white/[0.06]">
-          <p className="text-[10px] uppercase tracking-wide text-surface-500 mb-2">Activity</p>
+          <p className="text-2xs uppercase tracking-wide text-surface-500 mb-2">Activity</p>
           <ActivityStream notes={view.notes} />
         </div>
       )}
@@ -318,7 +318,7 @@ function AskAssignmentGroup({ teamLabel, busy, onAsk }) {
   }
   return (
     <form onSubmit={submit} className="pt-2 border-t border-white/[0.06] space-y-1.5">
-      <p className="text-[10px] uppercase tracking-wide text-surface-500 flex items-center gap-1">
+      <p className="text-2xs uppercase tracking-wide text-surface-500 flex items-center gap-1">
         <MessageSquare size={11} /> Ask {teamLabel || 'the assignment group'}
       </p>
       <div className="flex items-start gap-1.5">
@@ -364,7 +364,7 @@ function RaiseSubTicketForm({ actions, highlightActions = [], busy, onSubmit }) 
 
   return (
     <form onSubmit={handleSubmit} className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2">
-      <p className="text-[10px] uppercase tracking-wide text-surface-500">Raise a request to another team</p>
+      <p className="text-2xs uppercase tracking-wide text-surface-500">Raise a request to another team</p>
       <select aria-label="Raise a request to another team"
         value={actionKind}
         onChange={(e) => setActionKind(e.target.value)}
@@ -375,10 +375,10 @@ function RaiseSubTicketForm({ actions, highlightActions = [], busy, onSubmit }) 
         ))}
       </select>
       {selected && (
-        <p className="text-[10px] text-surface-500">Routed to <span className="text-surface-300">{selected.team_label}</span></p>
+        <p className="text-2xs text-surface-500">Routed to <span className="text-surface-300">{selected.team_label}</span></p>
       )}
       {actionKind === 'add_disk' && (
-        <label className="flex items-center gap-2 text-[11px] text-surface-400">
+        <label className="flex items-center gap-2 text-2xs text-surface-400">
           Disk size (GiB)
           <input
             type="number" min="1" max="2000" value={sizeGb}
@@ -410,7 +410,7 @@ function TransferForm({ teams, current, busy, onSubmit }) {
       onSubmit={(e) => { e.preventDefault(); onSubmit?.(team, reason.trim()) }}
       className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2"
     >
-      <p className="text-[10px] uppercase tracking-wide text-surface-500">Transfer to another team</p>
+      <p className="text-2xs uppercase tracking-wide text-surface-500">Transfer to another team</p>
       <select aria-label="Transfer to another team" value={team} onChange={(e) => setTeam(e.target.value)} className="input-field w-full text-xs py-1.5">
         {teams.filter((t) => t.value !== current).map((t) => (
           <option key={t.value} value={t.value}>{t.label}</option>

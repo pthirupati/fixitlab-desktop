@@ -27,7 +27,7 @@ function Tile({ label, value, sub, tone = 'ok' }) {
   const color = tone === 'error' ? '#dc2626' : tone === 'warning' ? '#d97706' : ACCENT
   return (
     <div className="na-panel p-4 min-w-[150px] flex-1">
-      <div className="text-[11px] uppercase tracking-wide text-slate-500">{label}</div>
+      <div className="text-2xs uppercase tracking-wide text-slate-500">{label}</div>
       <div className="text-2xl font-semibold mt-1" style={{ color }}>{value}</div>
       {sub && <div className="text-xs text-slate-500 mt-0.5">{sub}</div>}
     </div>
@@ -61,7 +61,7 @@ function Sparkline({ points, field, color, label, unit }) {
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label} over the last 24 samples, now ${vals[vals.length - 1]} ${unit}`} className="w-full h-16" preserveAspectRatio="none">
         <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
-      <figcaption className="text-[11px] text-slate-500">{label}: {vals[vals.length - 1]} {unit} (modelled history)</figcaption>
+      <figcaption className="text-2xs text-slate-500">{label}: {vals[vals.length - 1]} {unit} (modelled history)</figcaption>
     </figure>
   )
 }
@@ -128,7 +128,7 @@ function Dashboard({ st }) {
           { key: 'latency_ms', label: 'Latency (ms)', sortable: true },
           { key: 'qos_policy', label: 'QoS policy', render: (r) => r.qos_policy || '—' },
         ]} rows={rows} searchKeys={['name']} />
-        <p className="text-[11px] text-slate-500 mt-2">Modelled workloads: fixed IOPS demand per volume against a {perf.node_iops_budget?.toLocaleString()} IOPS node budget.</p>
+        <p className="text-2xs text-slate-500 mt-2">Modelled workloads: fixed IOPS demand per volume against a {perf.node_iops_budget?.toLocaleString()} IOPS node budget.</p>
       </div>
     </div>
   )
@@ -338,7 +338,7 @@ function Shares({ st, busy, run, sessionId }) {
             {(st.volumes || []).map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
           </select>
         </Field>
-        <p className="text-[11px] text-slate-500 mt-2">New shares get the default ACL Everyone / Full Control, as in ONTAP.</p>
+        <p className="text-2xs text-slate-500 mt-2">New shares get the default ACL Everyone / Full Control, as in ONTAP.</p>
       </SimModal>
       <SimModal shellClass="na-shell" open={!!acl} onClose={() => setAclFor(null)} title={`Access control — ${acl?.name || ''}`}
         footer={<button type="button" className="na-btn-primary" onClick={() => setAclFor(null)}>Done</button>}>
@@ -394,7 +394,7 @@ function Igroups({ st, busy, run, sessionId }) {
         { key: 'os_type', label: 'OS type' },
         { key: 'initiators', label: 'Initiators', render: (r) => (
           <ul className="space-y-0.5">{r.initiators.map((i) => (
-            <li key={i} className="font-mono text-[11px] flex items-center gap-1">{i}
+            <li key={i} className="font-mono text-2xs flex items-center gap-1">{i}
               <button type="button" className="text-red-600" aria-label={`Remove ${i} from ${r.name}`} disabled={busy}
                 onClick={() => run(() => netappApi.removeInitiator(sessionId, r.name, i), 'Initiator removed')}>×</button></li>))}</ul>
         ) },
@@ -635,7 +635,7 @@ function SnapLock({ st, busy, run, sessionId }) {
         <Field label="Minimum retention (days)"><input aria-label="Minimum retention (days)" type="number" className={inputCls} value={minD} onChange={(e) => setMinD(Number(e.target.value))} /></Field>
         <Field label="Maximum retention (days)"><input aria-label="Maximum retention (days)" type="number" className={inputCls} value={maxD} onChange={(e) => setMaxD(Number(e.target.value))} /></Field>
         <Field label="Default retention (days)"><input aria-label="Default retention (days)" type="number" className={inputCls} value={defD} onChange={(e) => setDefD(Number(e.target.value))} /></Field>
-        <p className="text-[11px] text-slate-500 mt-2">SnapLock volumes are created as such and cannot be converted later.</p>
+        <p className="text-2xs text-slate-500 mt-2">SnapLock volumes are created as such and cannot be converted later.</p>
       </SimModal>
       <SimModal shellClass="na-shell" open={!!commitFor} onClose={() => setCommitFor(null)} title={`Commit file to WORM — ${commitFor || ''}`}
         footer={<>

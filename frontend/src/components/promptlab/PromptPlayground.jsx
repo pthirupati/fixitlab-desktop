@@ -239,7 +239,7 @@ function QualityMeter({ analysis }) {
           <span
             key={c.key}
             title={c.tip}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-2xs font-medium border ${
               c.ok
                 ? 'text-accent-green border-accent-green/30 bg-accent-green/10'
                 : 'text-surface-500 border-surface-700 bg-surface-800/60'
@@ -428,7 +428,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-surface-950 text-surface-200">
       {/* Free-practice honesty banner */}
-      <div className="shrink-0 px-4 py-2 bg-accent-purple/10 border-b border-accent-purple/20 flex items-center gap-2 text-[11px] text-surface-300">
+      <div className="shrink-0 px-4 py-2 bg-accent-purple/10 border-b border-accent-purple/20 flex items-center gap-2 text-2xs text-surface-300">
         <Sparkles size={12} className="text-accent-purple shrink-0" />
         <span>
           Guided <strong className="text-surface-200">AI prompt lab</strong> — replies and scoring are rule-based and 100% free (no live model). Focus on writing great prompts.
@@ -546,7 +546,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
               ) : currentResult ? (
                 <div className="space-y-2 text-sm">
                   <div className={`rounded border p-2.5 ${currentResult.passed ? 'border-emerald-500/30 bg-emerald-500/5' : 'border-amber-500/30 bg-amber-500/5'}`}>
-                    <div className="flex items-center gap-1.5 mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--vsc-muted)]">
+                    <div className="flex items-center gap-1.5 mb-1 text-2xs font-semibold uppercase tracking-wide text-[var(--vsc-muted)]">
                       <Bot size={12} /> Practice assistant
                     </div>
                     <p className="text-[var(--vsc-text)] whitespace-pre-wrap leading-relaxed">
@@ -584,7 +584,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
                   </div>
                   {current.hints?.length > 0 && (
                     <div className="rounded border border-amber-500/20 bg-amber-500/5 p-2.5">
-                      <p className="text-[10px] font-semibold text-amber-400 mb-1 flex items-center gap-1">
+                      <p className="text-2xs font-semibold text-amber-400 mb-1 flex items-center gap-1">
                         <Lightbulb size={11} /> Hints
                       </p>
                       <ul className="text-xs text-[var(--vsc-muted)] space-y-1">
@@ -691,7 +691,7 @@ export default function PromptPlayground({ sessionId, scenario, solved: solvedPr
                       }`}>
                         {msg.text}
                         {msg.role === 'assistant' && msg.analysis && (
-                          <div className={`mt-1 text-[10px] font-mono ${scoreColor(msg.analysis.score)}`}>
+                          <div className={`mt-1 text-2xs font-mono ${scoreColor(msg.analysis.score)}`}>
                             prompt scored {msg.analysis.score}/100
                           </div>
                         )}

@@ -28,12 +28,14 @@ DEFAULTS = {
     "catalog_version": "",      # version of the content the local DB was seeded from
     "packs": {},                # installed content packs: {pack_id: version}
     "app_version": "",          # version that last opened the database
+    "change_mode": "enforced",  # enforced | relaxed: whether labs refuse major actions without an approved change
     "auto_backup": True,        # write a weekly backup file of progress
     "backup_folder": "",        # "" = backups/auto in the data folder
     "backup_keep": 5,           # automatic backups kept
 }
 _ALLOWED = {
     "lab_runtime": {"auto", "docker", "simulation"},
+    "change_mode": {"enforced", "relaxed"},
     "interview_llm": {"auto", "ollama", "builtin"},
     "update_channel": {"stable", "beta"},
     "ai_setup": {"", "pending"},

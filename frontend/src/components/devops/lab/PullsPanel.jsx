@@ -68,7 +68,7 @@ export default function PullsPanel({ view, act, busy }) {
               </ul>
             ) : <p className="mb-2 text-xs text-emerald-700">All branch protection rules are satisfied.</p>}
             <Btn tone="primary" testId="merge-pr" disabled={busy} onClick={() => act('merge_pr', { number: pr.number }, 'Merged')}><GitMerge size={12} /> Merge pull request</Btn>
-            <p className="mt-2 text-[11px] text-slate-500">
+            <p className="mt-2 text-2xs text-slate-500">
               Rules on <Mono>{pr.base}</Mono>: {(prot.required_checks || []).length ? `required checks ${(prot.required_checks || []).map((c) => `"${c}"`).join(', ')}` : 'no required checks'}; {prot.required_reviews || 0} approving review(s)
               {prot.dismiss_stale_reviews ? '; stale approvals are dismissed on new commits' : ''}. Admin override is disabled in this lab.
             </p>

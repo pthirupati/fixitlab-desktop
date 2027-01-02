@@ -485,7 +485,7 @@ export default function TerraformWorkspaceIde({
               <span className="font-mono">{link.address}</span>
               <span className="text-[var(--vsc-muted)]">{link.id}</span>
               {link.ssh && <code className="select-all text-emerald-300">{link.ssh}</code>}
-              <button type="button" onClick={() => openResource(link)} className="vsc-btn text-[10px] ml-auto" data-testid={`tf-open-${link.address}`}>
+              <button type="button" onClick={() => openResource(link)} className="vsc-btn text-2xs ml-auto" data-testid={`tf-open-${link.address}`}>
                 <ExternalLink size={11} /> Open in {CONSOLE_LABELS[link.provider] || link.provider}
               </button>
             </li>
@@ -497,13 +497,13 @@ export default function TerraformWorkspaceIde({
       return (
         <div className="h-full min-h-[200px] flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2 shrink-0 px-1">
-            <p className="text-[10px] text-[var(--vsc-muted)]">
+            <p className="text-2xs text-[var(--vsc-muted)]">
               AWS CloudShell — <code className="text-violet-300">terraform apply</code> then verify with AWS CLI. Full console opens as an overlay.
             </p>
             <button
               type="button"
               onClick={() => openCloud('aws')}
-              className="vsc-btn text-[10px] inline-flex items-center gap-1"
+              className="vsc-btn text-2xs inline-flex items-center gap-1"
               style={{ borderColor: '#ff9900', color: '#ff9900' }}
             >
               <ExternalLink size={11} /> Open AWS Console
@@ -535,7 +535,7 @@ export default function TerraformWorkspaceIde({
             <button type="button" onClick={() => runCli('terraform plan')} disabled={busy} className="vsc-btn">terraform plan</button>
             <button type="button" onClick={() => runCli('terraform apply -auto-approve')} disabled={busy} className="vsc-btn"
               style={{ background: '#107c10', borderColor: '#107c10', color: '#fff' }}><Play size={11} /> terraform apply</button>
-            <span className="text-[10px] text-[var(--vsc-muted)]">workspace {view.workspace || 'default'} · backend {view.backend?.type || 'local'} · serial {view.serial ?? 0}</span>
+            <span className="text-2xs text-[var(--vsc-muted)]">workspace {view.workspace || 'default'} · backend {view.backend?.type || 'local'} · serial {view.serial ?? 0}</span>
             <button type="button" onClick={() => setTranscript('')} className="vsc-btn ml-auto" title="Clear output">Clear</button>
           </div>
           <pre ref={transcriptRef} data-testid="tf-transcript" className="text-xs whitespace-pre-wrap break-words flex-1 overflow-auto font-mono leading-relaxed text-[var(--vsc-text)]">{transcript || 'Type a Terraform command below, for example: terraform init, terraform plan, terraform state list, terraform workspace show. Edit files in the editor; they save automatically.'}</pre>
@@ -602,7 +602,7 @@ export default function TerraformWorkspaceIde({
         <div className="flex items-center gap-1.5">
           <Palette size={12} className="text-[var(--vsc-muted)]" />
           <select
-            className="vsc-btn text-[10px] py-0.5"
+            className="vsc-btn text-2xs py-0.5"
             value={ideTheme}
             onChange={(e) => setIdeTheme(e.target.value)}
             title="IDE color theme"
@@ -658,7 +658,7 @@ export default function TerraformWorkspaceIde({
       ))}
       editorToolbar={(
         <>
-          <div className="vsc-breadcrumb flex items-center gap-0.5 text-[10px] text-[var(--vsc-muted)] mr-2 max-w-[40%] truncate">
+          <div className="vsc-breadcrumb flex items-center gap-0.5 text-2xs text-[var(--vsc-muted)] mr-2 max-w-[40%] truncate">
             <FolderOpen size={11} />
             {breadcrumbParts.map((part, i) => (
               <span key={`${part}-${i}`} className="inline-flex items-center gap-0.5">
@@ -675,29 +675,29 @@ export default function TerraformWorkspaceIde({
           ))}
           {(cloudLinks.aws || cloudLinks.azure || cloudLinks.gcp || cloudLinks.vmware || cloudLinks.maas || cloudLinks.lxd) && (
             <div className="flex items-center gap-1 ml-1">
-              <span className="text-[10px] text-[var(--vsc-muted)]">Open Cloud:</span>
+              <span className="text-2xs text-[var(--vsc-muted)]">Open Cloud:</span>
               {cloudLinks.aws && (
-                <button type="button" onClick={() => openCloud('aws')} className="vsc-btn text-[10px]" style={{ borderColor: '#ff9900', color: '#ff9900' }}>
+                <button type="button" onClick={() => openCloud('aws')} className="vsc-btn text-2xs" style={{ borderColor: '#ff9900', color: '#ff9900' }}>
                   <ExternalLink size={11} /> AWS
                 </button>
               )}
               {cloudLinks.azure && (
-                <button type="button" onClick={() => openCloud('azure')} className="vsc-btn text-[10px]" style={{ borderColor: '#0078d4', color: '#50b0f0' }}>
+                <button type="button" onClick={() => openCloud('azure')} className="vsc-btn text-2xs" style={{ borderColor: '#0078d4', color: '#50b0f0' }}>
                   <ExternalLink size={11} /> Azure
                 </button>
               )}
               {cloudLinks.gcp && (
-                <button type="button" onClick={() => openCloud('gcp')} className="vsc-btn text-[10px]" style={{ borderColor: '#4285f4', color: '#8ab4f8' }}>
+                <button type="button" onClick={() => openCloud('gcp')} className="vsc-btn text-2xs" style={{ borderColor: '#4285f4', color: '#8ab4f8' }}>
                   <ExternalLink size={11} /> GCP
                 </button>
               )}
               {cloudLinks.vmware && (
-                <button type="button" onClick={() => openCloud('vmware')} className="vsc-btn text-[10px]" style={{ borderColor: '#71afe5', color: '#71afe5' }}>
+                <button type="button" onClick={() => openCloud('vmware')} className="vsc-btn text-2xs" style={{ borderColor: '#71afe5', color: '#71afe5' }}>
                   <ExternalLink size={11} /> VMware
                 </button>
               )}
               {(cloudLinks.maas || cloudLinks.lxd) && (
-                <button type="button" onClick={() => openCloud('baremetal')} className="vsc-btn text-[10px]" style={{ borderColor: '#0d9488', color: '#2dd4bf' }}>
+                <button type="button" onClick={() => openCloud('baremetal')} className="vsc-btn text-2xs" style={{ borderColor: '#0d9488', color: '#2dd4bf' }}>
                   <ExternalLink size={11} /> Bare Metal
                 </button>
               )}
@@ -752,7 +752,7 @@ export default function TerraformWorkspaceIde({
         ),
       }}
       footer={goal.objective && (
-        <div className="px-3 py-1.5 text-[11px] bg-amber-900/30 border-t border-amber-700/40 flex items-center gap-2 shrink-0">
+        <div className="px-3 py-1.5 text-2xs bg-amber-900/30 border-t border-amber-700/40 flex items-center gap-2 shrink-0">
           <AlertTriangle size={12} className="text-amber-400 shrink-0" />
           <span><strong>{goal.title}:</strong> {goal.objective}</span>
         </div>

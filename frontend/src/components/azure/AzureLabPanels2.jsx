@@ -59,7 +59,7 @@ function StorageAccount({ sa, st, sessionId, run, busy }) {
           <label className="text-xs flex items-center gap-2 mt-1"><input type="checkbox" aria-label={`Allow blob anonymous access on ${sa.name}`} checked={!!sa.allow_blob_public_access} disabled={busy}
             onChange={(e) => ex((s) => azureApi.updateStorage(s, sa.name, { allow_blob_public_access: String(e.target.checked) }), 'Updated')} /> Allow blob anonymous access</label>
           <button type="button" className="az-btn-sm az-btn-outline mt-2" onClick={() => setConn(`DefaultEndpointsProtocol=https;AccountName=${sa.name};AccountKey=lab-simulated-key;EndpointSuffix=core.windows.net`)}>Show connection string</button>
-          {conn && <pre className="text-[11px] mt-1 break-all whitespace-pre-wrap" data-testid={`conn-${sa.name}`}>{conn}</pre>}
+          {conn && <pre className="text-2xs mt-1 break-all whitespace-pre-wrap" data-testid={`conn-${sa.name}`}>{conn}</pre>}
         </div>
         <div>
           <div className="text-xs font-semibold mb-1">Containers</div>
@@ -73,7 +73,7 @@ function StorageAccount({ sa, st, sessionId, run, busy }) {
           <div className="flex gap-3 text-xs mt-1 flex-wrap">{[['r', 'Read'], ['a', 'Add'], ['c', 'Create'], ['w', 'Write'], ['d', 'Delete'], ['l', 'List']].map(([k, label]) => (
             <label key={k} className="inline-flex items-center gap-1"><input type="checkbox" aria-label={`SAS permission ${label} on ${sa.name}`} checked={!!sas.perms[k]} onChange={(e) => setSas({ ...sas, perms: { ...sas.perms, [k]: e.target.checked } })} />{label}</label>))}</div>
           <button type="button" className="az-btn-sm mt-2" disabled={busy || !letters} onClick={() => ex((s) => azureApi.generateSas(s, { account: sa.name, container: sas.container, permissions: letters, expiry_hours: Number(sas.hours), kind: sas.kind }), 'SAS generated')}>Generate SAS</button>
-          <ul className="text-[11px] mt-2 space-y-1" data-testid={`sas-list-${sa.name}`}>{(sa.sas_tokens || []).map((t) => (
+          <ul className="text-2xs mt-2 space-y-1" data-testid={`sas-list-${sa.name}`}>{(sa.sas_tokens || []).map((t) => (
             <li key={t.id} className="font-mono">{t.id}: {t.container} perms={t.permissions} expires {t.expiry} ({t.kind})</li>))}</ul>
           <div className="text-xs font-semibold mt-3 mb-1">Test access</div>
           <div className="flex gap-2 items-end flex-wrap">
@@ -160,7 +160,7 @@ function IamLab({ st, sessionId, run, busy }) {
       <h2 className="text-lg font-semibold">Access control (IAM)</h2>
       <SimDataTable rowKey="id" columns={[
         { key: 'principal', label: 'Principal', sortable: true }, { key: 'role', label: 'Role', sortable: true },
-        { key: 'scope', label: 'Scope', render: (r) => <span className="font-mono text-[11px] break-all">{r.scope.replace(`/subscriptions/${SUB}`, '/subscription')}</span> },
+        { key: 'scope', label: 'Scope', render: (r) => <span className="font-mono text-2xs break-all">{r.scope.replace(`/subscriptions/${SUB}`, '/subscription')}</span> },
         { key: 'actions', label: '', render: (r) => <button type="button" className="az-btn-sm az-btn-outline" disabled={busy} onClick={() => ex((s) => azureApi.removeRoleAssignment(s, r.id), 'Role assignment removed')}>Remove</button> },
       ]} searchKeys={['principal', 'role', 'scope']} rows={st.role_assignments || EMPTY} pageSize={20} />
       <Panel title="Add role assignment">

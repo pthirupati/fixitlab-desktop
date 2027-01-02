@@ -140,7 +140,7 @@ export default function MonitoringGrafanaObjects({ view, run, busy }) {
         <ul className="space-y-1" aria-label={`${meta[1]}`}>
           {kind === 'policy' ? <li className="mon-panel-sub">The notification policy tree</li> : items.map((i) => (
             <li key={i[meta[3]]}>
-              <button type="button" data-testid={`mon-gobj-${i[meta[3]]}`} className={`mon-tab w-full text-left !text-[11px] ${i[meta[3]] === currentKey ? 'mon-tab-active' : ''}`}
+              <button type="button" data-testid={`mon-gobj-${i[meta[3]]}`} className={`mon-tab w-full text-left !text-2xs ${i[meta[3]] === currentKey ? 'mon-tab-active' : ''}`}
                 onClick={() => setKey(i[meta[3]])}>{i.title || i.name || i.uid}</button>
             </li>
           ))}
@@ -149,7 +149,7 @@ export default function MonitoringGrafanaObjects({ view, run, busy }) {
         <div>
           {kind === 'policy' && <PolicyRoute run={run} busy={busy} />}
           {current && kind !== 'policy' && <Eval kind={kind} item={current} ev={g.eval} run={run} busy={busy} />}
-          <textarea aria-label={`${meta[1]} JSON model`} data-testid="mon-gobj-editor" className="mon-input w-full font-mono !text-[12px] leading-snug" rows={20} spellCheck={false}
+          <textarea aria-label={`${meta[1]} JSON model`} data-testid="mon-gobj-editor" className="mon-input w-full font-mono !text-[0.75rem] leading-snug" rows={20} spellCheck={false}
             value={text} onChange={(e) => setText(e.target.value)} />
           <div className="flex items-center gap-2 mt-2">
             <button type="button" className="mon-btn" disabled={busy || !dirty} data-testid="mon-gobj-save" onClick={save}><Save size={13} /> Save {meta[1].toLowerCase().replace(/s$/, '')}</button>

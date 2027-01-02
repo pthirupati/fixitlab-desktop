@@ -14,9 +14,9 @@ function TrackCard({ t }) {
       className="group fx-panel p-5 flex flex-col hover:border-accent-cyan/40 transition-colors"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-cyan">{t.code}</span>
+        <span className="text-2xs font-semibold uppercase tracking-wider text-accent-cyan">{t.code}</span>
         {t.vendor ? (
-          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-surface-700 text-surface-400">
+          <span className="text-2xs font-medium px-2 py-0.5 rounded-full border border-surface-700 text-surface-400">
             {t.vendor}
           </span>
         ) : null}

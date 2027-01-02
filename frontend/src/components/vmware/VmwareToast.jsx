@@ -18,7 +18,7 @@ export default function VmwareToast({ message, kind = 'success', onDone }) {
       style={{ border: `1px solid ${border}` }}
     >
       <span className="w-2 h-2 rounded-full shrink-0" style={{ background: dot }} />
-      <span className="text-[13px] text-[#E8EDF2] font-medium">{message}</span>
+      <span className="text-[0.8125rem] text-[#E8EDF2] font-medium">{message}</span>
     </div>
   )
 }

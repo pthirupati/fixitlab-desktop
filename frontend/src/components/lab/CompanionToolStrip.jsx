@@ -19,7 +19,7 @@ export default function CompanionToolStrip({
       type="button"
       onClick={() => onOpen?.(kind)}
       title={title}
-      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold transition-opacity ${
+      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-2xs font-semibold transition-opacity ${
         activeKind === kind ? 'ring-1 ring-white/40 opacity-100' : 'opacity-90 hover:opacity-100'
       }`}
       style={style}
@@ -64,7 +64,7 @@ export default function CompanionToolStrip({
       role="toolbar"
       aria-label="Lab companion tools"
     >
-      <span className="text-[9px] uppercase tracking-wider text-surface-400 font-semibold px-1 mr-0.5">
+      <span className="text-2xs uppercase tracking-wider text-surface-400 font-semibold px-1 mr-0.5">
         Lab tools
       </span>
       {chips.map((kind) => {

@@ -15,7 +15,7 @@ export default function IncidentWorkflow({ workflow, busy, onAction }) {
       </p>
       {(workflow.notes || []).map((n) => (
         <div key={n.seq} className="vm-panel p-2 text-xs" data-testid={`incident-note-${n.kind}`}>
-          <p className="text-[10px] uppercase text-[#8fa5b8] m-0">{n.kind} note</p>
+          <p className="text-2xs uppercase text-[#8fa5b8] m-0">{n.kind} note</p>
           <p className="m-0 mt-1 text-[#e8edf2]">{n.text}</p>
         </div>
       ))}

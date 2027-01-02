@@ -68,13 +68,13 @@ function Dashboard({ st }) {
           <div className="text-xs text-slate-500">{st.arrays?.[0]?.srp || 'SRP_1'} capacity</div>
           <div className="text-xl font-semibold mt-1">{srp.used_pct}% used</div>
           <Bar pct={srp.used_pct} tone={srp.used_pct >= 90 ? 'error' : srp.used_pct >= 80 ? 'warning' : 'ok'} />
-          <div className="text-[11px] text-slate-500 mt-1">{Math.round(srp.used_gb)} of {Math.round(srp.usable_gb)} GB · {Math.round(srp.free_gb)} GB free · snapshots {Math.round(srp.snapshot_gb)} GB</div>
+          <div className="text-2xs text-slate-500 mt-1">{Math.round(srp.used_gb)} of {Math.round(srp.usable_gb)} GB · {Math.round(srp.free_gb)} GB free · snapshots {Math.round(srp.snapshot_gb)} GB</div>
         </div>
         <div className="de-panel p-3">
           <div className="text-xs text-slate-500">Subscription</div>
           <div className="text-xl font-semibold mt-1">{srp.subscription_pct}% of {srp.subscription_limit_pct}% limit</div>
           <Bar pct={(srp.subscription_pct / srp.subscription_limit_pct) * 100} tone={srp.subscription_pct / srp.subscription_limit_pct >= 0.95 ? 'error' : 'ok'} />
-          <div className="text-[11px] text-slate-500 mt-1">{Math.round(srp.subscribed_gb)} GB subscribed</div>
+          <div className="text-2xs text-slate-500 mt-1">{Math.round(srp.subscribed_gb)} GB subscribed</div>
         </div>
       </div>
       <div>
@@ -83,7 +83,7 @@ function Dashboard({ st }) {
           { key: 'name', label: 'Storage group' },
           { key: 'slo', label: 'Service level' },
           { key: 'demand', label: 'Demand IOPS' },
-          { key: 'iops', label: 'Delivered IOPS', render: (r) => <>{r.iops}{r.throttled && <span className="ml-1 text-[10px] text-amber-700">(limited)</span>}</> },
+          { key: 'iops', label: 'Delivered IOPS', render: (r) => <>{r.iops}{r.throttled && <span className="ml-1 text-2xs text-amber-700">(limited)</span>}</> },
           { key: 'latency', label: 'Response', render: (r) => <SimStatusBadge status={r.meets ? 'success' : 'error'} label={`${r.latency} ms`} /> },
         ]} rows={Object.entries(perf.storage_groups).map(([name, v]) => ({ id: name, name, slo: v.slo, demand: v.demand_iops, iops: v.iops, throttled: v.throttled, latency: v.latency_ms, meets: v.meets_slo }))} searchKeys={['name']} />
       </div>
@@ -117,7 +117,7 @@ function Arrays({ st, busy, ...ctx }) {
         footer={<Footer onCancel={() => setOpen(false)} okLabel="Save" disabled={busy}
           onOk={() => { call('set_subscription_limit', { pct }, 'Subscription limit updated'); setOpen(false) }} />}>
         <Field label="Subscription limit (%)"><input aria-label="Subscription limit (%)" type="number" className={inputCls} value={pct} onChange={(e) => setPct(Number(e.target.value))} /></Field>
-        <p className="text-[11px] text-slate-500 mt-2">Thin volumes may promise more than the pool holds, up to this limit. Raising it adds risk, not capacity.</p>
+        <p className="text-2xs text-slate-500 mt-2">Thin volumes may promise more than the pool holds, up to this limit. Raising it adds risk, not capacity.</p>
       </SimModal>
     </div>
   )
@@ -217,10 +217,10 @@ function Volumes({ st, busy, ...ctx }) {
         { key: 'status', label: 'Status', render: (r) => (
           <div>
             <SimStatusBadge status={r.status === 'Ready' ? 'success' : 'warning'} label={r.status} />
-            {r.data_state === 'corrupted' && <div className="text-[10px] text-red-700 mt-0.5">data corrupted</div>}
+            {r.data_state === 'corrupted' && <div className="text-2xs text-red-700 mt-0.5">data corrupted</div>}
           </div>
         ) },
-        { key: 'used', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-[11px] text-slate-600">{c}</div>) },
+        { key: 'used', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-2xs text-slate-600">{c}</div>) },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1 flex-wrap">
             <button type="button" className="de-btn-sm" disabled={busy} onClick={stop(() => { setExpand(r.id); setNewSize(r.size_gb + 100) })}>Expand</button>
@@ -286,7 +286,7 @@ function Hosts({ st, busy, ...ctx }) {
         { key: 'initiators', label: 'Initiators', render: (r) => (
           <div className="space-y-0.5">
             {r.initiators.map((w) => (
-              <div key={w} className="font-mono text-[11px] flex items-center gap-1">
+              <div key={w} className="font-mono text-2xs flex items-center gap-1">
                 {w} <span className="text-slate-500">· logged in to {(st.derived?.logins?.[r.name]?.[w] || []).join(', ') || 'no port'}</span>
                 <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`Remove initiator ${w} from ${r.name}`}
                   onClick={stop(() => call('remove_initiator', { host: r.name, initiator: w }, 'Initiator removed'))}>×</button>
@@ -297,7 +297,7 @@ function Hosts({ st, busy, ...ctx }) {
         { key: 'sees', label: 'Sees', render: (r) => {
           const v = view(r.name)
           return (
-            <div className="text-[11px]">
+            <div className="text-2xs">
               {v.luns.map((l) => <div key={l.volume}>LUN {l.volume} ({l.size_gb} GB){l.write_enabled ? '' : ' · read-only'}{l.discovered ? '' : ' · not rescanned'}</div>)}
               {!v.luns.length && <div className="text-slate-500">no LUNs</div>}
               <div className="text-slate-500">{v.paths} path(s)</div>
@@ -344,7 +344,7 @@ function Zoning({ st, busy, ...ctx }) {
       </Header>
       <SimDataTable columns={[
         { key: 'name', label: 'Zone', sortable: true },
-        { key: 'initiator', label: 'Initiator', render: (r) => <span className="font-mono text-[11px]">{r.initiator}</span> },
+        { key: 'initiator', label: 'Initiator', render: (r) => <span className="font-mono text-2xs">{r.initiator}</span> },
         { key: 'host', label: 'Host', render: (r) => (st.hosts || []).find((h) => h.initiators.includes(r.initiator))?.name || 'unknown' },
         { key: 'port', label: 'Front-end port' },
         { key: 'active', label: 'State', render: (r) => <SimStatusBadge status={r.active ? 'success' : 'warning'} label={r.active ? 'active' : 'inactive'} /> },
@@ -458,7 +458,7 @@ function MaskingViews({ st, busy, ...ctx }) {
         { key: 'validation', label: 'Validation', render: (r) => {
           const v = st.derived?.hosts?.[r.host]
           const mine = v?.blockers?.filter((b) => b.startsWith(`${r.name}:`)) || []
-          if (mine.length) return <div className="text-[11px] text-amber-700">{mine.map((b) => <div key={b}>{b.replace(`${r.name}: `, '')}</div>)}</div>
+          if (mine.length) return <div className="text-2xs text-amber-700">{mine.map((b) => <div key={b}>{b.replace(`${r.name}: `, '')}</div>)}</div>
           return <SimStatusBadge status="success" label={`${v?.luns?.filter((l) => l.mask === r.name).length || 0} LUN(s) visible`} />
         } },
         { key: 'actions', label: 'Actions', render: (r) => (
@@ -528,7 +528,7 @@ function Snapshots({ st, busy, ...ctx }) {
           onOk={() => { call('link_snapshot', { ...key(linkFor), target_sg: target, copy }, 'Snapshot linked'); setLinkFor(null) }} />}>
         <Field label="Target storage group"><select aria-label="Link target storage group" className={inputCls} value={target} onChange={(e) => setTarget(e.target.value)}>{(st.storage_groups || []).map((g) => <option key={g.name}>{g.name}</option>)}</select></Field>
         <label className="block text-sm mt-3"><input type="checkbox" aria-label="Full copy" checked={copy} onChange={(e) => setCopy(e.target.checked)} /> Full copy (uses pool space)</label>
-        <p className="text-[11px] text-slate-500 mt-2">The target needs the same number of volumes with the same sizes as the source.</p>
+        <p className="text-2xs text-slate-500 mt-2">The target needs the same number of volumes with the same sizes as the source.</p>
       </SimModal>
     </div>
   )
@@ -601,15 +601,15 @@ function VmwareConnections({ st }) {
       <SimDataTable columns={[
         { key: 'name', label: 'ESXi host', sortable: true },
         { key: 'dell_host', label: 'Array host' },
-        { key: 'wwn', label: 'HBA WWPN', render: (r) => <span className="font-mono text-[11px]">{r.wwn}</span> },
+        { key: 'wwn', label: 'HBA WWPN', render: (r) => <span className="font-mono text-2xs">{r.wwn}</span> },
         { key: 'paths', label: 'Live paths' },
         { key: 'volumes', label: 'Volumes presented', render: (r) => r.volumes.join(', ') || '—' },
-        { key: 'blockers', label: 'Blockers', render: (r) => (r.blockers.length ? <span className="text-[11px] text-amber-700">{r.blockers[0]}</span> : '—') },
+        { key: 'blockers', label: 'Blockers', render: (r) => (r.blockers.length ? <span className="text-2xs text-amber-700">{r.blockers[0]}</span> : '—') },
       ]} rows={vm.hosts} searchKeys={['name']} />
       <SimDataTable columns={[
         { key: 'name', label: 'Datastore', sortable: true },
-        { key: 'backing', label: 'Backed by', render: (r) => <span className="font-mono text-[11px]">volume {r.backing.lun}</span> },
-        { key: 'state', label: 'State', render: (r) => { const [t, l] = tone(r); return <div><SimStatusBadge status={t} label={l} />{r.reason && <div className="text-[10px] text-slate-500 mt-0.5 max-w-[260px]">{r.reason}</div>}</div> } },
+        { key: 'backing', label: 'Backed by', render: (r) => <span className="font-mono text-2xs">volume {r.backing.lun}</span> },
+        { key: 'state', label: 'State', render: (r) => { const [t, l] = tone(r); return <div><SimStatusBadge status={t} label={l} />{r.reason && <div className="text-2xs text-slate-500 mt-0.5 max-w-[260px]">{r.reason}</div>}</div> } },
         { key: 'hosts', label: 'Mounted on', render: (r) => (r.mounted_hosts || []).map(hostName).join(', ') || 'no host' },
         { key: 'cap', label: 'Free / capacity', render: (r) => `${r.free_gb} / ${r.capacity_gb} GB` },
         { key: 'vms', label: 'Virtual machines', render: (r) => (r.vms || []).map((v) => <div key={v.name} className="text-xs">{v.name} <span className="text-slate-500">· {v.power}{v.storage_state !== 'ok' ? ` · ${v.storage_state}` : ''}</span></div>) },

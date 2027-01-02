@@ -72,12 +72,12 @@ function ContainerDetails({ container, sessionId, busy, run, graded }) {
               const value = idx === -1 ? '' : entry.slice(idx + 1)
               return (
                 <li key={key} className="flex items-start gap-2 bg-white border border-slate-200 rounded px-2 py-1">
-                  <div className="min-w-0 flex-1 font-mono text-[11px] leading-relaxed">
+                  <div className="min-w-0 flex-1 font-mono text-2xs leading-relaxed">
                     <span className="font-semibold text-slate-700">{key}</span>
                     <span className="text-slate-400">=</span>
                     <span className="text-slate-600 break-all">{value}</span>
                   </div>
-                  {!graded && <button type="button" title={`Remove ${key}`} className="docker-btn-ghost shrink-0 text-[11px]"
+                  {!graded && <button type="button" title={`Remove ${key}`} className="docker-btn-ghost shrink-0 text-2xs"
                     disabled={busy}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -104,11 +104,11 @@ function ContainerDetails({ container, sessionId, busy, run, graded }) {
           <ul className="space-y-1">
             {mounts.map((m) => (
               <li key={m.secret} className="flex items-center gap-2 bg-white border border-slate-200 rounded px-2 py-1">
-                <div className="min-w-0 flex-1 text-[11px] leading-relaxed">
+                <div className="min-w-0 flex-1 text-2xs leading-relaxed">
                   <div className="font-semibold text-slate-700">{m.secret}</div>
                   <div className="font-mono text-slate-500 break-all">{m.target} · mode {m.mode || '0400'}</div>
                 </div>
-                <button type="button" title={`Unmount ${m.secret}`} className="docker-btn-ghost shrink-0 text-[11px]"
+                <button type="button" title={`Unmount ${m.secret}`} className="docker-btn-ghost shrink-0 text-2xs"
                   disabled={busy}
                   onClick={(e) => {
                     e.stopPropagation()
@@ -245,12 +245,12 @@ export default function DockerConsole({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Authenticate to manage containers on this host.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
                 <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" placeholder={DOCKER_LAB_USER} />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" />
               </div>
@@ -639,7 +639,7 @@ export default function DockerConsole({
       </SimModal>
 
       <SimModal open={!!peek} onClose={() => setPeek(null)} title={peek?.title || ''}>
-        <pre className="text-[11px] font-mono whitespace-pre-wrap max-h-[60vh] overflow-auto m-0">{peek?.text}</pre>
+        <pre className="text-2xs font-mono whitespace-pre-wrap max-h-[60vh] overflow-auto m-0">{peek?.text}</pre>
       </SimModal>
 
       <SimModal open={!!connectOpen} onClose={() => setConnectOpen(null)} title={`Connect ${connectOpen || ''}`}

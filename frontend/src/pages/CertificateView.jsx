@@ -126,7 +126,7 @@ export default function CertificateView() {
           {cert.issued ? new Date(cert.issued).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''}
           {' · '}{cert.id}
         </p>
-        <p className="mt-2 text-[11px] text-surface-500">
+        <p className="mt-2 text-2xs text-surface-500">
           Earned by practising on the holder&apos;s own computer. Not an accredited qualification and not verifiable online.
         </p>
       </article>

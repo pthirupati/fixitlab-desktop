@@ -15,7 +15,7 @@ export function LinuxTerminalTabs({ tabs, activeId, onSelect, onClose, onNew, ma
         return (
           <div
             key={tab.id}
-            className={`linux-term-tab group flex items-center gap-1.5 px-2.5 py-1 rounded-t text-[11px] font-mono cursor-pointer shrink-0 border border-b-0 ${
+            className={`linux-term-tab group flex items-center gap-1.5 px-2.5 py-1 rounded-t text-2xs font-mono cursor-pointer shrink-0 border border-b-0 ${
               active
                 ? 'bg-[#05090f] text-[#E8EDF2] border-[#2D3A4A]'
                 : 'bg-[#1B2A3B] text-[#8FA5B8] border-transparent hover:text-[#cdd7e1]'
@@ -57,7 +57,7 @@ export function LinuxTerminalStatusBar({ status, hint }) {
   const s = status || {}
   const clock = s.clock || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   return (
-    <div className="linux-term-status shrink-0 h-6 min-h-[24px] flex items-center gap-2 px-3 bg-[#0d1117] border-t border-[#2D3A4A] text-[10px] font-mono text-[#8FA5B8] overflow-hidden">
+    <div className="linux-term-status shrink-0 h-6 min-h-[24px] flex items-center gap-2 px-3 bg-[#0d1117] border-t border-[#2D3A4A] text-2xs font-mono text-[#8FA5B8] overflow-hidden">
       <span className="truncate shrink-0" title="Server">
         <span className="text-[#5DB85D]">Server:</span> {s.hostname || 'linux-guest'}
       </span>

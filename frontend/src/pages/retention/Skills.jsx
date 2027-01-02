@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { PageHeader } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { retentionApi } from '../../api/retention'
-import { RetentionNav, useLoaded } from './shared'
+import { useLoaded } from './shared'
 
 const VERDICTS = {
   can_do: ['You can do this', 'text-accent-green'],
@@ -64,7 +64,6 @@ export default function Skills() {
     <div className="space-y-4 animate-fade-in">
       <PageHeader eyebrow="Your progress" title="Skill map"
         subtitle="Built only from checks the app ran on your labs. It is practice in a modelled environment, not a certification." />
-      <RetentionNav here="/skills" />
       {body}
       {data && (
         <>

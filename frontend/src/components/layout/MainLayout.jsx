@@ -2,8 +2,7 @@ import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
-  Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, BookOpen,
-  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText, Ticket, Boxes, Route,
+  Menu, X, Target, Sun, Moon, Search, BookOpen, PanelLeftClose, PanelLeftOpen, Bell,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
@@ -14,55 +13,11 @@ import AppActions from '../../desktop/shell/AppActions'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { useSearchExtras } from '../../desktop/searchExtras'
 import { mouseOnly } from '../../utils/a11y'
+import { SECTIONS, locate } from './sections'
+import SectionTabs from './SectionTabs'
 
-const navItems = [
-  { path: '/', icon: Home, label: 'Home' },
-  { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/technologies', icon: Layers, label: 'Technologies' },
-  { path: '/journeys', icon: Route, label: 'Learning Paths' },
-  { path: '/scenarios', icon: Target, label: 'Scenarios' },
-  { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
-  { path: '/projects', icon: FolderKanban, label: 'Projects' },
-  { path: '/workspaces', icon: FileText, label: 'Workspaces' },
-  { path: '/playgrounds', icon: Terminal, label: 'Playgrounds' },
-  { path: '/simulators', icon: Monitor, label: 'Lab consoles' },
-  { path: '/certifications', icon: Award, label: 'Certifications' },
-  { path: '/interviews', icon: Mic2, label: 'Interviews' },
-  { path: '/achievements', icon: Trophy, label: 'Achievements' },
-  { path: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
-  { path: '/notes', icon: FileText, label: 'Notes' },
-  { path: '/notifications', icon: History, label: 'Notifications' },
-  { path: '/jira', icon: Ticket, label: 'Ticket Board' },
-  { path: '/cmdb', icon: Boxes, label: 'Company CMDB' },
-  { path: '/datacenter-estate', icon: Monitor, label: 'Datacenters' },
-  { path: '/service-operations', icon: Wrench, label: 'Service Operations' },
-  { path: '/lab-history', icon: History, label: 'History' },
-  { path: '/profile', icon: User, label: 'Profile' },
-  { path: '/desktop', icon: Wrench, label: 'Settings & Updates' },
-]
-
-const helpLinks = [
-  { path: '/support', label: 'Support' },
-  { path: '/faq', label: 'FAQ' },
-  { path: '/about', label: 'About' },
-  { path: '/terms', label: 'Terms' },
-  { path: '/privacy', label: 'Privacy' },
-]
-
-// Pages that belong to a section without sitting under its address.
-const SECTION_OF = { '/kubernetes': '/technologies' }
-
-/** The one current section: the longest entry the address sits under. */
-function activeNavPath(items, address) {
-  const pathname = SECTION_OF[address] || address
-  return items
-    .map((item) => item.path)
-    .filter((path) => path === pathname || (path !== '/' && path !== '/dashboard' && pathname.startsWith(`${path}/`)))
-    .sort((a, b) => b.length - a.length)[0]
-}
-
-function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick, collapsed = false, onToggleCollapsed }) {
-  const current = activeNavPath(navVisible, location.pathname)
+function SidebarContent({ location, user, theme, toggleTheme, onNavClick, collapsed = false, onToggleCollapsed }) {
+  const current = locate(location.pathname).section?.key
   return (
     <>
       <div className={`shrink-0 pt-[18px] pb-4 flex items-center gap-2 ${collapsed ? 'flex-col px-2' : 'justify-between px-3.5'}`}>
@@ -83,12 +38,12 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
       </div>
 
       <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 space-y-0.5" aria-label="Main navigation">
-        {navVisible.map(({ path, icon: Icon, label }) => {
-          const active = path === current
+        {SECTIONS.map(({ key, to, icon: Icon, label }) => {
+          const active = key === current
           return (
             <Link
-              key={path}
-              to={path}
+              key={key}
+              to={to}
               onClick={onNavClick}
               aria-current={active ? 'page' : undefined}
               aria-label={collapsed ? label : undefined}
@@ -101,15 +56,6 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
           )
         })}
 
-      </nav>
-
-      <nav aria-label="Help and information" className={`shrink-0 flex flex-wrap gap-x-3 gap-y-1 px-4 py-3 border-t border-white/[0.07] ${collapsed ? 'justify-center !px-1' : ''}`}>
-        {(collapsed ? [{ path: '/support', label: 'Help' }] : helpLinks).map(({ path, label }) => (
-          <Link key={path} to={path} onClick={onNavClick} aria-current={location.pathname === path ? 'page' : undefined}
-            className={`text-xs py-1 ${location.pathname === path ? 'text-accent-cyan' : 'text-surface-400 hover:text-white'}`}>
-            {label}
-          </Link>
-        ))}
       </nav>
 
       <div className="shrink-0 p-2.5 border-t border-white/[0.07] min-[1100px]:hidden">
@@ -152,7 +98,6 @@ export default function MainLayout() {
   const searchRef = useRef(null)
   const searchInputRef = useRef(null)
   const shortcutsPanelRef = useModalA11y(showShortcuts, () => setShowShortcuts(false))
-  const navVisible = navItems
   const [collapsed, setCollapsed] = usePersistentState('fixitlab_sidebar_collapsed', false)
 
   useEffect(() => {
@@ -244,7 +189,6 @@ export default function MainLayout() {
       {/* Desktop sidebar — fixed height, nav scrolls internally */}
       <aside aria-label="Sidebar" className={`hidden min-[1100px]:flex min-[1100px]:flex-col ${collapsed ? 'w-[68px]' : 'w-[248px]'} shrink-0 h-screen fx-sidebar z-30 transition-[width] duration-150`}>
         <SidebarContent
-          navVisible={navVisible}
           location={location}
           user={user}
           theme={theme}
@@ -271,7 +215,6 @@ export default function MainLayout() {
       `}
       >
         <SidebarContent
-          navVisible={navVisible}
           location={location}
           user={user}
           theme={theme}
@@ -399,6 +342,14 @@ export default function MainLayout() {
                 >
                   ?
                 </button>
+                <Link
+                  to="/notifications"
+                  className="w-10 h-10 rounded-[11px] flex items-center justify-center bg-white/[0.04] border border-white/10 text-white/70 hover:bg-white/[0.09] transition-colors"
+                  aria-label="Notifications"
+                  title="Notifications"
+                >
+                  <Bell size={18} />
+                </Link>
                 <ConnectionBadge />
                 <button
                   type="button"
@@ -412,14 +363,14 @@ export default function MainLayout() {
                   to="/profile"
                   className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.07] transition-colors"
                 >
-                  <span className="w-[30px] h-[30px] rounded-lg flex items-center justify-center text-[13px] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple">
+                  <span className="w-[30px] h-[30px] rounded-lg flex items-center justify-center text-[0.8125rem] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple">
                     {user?.first_name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || 'U'}
                   </span>
                   <div className="leading-tight hidden xl:block">
-                    <p className="text-[13px] font-semibold text-white m-0 truncate max-w-[120px]">
+                    <p className="text-[0.8125rem] font-semibold text-white m-0 truncate max-w-[120px]">
                       {user?.first_name ? `${user.first_name}${user.last_name ? ` ${user.last_name[0]}.` : ''}` : user?.username}
                     </p>
-                    <p className="text-[11px] text-white/45 m-0">This computer</p>
+                    <p className="text-2xs text-white/45 m-0">This computer</p>
                   </div>
                 </Link>
               </div>
@@ -430,6 +381,7 @@ export default function MainLayout() {
 
         <main id="main-content" className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${isFullscreenRoute ? 'p-0' : 'p-3 sm:p-6 min-[1100px]:p-8'}`} role="main">
           <div className={isFullscreenRoute ? 'h-full min-h-0' : 'max-w-[1480px] w-full mx-auto'}>
+            {!isFullscreenRoute && <SectionTabs />}
             <Outlet />
           </div>
         </main>
@@ -475,7 +427,7 @@ export default function MainLayout() {
               ].map(([keys, desc]) => (
                 <li key={keys} className="flex items-center justify-between gap-4">
                   <span>{desc}</span>
-                  <kbd className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-white/80">
+                  <kbd className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-2xs font-medium text-white/80">
                     {keys}
                   </kbd>
                 </li>

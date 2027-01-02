@@ -97,7 +97,7 @@ export default function VamiAppliancePanel({ vami, vcenter, vcenterVersion, onAc
               <button type="button" disabled={acting || stageName !== 'staged'} onClick={install} className="vm-btn vm-btn-green text-xs">Install</button>
               <button type="button" disabled={acting || !vami?.reboot_required} onClick={reboot} className="vm-btn vm-btn-green text-xs">Reboot appliance</button>
             </div>
-            <p className="text-[10px] text-[#8fa5b8]">The install pre-check needs a recent file-based backup or a snapshot of the appliance VM.</p>
+            <p className="text-2xs text-[#8fa5b8]">The install pre-check needs a recent file-based backup or a snapshot of the appliance VM.</p>
           </div>
         </div>
       )}
@@ -107,7 +107,7 @@ export default function VamiAppliancePanel({ vami, vcenter, vcenterVersion, onAc
         <div className="vm-panel-body">
           <p className="text-xs text-[#8FA5B8] m-0 mb-2">Last backup: {vami?.last_backup || 'never'}</p>
           <div className="grid grid-cols-[1fr_auto] gap-2 items-end">
-            <label className="block text-[10px] text-[#8fa5b8]">Backup location
+            <label className="block text-2xs text-[#8fa5b8]">Backup location
               <input value={backupLocation} onChange={e => setBackupLocation(e.target.value)} placeholder="protocol://server/path" className="vm-input !pl-3 text-xs mt-1" />
             </label>
             <button type="button" disabled={acting} onClick={backup} className="vm-btn text-xs">Back up now</button>
@@ -127,11 +127,11 @@ export default function VamiAppliancePanel({ vami, vcenter, vcenterVersion, onAc
                   <td className={svc.running ? 'text-[#5DB85D] font-semibold' : 'text-[#D9534F] font-semibold'}>{svc.running ? 'Started' : 'Stopped'}</td>
                   <td className={stale.has(name) ? 'text-[#F5A623]' : 'text-[#8FA5B8]'}>{stale.has(name) ? 'Previous certificate' : 'Current'}</td>
                   <td className="whitespace-nowrap">
-                    <button type="button" disabled={acting} className="text-[10px] text-[#5b9bf5] hover:underline mr-2"
+                    <button type="button" disabled={acting} className="text-2xs text-[#5b9bf5] hover:underline mr-2"
                       onClick={() => guard(() => onAction('vami_service', { service: name, operation: 'restart' }))}>Restart</button>
-                    <button type="button" disabled={acting} className="text-[10px] text-[#5b9bf5] hover:underline mr-2"
+                    <button type="button" disabled={acting} className="text-2xs text-[#5b9bf5] hover:underline mr-2"
                       onClick={() => guard(() => onAction('vami_service', { service: name, operation: 'start' }))}>Start</button>
-                    <button type="button" disabled={acting} className="text-[10px] text-[#D9534F] hover:underline"
+                    <button type="button" disabled={acting} className="text-2xs text-[#D9534F] hover:underline"
                       onClick={() => guard(() => onAction('vami_service', { service: name, operation: 'stop' }))}>Stop</button>
                   </td>
                 </tr>
@@ -157,7 +157,7 @@ export default function VamiAppliancePanel({ vami, vcenter, vcenterVersion, onAc
                   <td className={p.used_pct >= 80 ? 'text-[#D9534F] font-semibold' : ''}>{p.used_gb} GB ({p.used_pct}%)</td>
                   <td>{p.unallocated_gb} GB</td>
                   <td>
-                    <button type="button" disabled={acting} className="text-[10px] text-[#5b9bf5] hover:underline"
+                    <button type="button" disabled={acting} className="text-2xs text-[#5b9bf5] hover:underline"
                       onClick={() => guard(() => onAction('vami_extend_disk', { mount: p.mount }))}>Extend</button>
                   </td>
                 </tr>
@@ -167,7 +167,7 @@ export default function VamiAppliancePanel({ vami, vcenter, vcenterVersion, onAc
         </div>
       </div>
 
-      {error && <p className="text-[11px] text-[#D9534F]" data-testid="vami-error">{error}</p>}
+      {error && <p className="text-2xs text-[#D9534F]" data-testid="vami-error">{error}</p>}
     </div>
   )
 }

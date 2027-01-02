@@ -50,7 +50,7 @@ export default function VmwareOvfDeployModal({ contentLibrary, hosts, datastores
               ))}
             </select>
             {chosen?.description && (
-              <p className="text-[11px] mt-1 m-0" data-testid="ovf-description" style={{ color: chosen.status === 'eol' ? '#D9534F' : '#8fa5b8' }}>
+              <p className="text-2xs mt-1 m-0" data-testid="ovf-description" style={{ color: chosen.status === 'eol' ? '#D9534F' : '#8fa5b8' }}>
                 {chosen.version ? `${chosen.version} · ` : ''}{chosen.description}
               </p>
             )}

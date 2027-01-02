@@ -157,7 +157,7 @@ export default function ProjectDetail() {
           <FolderKanban size={22} />
         </div>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-surface-500 mb-1">
+          <p className="text-2xs font-medium uppercase tracking-wider text-surface-500 mb-1">
             {project.technology?.name || 'Capstone'}
           </p>
           <h1 className="font-display text-2xl font-semibold text-white leading-tight">{project.title}</h1>

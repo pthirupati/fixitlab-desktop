@@ -76,7 +76,7 @@ export default function JiraTeamGuide({ scenarioSlug, compact = false }) {
         {teams.map(t => {
           const c = TEAM_COLORS[t.key] || TEAM_COLORS.network
           return (
-            <span key={t.mention} className={`text-[10px] px-2 py-0.5 rounded-full border font-mono ${c.badge}`}>
+            <span key={t.mention} className={`text-2xs px-2 py-0.5 rounded-full border font-mono ${c.badge}`}>
               {t.mention}
             </span>
           )
@@ -111,10 +111,10 @@ export default function JiraTeamGuide({ scenarioSlug, compact = false }) {
                 </span>
                 <span className="text-xs text-surface-500 font-medium">{team.name}</span>
               </div>
-              <p className="text-[11px] text-surface-400 mb-2 pl-3.5">{team.helps}</p>
+              <p className="text-2xs text-surface-400 mb-2 pl-3.5">{team.helps}</p>
               <div className="pl-3.5 flex items-start gap-1.5">
                 <ChevronRight size={11} className="text-surface-600 shrink-0 mt-0.5" />
-                <p className="text-[10px] font-mono text-surface-500 italic leading-relaxed">{team.examples[0]}</p>
+                <p className="text-2xs font-mono text-surface-500 italic leading-relaxed">{team.examples[0]}</p>
               </div>
             </div>
           )

@@ -7,7 +7,7 @@ const KINDS = [
 ]
 const NEXT_CHANGE = { draft: ['submit_cab', 'Submit to CAB'], cab: ['cab_approve', 'CAB approve'], approved: ['implement', 'Implement'], implementing: ['verify', 'Verify'], verified: ['close', 'Close'] }
 const FIELD = 'rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs text-slate-100'
-const BUTTON = 'rounded border border-slate-500 px-2 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-50'
+const BUTTON = 'rounded border border-slate-500 px-2 py-1 text-2xs hover:bg-slate-700 disabled:opacity-50'
 
 /** Open hardware faults, the change that covers the repair, and the server console of a floor machine. */
 export default function HardwareHealthPanel({ faults = [], servers = [], changes = [], graded = false, busy = false, initialHost = '', onAction, onClose }) {
@@ -72,7 +72,7 @@ export default function HardwareHealthPanel({ faults = [], servers = [], changes
       </div>
       <ul className="mt-1 grid gap-1">
         {covering.map((c) => (
-          <li key={c.id} className="flex items-center gap-2 text-[11px]">
+          <li key={c.id} className="flex items-center gap-2 text-2xs">
             <span>{c.id} · {c.title} · {c.status}</span>
             {NEXT_CHANGE[c.status] && (
               <button type="button" className={BUTTON} disabled={busy} onClick={() => act('change_ops', { op: NEXT_CHANGE[c.status][0], change_id: c.id })}>
@@ -84,12 +84,12 @@ export default function HardwareHealthPanel({ faults = [], servers = [], changes
       </ul>
 
       {error && <p role="alert" className="mt-2 text-xs text-red-300">{error}</p>}
-      {log && <pre data-testid="dc-hw-output" className="mt-2 max-h-56 overflow-auto rounded bg-black p-2 text-[11px] text-emerald-200">{log}</pre>}
+      {log && <pre data-testid="dc-hw-output" className="mt-2 max-h-56 overflow-auto rounded bg-black p-2 text-2xs text-emerald-200">{log}</pre>}
       <form className="mt-2 flex gap-2" onSubmit={runCommand}>
         <input aria-label={`Command on ${host}`} className={`${FIELD} flex-1 font-mono`} value={command} onChange={(e) => setCommand(e.target.value)} />
         <button type="submit" className={BUTTON} disabled={busy || !host}>Run</button>
       </form>
-      <p className="mt-1 text-[10px] text-slate-500">nvidia-smi, dcgmi, amd-smi, rocm-smi, lspci, dmesg, ipmitool, esxcli, reboot. Modelled output.</p>
+      <p className="mt-1 text-2xs text-slate-500">nvidia-smi, dcgmi, amd-smi, rocm-smi, lspci, dmesg, ipmitool, esxcli, reboot. Modelled output.</p>
 
       {!graded && (
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-700 pt-2">

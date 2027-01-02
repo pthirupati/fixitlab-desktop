@@ -44,7 +44,7 @@ function ScoreGauge({ score, label, size = 80 }) {
       <span className="text-lg font-bold text-white -mt-[52px] mb-[28px] z-10 relative">
         {Math.round(pct)}
       </span>
-      <span className="text-[11px] text-slate-400 text-center leading-tight">{label}</span>
+      <span className="text-2xs text-slate-400 text-center leading-tight">{label}</span>
     </div>
   )
 }

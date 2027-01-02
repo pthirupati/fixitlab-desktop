@@ -115,7 +115,7 @@ export default function MonitoringLoginGate({
               : 'PromQL queries, scrape targets, exporters, recording & alerting rules, and Alertmanager routing.'}
           </p>
         </div>
-        <div className="relative text-[11px] text-[#5d7a93]">
+        <div className="relative text-2xs text-[#5d7a93]">
           {isGrafana ? 'Grafana 10.4.2' : 'Prometheus 2.51.0'} · FixitLab training environment
         </div>
       </div>
@@ -127,12 +127,12 @@ export default function MonitoringLoginGate({
           <p className="text-xs text-[#8fa5b8] mb-6">Sign in to continue</p>
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Email or username</label>
+              <label className="block text-2xs text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Email or username</label>
               <input aria-label="Email or username" value={user} onChange={e => setUser(e.target.value)} className="mon-input w-full"
                      autoComplete="username" placeholder={cfg.user} />
             </div>
             <div>
-              <label className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Password</label>
+              <label className="block text-2xs text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Password</label>
               <input aria-label="Password" type="password" value={pass} onChange={e => setPass(e.target.value)} className="mon-input w-full"
                      autoComplete="current-password" />
             </div>
@@ -147,7 +147,7 @@ export default function MonitoringLoginGate({
               Use lab credentials (autofill)
             </button>
           </form>
-          <p className="text-[10px] text-[#8fa5b8] text-center leading-relaxed mt-5 pt-4 border-t" style={{ borderColor: '#1f2540' }}>
+          <p className="text-2xs text-[#8fa5b8] text-center leading-relaxed mt-5 pt-4 border-t" style={{ borderColor: '#1f2540' }}>
             Training credentials:{' '}
             <span className="font-mono text-[#E8EDF2]">{cfg.user}</span> /{' '}
             <span className="font-mono text-[#E8EDF2]">{cfg.pass}</span>

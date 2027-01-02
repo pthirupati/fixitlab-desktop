@@ -78,7 +78,7 @@ export function KeyPairList() {
     { key: 'name', label: 'Name' },
     { key: 'id', label: 'Key pair ID', render: (r) => <IDCopy value={r.id} /> },
     { key: 'type', label: 'Type', render: (r) => r.type.toUpperCase() },
-    { key: 'fingerprint', label: 'Fingerprint', render: (r) => <span className="aws-mono" style={{ fontSize: 11 }}>{r.fingerprint.slice(0, 30)}…</span> },
+    { key: 'fingerprint', label: 'Fingerprint', render: (r) => <span className="aws-mono" style={{ fontSize: '0.75rem' }}>{r.fingerprint.slice(0, 30)}…</span> },
     { key: 'actions', label: '', sortable: false, render: (r) => <Button variant="link" onClick={() => setDeleteTarget(r.name)}>Delete</Button> },
   ]
 

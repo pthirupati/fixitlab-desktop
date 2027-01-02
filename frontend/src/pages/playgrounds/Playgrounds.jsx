@@ -28,7 +28,7 @@ function PlaygroundCard({ p }) {
         <div className="w-10 h-10 rounded-lg bg-surface-800/70 border border-surface-700 flex items-center justify-center text-accent-cyan group-hover:border-accent-cyan/40 transition-colors">
           <PlaygroundIcon name={p.icon} size={20} />
         </div>
-        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${badge.cls}`}>{badge.label}</span>
+        <span className={`text-2xs font-medium px-2 py-0.5 rounded-full border ${badge.cls}`}>{badge.label}</span>
       </div>
       <h3 className="font-display font-semibold text-white text-base leading-snug mb-1.5 group-hover:text-accent-cyan transition-colors">
         {p.name}

@@ -13,7 +13,7 @@ const STATE_STYLE = {
 }
 
 function Badge({ state, children }) {
-  return <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold uppercase ${STATE_STYLE[state] || 'bg-gray-100 text-gray-600'}`}>{children ?? state}</span>
+  return <span className={`inline-flex px-2 py-0.5 rounded text-2xs font-bold uppercase ${STATE_STYLE[state] || 'bg-gray-100 text-gray-600'}`}>{children ?? state}</span>
 }
 
 function LabelChips({ labels }) {
@@ -21,7 +21,7 @@ function LabelChips({ labels }) {
   if (!entries.length) return <span className="text-gray-400">no labels</span>
   return (
     <span className="inline-flex flex-wrap gap-1">
-      {entries.map(([k, v]) => <span key={k} className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-mono text-[11px]">{k}="{v}"</span>)}
+      {entries.map(([k, v]) => <span key={k} className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-mono text-2xs">{k}="{v}"</span>)}
     </span>
   )
 }
@@ -77,7 +77,7 @@ function FlatGraph({ rows }) {
         ))}
         {rows.length > 8 && <div className="text-xs text-gray-500">Showing 8 of {rows.length} series.</div>}
       </div>
-      <p className="mt-2 text-[11px] text-gray-500">Lab series are authored constants with no history, so every series is a flat line across the range.</p>
+      <p className="mt-2 text-2xs text-gray-500">Lab series are authored constants with no history, so every series is a flat line across the range.</p>
     </div>
   )
 }
@@ -313,7 +313,7 @@ export function PromServiceDiscoveryPage({ sd = [] }) {
                 <tbody>
                   {j.targets.map((t, i) => (
                     <tr key={i} className="border-t border-gray-100 align-top">
-                      <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1">{Object.entries(t.discovered || {}).map(([k, v]) => <span key={k} className="px-1.5 py-0.5 rounded bg-gray-50 border border-gray-200 font-mono text-[11px]">{k}="{v}"</span>)}</span></td>
+                      <td className="px-3 py-2"><span className="inline-flex flex-wrap gap-1">{Object.entries(t.discovered || {}).map(([k, v]) => <span key={k} className="px-1.5 py-0.5 rounded bg-gray-50 border border-gray-200 font-mono text-2xs">{k}="{v}"</span>)}</span></td>
                       <td className="px-3 py-2">{t.state === 'dropped' ? <Badge state="dropped">Dropped</Badge> : <LabelChips labels={t.target_labels} />}</td>
                     </tr>
                   ))}

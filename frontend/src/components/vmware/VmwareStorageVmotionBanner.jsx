@@ -18,9 +18,9 @@ export default function VmwareStorageVmotionBanner({ vm, onAction, acting }) {
           {job.detail ? <span className="block text-[#f5a0a0] mt-1">{job.detail}</span> : null}
         </p>
         <div className="flex gap-2">
-          <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-[11px]"
+          <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
             onClick={() => onAction('advance_storage_vmotion', { job_id: job.job_id, step: 25 })}>Resume</button>
-          <button type="button" disabled={acting} className="vm-btn vm-btn-red text-[11px]"
+          <button type="button" disabled={acting} className="vm-btn vm-btn-red text-2xs"
             onClick={() => onAction('cancel_storage_vmotion', { job_id: job.job_id })}>Cancel task</button>
         </div>
       </div>

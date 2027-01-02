@@ -143,7 +143,7 @@ export default function Achievements() {
                       {pct}% Complete
                     </span>
                     {!isComplete && (
-                      <span className="text-[10px] text-surface-500">
+                      <span className="text-2xs text-surface-500">
                         {tech.total_scenarios - tech.completed} remaining
                       </span>
                     )}
@@ -246,7 +246,7 @@ export default function Achievements() {
                     <div className="flex-1 min-w-0">
                       <h3 className="text-sm font-semibold text-white">{a.label}</h3>
                       <p className="text-xs text-surface-500 mt-0.5">{meta.desc}</p>
-                      <p className="text-[10px] text-surface-600 mt-1.5 flex items-center gap-1">
+                      <p className="text-2xs text-surface-600 mt-1.5 flex items-center gap-1">
                         <Clock size={10} />
                         {a.earned_at ? new Date(a.earned_at).toLocaleDateString() : 'Earned'}
                       </p>

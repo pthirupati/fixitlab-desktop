@@ -192,7 +192,7 @@ export default function PracticalAnswerPanel({
           <button
             type="button"
             onClick={onOpenLab}
-            className="text-[10px] text-surface-400 hover:text-white inline-flex items-center gap-1 shrink-0"
+            className="text-2xs text-surface-400 hover:text-white inline-flex items-center gap-1 shrink-0"
             title="Open the full lab in a new tab"
           >
             <ExternalLink size={11} /> Open in new tab
@@ -287,7 +287,7 @@ export default function PracticalAnswerPanel({
           {checking ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
           {checking ? 'Checking…' : 'Check answer'}
         </button>
-        <span className="text-[10px] text-surface-500">Ctrl/⌘+Enter to check</span>
+        <span className="text-2xs text-surface-500">Ctrl/⌘+Enter to check</span>
       </div>
 
       {result && (

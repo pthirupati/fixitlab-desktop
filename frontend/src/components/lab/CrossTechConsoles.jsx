@@ -63,7 +63,7 @@ export default function CrossTechConsoles({
   }, [listed, onOpen])
 
   const current = CONSOLES[active]
-  const chip = 'inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-semibold'
+  const chip = 'inline-flex items-center gap-1 px-2 py-1 rounded-md border text-2xs font-semibold'
   return (
     <>
       {current?.Sim && (
@@ -88,7 +88,7 @@ export default function CrossTechConsoles({
         role="toolbar"
         aria-label="Lab consoles"
       >
-        <span className="text-[9px] uppercase tracking-wider text-surface-400 font-semibold px-1">This ticket</span>
+        <span className="text-2xs uppercase tracking-wider text-surface-400 font-semibold px-1">This ticket</span>
         <button type="button" onClick={onClose} aria-pressed={!current}
           className={`${chip} ${current ? 'border-surface-600 text-surface-300' : 'border-accent-cyan text-accent-cyan'}`}>
           <Terminal size={11} /> Terminal

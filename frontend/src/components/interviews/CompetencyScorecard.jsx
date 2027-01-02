@@ -50,7 +50,7 @@ export default function CompetencyScorecard({ recommendation, recommendationLabe
                 style={{ width: `${Math.min(100, Math.max(0, c.score || 0))}%` }}
               />
             </div>
-            {c.note && <p className="text-[11px] text-surface-500 mt-1">{c.note}</p>}
+            {c.note && <p className="text-2xs text-surface-500 mt-1">{c.note}</p>}
           </div>
         ))}
       </div>

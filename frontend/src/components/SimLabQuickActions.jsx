@@ -74,14 +74,14 @@ export default function SimLabQuickActions({
 
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <span className="text-[10px] text-indigo-400/80 font-medium mr-0.5 hidden lg:inline">Inspect:</span>
+      <span className="text-2xs text-indigo-400/80 font-medium mr-0.5 hidden lg:inline">Inspect:</span>
       {unique.map(({ label, icon: Icon, cmd, host }) => (
         <button
           key={label}
           type="button"
           title={cmd}
           onClick={() => run(cmd, host || activeHost)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-500/25 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-[10px] font-medium transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-500/25 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-2xs font-medium transition-colors"
         >
           <Icon size={11} />
           {label}

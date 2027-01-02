@@ -14,14 +14,14 @@ export default function SqlResults({ statements = [], dialect = 'sqlite', view =
     return <pre className="text-[var(--vsc-text)] whitespace-pre-wrap break-words m-0" data-testid="sql-results-text">{formatSqlRun({ statements, dialect }, dialect)}</pre>
   }
   return (
-    <div className="space-y-3 font-mono text-[12px]" data-testid="sql-results-grid">
+    <div className="space-y-3 font-mono text-[0.75rem]" data-testid="sql-results-grid">
       {statements.map((st, idx) => {
         const body = formatStatementBody({ ...st, columns: undefined, rows: undefined, error: undefined, output: st.output, notices: st.notices }, dialect)
         const hasRows = Array.isArray(st.columns)
         const rows = st.rows || []
         return (
           <section key={`${st.n}-${idx}`} className="rounded border border-white/10 bg-black/20">
-            <header className="px-2 py-1 border-b border-white/10 text-[11px] text-cyan-300 flex gap-2 items-start break-all">
+            <header className="px-2 py-1 border-b border-white/10 text-2xs text-cyan-300 flex gap-2 items-start break-all">
               <span className="text-[var(--vsc-muted)] shrink-0">{dialect === 'sqlite' ? `#${st.n}` : info.prompt.trim()}</span>
               <span>{st.sql}{dialect === 'mysql' && st.vertical ? '\\G' : ''}</span>
             </header>
@@ -69,7 +69,7 @@ export default function SqlResults({ statements = [], dialect = 'sqlite', view =
               )
             )}
             {!st.error && hasRows && rows.length > 0 && (
-              <p className="m-0 px-2 py-1 text-[11px] text-[var(--vsc-muted)] border-t border-white/10">
+              <p className="m-0 px-2 py-1 text-2xs text-[var(--vsc-muted)] border-t border-white/10">
                 {dialect === 'postgresql' ? `(${rows.length} row${rows.length === 1 ? '' : 's'})` : `${rows.length} row${rows.length === 1 ? '' : 's'}${dialect === 'mysql' ? ' in set' : ''}`}
                 {st.truncated ? ' (more rows not shown)' : ''}
                 {st.note ? ` · ${st.note}` : ''}

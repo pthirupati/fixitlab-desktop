@@ -246,7 +246,7 @@ export default function LabWorkspaceEditor({
   }
 
   const all = [...new Set([...paths, ...Object.keys(buffers).filter((p) => buffers[p]?.saved === null)])]
-  const btn = 'inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border border-slate-600 text-slate-200 hover:border-sky-400 disabled:opacity-40'
+  const btn = 'inline-flex items-center gap-1 px-2 py-1 rounded text-2xs border border-slate-600 text-slate-200 hover:border-sky-400 disabled:opacity-40'
 
   return (
     <div className="flex flex-col min-h-0 text-left" style={{ height }} data-testid={`${testPrefix}-files`}>
@@ -270,7 +270,7 @@ export default function LabWorkspaceEditor({
               <span className="flex items-center gap-1">
                 <input aria-label="Rename to" autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') renameActive(); if (e.key === 'Escape') setRenaming(null) }}
-                  className="w-40 rounded border border-slate-600 bg-transparent px-1.5 py-1 text-[11px] text-slate-100" />
+                  className="w-40 rounded border border-slate-600 bg-transparent px-1.5 py-1 text-2xs text-slate-100" />
                 <button type="button" className={btn} onClick={renameActive}>OK</button>
               </span>
             ))}
@@ -290,7 +290,7 @@ export default function LabWorkspaceEditor({
         sidebar={(
           <div className="py-1">
             {explorerRows(all).map((row) => (row.dir ? (
-              <div key={`dir:${row.path}`} className="flex items-center gap-1 py-0.5 text-[11px] text-slate-400" style={{ paddingLeft: 8 + row.depth * 12 }}>
+              <div key={`dir:${row.path}`} className="flex items-center gap-1 py-0.5 text-2xs text-slate-400" style={{ paddingLeft: 8 + row.depth * 12 }}>
                 <Folder size={12} className="shrink-0 opacity-70" />
                 <span className="truncate">{row.name}</span>
               </div>
@@ -303,7 +303,7 @@ export default function LabWorkspaceEditor({
                 </VscFileItem>
               </div>
             )))}
-            {!all.length && <p className="px-3 py-2 text-[11px] text-slate-400">No files yet.</p>}
+            {!all.length && <p className="px-3 py-2 text-2xs text-slate-400">No files yet.</p>}
             {canCreate && (
               <div className="flex gap-1 px-2 pt-2">
                 <input aria-label="New file name" value={newName} placeholder="new file"

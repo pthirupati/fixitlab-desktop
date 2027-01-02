@@ -21,7 +21,7 @@ function Resources({ app, act }) {
             </tr>
             {openDiff === r.key && r.diff && (
               <tr><td colSpan={5}>
-                <pre className="rounded bg-[#0d1117] text-[11px] p-2 overflow-auto font-mono" data-testid="argo-diff">
+                <pre className="rounded bg-[#0d1117] text-2xs p-2 overflow-auto font-mono" data-testid="argo-diff">
                   {r.diff.split('\n').map((l, i) => <div key={i} className={l.startsWith('+') ? 'text-emerald-300' : l.startsWith('-') ? 'text-red-300' : 'text-slate-300'}>{l}</div>)}
                 </pre>
               </td></tr>
@@ -83,7 +83,7 @@ function AppSets({ view, act, busy }) {
             {a.status?.message || 'not evaluated yet'}</p>
           <p className="text-xs text-slate-600 mb-2">Generated applications: {a.apps.length ? a.apps.map((n) => <Mono key={n} className="mr-2">{n}</Mono>) : 'none'}</p>
           <textarea aria-label={`ApplicationSet ${a.name} manifest`} rows={12} spellCheck={false} className={`${areaCls} h-56`} value={yaml[a.name] ?? a.yaml} onChange={(e) => setYaml({ ...yaml, [a.name]: e.target.value })} />
-          <p className="mt-1 text-[11px] text-slate-500">If a parent application applies this object from Git, edit it in Git: a live edit is put back.</p>
+          <p className="mt-1 text-2xs text-slate-500">If a parent application applies this object from Git, edit it in Git: a live edit is put back.</p>
         </Card>
       ))}
     </div>
@@ -105,7 +105,7 @@ export default function ArgoPanel({ view, act, busy }) {
           ))}
         </div>
       )}
-      {view.argo?.rbac && <p className="text-[11px] text-slate-500" data-testid="argo-rbac-banner"><ShieldAlert size={11} className="inline" /> RBAC is enforced for <Mono>{view.argo.rbac_user?.sub}</Mono> ({(view.argo.rbac_user?.groups || []).join(', ') || 'no groups'}); permissions come from the argocd-rbac-cm ConfigMap.</p>}
+      {view.argo?.rbac && <p className="text-2xs text-slate-500" data-testid="argo-rbac-banner"><ShieldAlert size={11} className="inline" /> RBAC is enforced for <Mono>{view.argo.rbac_user?.sub}</Mono> ({(view.argo.rbac_user?.groups || []).join(', ') || 'no groups'}); permissions come from the argocd-rbac-cm ConfigMap.</p>}
       {section === 'projects' ? <Projects view={view} act={act} busy={busy} /> : section === 'appsets' ? <AppSets view={view} act={act} busy={busy} /> : <Applications view={view} act={act} busy={busy} />}
     </div>
   )
@@ -154,7 +154,7 @@ function Applications({ view, act, busy }) {
         {app.op && (
           <p className={`mt-2 rounded border px-2 py-1 text-xs ${app.op.phase === 'Succeeded' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-800'}`} data-testid="argo-op">
             <strong>Last sync ({app.op.trigger}) {app.op.phase}</strong> at {app.op.at}: {app.op.message}
-            {(app.op.hooks || []).map((h) => <span key={h.name} className="block text-[11px]">hook {h.phase}/{h.name}: {h.result}{h.message ? ` (${h.message})` : ''}</span>)}
+            {(app.op.hooks || []).map((h) => <span key={h.name} className="block text-2xs">hook {h.phase}/{h.name}: {h.result}{h.message ? ` (${h.message})` : ''}</span>)}
           </p>
         )}
       </Card>
@@ -175,7 +175,7 @@ function Applications({ view, act, busy }) {
                     <td className="text-right">{h.phase === 'Succeeded' && <Btn testId={`rollback-${h.id}`} disabled={busy} title="Deploy the manifests of this revision (refused while automated sync is on)"
                       onClick={() => act('argo_rollback', { name: app.name, id: h.id }, null)}><RotateCcw size={12} /> Rollback</Btn>}</td>
                   </tr>
-                  {h.diff && <tr><td /><td colSpan={6}><pre className="rounded bg-slate-50 p-1.5 text-[11px] font-mono overflow-auto">{h.diff}</pre></td></tr>}
+                  {h.diff && <tr><td /><td colSpan={6}><pre className="rounded bg-slate-50 p-1.5 text-2xs font-mono overflow-auto">{h.diff}</pre></td></tr>}
                 </Fragment>
               ))}
             </tbody>

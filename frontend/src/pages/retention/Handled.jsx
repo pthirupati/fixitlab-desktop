@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { PageHeader } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { retentionApi } from '../../api/retention'
-import { RetentionNav, useLoaded } from './shared'
+import { useLoaded } from './shared'
 
 export default function Handled() {
   usePageTitle('Incidents handled', 'A record of practice you can share')
@@ -28,7 +28,6 @@ export default function Handled() {
     <div className="space-y-4 animate-fade-in">
       <PageHeader eyebrow="Your progress" title="Incidents handled"
         subtitle="Save the faults you worked as one file, to show someone." />
-      <RetentionNav here="/handled" />
       {body}
       {data && (
         <>
