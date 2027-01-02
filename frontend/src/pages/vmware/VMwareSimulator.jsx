@@ -1117,7 +1117,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       case '__new_resource_pool__': setShowResourcePoolModal(true); break
       case '__new_vapp__': setShowVappModal(true); break
       case '__host_power_on__': setVmToast({ message: payload.status === 'connected' ? `${payload.name} is already powered on` : 'Powering on a host is not simulated. Use Connection > Connect.', kind: 'info' }); break
-      case '__host_shutdown__': setVmToast({ message: 'Shutting down a host is not simulated. Use Maintenance Mode to take it out of service.', kind: 'info' }); break
+      case '__host_shutdown__': runAction('shutdown_host', { host_id: payload.id }); break
       case '__host_reboot__': runAction('reboot_host', { host_id: payload.id }); break
       case '__attach_host_profile__': runAction('attach_host_profile', { host: payload.name || payload.id, name: `Profile-${payload.name || payload.id}` }); break
       case '__host_settings__': setSelectedNode({ type: 'host', id: payload.id }); setActiveTab('configure'); break
