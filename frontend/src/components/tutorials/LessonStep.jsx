@@ -4,8 +4,11 @@ import { FixitPanel } from '../design'
 
 const CHECKED = ['run', 'task']
 
-function Outputs({ outputs }) {
-  if (!outputs?.length) return null
+function Outputs({ outputs, later }) {
+  if (!outputs?.length) {
+    // Holds the line the summary will take, so nothing below moves when it arrives.
+    return later ? <p className="text-xs text-surface-500 mt-3 mb-0">Expected output appears once this step is checked.</p> : null
+  }
   return (
     <details className="mt-3">
       <summary className="text-xs text-surface-400 cursor-pointer">Expected output</summary>
@@ -36,11 +39,11 @@ function Quiz({ step, passed, onQuiz }) {
           <span>{option}{answer?.answer === index ? ' (correct)' : ''}</span>
         </label>
       ))}
-      {!answer && (
-        <button type="button" onClick={submit} disabled={choice === null} className="btn-secondary text-xs mt-2 disabled:opacity-60">Answer</button>
-      )}
-      {result && !result.passed && <p role="status" className="text-sm text-accent-amber mt-2">Not quite. Try again.</p>}
-      {answer?.explanation && <p role="status" className="text-sm text-surface-300 mt-2">{answer.explanation}</p>}
+      <button type="button" onClick={submit} disabled={choice === null || !!answer} className="btn-secondary text-xs mt-2 disabled:opacity-60">Answer</button>
+      <div role="status" className="min-h-[5rem] mt-2 text-sm">
+        {result && !result.passed && <p className="text-accent-amber m-0">Not quite. Try another answer.</p>}
+        {answer?.explanation && <p className="text-surface-300 m-0">{answer.explanation}</p>}
+      </div>
     </fieldset>
   )
 }
@@ -82,7 +85,7 @@ export default function LessonStep({ number, step, passed, onUse, onCheck, onQui
           </ul>
         )}
 
-        {step.kind === 'task' && !passed && step.hints?.length > 0 && (
+        {step.kind === 'task' && step.hints?.length > 0 && (
           <div className="mt-3">
             {step.hints.slice(0, hints).map((hint) => <p key={hint} className="text-xs text-accent-amber mb-1">{hint}</p>)}
             {hints < step.hints.length && (
@@ -92,18 +95,18 @@ export default function LessonStep({ number, step, passed, onUse, onCheck, onQui
         )}
 
         {step.how && <p className="text-xs text-surface-400 mt-3"><strong className="text-surface-300">How to read it:</strong> {step.how}</p>}
-        <Outputs outputs={step.outputs} />
-
         {CHECKED.includes(step.kind) && (
-          <div className="mt-3 flex items-center gap-3 flex-wrap">
+          <div className="mt-3">
             <button type="button" onClick={check} disabled={checking} className="btn-secondary text-xs disabled:opacity-60">
               {checking ? 'Checking…' : 'Check my work'}
             </button>
-            {feedback && (
-              <p role="status" className={`text-sm ${feedback.passed ? 'text-accent-green' : 'text-accent-amber'}`}>{feedback.detail}</p>
-            )}
+            {/* The room for the answer is there before it: a check never moves a button. */}
+            <p role="status" className={`min-h-[5rem] mt-2 mb-0 text-sm whitespace-pre-line break-words ${feedback?.passed ? 'text-accent-green' : 'text-accent-amber'}`}>
+              {feedback?.detail}
+            </p>
           </div>
         )}
+        <Outputs outputs={step.outputs} later={step.kind === 'task'} />
 
         {step.kind === 'quiz' && <Quiz step={step} passed={passed} onQuiz={onQuiz} />}
       </FixitPanel>
