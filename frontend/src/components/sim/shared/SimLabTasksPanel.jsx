@@ -24,7 +24,7 @@ export default function SimLabTasksPanel({ lab, title, onCollapse, accent = '#0f
           </svg>
           <div className="text-xs text-slate-600">
             <div><strong className="text-slate-900" data-testid={`${testPrefix}-tasks-count`}>{done}/{total}</strong> tasks done</div>
-            <div className="mt-0.5">{done === total && total > 0 ? 'All tasks complete — press Check to finish the lab.' : 'Checks read the live simulator state as you work.'}</div>
+            <div className="mt-0.5">{done === total && total > 0 ? 'All tasks complete — press Check to finish the lab.' : 'Checks read the live state of the lab as you work.'}</div>
           </div>
         </div>
       </div>

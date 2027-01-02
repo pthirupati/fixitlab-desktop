@@ -216,7 +216,7 @@ export function PolicySimulator() {
           <div><label className="aws-label">Region</label>
             <select aria-label="Region" className="aws-select" value={region} onChange={(e) => setRegion(e.target.value)} data-testid="aws-sim-region">
               <option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option></select></div>
-          <Button variant="primary" disabled={!principal || !action} onClick={run} data-testid="aws-sim-run">Run simulation</Button>
+          <Button variant="primary" disabled={!principal || !action} onClick={run} data-testid="aws-sim-run">Run policy check</Button>
         </div>
         {error && <div className="aws-field-error" data-testid="aws-sim-error">{error}</div>}
       </div>
@@ -234,7 +234,7 @@ export function PolicySimulator() {
       )}
       {history.length > 0 && (
         <div className="aws-card">
-          <SectionLabel>Earlier simulations</SectionLabel>
+          <SectionLabel>Earlier policy checks</SectionLabel>
           <table className="aws-table" style={{ marginTop: 6 }}>
             <thead><tr><th>Principal</th><th>Action</th><th>Decision</th></tr></thead>
             <tbody>{[...history].reverse().slice(0, 8).map((h, i) => <tr key={i}><td>{h.principal}</td><td>{h.action}</td><td>{h.decision}</td></tr>)}</tbody>

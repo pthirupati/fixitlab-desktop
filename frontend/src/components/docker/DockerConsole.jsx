@@ -365,7 +365,7 @@ export default function DockerConsole({
                       <Info size={14} />
                     </button>
                     <button type="button" title="Stats" aria-label="Container stats" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy || r.state !== 'running'}
-                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker stats --no-stream ${r.shortName}`); else show(`docker stats ${r.shortName} (simulated)`, () => dockerApi.statsContainer(sessionId, r.shortName), 'Stats OK', (res) => res.stats) }}>
+                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker stats --no-stream ${r.shortName}`); else show(`docker stats ${r.shortName} (modelled)`, () => dockerApi.statsContainer(sessionId, r.shortName), 'Stats OK', (res) => res.stats) }}>
                       <Activity size={14} />
                     </button>
                     <button type="button" title="Connect network" aria-label="Connect network" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy}

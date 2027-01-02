@@ -15,7 +15,7 @@ export default function ChangeRecords() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="glass-card p-4 space-y-1 text-sm">
-        <h2 className="font-semibold text-surface-100">Change calendar (simulated)</h2>
+        <h2 className="font-semibold text-surface-100">Change calendar (modelled)</h2>
         {calendar?.freeze && <p className="text-surface-500">{calendar.freeze}</p>}
         {changes.slice(0, 20).map((c) => (
           <p key={c.id} className="text-surface-300">

@@ -223,7 +223,7 @@ export default function SupportDeskPanel({ sessionId, servers = [], support = nu
     <section data-testid="support-desk" className="dc-twin-panel dc-light-panel" style={{ minWidth: 0 }}>
       <div className="dc-twin-toolbar">
         <span className="dc-twin-title">Field support desk</span>
-        <span className="dc-muted">Simulated workflow: not Dell&apos;s process or data</span>
+        <span className="dc-muted">Modelled workflow: not Dell&apos;s process or data</span>
         {onClose && <button type="button" className="dc-btn-outline dc-btn-xs" onClick={onClose} aria-label="Close support desk">Close</button>}
       </div>
 

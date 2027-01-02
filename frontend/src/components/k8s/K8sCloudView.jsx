@@ -21,7 +21,7 @@ function K8sCloudView({ cloud }) {
   return (
     <div className="space-y-3 mt-3" data-testid="k8s-cloud">
       <p className="text-xs text-slate-500">
-        {cloud.title}, simulated account. Read only: make changes with the provider CLI in the terminal.
+        {cloud.title}, modelled account. Read only: make changes with the provider CLI in the terminal.
       </p>
       {table('Cluster', ['Name', 'Region', 'Version', 'Status'],
         cluster ? [[cluster.name, cluster.region, cluster.version, cluster.status]] : [], 'No cluster yet.')}

@@ -55,7 +55,7 @@ export default function ChangeBar({ sessionId }) {
     <div className="fixed bottom-14 sm:bottom-3 right-3 z-[96] flex flex-col items-end gap-2">
       {open && (
         <section aria-label="Change control" className="w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-lg border border-surface-700 bg-surface-900 p-3 space-y-2 shadow-xl text-xs text-surface-200">
-          <p className="text-[10px] uppercase tracking-wide text-amber-300">Simulated change management</p>
+          <p className="text-[10px] uppercase tracking-wide text-amber-300">Modelled change management</p>
           {current && (
             <>
               <p>
@@ -65,7 +65,7 @@ export default function ChangeBar({ sessionId }) {
               {current.change.assessed_impact && <p className="text-surface-400">{current.change.assessed_impact}</p>}
               <ul className="space-y-0.5">
                 {(current.change.approvals || []).map((a) => (
-                  <li key={a.role}>{a.role}: {a.name} (simulated) · {a.decision}</li>
+                  <li key={a.role}>{a.role}: {a.name} (modelled) · {a.decision}</li>
                 ))}
               </ul>
               {(current.change.warnings || []).map((w) => <p key={w} className="text-amber-300">{w}</p>)}

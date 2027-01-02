@@ -173,7 +173,7 @@ export function createTerraform({ store, readFile, getCwd, region }) {
       applied.set(a, { kind: 'nat', ids: [nat?.id || r.name] })
       return [`${fmtAddr(r)}: Creation complete after 2s [id=${nat?.id || r.name}]`]
     }
-    return [`\x1b[31mError:\x1b[0m ${a}: ${r.type} is not simulated in CloudShell; nothing was created.`]
+    return [`\x1b[31mError:\x1b[0m ${a}: ${r.type} is not modelled in CloudShell; nothing was created.`]
   }
 
   // References decide the order: what a resource points at is created before it, and destroyed after it.

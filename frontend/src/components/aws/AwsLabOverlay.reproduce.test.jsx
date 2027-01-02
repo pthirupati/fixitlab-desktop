@@ -194,6 +194,6 @@ describe('AwsLabOverlay mount (BUG A reproduction)', () => {
       </BrowserRouter>,
     )
     expectNoBoundaryError()
-    expect(screen.getByTestId('aws-sim-banner').textContent).toMatch(/Simulated AWS/)
+    expect(screen.getByTestId('aws-sim-banner').textContent).toMatch(/Modelled AWS/)
   })
 })

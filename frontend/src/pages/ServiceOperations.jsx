@@ -174,8 +174,8 @@ function Operations({ data, act }) {
             <option value="">Pick a configuration item</option>
             {data.targets.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.kind.replace(/_/g, ' ')}, {t.status})</option>)}
           </select>
-          <Button primary disabled={!target} onClick={() => act(() => itsmApi.drill(target, 'down'))}>Fail it (simulated)</Button>
-          <Button disabled={!target} onClick={() => act(() => itsmApi.drill(target, 'degraded'))}>Degrade it (simulated)</Button>
+          <Button primary disabled={!target} onClick={() => act(() => itsmApi.drill(target, 'down'))}>Fail it (modelled)</Button>
+          <Button disabled={!target} onClick={() => act(() => itsmApi.drill(target, 'degraded'))}>Degrade it (modelled)</Button>
         </div>
         {data.drills.map((d) => (
           <p key={d.ci} className="text-surface-300">
@@ -325,7 +325,7 @@ function Assets({ assets, act }) {
 
 const RELEASE_STEPS = {
   planning: [['test', 'Record testing'], ['cancel', 'Cancel']],
-  tested: [['deploy', 'Deploy (simulated)'], ['cancel', 'Cancel']],
+  tested: [['deploy', 'Deploy (modelled)'], ['cancel', 'Cancel']],
   deployed: [['close', 'Close after review'], ['rollback', 'Roll back']],
 }
 

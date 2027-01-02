@@ -22,7 +22,7 @@ export default function K8sClusterBar({ workspace, busy, run }) {
 
   return (
     <div className="shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 bg-white border-b border-slate-200 text-xs text-slate-700" data-testid="k8s-cluster-bar">
-      <span className="rounded bg-amber-100 text-amber-900 px-2 py-0.5 font-semibold">Simulated cluster</span>
+      <span className="rounded bg-amber-100 text-amber-900 px-2 py-0.5 font-semibold">Modelled cluster</span>
       <label className="flex items-center gap-1">Context
         <select aria-label="Cluster" className="border rounded px-1 py-0.5 bg-white" value={current} disabled={busy}
           onChange={(e) => act('use_cluster', { name: e.target.value }, 'Switched cluster')}>
@@ -64,7 +64,7 @@ export default function K8sClusterBar({ workspace, busy, run }) {
               {workspace.profiles.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
           </label>
-          <p className="text-xs text-slate-400">GPU sizes are simulated: no real GPU, readings are modelled. Release list checked on {workspace.versions_checked_on}.</p>
+          <p className="text-xs text-slate-400">GPU sizes are modelled: no real GPU, readings are modelled. Release list checked on {workspace.versions_checked_on}.</p>
         </div>
       </SimModal>
 

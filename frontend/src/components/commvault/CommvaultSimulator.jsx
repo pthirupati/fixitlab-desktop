@@ -480,7 +480,7 @@ export default function CommvaultSimulator({
               <Clock size={12} /> CommServe time {String(st.cvx.clock.hour).padStart(2, '0')}:00
               {[1, 8, 24].map((h) => (
                 <button key={h} type="button" disabled={busy} className="cv-btn-sm cv-btn-outline !text-slate-200 !border-slate-500"
-                  aria-label={`Advance simulated time ${h} hours`}
+                  aria-label={`Advance modelled time ${h} hours`}
                   onClick={() => run(() => commvaultApi.action(sessionId, 'advance_time', { hours: h }), `Advanced ${h} h`)}>+{h}h</button>
               ))}
             </span>

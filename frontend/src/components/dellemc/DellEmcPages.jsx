@@ -6,7 +6,7 @@ import { renderPlatformPage } from './DellEmcPlatformPages'
 
 /* Pages of the simulated Unisphere for PowerMax console. Every control sends one named action; the backend
    validates it like the array would (see dellemc_actions.py) and the page re-renders from the result. Controls
-   marked "Simulator" stand in for physical events or the passage of time and are not Unisphere features. */
+   marked "Lab control" stand in for physical events or the passage of time and are not Unisphere features. */
 
 const SLOS = ['Diamond', 'Platinum', 'Gold', 'Silver', 'Bronze', 'Optimized']
 const inputCls = 'w-full mt-1 border rounded px-2 py-1.5 text-sm'
@@ -101,7 +101,7 @@ function Arrays({ st, busy, ...ctx }) {
   const srp = st.derived?.srp || {}
   return (
     <div className="space-y-3">
-      <Header title="Arrays" note="One array is simulated. Directors, cores and FAST tiering are not modelled." />
+      <Header title="Arrays" note="One array is modelled. Directors, cores and FAST tiering are not modelled." />
       <SimDataTable columns={[
         { key: 'id', label: 'Array ID' },
         { key: 'model', label: 'Model' },
@@ -224,7 +224,7 @@ function Volumes({ st, busy, ...ctx }) {
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1 flex-wrap">
             <button type="button" className="de-btn-sm" disabled={busy} onClick={stop(() => { setExpand(r.id); setNewSize(r.size_gb + 100) })}>Expand</button>
-            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} title="Simulator: write data as a host application" onClick={stop(() => { setWrite(r); setGb(10) })}>Write data</button>
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} title="Lab control: write data as a host application" onClick={stop(() => { setWrite(r); setGb(10) })}>Write data</button>
             {groupsOf(r).map((g) => (
               <button key={g} type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`Remove ${r.id} from ${g}`}
                 onClick={stop(() => call('remove_volumes_from_sg', { storage_group: g, volume_ids: [r.id] }, 'Volume removed from group'))}>Remove from {g}</button>
@@ -257,7 +257,7 @@ function Volumes({ st, busy, ...ctx }) {
             call('simulate_write', { storage_group: g, gb }, 'Data written')
             setWrite(null)
           }} />}>
-        <p className="text-xs text-slate-500">Simulator: writes data to the volume's first storage group as a host application would.</p>
+        <p className="text-xs text-slate-500">Lab control: writes data to the volume's first storage group as a host application would.</p>
         <Field label="Amount (GB)"><input aria-label="Amount to write (GB)" type="number" className={inputCls} value={gb} onChange={(e) => setGb(Number(e.target.value))} /></Field>
       </SimModal>
     </div>
@@ -307,7 +307,7 @@ function Hosts({ st, busy, ...ctx }) {
         } },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1 flex-wrap">
-            <button type="button" className="de-btn-sm" disabled={busy} title="Simulator: rescan the host's SCSI bus" onClick={stop(() => call('rescan_host', { host: r.name }, 'Host rescanned'))}>Rescan host</button>
+            <button type="button" className="de-btn-sm" disabled={busy} title="Lab control: rescan the host's SCSI bus" onClick={stop(() => call('rescan_host', { host: r.name }, 'Host rescanned'))}>Rescan host</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => { setAddFor(r.name); setWwn2('') })}>Add initiator</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => call('delete_host', { name: r.name }, 'Host deleted'))}>Delete</button>
           </div>
@@ -570,9 +570,9 @@ function Srdf({ st, busy, ...ctx }) {
             {op(r.name, 'srdf_establish', 'Establish')}
             {op(r.name, 'srdf_failover', 'Failover', 'de-btn-sm de-btn-outline')}
             {op(r.name, 'srdf_failback', 'Failback')}
-            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} title="Simulator: the WAN circuit"
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} title="Lab control: the WAN circuit"
               onClick={stop(() => call('srdf_link', { name: r.name, status: r.link === 'online' ? 'offline' : 'online' }, 'Link updated'))}>
-              {r.link === 'online' ? 'Simulate link failure' : 'Repair link'}
+              {r.link === 'online' ? 'Fail the link' : 'Repair link'}
             </button>
           </div>
         ) },
@@ -644,11 +644,11 @@ function Simulator({ st, busy, ...ctx }) {
     <div className="space-y-4">
       <Header title="Lab controls" note="These stand in for the passage of time and for events on hosts. They are not Unisphere features." />
       <div className="de-panel p-3 flex items-end gap-2 flex-wrap">
-        <label className="text-sm">Advance simulated time (hours)
+        <label className="text-sm">Advance modelled time (hours)
           <input aria-label="Hours to advance" type="number" className="block mt-1 border rounded px-2 py-1.5 text-sm w-28" value={hours} onChange={(e) => setHours(Number(e.target.value))} />
         </label>
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => call('advance_time', { hours }, 'Time advanced')}>Advance time</button>
-        <span className="text-xs text-slate-500">Lets SRDF copy, and expires snapshots with a lifetime. Simulated clock: hour {st.clock_h}.</span>
+        <span className="text-xs text-slate-500">Lets SRDF copy, and expires snapshots with a lifetime. Modelled clock: hour {st.clock_h}.</span>
       </div>
       <div className="de-panel p-3 flex items-end gap-2 flex-wrap">
         <label className="text-sm">Storage group
@@ -687,7 +687,7 @@ function Security({ st, busy, ...ctx }) {
         { key: 'locked', label: 'Status', render: (r) => <SimStatusBadge status={r.locked ? 'error' : 'success'} label={r.locked ? 'locked' : 'active'} /> },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1 flex-wrap">
-            <button type="button" className="de-btn-sm" disabled={busy || r.locked || r.name === me} aria-label={`Sign in as ${r.name}`} title="Simulator: switch the console to this account" onClick={stop(() => call('switch_user', { name: r.name }, `Signed in as ${r.name}`))}>Switch user</button>
+            <button type="button" className="de-btn-sm" disabled={busy || r.locked || r.name === me} aria-label={`Sign in as ${r.name}`} title="Lab control: switch the console to this account" onClick={stop(() => call('switch_user', { name: r.name }, `Signed in as ${r.name}`))}>Switch user</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`${r.locked ? 'Unlock' : 'Lock'} ${r.name}`} onClick={stop(() => call(r.locked ? 'unlock_user' : 'lock_user', { name: r.name }, r.locked ? 'User unlocked' : 'User locked'))}>{r.locked ? 'Unlock' : 'Lock'}</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`Delete user ${r.name}`} onClick={stop(() => call('delete_user', { name: r.name }, 'User deleted'))}>Delete</button>
           </div>

@@ -61,7 +61,7 @@ function Sparkline({ points, field, color, label, unit }) {
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${label} over the last 24 samples, now ${vals[vals.length - 1]} ${unit}`} className="w-full h-16" preserveAspectRatio="none">
         <path d={d} fill="none" stroke={color} strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </svg>
-      <figcaption className="text-[11px] text-slate-500">{label}: {vals[vals.length - 1]} {unit} (simulated history)</figcaption>
+      <figcaption className="text-[11px] text-slate-500">{label}: {vals[vals.length - 1]} {unit} (modelled history)</figcaption>
     </figure>
   )
 }
@@ -128,7 +128,7 @@ function Dashboard({ st }) {
           { key: 'latency_ms', label: 'Latency (ms)', sortable: true },
           { key: 'qos_policy', label: 'QoS policy', render: (r) => r.qos_policy || '—' },
         ]} rows={rows} searchKeys={['name']} />
-        <p className="text-[11px] text-slate-500 mt-2">Simulated workloads: fixed IOPS demand per volume against a {perf.node_iops_budget?.toLocaleString()} IOPS node budget.</p>
+        <p className="text-[11px] text-slate-500 mt-2">Modelled workloads: fixed IOPS demand per volume against a {perf.node_iops_budget?.toLocaleString()} IOPS node budget.</p>
       </div>
     </div>
   )
@@ -509,7 +509,7 @@ function Security({ st, busy, run, sessionId }) {
             { key: 'actions', label: 'Actions', render: (r) => (
               <div className="flex gap-1 flex-wrap">
                 <button type="button" className="na-btn-sm" disabled={busy || r.locked || r.name === me} aria-label={`Sign in as ${r.name}`}
-                  title="Simulator: switch the console to this account to see what its role can do"
+                  title="Lab control: switch the console to this account to see what its role can do"
                   onClick={() => run(() => netappApi.action(sessionId, 'switch_user', { name: r.name }), `Signed in as ${r.name}`)}>Switch user</button>
                 <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} aria-label={`${r.locked ? 'Unlock' : 'Lock'} ${r.name}`}
                   onClick={() => run(() => netappApi.action(sessionId, r.locked ? 'unlock_login' : 'lock_login', { name: r.name }), r.locked ? 'Account unlocked' : 'Account locked')}>{r.locked ? 'Unlock' : 'Lock'}</button>
@@ -538,7 +538,7 @@ function Security({ st, busy, run, sessionId }) {
             { key: 'data_state', label: 'Data', render: (v) => <SimStatusBadge status={v.data_state === 'encrypted' ? 'error' : 'success'} label={v.data_state || 'clean'} /> },
             { key: 'actions', label: 'Actions', render: (v) => (
               <button type="button" className="na-btn-sm na-btn-outline" disabled={busy || v.data_state === 'encrypted'} aria-label={`Simulate attack on ${v.name}`}
-                title="Simulator: stands in for ransomware encrypting the volume" onClick={() => run(() => netappApi.action(sessionId, 'inject_ransomware', { volume: v.name }), 'Attack simulated')}>Simulate attack</button>
+                title="Lab control: stands in for ransomware encrypting the volume" onClick={() => run(() => netappApi.action(sessionId, 'inject_ransomware', { volume: v.name }), 'Attack simulated')}>Simulate attack</button>
             ) },
           ]} rows={(st.volumes || []).filter((v) => v.type !== 'dp').map((v) => ({ ...v, id: v.name }))} searchKeys={['name']} />
           <h3 className="font-semibold text-sm pt-2">Alerts</h3>
@@ -587,7 +587,7 @@ function SnapLock({ st, busy, run, sessionId }) {
   return (
     <div className="space-y-4">
       <PageHeader title="SnapLock" action={<button type="button" className="na-btn-primary" onClick={() => setCreateOpen(true)}><Plus size={14} /> Add SnapLock volume</button>} />
-      <p className="text-xs text-slate-600">WORM storage. Retention runs on the simulated clock ({st.sim_hours || 0} h elapsed; advance it under Snapshots). A committed file cannot be deleted until its retention expires; Compliance mode has no override, Enterprise mode allows a privileged delete once enabled on the volume.</p>
+      <p className="text-xs text-slate-600">WORM storage. Retention runs on the modelled clock ({st.sim_hours || 0} h elapsed; advance it under Snapshots). A committed file cannot be deleted until its retention expires; Compliance mode has no override, Enterprise mode allows a privileged delete once enabled on the volume.</p>
       {vols.length === 0 && <div className="na-panel p-4 text-sm text-slate-600">No SnapLock volumes yet.</div>}
       {vols.map((v) => (
         <div key={v.name} className="na-panel p-3 space-y-2" data-testid={`na-snaplock-${v.name}`}>

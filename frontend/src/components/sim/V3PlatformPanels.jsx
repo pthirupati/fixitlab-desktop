@@ -449,7 +449,7 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
           </div>
         </div>
         <p className="text-xs text-[#9CA3AF]">
-          Simulated: no model is trained. Run metrics are computed from the parameters by a formula, including those of the runs already listed.
+          Modelled: no model is trained. Run metrics are computed from the parameters by a formula, including those of the runs already listed.
         </p>
         <SimDataTable variant="dark" columns={[
           { key: 'name', label: 'Name', sortable: true },
@@ -552,7 +552,7 @@ function AimlPlaygroundPanel({ st, sessionId, busy, run }) {
   return (
     <div className="space-y-3 p-3 max-w-3xl">
       <h2 className="text-lg font-semibold text-[#E2E2F0]">LLM Playground</h2>
-      <p className="text-xs text-[#9CA3AF]">Simulated: no model is called. The answer is the best matching text from the lab knowledge base, whichever model name is selected.</p>
+      <p className="text-xs text-[#9CA3AF]">Modelled: no model is called. The answer is the best matching text from the lab knowledge base, whichever model name is selected.</p>
       <label className="block text-xs text-[#9CA3AF]">
         Model
         <select className="mt-1 w-full bg-[#1A1B26] border border-[#2A2B3D] rounded px-3 py-2 text-sm text-[#E2E2F0]"

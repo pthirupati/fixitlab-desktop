@@ -1090,7 +1090,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       case '__move_vm__': setVmToast({ message: `Use Migrate… to move ${payload.name} to another host or datastore`, kind: 'info' }); break
       case '__ft_on__': setVmToast({ message: 'Fault Tolerance requires a second host with a dedicated FT logging NIC', kind: 'info' }); break
       case '__assign_tag__':
-      case '__remove_tag__': setVmToast({ message: 'Tags are not simulated in this lab. Nothing was changed.', kind: 'info' }); break
+      case '__remove_tag__': setVmToast({ message: 'Tags are not modelled in this lab. Nothing was changed.', kind: 'info' }); break
       case '__add_permission__':
         setSelectedNode({ type: 'admin', id: 'admin' }); setActiveTab('summary')
         break
@@ -1116,7 +1116,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       // ── host sentinels ──
       case '__new_resource_pool__': setShowResourcePoolModal(true); break
       case '__new_vapp__': setShowVappModal(true); break
-      case '__host_power_on__': setVmToast({ message: payload.status === 'connected' ? `${payload.name} is already powered on` : 'Powering on a host is not simulated. Use Connection > Connect.', kind: 'info' }); break
+      case '__host_power_on__': setVmToast({ message: payload.status === 'connected' ? `${payload.name} is already powered on` : 'Powering on a host is not modelled. Use Connection > Connect.', kind: 'info' }); break
       case '__host_shutdown__': runAction('shutdown_host', { host_id: payload.id }); break
       case '__host_reboot__': runAction('reboot_host', { host_id: payload.id }); break
       case '__attach_host_profile__': runAction('attach_host_profile', { host: payload.name || payload.id, name: `Profile-${payload.name || payload.id}` }); break
@@ -2296,7 +2296,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   )}
                   {monSub === 'performance' && (
                   <>
-                  <p className="text-[11px] text-[#8fa5b8] m-0 mb-2">Real-time: one sample every 20 s. Longer historical intervals are not simulated.</p>
+                  <p className="text-[11px] text-[#8fa5b8] m-0 mb-2">Real-time: one sample every 20 s. Longer historical intervals are not modelled.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <ContentPanel title="CPU usage">
                     {selectedVm.power !== 'poweredOn' ? (

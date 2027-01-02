@@ -24,7 +24,7 @@ describe('ServiceOperations', () => {
     render(<MemoryRouter><ServiceOperations /></MemoryRouter>)
     expect(await screen.findByTestId('simulation-note')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Item to break'), { target: { value: 'db-prod-01' } })
-    fireEvent.click(screen.getByText('Fail it (simulated)'))
+    fireEvent.click(screen.getByText('Fail it (modelled)'))
     await waitFor(() => expect(itsmApi.drill).toHaveBeenCalledWith('db-prod-01', 'down'))
     expect((await screen.findByRole('alert')).textContent).toBe('Refused.')
   })

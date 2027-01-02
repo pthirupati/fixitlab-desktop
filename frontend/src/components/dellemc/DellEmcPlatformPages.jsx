@@ -59,7 +59,7 @@ function DataDomain({ st, busy, ...ctx }) {
   }
   return (
     <div className="space-y-4" data-testid="de-dd">
-      <Header title="Data Domain" note="Deleted or expired data is returned only by cleaning. A compliance retention lock cannot be relaxed. MTree replication to dd9400-dr is modelled; Cloud Tier is not simulated.">
+      <Header title="Data Domain" note="Deleted or expired data is returned only by cleaning. A compliance retention lock cannot be relaxed. MTree replication to dd9400-dr is modelled; Cloud Tier is not modelled.">
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => open('create', '', 0, '/data/col1/')}><Plus size={14} /> Create MTree</button>
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('dd_clean', {}, 'Cleaning finished')}>Run cleaning</button>
         <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={() => call('dd_filesys_restart', {}, 'Filesystem restarted')}>Restart filesystem</button>
@@ -145,7 +145,7 @@ function PowerStore({ st, busy, ...ctx }) {
   }
   return (
     <div className="space-y-4" data-testid="de-ps">
-      <Header title="PowerStore" note="A mapped volume is visible only to a host that has an initiator registered. Protection policies create snapshots as simulated time passes. Metro volumes and NAS are not simulated.">
+      <Header title="PowerStore" note="A mapped volume is visible only to a host that has an initiator registered. Protection policies create snapshots as modelled time passes. Metro volumes and NAS are not modelled.">
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => openD('volume', '', '', 100)}><Plus size={14} /> Create volume</button>
       </Header>
       <SimDataTable columns={[
@@ -205,7 +205,7 @@ function VxRail({ st, busy, ...ctx }) {
   const pre = st.derived?.platforms?.vx?.precheck || []
   return (
     <div className="space-y-4" data-testid="de-vx">
-      <Header title="VxRail" note="LCM refuses to upgrade a cluster with an unhealthy node, a vSAN rebuild or too little free capacity. Upgrades roll one node per simulated hour.">
+      <Header title="VxRail" note="LCM refuses to upgrade a cluster with an unhealthy node, a vSAN rebuild or too little free capacity. Upgrades roll one node per modelled hour.">
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('vx_lcm_precheck', {}, 'Precheck run')}>Run precheck</button>
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => call('vx_lcm_start', {}, 'Upgrade started')}>Start upgrade to {vx.bundle}</button>
       </Header>
@@ -233,7 +233,7 @@ function Idrac({ st, busy, ...ctx }) {
   const s = st.derived?.platforms?.idrac || {}
   return (
     <div className="space-y-4" data-testid="de-idrac">
-      <Header title={`iDRAC — ${d.host}`} note="CPU temperature follows fan health and load. Virtual console and firmware updates are not simulated.">
+      <Header title={`iDRAC — ${d.host}`} note="CPU temperature follows fan health and load. Virtual console and firmware updates are not modelled.">
         {['on', 'graceful', 'reset', 'cycle', 'off'].map((op) => <button key={op} type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={() => call('idrac_power', { op }, `Power ${op} sent`)}>Power {op}</button>)}
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('idrac_clear_sel', {}, 'Event log cleared')}>Clear event log</button>
       </Header>

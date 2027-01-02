@@ -43,7 +43,7 @@ export default function Lessons() {
           topic="Linux"
           eyebrow="Learn by doing"
           title="Interactive lessons"
-          summary="Each lesson has its own simulated machine. You type the commands, and the server checks your work on that machine."
+          summary="Each lesson has its own modelled machine. You type the commands, and the server checks your work on that machine."
           compact
         />
       </div>

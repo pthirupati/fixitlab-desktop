@@ -30,7 +30,7 @@ export default function SimulatorLauncher() {
           straight from this grid would bypass both, so the copy promises browsing, not a console. */}
       <PageHeader
         title="Enterprise Lab Consoles"
-        subtitle="Browse the production-style consoles FixitLab simulates. Pick a technology to see its scenarios, then start one to open the console in a lab session."
+        subtitle="Browse the production-style consoles FixitLab models. Pick a technology to see its scenarios, then start one to open the console in a lab session."
       />
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-8">
         {SIMULATORS.map((sim) => {

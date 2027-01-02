@@ -82,7 +82,7 @@ export default function AwsConsole({ embedded = false }) {
     <div className={rootClass} style={rootStyle}>
       <div data-testid="aws-sim-banner" role="note"
         style={{ background: '#fff3cd', color: '#4d3b00', fontSize: 12, padding: '3px 12px', textAlign: 'center', borderBottom: '1px solid #e6c85c', flexShrink: 0 }}>
-        <strong>Simulated AWS.</strong> This is FixitLab&apos;s training model of the AWS console and CLI. It is not connected to a real AWS account: nothing here calls AWS or costs money.
+        <strong>Modelled AWS.</strong> This is FixitLab&apos;s training model of the AWS console and CLI. It is not connected to a real AWS account: nothing here calls AWS or costs money.
       </div>
       <TopNav onToggleSidebar={() => setSidebarOpen((o) => !o)} onToggleCloudShell={() => setCloudShellOpen((o) => !o)} />
       <div className="aws-sim-body">
@@ -171,7 +171,7 @@ export default function AwsConsole({ embedded = false }) {
           </Routes>
           )}
           <footer style={{ padding: '16px 20px', borderTop: '1px solid var(--aws-border-light)', fontSize: 12, color: 'var(--aws-text-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <span>FixitLab simulated AWS console: a training model, not Amazon Web Services. AWS and service names belong to their owners.</span>
+            <span>FixitLab modelled AWS console: a training model, not Amazon Web Services. AWS and service names belong to their owners.</span>
             <span style={{ display: 'flex', gap: 16 }}>
               <span style={{ cursor: 'pointer' }} {...pressable(() => setShowShortcuts(true))}>Keyboard shortcuts (?)</span>
             </span>
