@@ -1,4 +1,5 @@
-title: Firewall that blocks DNS, PC that cannot resolve intranet names and OSPF hello timer mismatch
+title: Server that receives pings and never answers, monitoring pings that never reach the server and OSPF hello
+  timer mismatch
 slug: academy-networking-080-integration-packet-capture-8
 technology: networking
 category: Fix
@@ -10,10 +11,11 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
-  but every host name lookup times out. (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (3) The OSPF
-  neighbourship between R1 and BR-HE never comes up. Fix all of them without breaking or loosening anything that
-  works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) SRV1''s check of APP-CAP (10.43.0.20)
+  gets no answer and the application team says nothing ever arrives. Prove from a capture on APP-CAP what does arrive.
+  (2) SRV1''s check of DB-CAP (10.44.0.30) fails although the server is up. Prove from a capture on DB-CAP whether
+  the requests arrive. (3) The OSPF neighbourship between R1 and BR-HE never comes up. Fix all of them without breaking
+  or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +23,15 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-DNS can ping 10.0.0.10 but `ping
-  intranet` fails there. The OSPF neighbourship between R1 and BR-HE never comes up.
+  SYMPTOM: SRV1''s check of APP-CAP (10.43.0.20) gets no answer and the application team says nothing ever arrives.
+  Prove from a capture on APP-CAP what does arrive. SRV1''s check of DB-CAP (10.44.0.30) fails although the server
+  is up. Prove from a capture on DB-CAP whether the requests arrive. The OSPF neighbourship between R1 and BR-HE
+  never comes up.
 
 
-  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short
-  name `intranet` through the company DNS server. R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over
-  learned routes.
+  OBJECTIVE: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies. SRV1
+  gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still blocked.
+  R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -36,61 +40,68 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
   LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
-  are not modelled; nothing was compared with real gear. Packet capture is not modelled here (see the Wireshark
-  labs): the tasks are the network faults listed.'
+  are not modelled; nothing was compared with real gear. tcpdump records ICMP echo traffic only; other protocols
+  are in the Wireshark labs.'
 objectives:
-- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
-- PC-DNS resolves the short name `intranet` through the company DNS server.
+- SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies.
+- SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still
+  blocked.
 - R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
 - Leave everything that already works exactly as it was.
-initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-DNS can ping 10.0.0.10 but
-  `ping intranet` fails there. The OSPF neighbourship between R1 and BR-HE never comes up.
+initial_state: SRV1's check of APP-CAP (10.43.0.20) gets no answer and the application team says nothing ever arrives.
+  Prove from a capture on APP-CAP what does arrive. SRV1's check of DB-CAP (10.44.0.30) fails although the server
+  is up. Prove from a capture on DB-CAP whether the requests arrive. The OSPF neighbourship between R1 and BR-HE
+  never comes up.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
-    access-lists` on R1. (2) On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`.
-    (3) Compare the Hello and Dead values in `show ip ospf interface` on both ends.'
+  content: 'Several separate faults are present. Start here: (1) Start `tcpdump -i eth0 -w /root/app-cap.pcap icmp
+    &` on APP-CAP, ping it from SRV1, `kill %1`, then `tcpdump -r` the file. (2) Capture on DB-CAP while SRV1 pings
+    it. If the file stays empty, look at `show access-lists` on R1. (3) Compare the Hello and Dead values in `show
+    ip ospf interface` on both ends.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) PC that cannot resolve
-    intranet names: `cat /etc/resolv.conf`. (3) OSPF hello timer mismatch: `show ip ospf interface`.'
+  content: 'What shows each one: (1) server that receives pings and never answers: `tcpdump -r /root/app-cap.pcap`.
+    (2) monitoring pings that never reach the server: `show access-lists`. (3) OSPF hello timer mismatch: `show
+    ip ospf interface`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
-    deny. Still to find after that: PC that cannot resolve intranet names, OSPF hello timer mismatch.'
+  content: 'Cause of fault 1: The requests arrive; APP-CAP''s default route points at an address nobody holds, so
+    the replies are never sent. Still to find after that: monitoring pings that never reach the server, OSPF hello
+    timer mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
-    implicit deny. (2) The nameserver line points at a server that does not exist and there is no search domain;
-    DNS runs on 10.0.0.10 for corp.local. (3) BR-HE Gi0/0 sends hellos every 3 seconds; R1 uses the default of 10.'
+  content: 'All the causes: (1) The requests arrive; APP-CAP''s default route points at an address nobody holds,
+    so the replies are never sent. (2) Nothing arrives: the outbound list MON-OUT on R1 drops ICMP from SRV1 to
+    that LAN. (3) BR-HE Gi0/0 sends hellos every 3 seconds; R1 uses the default of 10.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
-    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search
-    corp.local'' >> /etc/resolv.conf. (3) On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval;
+  content: 'Full fix: (1) On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump -i eth0
+    -w /root/app-cap.pcap icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1. (2) On R1: configure terminal;
+    ip access-list extended MON-OUT; no 10; end. On DB-CAP: tcpdump -i eth0 -w /root/db-cap.pcap icmp &. On SRV1:
+    ping -c 3 10.44.0.30. On DB-CAP: kill %1. (3) On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval;
     end.'
 cross_technology: true
-summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short name
-  `intranet` through the company DNS server. R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned
-  routes.
+summary: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies. SRV1 gets
+  replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still blocked.
+  R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - automation
-- dns
+- capture
 - firewall
 - networking
 - ospf
-- resolution
+- packet
 - routing
-- security
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
-- The resolver asks the configured nameservers in order and appends the search domain to short names.
+- A capture at the destination separates a lost request from a lost reply.
+- An empty capture at the destination puts the fault on the path, not on the host.
 - Hello and dead intervals are carried in the hello packet and must match exactly.
 environment:
   nodes:
@@ -106,29 +117,36 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
-    10.0.0.10 eq 53; end. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-    >> /etc/resolv.conf. On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.'
+  summary: 'On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump -i eth0 -w /root/app-cap.pcap
+    icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1. On R1: configure terminal; ip access-list extended
+    MON-OUT; no 10; end. On DB-CAP: tcpdump -i eth0 -w /root/db-cap.pcap icmp &. On SRV1: ping -c 3 10.44.0.30.
+    On DB-CAP: kill %1. On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.'
   files_changed: []
   commands_run:
+  - APP-CAP | ip route del default
+  - APP-CAP | ip route add default via 10.43.0.1
+  - APP-CAP | tcpdump -i eth0 -w /root/app-cap.pcap icmp &
+  - SRV1 | ping -c 3 10.43.0.20
+  - APP-CAP | kill %1
   - R1 | configure terminal
-  - R1 | ip access-list extended CONTRACT-IN
-  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | ip access-list extended MON-OUT
+  - R1 | no 10
   - R1 | end
-  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
-  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
+  - DB-CAP | tcpdump -i eth0 -w /root/db-cap.pcap icmp &
+  - SRV1 | ping -c 3 10.44.0.30
+  - DB-CAP | kill %1
   - BR-HE | configure terminal
   - BR-HE | interface gi0/0
   - BR-HE | no ip ospf hello-interval
   - BR-HE | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
-  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
-  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
+solution_explanation: '1. Server that receives pings and never answers: A capture at the destination separates a
+  lost request from a lost reply. On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump
+  -i eth0 -w /root/app-cap.pcap icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1.
 
-  2. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
-  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-  >> /etc/resolv.conf.
+  2. Monitoring pings that never reach the server: An empty capture at the destination puts the fault on the path,
+  not on the host. On R1: configure terminal; ip access-list extended MON-OUT; no 10; end. On DB-CAP: tcpdump -i
+  eth0 -w /root/db-cap.pcap icmp &. On SRV1: ping -c 3 10.44.0.30. On DB-CAP: kill %1.
 
   3. OSPF hello timer mismatch: Hello and dead intervals are carried in the hello packet and must match exactly.
   On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.'
@@ -137,43 +155,47 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall that blocks DNS, PC that cannot resolve intranet names and OSPF hello timer mismatch
-  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short
-    name `intranet` through the company DNS server. R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1
-    over learned routes.
-  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
-    (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (3) The OSPF neighbourship between R1 and BR-HE
-    never comes up. Fix all of them without breaking or loosening anything that works today.
+  title: Server that receives pings and never answers, monitoring pings that never reach the server and OSPF hello
+    timer mismatch
+  description: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies.
+    SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still
+    blocked. R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
+  background: 3 problems have been reported. (1) SRV1's check of APP-CAP (10.43.0.20) gets no answer and the application
+    team says nothing ever arrives. Prove from a capture on APP-CAP what does arrive. (2) SRV1's check of DB-CAP
+    (10.44.0.30) fails although the server is up. Prove from a capture on DB-CAP whether the requests arrive. (3)
+    The OSPF neighbourship between R1 and BR-HE never comes up. Fix all of them without breaking or loosening anything
+    that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall that blocks DNS; PC that cannot resolve intranet names; OSPF hello timer
-      mismatch.'
+    error_message: 'Not fixed yet: server that receives pings and never answers; monitoring pings that never reach
+      the server; OSPF hello timer mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
   nothing was compared with real gear.'
-- 'Packet capture is not modelled here (see the Wireshark labs): the tasks are the network faults listed.'
+- tcpdump records ICMP echo traffic only; other protocols are in the Wireshark labs.
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acl-dns
-    command: '# task:acl-dns'
+    task: cap-return
+    command: '# task:cap-return'
     next_on: task_check
-    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
-    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    title: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requ…
+    instruction: Start `tcpdump -i eth0 -w /root/app-cap.pcap icmp &` on APP-CAP, ping it from SRV1, `kill %1`,
+      then `tcpdump -r` the file. Press Check this task when you are done; the check reads the live state.
+    expected_output: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies
   - step: 2
-    task: resolver
-    command: '# task:resolver'
+    task: cap-filter
+    command: '# task:cap-filter'
     next_on: task_check
-    title: PC-DNS resolves the short name `intranet` through the company DNS server
-    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server
+    title: SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the request…
+    instruction: Capture on DB-CAP while SRV1 pings it. If the file stays empty, look at `show access-lists` on
+      R1. Press Check this task when you are done; the check reads the live state.
+    expected_output: SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies,
+      with telnet still blocked
   - step: 3
     task: ospf-timers
     command: '# task:ospf-timers'

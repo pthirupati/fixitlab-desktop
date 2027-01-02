@@ -1,4 +1,5 @@
-title: 'Grafana: error panel that never turns red, datasource speaking TLS to plain HTTP and alert missing its severity'
+title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioning file that provisions nothing and
+  Loki datasource on the gRPC port'
 slug: academy-grafana-047-automation-provisioning-5
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. 12 percent of requests fail and the Error ratio panel stays green.
+  1. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  2. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  3. Edge saturated fires but only reaches the default mailbox.
+  3. Log queries on the Application logs datasource fail with connection refused.
 
 
-  OBJECTIVE: Resolve every reported problem: The Error ratio panel is red above 5 percent and green near zero; The
-  Security datasource answers and its dashboard shows data; Edge saturated is labelled severity=critical.
+  OBJECTIVE: Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+  with; The Search metrics datasource is provisioned from its file and answers; The Application logs Loki datasource
+  passes Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,45 +38,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Set thresholds in the query's unit
-- Match the protocol of the backend
-- Label rules for routing
-initial_state: '1. 12 percent of requests fail and the Error ratio panel stays green.
+- Keep datasource uids stable across rebuilds
+- Check what a provisioning run applied
+- Connect Grafana to Loki
+initial_state: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save
+  & test passes.
 
-  2. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  3. Edge saturated fires but only reaches the default mailbox.'
+  3. Log queries on the Application logs datasource fail with connection refused.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the thresholds of Error ratio
-    (2) Save & test on the Security datasource (3) the labels of Edge saturated
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the panel's datasource uid and
+    the uid in billing-metrics.yaml (2) the datasource list and /etc/grafana/provisioning/datasources/search-metrics.yaml
+    (3) Save & test on the Application logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the threshold was written as 5 instead of 0.05. (2) the URL says https.
-    (3) the rule has no severity label.'
+  content: 'What is wrong underneath: (1) the file gives the datasource a different uid from the one the dashboard
+    refers to. (2) the list is under `datasource`, a key Grafana does not read; it must be `datasources`. (3) the
+    URL points at Loki''s gRPC port 9095.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) percentunit values run from 0 to 1. (2) This Prometheus serves plain
-    HTTP. (3) The notification policy routes on the severity label.'
+  content: 'How to approach each repair: (1) The dashboard panel asks for the datasource uid billing-metrics. (2)
+    Reload provisioning reports how many datasources came from files. Compare the top-level keys with another file.
+    (3) Loki serves its HTTP API on 3100.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Error ratio panel is red above 5 percent and green near
-    zero. (2) The Security datasource answers and its dashboard shows data. (3) Edge saturated is labelled severity=critical.'
+  content: 'What has to be true when you finish: (1) The Billing dashboard finds its datasource by the uid it was
+    built with. (2) The Search metrics datasource is provisioned from its file and answers. (3) The Application
+    logs Loki datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the red threshold of Error ratio to 0.05.
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the url of the Security datasource to http://prometheus:9090.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Add the label severity=critical to Edge saturated.'
-summary: 'Resolve every reported problem: The Error ratio panel is red above 5 percent and green near zero; The
-  Security datasource answers and its dashboard shows data; Edge saturated is labelled severity=critical.'
+    Set the url of the Application logs datasource to http://loki:3100.'
+summary: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built with;
+  The Search metrics datasource is provisioned from its file and answers; The Application logs Loki datasource passes
+  Save & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +93,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- threshold steps
-- URL schemes
-- rule labels
+- datasource uids
+- provisioning file format
+- Loki's HTTP and gRPC ports
 environment:
   nodes:
   - role: primary
@@ -105,43 +113,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the red threshold of Error ratio to 0.05.
+  summary: 'Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the url of the Security datasource to http://prometheus:9090.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Add the label severity=critical to Edge saturated.'
+    Set the url of the Application logs datasource to http://loki:3100.'
   files_changed: []
   commands_run:
-  - Set the red threshold of Error ratio to 0.05.
-  - Set the url of the Security datasource to http://prometheus:9090.
-  - Add the label severity=critical to Edge saturated.
+  - Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+  - Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+  - Set the url of the Application logs datasource to http://loki:3100.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The Error ratio panel is red above 5 percent and green near zero. Cause: the threshold
-  was written as 5 instead of 0.05.
+solution_explanation: '1. The Billing dashboard finds its datasource by the uid it was built with. Cause: the file
+  gives the datasource a different uid from the one the dashboard refers to.
 
-  Set the red threshold of Error ratio to 0.05.
-
-
-  2. The Security datasource answers and its dashboard shows data. Cause: the URL says https.
-
-  Set the url of the Security datasource to http://prometheus:9090.
+  Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
 
-  3. Edge saturated is labelled severity=critical. Cause: the rule has no severity label.
+  2. The Search metrics datasource is provisioned from its file and answers. Cause: the list is under `datasource`,
+  a key Grafana does not read; it must be `datasources`.
 
-  Add the label severity=critical to Edge saturated.'
+  Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Application logs Loki datasource passes Save & test. Cause: the URL points at Loki''s gRPC port 9095.
+
+  Set the url of the Application logs datasource to http://loki:3100.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: error panel that never turns red, datasource speaking TLS to plain HTTP and alert missing its
-    severity'
-  description: 'Resolve every reported problem: The Error ratio panel is red above 5 percent and green near zero;
-    The Security datasource answers and its dashboard shows data; Edge saturated is labelled severity=critical.'
-  background: '1. 12 percent of requests fail and the Error ratio panel stays green.
+  title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioning file that provisions nothing
+    and Loki datasource on the gRPC port'
+  description: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+    with; The Search metrics datasource is provisioned from its file and answers; The Application logs Loki datasource
+    passes Save & test.'
+  background: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save &
+    test passes.
 
-    2. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+    2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-    3. Edge saturated fires but only reaches the default mailbox.'
+    3. Log queries on the Application logs datasource fail with connection refused.'
   validation:
     type: custom_script
     script: check.sh
@@ -149,4 +160,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'

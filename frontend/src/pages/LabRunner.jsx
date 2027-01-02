@@ -187,7 +187,9 @@ function buildGuidedSteps(scenario = {}) {
     }))
   }
 
-  const objectives = Array.isArray(scenario.objectives) ? scenario.objectives : []
+  // A series lab's first objective only names the whole ticket; it is not a piece of work of its own.
+  const objectives = (Array.isArray(scenario.objectives) ? scenario.objectives : [])
+    .filter((objective) => !String(objective).startsWith('Close this ticket in full: '))
   const commands = guidedCommandSet(scenario)
   const techName = scenario.technology?.name || 'this technology'
   const parsed = parseScenarioSections(scenario.description || '')

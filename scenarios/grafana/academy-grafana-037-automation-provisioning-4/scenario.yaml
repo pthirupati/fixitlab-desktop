@@ -1,4 +1,5 @@
-title: 'Grafana: datasource speaking TLS to plain HTTP, datasource with a stray path and disk alert comparing backwards'
+title: 'Grafana: provisioning file that provisions nothing, provisioned datasource with a wrong port and Loki datasource
+  without a tenant header'
 slug: academy-grafana-037-automation-provisioning-4
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  2. The Finance datasource answers 404.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.
 
 
-  OBJECTIVE: Resolve every reported problem: The Security datasource answers and its dashboard shows data; The Finance
-  datasource answers and its dashboard shows data; NAS disk low fires when free space drops under 10 percent.
+  OBJECTIVE: Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+  The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource passes
+  Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,46 +38,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Match the protocol of the backend
-- Fix a route prefix error
-- Choose the comparison direction
-initial_state: '1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+- Check what a provisioning run applied
+- Repair a datasource at its source file
+- Query a multi-tenant Loki
+initial_state: '1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  2. The Finance datasource answers 404.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.'
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Security
-    datasource (2) Save & test on the Finance datasource (3) the threshold type
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the datasource list and /etc/grafana/provisioning/datasources/search-metrics.yaml
+    (2) Save & test on Edge metrics, then /etc/grafana/provisioning/datasources/edge-metrics.yaml (3) Save & test
+    on the Shop logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the URL says https. (2) the URL carries a path prefix Prometheus does
-    not use. (3) the rule tests for greater than instead of less than.'
+  content: 'What is wrong underneath: (1) the list is under `datasource`, a key Grafana does not read; it must be
+    `datasources`. (2) the provisioning file points at port 9091. (3) the gateway serves the tenant shop and the
+    datasource sends no X-Scope-OrgID header.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) This Prometheus serves plain HTTP. (2) Prometheus is served at the
-    root. (3) Check the direction of the comparison.'
+  content: 'How to approach each repair: (1) Reload provisioning reports how many datasources came from files. Compare
+    the top-level keys with another file. (2) Prometheus listens on 9090. The UI refuses edits to a provisioned
+    datasource. (3) Multi-tenant Loki wants a custom HTTP header.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Security datasource answers and its dashboard shows data.
-    (2) The Finance datasource answers and its dashboard shows data. (3) NAS disk low fires when free space drops
-    under 10 percent.'
+  content: 'What has to be true when you finish: (1) The Search metrics datasource is provisioned from its file
+    and answers. (2) The provisioned Edge metrics datasource answers and its panel shows data. (3) The Shop logs
+    Loki datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the url of the Security datasource to http://prometheus:9090.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Set the url of the Finance datasource to http://prometheus:9090.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set the threshold type of NAS disk low to lt (below 0.1).'
-summary: 'Resolve every reported problem: The Security datasource answers and its dashboard shows data; The Finance
-  datasource answers and its dashboard shows data; NAS disk low fires when free space drops under 10 percent.'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
+summary: 'Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+  The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource passes
+  Save & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +93,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- URL schemes
-- web.route-prefix
-- gt and lt
+- provisioning file format
+- read-only provisioned datasources
+- the X-Scope-OrgID header
 environment:
   nodes:
   - role: primary
@@ -106,44 +113,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the url of the Security datasource to http://prometheus:9090.
+  summary: 'Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Set the url of the Finance datasource to http://prometheus:9090.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set the threshold type of NAS disk low to lt (below 0.1).'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
   files_changed: []
   commands_run:
-  - Set the url of the Security datasource to http://prometheus:9090.
-  - Set the url of the Finance datasource to http://prometheus:9090.
-  - Set the threshold type of NAS disk low to lt (below 0.1).
+  - Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+  - Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+  - On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The Security datasource answers and its dashboard shows data. Cause: the URL says https.
+solution_explanation: '1. The Search metrics datasource is provisioned from its file and answers. Cause: the list
+  is under `datasource`, a key Grafana does not read; it must be `datasources`.
 
-  Set the url of the Security datasource to http://prometheus:9090.
-
-
-  2. The Finance datasource answers and its dashboard shows data. Cause: the URL carries a path prefix Prometheus
-  does not use.
-
-  Set the url of the Finance datasource to http://prometheus:9090.
+  Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
 
-  3. NAS disk low fires when free space drops under 10 percent. Cause: the rule tests for greater than instead of
-  less than.
+  2. The provisioned Edge metrics datasource answers and its panel shows data. Cause: the provisioning file points
+  at port 9091.
 
-  Set the threshold type of NAS disk low to lt (below 0.1).'
+  Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Shop logs Loki datasource passes Save & test. Cause: the gateway serves the tenant shop and the datasource
+  sends no X-Scope-OrgID header.
+
+  On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1 =
+  shop.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: datasource speaking TLS to plain HTTP, datasource with a stray path and disk alert comparing
-    backwards'
-  description: 'Resolve every reported problem: The Security datasource answers and its dashboard shows data; The
-    Finance datasource answers and its dashboard shows data; NAS disk low fires when free space drops under 10 percent.'
-  background: '1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  title: 'Grafana: provisioning file that provisions nothing, provisioned datasource with a wrong port and Loki
+    datasource without a tenant header'
+  description: 'Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+    The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource passes
+    Save & test.'
+  background: '1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-    2. The Finance datasource answers 404.
+    2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-    3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.'
+    3. The Shop logs datasource answers 401 Unauthorized: no org id.'
   validation:
     type: custom_script
     script: check.sh
@@ -151,4 +163,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'

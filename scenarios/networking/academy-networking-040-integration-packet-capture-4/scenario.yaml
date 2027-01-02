@@ -1,4 +1,5 @@
-title: Firewall that blocks DNS, PC that cannot resolve intranet names and link bundle that never forms
+title: Server that receives pings and never answers, monitoring pings that never reach the server and router interface
+  with the wrong gateway address
 slug: academy-networking-040-integration-packet-capture-4
 technology: networking
 category: Fix
@@ -10,10 +11,11 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-FW opens http://10.0.0.10
-  but every host name lookup times out. (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (3) The two
-  uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Fix all of them without breaking
-  or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) SRV1''s check of APP-CAP (10.43.0.20)
+  gets no answer and the application team says nothing ever arrives. Prove from a capture on APP-CAP what does arrive.
+  (2) SRV1''s check of DB-CAP (10.44.0.30) fails although the server is up. Prove from a capture on DB-CAP whether
+  the requests arrive. (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from it.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +23,15 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-DNS can ping 10.0.0.10 but `ping
-  intranet` fails there. The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links.
+  SYMPTOM: SRV1''s check of APP-CAP (10.43.0.20) gets no answer and the application team says nothing ever arrives.
+  Prove from a capture on APP-CAP what does arrive. SRV1''s check of DB-CAP (10.44.0.30) fails although the server
+  is up. Prove from a capture on DB-CAP whether the requests arrive. PC-IP is configured with the documented gateway
+  10.14.0.1 but gets no answer from it.
 
 
-  OBJECTIVE: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short
-  name `intranet` through the company DNS server. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches
-  SRV1.
+  OBJECTIVE: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies. SRV1
+  gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still blocked.
+  R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -36,63 +40,69 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
   LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
-  are not modelled; nothing was compared with real gear. Packet capture is not modelled here (see the Wireshark
-  labs): the tasks are the network faults listed.'
+  are not modelled; nothing was compared with real gear. tcpdump records ICMP echo traffic only; other protocols
+  are in the Wireshark labs.'
 objectives:
-- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
-- PC-DNS resolves the short name `intranet` through the company DNS server.
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+- SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies.
+- SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still
+  blocked.
+- R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 - Leave everything that already works exactly as it was.
-initial_state: PC-FW opens http://10.0.0.10 but every host name lookup times out. PC-DNS can ping 10.0.0.10 but
-  `ping intranet` fails there. The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate
-  links.
+initial_state: SRV1's check of APP-CAP (10.43.0.20) gets no answer and the application team says nothing ever arrives.
+  Prove from a capture on APP-CAP what does arrive. SRV1's check of DB-CAP (10.44.0.30) fails although the server
+  is up. Prove from a capture on DB-CAP whether the requests arrive. PC-IP is configured with the documented gateway
+  10.14.0.1 but gets no answer from it.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Try `dig files.corp.local` on PC-FW, then `show
-    access-lists` on R1. (2) On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`.
-    (3) `show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol.'
+  content: 'Several separate faults are present. Start here: (1) Start `tcpdump -i eth0 -w /root/app-cap.pcap icmp
+    &` on APP-CAP, ping it from SRV1, `kill %1`, then `tcpdump -r` the file. (2) Capture on DB-CAP while SRV1 pings
+    it. If the file stays empty, look at `show access-lists` on R1. (3) On R1 compare `show ip interface brief`
+    with the gateway in the ticket.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall that blocks DNS: `dig files.corp.local`. (2) PC that cannot resolve
-    intranet names: `cat /etc/resolv.conf`. (3) link bundle that never forms: `show etherchannel summary`.'
+  content: 'What shows each one: (1) server that receives pings and never answers: `tcpdump -r /root/app-cap.pcap`.
+    (2) monitoring pings that never reach the server: `show access-lists`. (3) router interface with the wrong gateway
+    address: `show ip interface brief`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit
-    deny. Still to find after that: PC that cannot resolve intranet names, link bundle that never forms.'
+  content: 'Cause of fault 1: The requests arrive; APP-CAP''s default route points at an address nobody holds, so
+    the replies are never sent. Still to find after that: monitoring pings that never reach the server, router interface
+    with the wrong gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the
-    implicit deny. (2) The nameserver line points at a server that does not exist and there is no search domain;
-    DNS runs on 10.0.0.10 for corp.local. (3) Both sides use LACP `passive`, so neither one starts negotiating;
-    one side must be `active`.'
+  content: 'All the causes: (1) The requests arrive; APP-CAP''s default route points at an address nobody holds,
+    so the replies are never sent. (2) Nothing arrives: the outbound list MON-OUT on R1 drops ICMP from SRV1 to
+    that LAN. (3) R1 Gi0/14 was addressed 10.14.0.2 instead of 10.14.0.1.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
-    0.0.0.255 host 10.0.0.10 eq 53; end. (2) On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search
-    corp.local'' >> /etc/resolv.conf. (3) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group
-    1 mode active; end.'
+  content: 'Full fix: (1) On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump -i eth0
+    -w /root/app-cap.pcap icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1. (2) On R1: configure terminal;
+    ip access-list extended MON-OUT; no 10; end. On DB-CAP: tcpdump -i eth0 -w /root/db-cap.pcap icmp &. On SRV1:
+    ping -c 3 10.44.0.30. On DB-CAP: kill %1. (3) On R1: configure terminal; interface gi0/14; ip address 10.14.0.1
+    255.255.255.0; end.'
 cross_technology: true
-summary: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short name
-  `intranet` through the company DNS server. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+summary: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies. SRV1 gets
+  replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still blocked.
+  R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bandwidth
-- bonding
-- dns
+- arp
+- capture
 - firewall
+- interface
 - networking
-- resolution
-- security
-- switching
+- packet
+- routing
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
-- The resolver asks the configured nameservers in order and appends the search domain to short names.
-- LACP needs at least one active end; passive against passive never bundles.
+- A capture at the destination separates a lost request from a lost reply.
+- An empty capture at the destination puts the fault on the path, not on the host.
+- Hosts ARP for their configured gateway; the router has to own exactly that address.
 environment:
   nodes:
   - role: primary
@@ -107,80 +117,91 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host
-    10.0.0.10 eq 53; end. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-    >> /etc/resolv.conf. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
+  summary: 'On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump -i eth0 -w /root/app-cap.pcap
+    icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1. On R1: configure terminal; ip access-list extended
+    MON-OUT; no 10; end. On DB-CAP: tcpdump -i eth0 -w /root/db-cap.pcap icmp &. On SRV1: ping -c 3 10.44.0.30.
+    On DB-CAP: kill %1. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
   files_changed: []
   commands_run:
+  - APP-CAP | ip route del default
+  - APP-CAP | ip route add default via 10.43.0.1
+  - APP-CAP | tcpdump -i eth0 -w /root/app-cap.pcap icmp &
+  - SRV1 | ping -c 3 10.43.0.20
+  - APP-CAP | kill %1
   - R1 | configure terminal
-  - R1 | ip access-list extended CONTRACT-IN
-  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | ip access-list extended MON-OUT
+  - R1 | no 10
   - R1 | end
-  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
-  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
+  - DB-CAP | tcpdump -i eth0 -w /root/db-cap.pcap icmp &
+  - SRV1 | ping -c 3 10.44.0.30
+  - DB-CAP | kill %1
+  - R1 | configure terminal
+  - R1 | interface gi0/14
+  - R1 | ip address 10.14.0.1 255.255.255.0
+  - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name
-  lookups that come before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit
-  udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end.
+solution_explanation: '1. Server that receives pings and never answers: A capture at the destination separates a
+  lost request from a lost reply. On APP-CAP: ip route del default; ip route add default via 10.43.0.1; tcpdump
+  -i eth0 -w /root/app-cap.pcap icmp &. On SRV1: ping -c 3 10.43.0.20. On APP-CAP: kill %1.
 
-  2. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
-  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-  >> /etc/resolv.conf.
+  2. Monitoring pings that never reach the server: An empty capture at the destination puts the fault on the path,
+  not on the host. On R1: configure terminal; ip access-list extended MON-OUT; no 10; end. On DB-CAP: tcpdump -i
+  eth0 -w /root/db-cap.pcap icmp &. On SRV1: ping -c 3 10.44.0.30. On DB-CAP: kill %1.
 
-  3. Link bundle that never forms: LACP needs at least one active end; passive against passive never bundles. On
-  AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
+  3. Router interface with the wrong gateway address: Hosts ARP for their configured gateway; the router has to
+  own exactly that address. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall that blocks DNS, PC that cannot resolve intranet names and link bundle that never forms
-  description: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked. PC-DNS resolves the short
-    name `intranet` through the company DNS server. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches
-    SRV1.
-  background: 3 problems have been reported. (1) PC-FW opens http://10.0.0.10 but every host name lookup times out.
-    (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (3) The two uplinks between AGG1 and AGG2 should
-    be one LACP bundle but act as separate links. Fix all of them without breaking or loosening anything that works
-    today.
+  title: Server that receives pings and never answers, monitoring pings that never reach the server and router interface
+    with the wrong gateway address
+  description: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies.
+    SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still
+    blocked. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
+  background: 3 problems have been reported. (1) SRV1's check of APP-CAP (10.43.0.20) gets no answer and the application
+    team says nothing ever arrives. Prove from a capture on APP-CAP what does arrive. (2) SRV1's check of DB-CAP
+    (10.44.0.30) fails although the server is up. Prove from a capture on DB-CAP whether the requests arrive. (3)
+    PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without
+    breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall that blocks DNS; PC that cannot resolve intranet names; link bundle
-      that never forms.'
+    error_message: 'Not fixed yet: server that receives pings and never answers; monitoring pings that never reach
+      the server; router interface with the wrong gateway address.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
   nothing was compared with real gear.'
-- 'Packet capture is not modelled here (see the Wireshark labs): the tasks are the network faults listed.'
+- tcpdump records ICMP echo traffic only; other protocols are in the Wireshark labs.
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acl-dns
-    command: '# task:acl-dns'
+    task: cap-return
+    command: '# task:cap-return'
     next_on: task_check
-    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
-    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    title: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requ…
+    instruction: Start `tcpdump -i eth0 -w /root/app-cap.pcap icmp &` on APP-CAP, ping it from SRV1, `kill %1`,
+      then `tcpdump -r` the file. Press Check this task when you are done; the check reads the live state.
+    expected_output: SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies
   - step: 2
-    task: resolver
-    command: '# task:resolver'
+    task: cap-filter
+    command: '# task:cap-filter'
     next_on: task_check
-    title: PC-DNS resolves the short name `intranet` through the company DNS server
-    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server
+    title: SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the request…
+    instruction: Capture on DB-CAP while SRV1 pings it. If the file stays empty, look at `show access-lists` on
+      R1. Press Check this task when you are done; the check reads the live state.
+    expected_output: SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies,
+      with telnet still blocked
   - step: 3
-    task: etherchannel
-    command: '# task:etherchannel'
+    task: router-if-ip
+    command: '# task:router-if-ip'
     next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    title: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without cha…
+    instruction: On R1 compare `show ip interface brief` with the gateway in the ticket. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the
+      PC

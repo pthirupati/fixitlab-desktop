@@ -183,3 +183,18 @@ class SocSearchAuditTests(TestCase):
                     bad.append(f"{data['slug']}: {query!r} -> {res.get('error') or 'no rows'}")
             soc_engine.drop_session(sid)
         self.assertEqual(bad, [], "\n" + "\n".join(bad[:150]) + f"\n{len(bad)} failures")
+
+
+class WorkbenchRepositoryToolTests(TestCase):
+    def test_git_and_yamllint_read_the_project(self):
+        state = {"files": {"a.yml": "a: 1\n"}, "starter": {"a.yml": "a: 1\n"}, "readonly": []}
+        run = lambda name, *args: secops_shell.COMMANDS[name](state, list(args))  # noqa: E731
+        self.assertIn("working tree clean", run("git", "status")[1])
+        self.assertEqual(run("yamllint"), (0, ""))
+        state["files"]["a.yml"] = "a: [1\n"
+        self.assertIn("modified:   a.yml", run("git", "status")[1])
+        self.assertIn("+a: [1", run("git", "diff")[1])
+        self.assertIn("a.yml:", run("yamllint", "a.yml")[1])
+        self.assertEqual(run("git", "restore", "a.yml"), (0, ""))
+        self.assertEqual(state["files"]["a.yml"], "a: 1\n")
+        self.assertEqual(run("git", "push")[0], 1)

@@ -1,4 +1,5 @@
-title: Firewall rules in the wrong order, duplex mismatch on an uplink and BGP MD5 password mismatch
+title: Web server still serving an expired certificate, web server serving the certificate of another name and BGP
+  MD5 password mismatch
 slug: academy-networking-019-backup-tls-2
 technology: networking
 category: Fix
@@ -10,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
-  https://10.0.0.10 but nothing else there; it reaches neither. (2) Transfers over the R1 to ACC-D uplink crawl
-  and the interface counts errors. (3) BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password
-  is `edge-b-pw`. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Browsers refuse https://portal.corp.local:
+  the certificate has expired. (2) https://reports.corp.local fails with a certificate name error. (3) BGP to provider
+  ISP-B (198.51.24.2) stays down; the provider''s password is `edge-b-pw`. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Transfers
-  over the R1 to ACC-D uplink crawl and the interface counts errors. BGP to provider ISP-B (198.51.24.2) stays down;
-  the provider''s password is `edge-b-pw`.
+  SYMPTOM: Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local fails
+  with a certificate name error. BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password is `edge-b-pw`.
 
 
-  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The R1 to ACC-D uplink negotiates
-  gigabit with matching duplex. The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+  OBJECTIVE: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. The authenticated session to 198.51.24.2
+  is Established and SRV1 reaches 203.0.24.1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -36,60 +37,62 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
   LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
-  are not modelled; nothing was compared with real gear. TLS and certificates are not modelled: the tasks are the
-  network faults listed.'
+  are not modelled; nothing was compared with real gear. TLS is modelled as which certificate and key a web server
+  serves and whether a client accepts them: handshakes, ciphers and certificate chains are not modelled.'
 objectives:
-- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
-- The R1 to ACC-D uplink negotiates gigabit with matching duplex.
+- PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL.
+- PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS.
 - The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Transfers
-  over the R1 to ACC-D uplink crawl and the interface counts errors. BGP to provider ISP-B (198.51.24.2) stays down;
-  the provider's password is `edge-b-pw`.
+initial_state: 'Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local
+  fails with a certificate name error. BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password
+  is `edge-b-pw`.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
-    top, first match wins. (2) `show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex
-    and error counters. (3) `show ip bgp neighbors` on R1 gives the reason the session is not up.'
+  content: 'Several separate faults are present. Start here: (1) On PC-PORTAL run `curl https://portal.corp.local`;
+    on WEB-PORTAL read /etc/nginx/conf.d/site.conf and list /etc/nginx/certs. (2) Compare the name `curl` complains
+    about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS. (3) `show ip bgp neighbors` on R1 gives
+    the reason the session is not up.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) duplex mismatch
-    on an uplink: `show interfaces gi0/1`. (3) BGP MD5 password mismatch: `show ip bgp neighbors`.'
+  content: 'What shows each one: (1) web server still serving an expired certificate: `openssl s_client -connect
+    portal.corp.local:443`. (2) web server serving the certificate of another name: `openssl s_client -connect reports.corp.local:443`.
+    (3) BGP MD5 password mismatch: `show ip bgp neighbors`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
-    to find after that: duplex mismatch on an uplink, BGP MD5 password mismatch.'
+  content: 'Cause of fault 1: The renewed certificate and key are on the server, but the site file still names the
+    2025 pair. Still to find after that: web server serving the certificate of another name, BGP MD5 password mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
-    (2) ACC-D Gi0/1 is hard-set to 100 Mb/s full duplex while the router autonegotiates and falls back to half.
-    (3) R1 sends a different MD5 password than the provider''s `edge-b-pw`.'
+  content: 'All the causes: (1) The renewed certificate and key are on the server, but the site file still names
+    the 2025 pair. (2) The site uses the certificate issued for legacy.corp.local; the one for reports.corp.local
+    is in the same directory. (3) R1 sends a different MD5 password than the provider''s `edge-b-pw`.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
-    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On ACC-D: configure terminal; interface gi0/1; no speed; no duplex;
-    end. (3) On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
-summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The R1 to ACC-D uplink negotiates
-  gigabit with matching duplex. The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+  content: 'Full fix: (1) On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (2) On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (3) On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password
+    edge-b-pw; end.'
+summary: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. The authenticated session to 198.51.24.2
+  is Established and SRV1 reaches 203.0.24.1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bandwidth
 - bgp
-- bonding
-- firewall
+- certificates
 - harden
-- interface
 - networking
-- optimize
 - security
+- tls
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
-- A forced side does not take part in autonegotiation, so the other side guesses half duplex.
+- Renewing a certificate changes nothing until the server is told to use the new file and reloads.
+- A certificate is accepted only for the names it was issued to, and its key has to be the matching one.
 - A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
 environment:
   nodes:
@@ -105,32 +108,29 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
-    host 10.0.0.10 eq 443; end. On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end. On R1:
-    configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
+  summary: 'On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
   files_changed: []
   commands_run:
-  - R1 | configure terminal
-  - R1 | ip access-list extended KIOSK-IN
-  - R1 | no 20
-  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
-  - R1 | end
-  - ACC-D | configure terminal
-  - ACC-D | interface gi0/1
-  - ACC-D | no speed
-  - ACC-D | no duplex
-  - ACC-D | end
+  - WEB-PORTAL | sed -i 's/portal-2025/portal-renewed/g' /etc/nginx/conf.d/site.conf
+  - WEB-PORTAL | nginx -t
+  - WEB-PORTAL | systemctl reload nginx
+  - WEB-REPORTS | sed -i 's/legacy/reports/g' /etc/nginx/conf.d/site.conf
+  - WEB-REPORTS | nginx -t
+  - WEB-REPORTS | systemctl reload nginx
   - R1 | configure terminal
   - R1 | router bgp 65001
   - R1 | neighbor 198.51.24.2 password edge-b-pw
   - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
-  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
-  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
+solution_explanation: '1. Web server still serving an expired certificate: Renewing a certificate changes nothing
+  until the server is told to use the new file and reloads. On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g''
+  /etc/nginx/conf.d/site.conf; nginx -t; systemctl reload nginx.
 
-  2. Duplex mismatch on an uplink: A forced side does not take part in autonegotiation, so the other side guesses
-  half duplex. On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end.
+  2. Web server serving the certificate of another name: A certificate is accepted only for the names it was issued
+  to, and its key has to be the matching one. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+  nginx -t; systemctl reload nginx.
 
   3. BGP MD5 password mismatch: A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
   On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
@@ -139,43 +139,46 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall rules in the wrong order, duplex mismatch on an uplink and BGP MD5 password mismatch
-  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. The R1 to ACC-D uplink negotiates
-    gigabit with matching duplex. The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
-  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
-    else there; it reaches neither. (2) Transfers over the R1 to ACC-D uplink crawl and the interface counts errors.
-    (3) BGP to provider ISP-B (198.51.24.2) stays down; the provider's password is `edge-b-pw`. Fix all of them
-    without breaking or loosening anything that works today.
+  title: Web server still serving an expired certificate, web server serving the certificate of another name and
+    BGP MD5 password mismatch
+  description: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+    the certificate of https://reports.corp.local served by WEB-REPORTS. The authenticated session to 198.51.24.2
+    is Established and SRV1 reaches 203.0.24.1.
+  background: '3 problems have been reported. (1) Browsers refuse https://portal.corp.local: the certificate has
+    expired. (2) https://reports.corp.local fails with a certificate name error. (3) BGP to provider ISP-B (198.51.24.2)
+    stays down; the provider''s password is `edge-b-pw`. Fix all of them without breaking or loosening anything
+    that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall rules in the wrong order; duplex mismatch on an uplink; BGP MD5 password
-      mismatch.'
+    error_message: 'Not fixed yet: web server still serving an expired certificate; web server serving the certificate
+      of another name; BGP MD5 password mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
   nothing was compared with real gear.'
-- 'TLS and certificates are not modelled: the tasks are the network faults listed.'
+- 'TLS is modelled as which certificate and key a web server serves and whether a client accepts them: handshakes,
+  ciphers and certificate chains are not modelled.'
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acl-order
-    command: '# task:acl-order'
+    task: tls-expired
+    command: '# task:tls-expired'
     next_on: task_check
-    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
-    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
-      when you are done; the check reads the live state.'
-    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    title: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PO…
+    instruction: On PC-PORTAL run `curl https://portal.corp.local`; on WEB-PORTAL read /etc/nginx/conf.d/site.conf
+      and list /etc/nginx/certs. Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL
   - step: 2
-    task: duplex
-    command: '# task:duplex'
+    task: tls-name
+    command: '# task:tls-name'
     next_on: task_check
-    title: The R1 to ACC-D uplink negotiates gigabit with matching duplex
-    instruction: '`show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex and error
-      counters. Press Check this task when you are done; the check reads the live state.'
-    expected_output: The R1 to ACC-D uplink negotiates gigabit with matching duplex
+    title: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-…
+    instruction: Compare the name `curl` complains about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS.
+      Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS
   - step: 3
     task: bgp-password
     command: '# task:bgp-password'

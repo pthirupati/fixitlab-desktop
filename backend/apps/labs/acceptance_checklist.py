@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from apps.question_bank.catalog_rules import OWN_PREFIX
+
 
 def build_acceptance_checklist(
     objectives: Any,
@@ -52,7 +54,8 @@ def build_acceptance_checklist(
             checklist.append(entry)
             continue
         done = bool(passed)
-        if not done and out_l:
+        # A series lab's own objective names all its faults: one of them in the output proves nothing about the set.
+        if not done and out_l and not text.startswith(OWN_PREFIX):
             # Heuristic: tick when ≥2 distinctive tokens from the objective appear.
             tokens = [
                 t for t in re.findall(r"[a-z0-9]{4,}", text.lower())

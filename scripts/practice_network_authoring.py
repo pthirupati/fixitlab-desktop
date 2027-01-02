@@ -138,10 +138,11 @@ exit 0
 }
 
 
-# A series whose name the lab model cannot teach says so, instead of letting the lab's identifier imply it.
+# What the model covers for a series whose name promises more than it does.
 NOT_MODELLED = {
-    ("networking", "tls"): "TLS and certificates are not modelled: the tasks are the network faults listed.",
-    ("networking", "packet-capture"): "Packet capture is not modelled here (see the Wireshark labs): the tasks are the network faults listed.",
+    ("networking", "tls"): "TLS is modelled as which certificate and key a web server serves and whether a client accepts them: "
+                           "handshakes, ciphers and certificate chains are not modelled.",
+    ("networking", "packet-capture"): "tcpdump records ICMP echo traffic only; other protocols are in the Wireshark labs.",
 }
 
 

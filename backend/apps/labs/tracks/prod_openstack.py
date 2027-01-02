@@ -63,6 +63,7 @@ plab("openstack", "os-swift-quota-ring", "medium", "Swift Uploads Fail and Repli
      keep=("The container is not public and three replicas remain", [("container/backups/read-acl", lambda v: ".r:*" not in v), ("ring/object/replicas", 3)]),
      fix=["openstack object store account set AUTH_backup --quota-gb 2048", "openstack container set backups --read-acl backup-project:restore --versioning true", "swift-ring-builder object.builder rebalance object --done true", "swift upload-test"],
      damage=[["openstack container set backups --read-acl '.r:*'"]],
+     limits=("`--done true` is how this lab takes the action; the real `swift-ring-builder` command has no such option.",),
      hints=["Check the account, container and ring.", "An ACL names project:user.", "A ring change takes effect after rebalance."], learn=["Swift ACLs and quotas", "Rings"])
 
 

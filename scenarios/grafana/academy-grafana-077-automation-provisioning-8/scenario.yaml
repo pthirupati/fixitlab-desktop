@@ -1,4 +1,5 @@
-title: 'Grafana: request panel showing a lifetime total, rejected paging key and panel bound to a deleted datasource'
+title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioned datasource with a wrong port and
+  Loki datasource in browser access mode'
 slug: academy-grafana-077-automation-provisioning-8
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Traffic dashboard claims the api serves millions of requests per second.
+  1. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  2. SRE pages fail with ''Invalid routing key''.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. The Scraped targets panel says its datasource was not found.
+  3. The Audit logs datasource cannot resolve its host although Loki is up.
 
 
-  OBJECTIVE: Resolve every reported problem: The Requests per second panel shows a rate; Critical sre alerts are
-  delivered by sre-pagerduty; The Scraped targets panel reads from the Prometheus datasource.
+  OBJECTIVE: Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+  with; The provisioned Edge metrics datasource answers and its panel shows data; The Audit logs Loki datasource
+  passes Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,45 +38,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Turn counters into rates
-- Rotate an integration key
-- Re-point a panel
-initial_state: '1. The Traffic dashboard claims the api serves millions of requests per second.
+- Keep datasource uids stable across rebuilds
+- Repair a datasource at its source file
+- Reach Loki through the Grafana server
+initial_state: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save
+  & test passes.
 
-  2. SRE pages fail with ''Invalid routing key''.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. The Scraped targets panel says its datasource was not found.'
+  3. The Audit logs datasource cannot resolve its host although Loki is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the query of Requests per second
-    (2) Test on contact point sre-pagerduty (3) the datasource of Scraped targets
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the panel's datasource uid and
+    the uid in billing-metrics.yaml (2) Save & test on Edge metrics, then /etc/grafana/provisioning/datasources/edge-metrics.yaml
+    (3) Save & test on the Audit logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) a counter is shown without rate(). (2) the integration key was rotated.
-    (3) the panel references a datasource that was removed.'
+  content: 'What is wrong underneath: (1) the file gives the datasource a different uid from the one the dashboard
+    refers to. (2) the provisioning file points at port 9091. (3) the datasource uses browser access.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Apply rate() to the counter before summing. (2) The current operations
-    routing key is lab-pd-key-ops-0001. (3) Panels name their datasource by uid: prom-main.'
+  content: 'How to approach each repair: (1) The dashboard panel asks for the datasource uid billing-metrics. (2)
+    Prometheus listens on 9090. The UI refuses edits to a provisioned datasource. (3) Grafana, not the browser,
+    must call Loki.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Requests per second panel shows a rate. (2) Critical sre
-    alerts are delivered by sre-pagerduty. (3) The Scraped targets panel reads from the Prometheus datasource.'
+  content: 'What has to be true when you finish: (1) The Billing dashboard finds its datasource by the uid it was
+    built with. (2) The provisioned Edge metrics datasource answers and its panel shows data. (3) The Audit logs
+    Loki datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the integrationKey of sre-pagerduty to lab-pd-key-ops-0001.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set datasource to prom-main on Scraped targets.'
-summary: 'Resolve every reported problem: The Requests per second panel shows a rate; Critical sre alerts are delivered
-  by sre-pagerduty; The Scraped targets panel reads from the Prometheus datasource.'
+    Set access to proxy on the Audit logs datasource.'
+summary: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built with;
+  The provisioned Edge metrics datasource answers and its panel shows data; The Audit logs Loki datasource passes
+  Save & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +92,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- $__rate_interval
-- PagerDuty routing keys
 - datasource uids
+- read-only provisioned datasources
+- server access mode for Loki
 environment:
   nodes:
   - role: primary
@@ -105,42 +112,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
+  summary: 'Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the integrationKey of sre-pagerduty to lab-pd-key-ops-0001.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set datasource to prom-main on Scraped targets.'
+    Set access to proxy on the Audit logs datasource.'
   files_changed: []
   commands_run:
-  - Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
-  - Set the integrationKey of sre-pagerduty to lab-pd-key-ops-0001.
-  - Set datasource to prom-main on Scraped targets.
+  - Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+  - Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+  - Set access to proxy on the Audit logs datasource.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The Requests per second panel shows a rate. Cause: a counter is shown without rate().
+solution_explanation: '1. The Billing dashboard finds its datasource by the uid it was built with. Cause: the file
+  gives the datasource a different uid from the one the dashboard refers to.
 
-  Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
-
-
-  2. Critical sre alerts are delivered by sre-pagerduty. Cause: the integration key was rotated.
-
-  Set the integrationKey of sre-pagerduty to lab-pd-key-ops-0001.
+  Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
 
-  3. The Scraped targets panel reads from the Prometheus datasource. Cause: the panel references a datasource that
-  was removed.
+  2. The provisioned Edge metrics datasource answers and its panel shows data. Cause: the provisioning file points
+  at port 9091.
 
-  Set datasource to prom-main on Scraped targets.'
+  Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Audit logs Loki datasource passes Save & test. Cause: the datasource uses browser access.
+
+  Set access to proxy on the Audit logs datasource.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: request panel showing a lifetime total, rejected paging key and panel bound to a deleted datasource'
-  description: 'Resolve every reported problem: The Requests per second panel shows a rate; Critical sre alerts
-    are delivered by sre-pagerduty; The Scraped targets panel reads from the Prometheus datasource.'
-  background: '1. The Traffic dashboard claims the api serves millions of requests per second.
+  title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioned datasource with a wrong port and
+    Loki datasource in browser access mode'
+  description: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+    with; The provisioned Edge metrics datasource answers and its panel shows data; The Audit logs Loki datasource
+    passes Save & test.'
+  background: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save &
+    test passes.
 
-    2. SRE pages fail with ''Invalid routing key''.
+    2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-    3. The Scraped targets panel says its datasource was not found.'
+    3. The Audit logs datasource cannot resolve its host although Loki is up.'
   validation:
     type: custom_script
     script: check.sh
@@ -148,4 +159,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'

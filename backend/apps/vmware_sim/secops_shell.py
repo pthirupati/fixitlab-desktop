@@ -1,6 +1,8 @@
-"""The reading tools every workbench console has beside the lab's own commands: grep, head, tail, wc, diff and find.
+"""The reading tools every workbench console has beside the lab's own commands: grep, head, tail, wc, diff, find, yamllint and
+the reading half of git.
 
-They only read the project files held in the lab session; `diff` compares a file with how the lab started it.
+They work only on the project files held in the lab session; `diff` and `git` compare a file with how the lab started it.
+The project is shown as a repository with one commit (the state the ticket found it in): nothing here commits or pushes.
 """
 from __future__ import annotations
 
@@ -8,9 +10,13 @@ import difflib
 import fnmatch
 import re
 
+import yaml
+
 HELP = [("grep", "grep [-inv c] <pattern> [file ...]   search the project files"),
         ("head / tail", "head|tail [-n N] <file>"), ("wc", "wc [-l] <file ...>"),
-        ("diff", "diff [file]   what you changed since the lab started"), ("find", "find [pattern]   list files by name")]
+        ("diff", "diff [file]   what you changed since the lab started"), ("find", "find [pattern]   list files by name"),
+        ("yamllint", "yamllint [file ...]   report YAML syntax errors (syntax only, no style rules)"),
+        ("git", "git status | diff [file] | log | restore <file>   your changes against the starting commit")]
 MAX_LINES = 400
 
 
@@ -94,5 +100,49 @@ def _find(state: dict, args: list) -> tuple[int, str]:
     return 0, "\n".join(hits)
 
 
+def _yamllint(state: dict, args: list) -> tuple[int, str]:
+    files = state["files"]
+    names = [a for a in args if a != "."] or [p for p in sorted(files) if p.endswith((".yml", ".yaml"))]
+    missing = [n for n in names if n not in files]
+    if missing:
+        return 1, f"yamllint: {missing[0]}: no such file in this project"
+    out = []
+    for path in names:
+        try:
+            list(yaml.safe_load_all(files[path]))
+        except yaml.YAMLError as exc:
+            mark = getattr(exc, "problem_mark", None)
+            where = f"{mark.line + 1}:{mark.column + 1}" if mark else "?"
+            out.append(f"{path}:{where}: [error] {getattr(exc, 'problem', None) or 'not valid YAML'} (syntax)")
+    return (1, "\n".join(out[:MAX_LINES])) if out else (0, "")
+
+
+def _changed(state: dict) -> list[tuple[str, str]]:
+    files, starter = state["files"], state["starter"]
+    return [("new file" if p not in starter else "deleted" if p not in files else "modified", p)
+            for p in sorted(set(files) | set(starter)) if files.get(p) != starter.get(p)]
+
+
+def _git(state: dict, args: list) -> tuple[int, str]:
+    verb, rest = (args[0], args[1:]) if args else ("", [])
+    if verb == "status" and not rest:
+        changed = _changed(state)
+        if not changed:
+            return 0, "On branch main\nnothing to commit, working tree clean"
+        return 0, "\n".join(["On branch main", "Changes not staged for commit:", *[f"        {kind + ':':<12}{p}" for kind, p in changed]])
+    if verb == "diff":
+        rc, out = _diff(state, rest)
+        return (rc, out) if rc == 2 else (0, out if rc else "")
+    if verb == "log":
+        return 0, "0000001 (HEAD -> main) The project as the ticket found it"
+    if verb in ("restore", "checkout"):
+        names = [a for a in rest if a != "--"]
+        if len(names) != 1 or names[0] not in state["starter"] or names[0] in state["readonly"]:
+            return 1, f"git {verb}: name one editable file of the starting commit"
+        state["files"][names[0]] = state["starter"][names[0]]
+        return 0, ""
+    return 1, "git: this workbench reads history only: git status | diff [file] | log | restore <file>"
+
+
 COMMANDS = {"grep": _grep, "head": lambda s, a: _head_tail("head", s, a), "tail": lambda s, a: _head_tail("tail", s, a),
-            "wc": _wc, "diff": _diff, "find": _find}
+            "wc": _wc, "diff": _diff, "find": _find, "yamllint": _yamllint, "git": _git}

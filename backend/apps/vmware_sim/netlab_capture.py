@@ -1,7 +1,7 @@
 """`tcpdump` on the network-lab hosts, with real libpcap files.
 
 A capture runs in the background (`tcpdump ... -w FILE &`) and records the ping traffic that crosses its interface
-until it is stopped with `kill %N` (or `pkill tcpdump`) or reaches `-c N`. Only ICMP echo traffic is captured.
+until it is stopped with `kill %N` (or `pkill tcpdump`) or reaches `-c N`. Only ICMP echo traffic is captured, including requests that were never answered.
 `tcpdump -r FILE` reads a capture back; `base64 FILE` prints it, to open in a real Wireshark.
 """
 from __future__ import annotations
@@ -208,6 +208,33 @@ def record(sh, ip: str, res: dict, size: int, seqs: list[int]) -> None:
                 continue
             for seq in seqs:
                 for kind, src, dst, late in ((8, source, ip, 0.0), (0, ip, source, 0.0005)):
+                    if len(job["packets"]) < job["count"] and _matches(job["filters"], src, dst):
+                        job["packets"].append({"t": now + seq + late, "src": src, "dst": dst, "type": kind,
+                                               "id": ident, "seq": seq, "size": size})
+            if job["file"]:
+                store["files"][job["file"]] = list(job["packets"])
+            if len(job["packets"]) >= job["count"]:
+                store["jobs"].remove(job)
+
+
+def record_lost(sh, ip: str, res: dict, size: int, seqs: list[int]) -> None:
+    """The same for an unanswered ping: requests on the interfaces they reached, replies only where one got to.
+    This is what lets a capture tell "the request never arrived" from "it arrived and nothing came back"."""
+    captures = sh.state.get("captures") or {}
+    out = (res.get("fwd") or {}).get("hops", [])
+    if not captures or not out:
+        return
+    source = sh.d["ifaces"][out[0]["out_if"]]["ip"] if out[0]["out_if"] in sh.d["ifaces"] else sh.d["ifaces"][sh.primary()]["ip"]
+    ident, now = 1 + int(boot.clock()) % 60000, boot.clock()
+    directions = ((8, source, ip, out, 0.0), (0, ip, source, (res.get("rev") or {}).get("hops", []), 0.0005))
+    for dev, store in captures.items():
+        for job in list(store["jobs"]):
+            seen = [(kind, src, dst, late) for kind, src, dst, hops, late in directions
+                    if any((h["from"], h["out_if"]) == (dev, job["iface"]) or (h["dev"], h["in_if"]) == (dev, job["iface"]) for h in hops)]
+            if not seen:
+                continue
+            for seq in seqs:
+                for kind, src, dst, late in seen:
                     if len(job["packets"]) < job["count"] and _matches(job["filters"], src, dst):
                         job["packets"].append({"t": now + seq + late, "src": src, "dst": dst, "type": kind,
                                                "id": ident, "seq": seq, "size": size})

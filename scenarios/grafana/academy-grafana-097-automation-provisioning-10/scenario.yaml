@@ -1,4 +1,5 @@
-title: 'Grafana: datasource speaking TLS to plain HTTP, alert pending for a day and alert missing its severity'
+title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioning file that provisions nothing and
+  Loki datasource without a tenant header'
 slug: academy-grafana-097-automation-provisioning-10
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  1. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  2. batch-1 has been overloaded since morning and its alert is still Pending.
+  2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  3. Edge saturated fires but only reaches the default mailbox.
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.
 
 
-  OBJECTIVE: Resolve every reported problem: The Security datasource answers and its dashboard shows data; Batch
-  host overloaded alerts after 1 to 15 minutes; Edge saturated is labelled severity=critical.
+  OBJECTIVE: Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+  with; The Search metrics datasource is provisioned from its file and answers; The Shop logs Loki datasource passes
+  Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,45 +38,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Match the protocol of the backend
-- Tune the pending period
-- Label rules for routing
-initial_state: '1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+- Keep datasource uids stable across rebuilds
+- Check what a provisioning run applied
+- Query a multi-tenant Loki
+initial_state: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save
+  & test passes.
 
-  2. batch-1 has been overloaded since morning and its alert is still Pending.
+  2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  3. Edge saturated fires but only reaches the default mailbox.'
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Security
-    datasource (2) the for value of the rule (3) the labels of Edge saturated
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the panel's datasource uid and
+    the uid in billing-metrics.yaml (2) the datasource list and /etc/grafana/provisioning/datasources/search-metrics.yaml
+    (3) Save & test on the Shop logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the URL says https. (2) the pending period is a full day. (3) the rule
-    has no severity label.'
+  content: 'What is wrong underneath: (1) the file gives the datasource a different uid from the one the dashboard
+    refers to. (2) the list is under `datasource`, a key Grafana does not read; it must be `datasources`. (3) the
+    gateway serves the tenant shop and the datasource sends no X-Scope-OrgID header.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) This Prometheus serves plain HTTP. (2) Look at the pending period.
-    (3) The notification policy routes on the severity label.'
+  content: 'How to approach each repair: (1) The dashboard panel asks for the datasource uid billing-metrics. (2)
+    Reload provisioning reports how many datasources came from files. Compare the top-level keys with another file.
+    (3) Multi-tenant Loki wants a custom HTTP header.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Security datasource answers and its dashboard shows data.
-    (2) Batch host overloaded alerts after 1 to 15 minutes. (3) Edge saturated is labelled severity=critical.'
+  content: 'What has to be true when you finish: (1) The Billing dashboard finds its datasource by the uid it was
+    built with. (2) The Search metrics datasource is provisioned from its file and answers. (3) The Shop logs Loki
+    datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the url of the Security datasource to http://prometheus:9090.
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set for to 5m on Batch host overloaded.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Add the label severity=critical to Edge saturated.'
-summary: 'Resolve every reported problem: The Security datasource answers and its dashboard shows data; Batch host
-  overloaded alerts after 1 to 15 minutes; Edge saturated is labelled severity=critical.'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
+summary: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built with;
+  The Search metrics datasource is provisioned from its file and answers; The Shop logs Loki datasource passes Save
+  & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +94,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- URL schemes
-- pending versus alerting
-- rule labels
+- datasource uids
+- provisioning file format
+- the X-Scope-OrgID header
 environment:
   nodes:
   - role: primary
@@ -105,41 +114,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the url of the Security datasource to http://prometheus:9090.
+  summary: 'Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set for to 5m on Batch host overloaded.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Add the label severity=critical to Edge saturated.'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
   files_changed: []
   commands_run:
-  - Set the url of the Security datasource to http://prometheus:9090.
-  - Set for to 5m on Batch host overloaded.
-  - Add the label severity=critical to Edge saturated.
+  - Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+  - Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+  - On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The Security datasource answers and its dashboard shows data. Cause: the URL says https.
+solution_explanation: '1. The Billing dashboard finds its datasource by the uid it was built with. Cause: the file
+  gives the datasource a different uid from the one the dashboard refers to.
 
-  Set the url of the Security datasource to http://prometheus:9090.
-
-
-  2. Batch host overloaded alerts after 1 to 15 minutes. Cause: the pending period is a full day.
-
-  Set for to 5m on Batch host overloaded.
+  Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
 
-  3. Edge saturated is labelled severity=critical. Cause: the rule has no severity label.
+  2. The Search metrics datasource is provisioned from its file and answers. Cause: the list is under `datasource`,
+  a key Grafana does not read; it must be `datasources`.
 
-  Add the label severity=critical to Edge saturated.'
+  Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Shop logs Loki datasource passes Save & test. Cause: the gateway serves the tenant shop and the datasource
+  sends no X-Scope-OrgID header.
+
+  On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1 =
+  shop.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: datasource speaking TLS to plain HTTP, alert pending for a day and alert missing its severity'
-  description: 'Resolve every reported problem: The Security datasource answers and its dashboard shows data; Batch
-    host overloaded alerts after 1 to 15 minutes; Edge saturated is labelled severity=critical.'
-  background: '1. The Security datasource fails with ''server gave HTTP response to HTTPS client''.
+  title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioning file that provisions nothing
+    and Loki datasource without a tenant header'
+  description: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+    with; The Search metrics datasource is provisioned from its file and answers; The Shop logs Loki datasource
+    passes Save & test.'
+  background: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save &
+    test passes.
 
-    2. batch-1 has been overloaded since morning and its alert is still Pending.
+    2. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-    3. Edge saturated fires but only reaches the default mailbox.'
+    3. The Shop logs datasource answers 401 Unauthorized: no org id.'
   validation:
     type: custom_script
     script: check.sh
@@ -147,4 +165,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'
