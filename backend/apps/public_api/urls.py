@@ -1,6 +1,7 @@
 from django.urls import path
 from apps.hints.views import LabHintFeedbackView
-from apps.progress.practice_views import HandledExportView, HandledView, ReviewView, ShiftView, SkillMapView
+from apps.progress.practice_views import (DrillAttemptView, DrillQueueView, HandledExportView, HandledView, ReviewView,
+                                          ShiftView, SkillMapView)
 from apps.progress.views import InsightsView, LabHistoryClearView, LearningGoalView, ProgressReportView
 from .views import (
     PlatformConfigView,
@@ -110,6 +111,8 @@ urlpatterns = [
     path("progress/skill-map/", SkillMapView.as_view()),
     path("progress/handled/", HandledView.as_view()),
     path("progress/shift/", ShiftView.as_view()),
+    path("progress/drills/", DrillQueueView.as_view()),
+    path("progress/drills/<slug:drill_id>/", DrillAttemptView.as_view()),
     path("progress/handled/export/", HandledExportView.as_view()),
     path("progress/goal/", LearningGoalView.as_view()),
     path("progress/report/", ProgressReportView.as_view()),

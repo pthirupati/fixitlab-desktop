@@ -102,3 +102,20 @@ class LearningGoal(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.weekly_labs}/week"
+
+
+class DrillCard(models.Model):
+    """One command drill on a learner's spaced schedule (apps.progress.drills)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="drill_cards")
+    drill_id = models.CharField(max_length=60)
+    box = models.PositiveSmallIntegerField(default=0)
+    due_at = models.DateTimeField()
+    reps = models.PositiveIntegerField(default=0)
+    lapses = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("user", "drill_id")
+
+    def __str__(self):
+        return f"{self.user} - {self.drill_id} box {self.box}"

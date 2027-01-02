@@ -40,6 +40,12 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - New practice: Helm and MongoDB labs, and practice sets mapped to exam objective areas (not affiliated with any exam
   provider).
 
+### Installs and commands behave like a real machine
+- In the main Linux terminal, rpm, dnf, apt, dpkg, pip and npm share one package database. An installed package shows
+  in `rpm -qa` or `dpkg -l` with its files, services, accounts and history, and stays after a reboot or snapshot
+  restore. Red Hat machines answer rpm and dnf, Ubuntu machines apt and dpkg.
+- Long options and several command output formats are corrected, including `rm --force`, which deleted directories.
+
 ### Local AI without an account
 - Setup installs Ollama's standalone server instead of the Ollama application, which asks people to sign in. No
   account, key or extra window. It is offered by default with its download size, can be skipped, downloads in the
@@ -48,6 +54,7 @@ and run it over your copy; your progress is kept. Back it up first from Settings
   application, Settings offers to replace it; it is not removed without you.
 - Gemma 3 is the suggested model only where there is a usable graphics processor (Apple silicon, or a large enough
   NVIDIA or AMD card) and 12 GB of memory. Otherwise it is Qwen 2.5; Gemma 3 can still be chosen, and is slow there.
+  Under 7.5 GB of memory, interviews use the built-in engine unless you turn local AI on.
 - On macOS, local AI needs macOS 14 or newer.
 
 ### Labs and learning
@@ -65,6 +72,14 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - Kubernetes workspaces and clusters of your own, EKS, AKS and GKE, NVIDIA and AMD GPU labs, AI infrastructure,
   Forward Deployed Engineering and cybersecurity labs. Clusters, GPUs and models are simulated.
 
+### Catalogue, drills and content updates
+- Lists show a recommended core of 500 labs, with the rest under "More practice". Search still finds every lab.
+- Combined-fault labs are titled by one symptom, and the ticket lists the others.
+- Command drills under Practice repeat commands on a schedule and grade the machine's state.
+- Lab content can be updated apart from the app with signed packs, and removed again without losing progress.
+- vCenter host profiles list NTP, SSH, DNS and power policy differences per host.
+- Labs that only check commands, with no modelled product behind them, are labelled "Command practice".
+
 ### Question banks, interviews and team chat
 - Question banks for each certification track, your own banks, import and export as plain data files, and a skill
   map by exam objective.
@@ -79,6 +94,8 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - Installers are not code-signed. Intel Mac and arm64 builds other than Apple silicon have had little testing.
 - The microphone and camera paths of interviews have only been tested with generated input.
 - Many labs do not yet show a per-step "Done when" outcome.
+- 133 labs check commands only ("Command practice"). Several variants share a title.
+- Graphics card detection has not been tried on real NVIDIA or AMD hardware.
 - Lesson sample outputs marked illustrative were not executed, and vendor output layouts are not all fact-checked.
 
 ### Terminals and editors
