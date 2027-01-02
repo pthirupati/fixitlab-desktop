@@ -4,6 +4,8 @@ These guides explained their subject but showed nothing run and nothing broken. 
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from .entry import Entry
 
 _NOTE = "Illustrative output (not captured from a live system):"
@@ -735,3 +737,142 @@ $ sqlite3 shop.db "PRAGMA busy_timeout=5000; UPDATE a SET qty = 1"
          ("A query scans the whole table", "`EXPLAIN QUERY PLAN`", "Add an index on the filtered column")),
         "In production, the WAL file is part of the database, so backups and moves must take that into account."),
 }
+
+
+# The written questions of each guide; the module quiz adds one per failure until there are five.
+_QUIZ = {
+    'ansible-inventories-and-ad-hoc-commands': (
+        ('What does the host pattern web:&prod select?', 'Hosts that are in both web and prod', ('Hosts in web or prod', 'Hosts in web but not in prod', 'A group literally named web:&prod'), 'The ampersand means intersection.'),
+        ('What is the safest first check of a host pattern?', 'Run it with --list-hosts', ('Run the change on all hosts', 'Restart the SSH service', 'Delete the group variables'), 'Listing hosts connects to nothing and changes nothing.'),
+    ),
+    'ansible-playbooks-and-tasks': (
+        ('When does a handler run?', 'When a task that notifies it reports a change', ('Before the first task', 'On every run, changed or not', 'Only when a task fails'), 'Handlers react to change.'),
+        ('What does running a playbook with --check do?', 'Reports what would change without changing it', ('Validates only the inventory', 'Runs the handlers alone', 'Repeats the last run'), 'Check mode is a preview.'),
+    ),
+    'ansible-roles-variables-and-templates': (
+        ('Where should a role put a value that users are expected to override?', 'defaults/main.yml', ('vars/main.yml', 'tasks/main.yml', 'handlers/main.yml'), 'Role defaults have the lowest precedence.'),
+        ('What does validate on a template task do?', 'Checks the rendered file before it replaces the old one', ('Encrypts the file', 'Restarts the service', 'Compares the hosts'), 'A broken file never reaches the destination.'),
+    ),
+    'linux-hardening-ssh-security': (
+        ('Which command checks the SSH server configuration before a reload?', 'sshd -t', ('ssh -V', 'ssh-keygen -l', 'ssh-add -L'), 'The test mode reports syntax errors without touching the running daemon.'),
+        ('Why keep the current session open while changing SSH settings?', 'It is the way back if new logins fail', ('It makes the reload faster', 'It stores the host key', 'It disables the firewall'), 'Existing sessions survive a reload.'),
+    ),
+    'owasp-top-10-web-app-security': (
+        ('What prevents SQL injection?', 'Passing values as query parameters', ('Hiding error pages', 'Using a longer database password', 'Minifying the scripts'), 'Parameters are never parsed as SQL.'),
+        ('Where must access control be enforced?', 'On the server, for every request', ('In the browser only', 'In the page title', 'In the style sheet'), 'Anything in the browser can be bypassed.'),
+    ),
+    'nmap-network-reconnaissance-intro': (
+        ('What does a filtered port state mean?', 'Nmap got no usable answer, usually because a firewall drops the probe', ('A service accepted the connection', 'Nothing listens and the host said so', 'The host has no address'), 'Closed ports answer; filtered ones do not.'),
+        ('What must you have before scanning a network?', 'Permission from its owner', ('A public address', 'A second network card', 'A web browser'), 'Unauthorised scanning is not acceptable.'),
+    ),
+    'data-wrangling-python-standard-library': (
+        ('Which module reads CSV rows as dictionaries keyed by the header?', 'csv', ('json', 'shutil', 'argparse'), 'csv.DictReader does this.'),
+        ('Why convert values read from a CSV file before adding them?', 'Every field is read as text', ('Numbers are encrypted', 'The file is read backwards', 'Dictionaries cannot hold numbers'), 'Adding text joins strings or fails.'),
+    ),
+    'sql-for-analytics-group-by-window-functions': (
+        ('How does a window function differ from GROUP BY?', 'It keeps every row and adds a computed column', ('It deletes duplicate rows', 'It only sorts the result', 'It changes the stored table'), 'GROUP BY collapses rows; a window does not.'),
+        ('Which clause filters groups after aggregation?', 'HAVING', ('WHERE', 'LIMIT', 'FROM'), 'WHERE filters rows before grouping.'),
+    ),
+    'from-data-to-dashboard-aggregation-chart-choice': (
+        ('Which chart suits a value changing over time?', 'A line chart', ('A pie chart', 'A single number', 'A word cloud'), 'A line shows direction and rate of change.'),
+        ('Why can an average mislead for response times?', 'A few very slow requests hide inside it', ('It is always zero', 'It cannot be computed', 'It ignores fast requests'), 'Percentiles show the slow tail.'),
+    ),
+    'cicd-first-github-actions-pipeline': (
+        ('What does needs do between two jobs?', 'Makes one job wait for the other to succeed', ('Copies the repository', 'Encrypts the secrets', 'Chooses the runner size'), 'Jobs run in parallel unless linked.'),
+        ('Where should a deployment token be kept?', 'In the repository or environment secrets', ('In the workflow file', 'In the README', 'In a commit message'), 'Secrets are masked and not stored in history.'),
+    ),
+    'infrastructure-as-code-basics': (
+        ('What does a plan show?', 'The changes that would be made before they are made', ('The past log of the servers', 'The cost of the team', 'The source of the tool'), 'Review the plan, then apply.'),
+        ('What is drift?', 'Real resources no longer matching the code', ('A slow network', 'An old version of the tool', 'A deleted branch'), 'Manual changes are a common cause.'),
+    ),
+    'observability-fundamentals-metrics-logs-alerts': (
+        ('Which signal is best for seeing how a rate changes over weeks?', 'Metrics', ('A single log line', 'A heap dump', 'A ticket comment'), 'Metrics are small numbers kept over time.'),
+        ('What makes an alert worth waking someone?', 'It describes harm to users that needs action now', ('A value changed', 'A log line appeared', 'A dashboard was opened'), 'Alerts without an action are noise.'),
+    ),
+    'git-everyday-workflow-add-commit-branch-merge': (
+        ('What does git add do?', 'Puts the current changes into the staging area', ('Sends commits to the server', 'Creates a branch', 'Deletes untracked files'), 'The commit is made from the staging area.'),
+        ('Which command shows what is staged and what is not?', 'git status', ('git push', 'git tag', 'git gc'), 'Check it before every commit.'),
+    ),
+    'git-rebase-and-resolving-merge-conflicts': (
+        ('What does a rebase do to your commits?', 'Reapplies them on a new base as new commits', ('Deletes them', 'Merges them into one file', 'Pushes them'), 'The new commits have new identifiers.'),
+        ('How do you give up a rebase that went wrong?', 'git rebase --abort', ('git push --force', 'git init', 'git clean -x'), 'The branch returns to where it started.'),
+    ),
+    'git-undoing-mistakes-reset-revert-reflog': (
+        ('Which command records where HEAD has been?', 'git reflog', ('git blame', 'git diff', 'git remote'), 'It is the way to find a commit that a reset left behind.'),
+        ('What does git reset --soft keep?', 'The changes, still staged', ('Nothing', 'Only untracked files', 'Only the branch name'), 'Soft moves the branch and leaves index and files.'),
+    ),
+    'mysql-getting-started-databases-tables-crud': (
+        ('What does a primary key guarantee?', 'Each row can be identified uniquely', ('Rows are encrypted', 'The table is read only', 'Queries never scan'), 'It is unique and not null.'),
+        ('What happens with UPDATE and no WHERE clause?', 'Every row is changed', ('Nothing is changed', 'Only the first row is changed', 'The table is dropped'), 'Check the condition with a SELECT first.'),
+    ),
+    'mysql-joins-and-indexes-explained': (
+        ('What does a left join keep?', 'All rows of the left table, matched or not', ('Only matched rows', 'Only unmatched rows', 'All rows of the right table only'), 'Missing right-hand values are NULL.'),
+        ('Which statement shows how a query will be run?', 'EXPLAIN', ('DESCRIBE DATABASE', 'GRANT', 'TRUNCATE'), 'Read it before adding an index.'),
+    ),
+    'nodejs-fundamentals-runtime-modules-npm': (
+        ('What is package-lock.json for?', 'Recording the exact versions that were installed', ('Storing passwords', 'Listing Node.js releases', 'Compiling the code'), 'npm ci installs exactly what it records.'),
+        ('What does node_modules hold?', 'The installed packages', ('Your source files', 'The operating system', 'The test results'), 'It is rebuilt from the lock file and not committed.'),
+    ),
+    'nodejs-async-and-building-an-http-api': (
+        ('What does await do?', 'Pauses this function until the promise settles, while other work continues', ('Stops the whole process', 'Starts a new thread for each call', 'Ignores errors'), 'The event loop stays free.'),
+        ('Which status code fits a request for a record that does not exist?', '404', ('200', '201', '500'), '500 means the server itself failed.'),
+    ),
+    'postgresql-sql-basics': (
+        ('How are string values quoted in SQL?', 'With single quotes', ('With double quotes', 'With backslashes', 'With square brackets'), 'Double quotes name identifiers.'),
+        ('How do you test for a missing value?', 'IS NULL', ('= NULL', '== NULL', "= 'NULL'"), 'Comparing with NULL gives unknown.'),
+    ),
+    'postgresql-querying-data-select-where-join-group-by': (
+        ('Which clause filters rows before they are grouped?', 'WHERE', ('HAVING', 'ORDER BY', 'LIMIT'), 'HAVING works on the groups.'),
+        ('Why give ORDER BY a unique last column when paging?', 'Tied rows then keep one order across pages', ('It makes the table smaller', 'It removes NULL values', 'It locks the rows'), 'Without it, ties may come out in any order.'),
+    ),
+    'postgresql-getting-started-psql-and-tables': (
+        ('Which psql command lists tables?', '\\dt', ('\\q', '\\c', '\\password'), 'Backslash commands are handled by psql itself.'),
+        ('What ends an SQL statement in psql?', 'A semicolon', ('A full stop', 'A blank comment', 'A colon'), 'Until then psql waits for more input.'),
+    ),
+    'postgresql-window-functions-and-ctes': (
+        ('What does PARTITION BY do in a window?', 'Restarts the calculation for each group', ('Splits the table on disk', 'Removes duplicate rows', 'Sorts the final result'), 'Each partition is computed on its own.'),
+        ('What is a common table expression?', 'A named query used within one statement', ('A permanent table', 'An index type', 'A user role'), 'It starts with WITH.'),
+    ),
+    'postgresql-indexes-and-explain-faster-queries': (
+        ('What does EXPLAIN ANALYZE do that EXPLAIN does not?', 'Runs the query and reports actual rows and time', ('Creates the missing index', 'Rewrites the query', 'Locks the database'), 'Take care: it really runs data changes too.'),
+        ('What does an index cost?', 'Extra storage and slower writes', ('Nothing', 'Slower reads of indexed columns', 'Loss of constraints'), 'Every write has to keep it up to date.'),
+    ),
+    'postgresql-transactions-and-acid': (
+        ('What does atomicity promise?', 'All the changes of a transaction happen, or none', ('Queries are always fast', 'Data is never read twice', 'Only one user can connect'), 'A failure leaves no half-done work.'),
+        ('What makes the changes of a transaction permanent?', 'COMMIT', ('BEGIN', 'ROLLBACK', 'SAVEPOINT'), 'Until then they can be undone.'),
+    ),
+    'python-fundamentals-for-beginners': (
+        ('What does input() return?', 'A string', ('An integer', 'A list', 'Nothing'), 'Convert it before doing arithmetic.'),
+        ('What marks the body of a loop or function?', 'Indentation', ('Braces', 'Semicolons', 'The word end'), 'Use four spaces.'),
+    ),
+    'python-data-structures-lists-dicts-sets': (
+        ('Which structure keeps only unique items?', 'A set', ('A list', 'A tuple', 'A string'), 'Adding a duplicate changes nothing.'),
+        ('What does a dictionary map?', 'Keys to values', ('Indexes to files', 'Functions to modules', 'Lines to columns'), 'Look up by key.'),
+    ),
+    'python-functions-and-comprehensions': (
+        ('What does a list comprehension produce?', 'A new list', ('A changed original list', 'A dictionary', 'A module'), 'The source is left as it was.'),
+        ('When is a default argument value evaluated?', 'Once, when the function is defined', ('At every call', 'When the module ends', 'Never'), 'That is why a list default keeps old values.'),
+    ),
+    'python-files-exceptions-and-modules': (
+        ('Why open a file with a with block?', 'It is closed even if an error is raised', ('It is read faster', 'It becomes read only', 'It is compressed'), 'The block handles the cleanup.'),
+        ('What is wrong with a bare except that does nothing?', 'It hides errors you did not expect', ('It is a syntax error', 'It doubles memory use', 'It stops imports'), 'Catch the errors you can handle.'),
+    ),
+    'react-fundamentals-components-jsx-props-state': (
+        ('Who changes the value of a prop?', 'The parent that passes it', ('The child that receives it', 'The browser cache', 'The bundler'), 'Props are read only for the child.'),
+        ('What happens when a component sets new state?', 'It renders again', ('The page reloads', 'The state is saved to disk', 'The parent is deleted'), 'React updates what differs.'),
+    ),
+    'react-hooks-effects-and-data-fetching': (
+        ('What does an empty dependency array mean for an effect?', 'It runs after the first render and not on later updates', ('It runs after every render', 'It never runs', 'It runs before rendering'), 'Development strict mode may run it twice to expose missing cleanup.'),
+        ('What is the function returned by an effect for?', 'Cleaning up before the next run or removal', ('Returning data to the parent', 'Rendering the page', 'Naming the hook'), 'Cancel timers and requests there.'),
+    ),
+    'sqlite-getting-started-zero-config-database': (
+        ('Where does an SQLite database live?', 'In an ordinary file', ('In a server process', 'Only in memory', 'In the registry'), 'There is no server to start.'),
+        ('Which sqlite3 command lists the tables?', '.tables', ('SHOW TABLES', 'LIST', 'describe all'), 'Dot commands belong to the shell.'),
+    ),
+    'sqlite-transactions-constraints-and-performance': (
+        ('What does a UNIQUE constraint do?', 'Refuses a second row with the same value', ('Sorts the table', 'Encrypts the column', 'Fills empty values'), 'The database enforces it for every writer.'),
+        ('What does WAL mode allow?', 'Readers to continue while one writer writes', ('Many writers at the same time', 'Queries without a file', 'Automatic replication'), 'There is still one writer at a time.'),
+    ),
+}
+
+ENTRIES = {slug: replace(entry, quiz=_QUIZ[slug]) for slug, entry in ENTRIES.items()}
