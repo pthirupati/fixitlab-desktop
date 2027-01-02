@@ -23,7 +23,9 @@ describe('change control in a lab', () => {
 
   it('explains itself the first time and drafts a change without submitting it', async () => {
     mount()
-    fireEvent.click(await screen.findByRole('button', { name: 'Draft the change for me' }))
+    await screen.findByRole('button', { name: 'Draft the change for me' })
+    expect(screen.queryByRole('button', { name: 'Draft it for me' })).toBeNull() // one draft button at a time
+    fireEvent.click(screen.getByRole('button', { name: 'Draft the change for me' }))
     expect((await screen.findByRole('textbox', { name: 'Why' })).value).toBe('Resolve INC1')
     expect(api.raiseSessionChange).toHaveBeenCalledTimes(1)
     expect(api.raiseSessionChange).toHaveBeenCalledWith('s1', { draft: true, actions: ['reboot'] })

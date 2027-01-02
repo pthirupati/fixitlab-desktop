@@ -179,4 +179,6 @@ test('lab terminal: vi over the terminal, with arrows, Escape and :wq', async ({
   await page.keyboard.type('clear; cat /tmp/journey.txt');
   await page.keyboard.press('Enter');
   for (const line of EDITED) await expect(screen).toContainText(line);
+  // The change button sits above the report button and must not cover it.
+  await page.getByRole('button', { name: 'Report a problem with this lab' }).click({ trial: true, timeout: 5000 });
 });

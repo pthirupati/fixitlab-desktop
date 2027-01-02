@@ -84,7 +84,7 @@ export default function ChangeBar({ sessionId }) {
   })
 
   return (
-    <div className="fixed bottom-14 sm:bottom-3 right-3 z-[96] flex flex-col items-end gap-2">
+    <div className="fixed bottom-14 sm:bottom-9 right-3 z-[96] flex flex-col items-end gap-2">
       {open && (
         <section aria-label="Change control" className="w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-lg border border-surface-700 bg-surface-900 p-3 space-y-2 shadow-xl text-xs text-surface-200">
           <p className="text-2xs uppercase tracking-wide text-amber-300">Modelled change management</p>
@@ -144,7 +144,7 @@ export default function ChangeBar({ sessionId }) {
                   <textarea rows={2} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} className="input-field w-full text-xs py-1" />
                 </label>
               ))}
-              {!draft && (
+              {!draft && !(firstTime && !data.relaxed) && (
                 <button type="button" disabled={busy} className="btn-secondary w-full py-1.5 text-xs" onClick={makeDraft}>Draft it for me</button>
               )}
               <button type="button" disabled={busy || !actions.length} className="btn-primary w-full py-1.5 text-xs disabled:opacity-50" onClick={submit}>
