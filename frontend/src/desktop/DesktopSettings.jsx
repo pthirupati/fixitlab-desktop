@@ -117,6 +117,16 @@ export default function DesktopSettings() {
     } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
   }
 
+  const removePack = async (p) => {
+    if (!window.confirm(`Remove “${p.title}” and go back to the labs that came with the app? Your progress is kept.`)) return
+    setInstalling(p.id); setJob(null)
+    try {
+      const j = await desktopApi.removePack(p.id)
+      await waitForJob(j.id, (s) => alive.current && setJob(s))
+      toast.success('Built-in content restored'); await load()
+    } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
+  }
+
   const refreshCatalog = async () => {
     setInstalling('catalog'); setJob(null)
     try {
@@ -218,9 +228,10 @@ export default function DesktopSettings() {
               <div>
                 <p className="m-0 text-sm font-semibold text-white">{p.title}</p>
                 <p className="m-0 text-xs text-surface-400">
-                  {p.installed ? `Installed ${p.installed}` : 'Not installed'}{p.update_available ? ` · ${p.latest} available${p.size ? ` (${fmtSize(p.size)})` : ''}` : ' · up to date'}
+                  {p.installed ? `Installed ${p.installed}` : 'Not installed'}{p.update_available ? ` · ${p.latest} available${p.size ? ` (${fmtSize(p.size)} download)` : ''}` : ' · up to date'}
                 </p>
               </div>
+              {p.installed && <button className="btn-secondary text-sm ml-auto" disabled={!!installing} onClick={() => removePack(p)}>Remove</button>}
               {p.update_available
                 ? <button className="btn-primary text-sm" disabled={!!installing} onClick={() => installPack(p.id)}>{installing === p.id ? 'Installing…' : p.installed ? 'Update' : 'Install'}</button>
                 : <Pill ok>Up to date</Pill>}

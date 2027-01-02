@@ -134,9 +134,9 @@ def refresh_catalog(job: Job, scenarios_dir: str | None = None) -> None:
     if not _merge_shipped(job):
         _run_all_seeders(job, scenarios_dir or str(getattr(settings, "SCENARIOS_DIR", resource_dir() / "scenarios")))
     # Installed content packs are newer than the bundled content: put them back on top.
-    for pack_id, version in (config_store.load().get("packs") or {}).items():
-        pack_dir = Path(settings.SCENARIO_PACKS_DIR) / pack_id / str(version)
-        if pack_dir.is_dir():
-            _run_seeder("seed_scenarios", dir=str(pack_dir))
+    from . import content_packs  # imports this module
+
+    for pack_dir in content_packs.current_packs():
+        _run_seeder("seed_scenarios", dir=str(pack_dir))
     config_store.save({"catalog_version": bundled_catalog_version()})
     job.finish("Content is up to date")
