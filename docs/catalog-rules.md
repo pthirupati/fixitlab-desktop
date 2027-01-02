@@ -48,3 +48,10 @@ Steps these sources do not cover keep no "Done when" line rather than an invente
 The series labs of one technology and topic (`academy-aws-001-learn-ec2`, `-011-build-ec2-2`, ...) draw on the same
 faults. They are stored as one numbered practice set, shown as "Practice set n of N"; the catalogue can list one lab per
 set, or one whole set.
+
+## Ticket titles
+
+A title that strings several faults together ("A / B", "Topic: a, b and c") is replaced, when seeding, by one of the
+symptoms its ticket reports, cut before the explanation of the cause, with "(+n more)". Among the reports the one fewest
+earlier labs of the technology are named after is chosen. The ticket text still lists every report, the authored title
+stays in `authored_title` (and in search), and slugs never change. Single-piece titles are left as written.

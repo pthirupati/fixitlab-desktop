@@ -510,7 +510,8 @@ class TechnologyLabsView(APIView):
         rows = everything
         q = (params.get("q") or "").strip()[:100]
         if q:
-            rows = rows.filter(Q(title__icontains=q) | Q(category__icontains=q) | Q(slug__icontains=q))
+            rows = rows.filter(Q(title__icontains=q) | Q(authored_title__icontains=q) | Q(category__icontains=q)
+                               | Q(slug__icontains=q))
         if params.get("difficulty") in _DIFFICULTY_ORDER:
             rows = rows.filter(difficulty=params["difficulty"])
         category = (params.get("category") or "").strip()
@@ -741,6 +742,7 @@ def _apply_scenario_search(qs, search):
             .filter(
                 Q(_fts_rank__gt=0)
                 | Q(_title_sim__gt=_TRGM_SIMILARITY_THRESHOLD)
+                | Q(authored_title__icontains=search)
             )
             # Blend FTS rank with title similarity so a strong fuzzy title match
             # still ranks even when the full-text lexer scored it zero.
@@ -753,6 +755,7 @@ def _apply_scenario_search(qs, search):
     # Non-Postgres fallback (SQLite): original naive substring search.
     return qs.filter(
         Q(title__icontains=search)
+        | Q(authored_title__icontains=search)
         | Q(description__icontains=search)
         | Q(subtitle__icontains=search)
         | Q(tags__name__icontains=search)

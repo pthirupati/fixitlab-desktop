@@ -8,7 +8,7 @@ import os
 import yaml
 from django.core.management.base import BaseCommand, CommandError
 from django.utils.text import Truncator
-from apps.question_bank import catalog_rules
+from apps.question_bank import catalog_curation, catalog_rules
 from apps.question_bank.models import Technology, Scenario
 from apps.question_bank.linked_tutorial_map import resolve_linked_tutorial
 from apps.hints.models import Hint
@@ -211,6 +211,17 @@ class Command(BaseCommand):
                 changed.append(lab)
         Scenario.objects.bulk_update(changed, ["practice_set", "set_number", "set_size"], batch_size=500)
 
+    def _ticket_titles(self, labs: list[dict]) -> None:
+        """Ticket titles for the labs just seeded, derived from what each ticket reports."""
+        titles = catalog_curation.ticket_titles(labs)
+        renamed = []
+        for lab in Scenario.objects.filter(slug__in=[item["slug"] for item in labs]).only("id", "slug", "title", "authored_title"):
+            wanted = titles.get(lab.slug) or lab.authored_title or lab.title
+            if lab.title != wanted:
+                lab.title = wanted
+                renamed.append(lab)
+        Scenario.objects.bulk_update(renamed, ["title"], batch_size=500)
+
     def handle(self, *args, **options):
         scenarios_dir = options["dir"]
         tech_filter = {
@@ -247,6 +258,7 @@ class Command(BaseCommand):
                     for d in os.listdir(os.path.join(scenarios_dir, t))) if progress else 0
 
         count = 0
+        seeded = []  # what the ticket titles are derived from
         for tech_dir in sorted(os.listdir(scenarios_dir)):
             tech_path = os.path.join(scenarios_dir, tech_dir)
             if not os.path.isdir(tech_path):
@@ -306,6 +318,8 @@ class Command(BaseCommand):
                 )
 
                 slug = data.get("slug", scenario_dir)
+                seeded.append({"slug": slug, "technology": technology.slug, "title": data.get("title", ""),
+                               "family": data.get("graded_family", ""), "description": data.get("description", "")})
                 lab_steps.add_to(data)  # the change step, for labs whose fix goes through change control
                 consoles = data.get("consoles") or data.get("lab_consoles") or []
                 if not isinstance(consoles, list):
@@ -317,6 +331,7 @@ class Command(BaseCommand):
                 guided_mode = catalog_rules.guided_mode(data)
                 if merge_only and Scenario.objects.filter(slug=slug).exists():
                     Scenario.objects.filter(slug=slug).update(
+                        authored_title=data.get("title", ""),
                         lab_mode=lab_mode,
                         simulation_type=sim_type,
                         infrastructure_type=infra,
@@ -334,6 +349,7 @@ class Command(BaseCommand):
                     slug=slug,
                     defaults={
                         "title": data["title"],
+                        "authored_title": data["title"],
                         # A tagline column: PostgreSQL rejects an over-long summary that SQLite would store.
                         "subtitle": Truncator(data.get("subtitle", "") or data.get("summary", "") or "").chars(
                             Scenario._meta.get_field("subtitle").max_length),
@@ -408,6 +424,7 @@ class Command(BaseCommand):
                 count += 1
 
         self._number_practice_sets()
+        self._ticket_titles(seeded)
         self.stdout.write(self.style.SUCCESS(f"\nSeeded {count} scenarios successfully."))
         try:
             from apps.question_bank.cache_utils import invalidate_technologies_cache
