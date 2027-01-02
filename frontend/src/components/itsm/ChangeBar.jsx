@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { itsmApi } from '../../api/itsm'
+
+// Set once the learner has read what change control is.
+export const EXPLAINED_KEY = 'fixitlab:change-control-explained'
+const explained = () => { try { return localStorage.getItem(EXPLAINED_KEY) === '1' } catch { return true } }
+
+const DRAFT_FIELDS = [
+  ['justification', 'Why'], ['implementation_plan', 'What you will do'], ['backout_plan', 'How you undo it'],
+  ['verification_plan', 'How you check it worked'], ['impact', 'Who is affected'],
+]
 
 const STAGES = {
   authorize: 'Waiting for approval',
@@ -18,6 +28,8 @@ export default function ChangeBar({ sessionId }) {
   const [review, setReview] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState(null)
+  const [firstTime, setFirstTime] = useState(() => !explained())
 
   const load = useCallback(() => {
     if (!sessionId) return
@@ -34,7 +46,14 @@ export default function ChangeBar({ sessionId }) {
     return () => clearInterval(timer)
   }, [stage, load])
 
+  // The first lab on a company system says what this is, before anything is refused.
+  useEffect(() => { if (data?.controlled && !data.relaxed && firstTime) setOpen(true) }, [data?.controlled, data?.relaxed, firstTime])
+
   if (!data?.controlled) return null
+  const gotIt = () => {
+    try { localStorage.setItem(EXPLAINED_KEY, '1') } catch { /* asked again next time */ }
+    setFirstTime(false)
+  }
   const actions = picked || data.suggested || []
   const run = async (call) => {
     setBusy(true)
@@ -49,13 +68,45 @@ export default function ChangeBar({ sessionId }) {
     }
   }
   const step = (op, notes) => run(() => itsmApi.changeStep(current.id, op, notes))
-  const toggle = (value) => setPicked(actions.includes(value) ? actions.filter((a) => a !== value) : [...actions, value])
+  const toggle = (value) => {
+    setDraft(null)
+    setPicked(actions.includes(value) ? actions.filter((a) => a !== value) : [...actions, value])
+  }
+  const makeDraft = () => run(async () => {
+    const res = await itsmApi.raiseSessionChange(sessionId, { draft: true, actions })
+    setDraft(res.data.draft)
+    gotIt()
+  })
+  const submit = () => run(async () => {
+    await itsmApi.raiseSessionChange(sessionId, draft ? { ...draft, actions } : { actions })
+    setDraft(null)
+    gotIt()
+  })
 
   return (
     <div className="fixed bottom-14 sm:bottom-3 right-3 z-[96] flex flex-col items-end gap-2">
       {open && (
         <section aria-label="Change control" className="w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-lg border border-surface-700 bg-surface-900 p-3 space-y-2 shadow-xl text-xs text-surface-200">
           <p className="text-2xs uppercase tracking-wide text-amber-300">Modelled change management</p>
+          {data.relaxed && (
+            <p role="note" className="rounded border border-amber-400/50 bg-amber-400/10 p-2 text-amber-200">
+              Change control is relaxed: major actions run without an approved change, and each one is noted on the incident.
+              Nothing is approved for you. <Link to="/desktop" className="underline">Change this in Settings</Link>.
+            </p>
+          )}
+          {firstTime && !data.relaxed && (
+            <div role="note" className="rounded border border-accent-cyan/40 bg-accent-cyan/10 p-2 space-y-1.5">
+              <p className="font-semibold text-white">This lab is a company system</p>
+              <p>
+                Some actions, such as a reboot or editing a configuration file, are refused until a change is approved.
+                That is not a fault in the app: at work you say what you will do, and how to undo it, before you do it.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy} className="btn-primary px-2.5 py-1 text-xs" onClick={makeDraft}>Draft the change for me</button>
+                <button type="button" className="btn-secondary px-2.5 py-1 text-xs" onClick={() => { gotIt(); setOpen(false) }}>Got it</button>
+              </div>
+            </div>
+          )}
           {current && (
             <>
               <p>
@@ -87,8 +138,17 @@ export default function ChangeBar({ sessionId }) {
                   </label>
                 ))}
               </div>
-              <button type="button" disabled={busy || !actions.length} className="btn-primary w-full py-1.5 text-xs disabled:opacity-50" onClick={() => run(() => itsmApi.raiseSessionChange(sessionId, { actions }))}>
-                Raise change
+              {draft && DRAFT_FIELDS.map(([key, label]) => (
+                <label key={key} className="block">
+                  <span className="text-surface-400">{label}</span>
+                  <textarea rows={2} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} className="input-field w-full text-xs py-1" />
+                </label>
+              ))}
+              {!draft && (
+                <button type="button" disabled={busy} className="btn-secondary w-full py-1.5 text-xs" onClick={makeDraft}>Draft it for me</button>
+              )}
+              <button type="button" disabled={busy || !actions.length} className="btn-primary w-full py-1.5 text-xs disabled:opacity-50" onClick={submit}>
+                {draft ? 'Submit for approval' : 'Raise change'}
               </button>
             </fieldset>
           )}
@@ -108,7 +168,7 @@ export default function ChangeBar({ sessionId }) {
         </section>
       )}
       <button type="button" aria-expanded={open} className="btn-secondary px-3 py-1.5 text-xs shadow-lg" onClick={() => { if (!open) load(); setOpen(!open) }}>
-        {current ? `${current.number}: ${STAGES[stage] || stage}` : 'Raise change'}
+        {data.relaxed ? 'Change control relaxed' : current ? `${current.number}: ${STAGES[stage] || stage}` : 'Raise change'}
       </button>
     </div>
   )

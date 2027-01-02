@@ -69,6 +69,15 @@ FIELDS = ("justification", "implementation_plan", "backout_plan", "verification_
 SCHEDULE = ("planned_start", "planned_end")  # optional; both or neither
 
 
+def relaxed() -> bool:
+    """The learner switched enforcement off in Settings (desktop app only; enforced unless they did)."""
+    if not getattr(settings, "DATA_DIR", None):
+        return False
+    from desktop import config_store
+
+    return config_store.load()["change_mode"] == "relaxed"
+
+
 def required_actions(scenario) -> list[str]:
     cfg = dict(getattr(scenario, "itsm_config", None) or {})
     return [a for a in cfg.get("change_required") or [] if a in ACTIONS]
@@ -258,6 +267,11 @@ def blocked(session_id, action: str, target: str = "", *, declared_only: bool = 
         if any(action in a and _covers(c, target) for a, c in _approved(session_id)):
             _audit(session_id, f"Change-controlled action under an approved change: {action}.")
             return None
+    if relaxed():
+        # Nothing is approved: the action runs, and the incident says it ran without a change.
+        (_audit if info else record_event)(
+            session_id, f"Change control is relaxed in Settings: {action} ran without an approved change.")
+        return None
     cache.set(f"change_refused:{session_id}", sorted({*refused_actions(session_id), action}), SCOPE_TTL)
     message = f"Refused: {action} attempted without an approved change."
     (_audit if info else record_event)(session_id, message)
@@ -644,6 +658,23 @@ def prefill(parent: ItsmTicket, actions: list[str]) -> dict:
         "verification_plan": "Re-run the checks that showed the fault and confirm the service is healthy.",
         "impact": approvals.assess(actions, cis)["impact"],
     }
+
+
+def draft_for_session(session_id, actions: list[str]) -> dict:
+    """The change ``raise_for_session`` would raise, for the learner to read and edit first. Nothing is submitted."""
+    info = scope(session_id)
+    if not info["controlled"]:
+        raise ValueError("This lab is not under change control.")
+    from . import lab_steps
+
+    wanted = [a for a in actions if a in ACTIONS]
+    wanted = wanted or sorted({*lab_steps.actions_for(info["slug"]), *refused_actions(session_id)})
+    if not wanted:
+        raise ValueError("Tick what the change covers, then draft it.")
+    parent = incident_for(session_id)
+    if parent is None:
+        raise ValueError("This lab has no incident to raise a change from.")
+    return prefill(parent, wanted)
 
 
 def raise_for_session(session_id, payload: dict, *, user, wait: bool = True, start: bool = True) -> ItsmTicket:

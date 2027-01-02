@@ -241,6 +241,21 @@ export default function DesktopSettings() {
         )}
       </Section>
 
+      <Section title="Change control in labs">
+        <div role="radiogroup" aria-label="Change control" className="space-y-2">
+          <ChoiceCard selected={cfg.change_mode !== 'relaxed'} onClick={() => saveCfg({ change_mode: 'enforced' })} title="Enforced">
+            As at work: a reboot, a patch or a configuration edit on a company system waits for an approved change.
+          </ChoiceCard>
+          <ChoiceCard selected={cfg.change_mode === 'relaxed'} onClick={() => saveCfg({ change_mode: 'relaxed' })} title="Relaxed">
+            Those actions run at once and are noted on the incident as done without a change. Nothing is approved for you.
+          </ChoiceCard>
+        </div>
+        {cfg.change_mode === 'relaxed' && (
+          <p role="status" className="text-sm text-amber-300 mt-3 mb-0">Change control is relaxed in labs.</p>
+        )}
+        <p className="text-xs text-surface-500 mt-2 mb-0">Drills and company changes on the Service operations page still need a change.</p>
+      </Section>
+
       <Section title="Interview AI">
         <div role="radiogroup" aria-label="Interview engine" className="space-y-2 mb-4">
           <ChoiceCard selected={cfg.interview_llm !== 'ollama'} onClick={() => saveCfg({ interview_llm: 'builtin' })} title="Built-in engine">Offline, no download.</ChoiceCard>

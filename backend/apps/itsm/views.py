@@ -418,6 +418,7 @@ class ItsmSessionChangeView(APIView):
         info = change_control.scope(session_id)
         return {
             "controlled": info["controlled"],
+            "relaxed": change_control.relaxed(),
             "simulated": True,
             "suggested": sorted({*lab_steps.actions_for(info["slug"]), *change_control.refused_actions(session_id)}),
             "classes": [{"value": k, "label": v, "standard": False} for k, v in policy.NORMAL.items()]
@@ -435,6 +436,8 @@ class ItsmSessionChangeView(APIView):
         if not isinstance(request.data.get("actions") or [], list):
             return Response({"error": "actions must be a list"}, status=400)
         try:
+            if request.data.get("draft"):
+                return Response({"draft": change_control.draft_for_session(session_id, request.data.get("actions") or [])})
             change_control.raise_for_session(
                 session_id, dict(request.data), user=request.user, wait=bool(request.data.get("wait")),
                 start=bool(request.data.get("start", request.data.get("wait"))),
