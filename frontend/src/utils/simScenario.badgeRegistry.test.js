@@ -27,6 +27,7 @@ describe('SIM_TYPES is badge copy, not a router', () => {
     // badge copy and the drift becomes load-bearing.
     for (const rel of [
       'pages/LabRunner.jsx',
+      'utils/labSurface.js',
       'components/lab/labSimLoader.js',
       'components/lab/PrimaryLabSim.jsx',
       'utils/scenarioConsoles.js',

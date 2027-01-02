@@ -346,7 +346,7 @@ class FrontendWiringTests(SimpleTestCase):
         self.assertIn("SimLabTasksPanel", ui)
 
     def test_console_is_routed_for_gn_and_inf_labs_and_the_yaml_console_key(self):
-        runner = (ROOT / "frontend" / "src" / "pages" / "LabRunner.jsx").read_text()
+        runner = (ROOT / "frontend" / "src" / "utils" / "labSurface.js").read_text(encoding="utf-8")
         self.assertIn("isGpuLab", runner)
         self.assertIn("(gn|inf)-", runner)
         self.assertIn("gpu: LazyGpuConsole", (ROOT / "frontend" / "src" / "components" / "lab" / "labSimLoader.js").read_text())

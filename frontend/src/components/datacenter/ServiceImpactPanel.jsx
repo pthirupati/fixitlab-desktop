@@ -27,7 +27,7 @@ export default function ServiceImpactPanel({ impact, onClose }) {
     <section data-testid="dc-service-impact" aria-label="Service impact"
       className="mx-4 my-2 rounded-lg border border-slate-700 bg-slate-900/90 p-3 text-slate-200">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Customer impact <span className="ml-2 text-[11px] font-normal text-slate-400">{impact.healthy}/{impact.total} services healthy · {impact.sim_minutes} simulated min</span></h2>
+        <h2 className="text-sm font-semibold">Customer impact <span className="ml-2 text-[11px] font-normal text-slate-400">{impact.healthy}/{impact.total} services healthy · {impact.sim_minutes} modelled min</span></h2>
         {onClose && <button type="button" onClick={onClose} aria-label="Hide service impact" className="text-slate-400 hover:text-white">×</button>}
       </div>
       <ul className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-3">

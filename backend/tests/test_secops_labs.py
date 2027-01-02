@@ -480,7 +480,7 @@ class FrontendWiringTests(SimpleTestCase):
         self.assertIn("testPrefix=\"secops\"", src)
         self.assertIn("secops: LazySecopsWorkbench", (ROOT / "frontend/src/components/lab/labSimLoader.js").read_text(encoding="utf-8"))
         self.assertIn("secops: 'secops'", (ROOT / "frontend/src/utils/scenarioConsoles.js").read_text(encoding="utf-8"))
-        self.assertIn("isSecopsLab", (ROOT / "frontend/src/pages/LabRunner.jsx").read_text(encoding="utf-8"))
+        self.assertIn("isSecopsLab", (ROOT / "frontend/src/utils/labSurface.js").read_text(encoding="utf-8"))
 
     def test_toolbar_commands_exist_in_the_lab(self):
         sl.LABS._load()

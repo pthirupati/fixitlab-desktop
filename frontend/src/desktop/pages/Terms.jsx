@@ -13,7 +13,7 @@ export default function Terms() {
       </Card>
       <Card title="Labs run on your computer">
         <p>
-          Simulated consoles and terminals do not affect real systems. Code you run in coding labs, and container labs
+          Modelled consoles and terminals do not affect real systems. Code you run in coding labs, and container labs
           when you use Docker, do execute on your computer. Only run code you understand, and do not paste in code from
           people you do not trust.
         </p>
@@ -21,7 +21,7 @@ export default function Terms() {
       </Card>
       <Card title="No warranty">
         <p>
-          The app is provided as is, without warranty of any kind. Simulations differ from real products, and scores,
+          The app is provided as is, without warranty of any kind. The modelled systems differ from real products, and scores,
           certificates and interview feedback are practice aids, not professional qualifications. To the extent the law
           allows, we are not liable for loss or damage arising from use of the app.
         </p>

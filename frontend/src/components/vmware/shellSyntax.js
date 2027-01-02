@@ -191,7 +191,7 @@ export function groupLoops(parts) {
       } else if (word === 'do' || word === 'done') {
         throw new Error(`syntax error near unexpected token \`${word}'`)
       } else if (RESERVED.includes(word)) {
-        throw new Error(`${word}: not available in this simulated shell (for, while, until, && and || are)`)
+        throw new Error(`${word}: not available in this modelled shell (for, while, until, && and || are)`)
       } else {
         nodes.push(part)
       }

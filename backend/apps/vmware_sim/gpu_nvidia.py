@@ -135,7 +135,7 @@ def dmon(S: dict, args: list[str]) -> sh.R:
         return sh.fail("dcgmi dmon: this lab watches the profiling fields " + ", ".join(map(str, PROF_FIELDS)) + " (-e 1001,1002)", 1)
     paused = S.get("dcgm_prof_paused", False)
     load = S.get("proftester")
-    rows = ["# Entity    " + "  ".join(f"{PROF_FIELDS[f][0]:>7}" for f in fields) + "   (simulated values)"]
+    rows = ["# Entity    " + "  ".join(f"{PROF_FIELDS[f][0]:>7}" for f in fields) + "   (modelled values)"]
     values = []
     for _ in range(count):
         for g in S["gpus"]:

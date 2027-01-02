@@ -92,7 +92,7 @@ function CtxItem({ item, onClose }) {
 
 /** A menu entry the real product has but this lab does not model says so instead of closing silently. */
 export function notSimulated(what) {
-  toast(`${String(what).replace(/…|\.\.\./g, '')} is not simulated in this lab. Nothing was changed.`, { id: 'not-simulated' })
+  toast(`${String(what).replace(/…|\.\.\./g, '')} is not modelled in this lab. Nothing was changed.`, { id: 'not-simulated' })
 }
 
 /** The console menu bar of MMC-style windows. */
@@ -133,9 +133,9 @@ export function NotSimButton({ what, children, className = 'winos-btn', ...rest 
     <>
       <button type="button" className={className} {...rest} onClick={() => setOpen(true)}>{children}</button>
       {open && (
-        <Dialog title="Not simulated" onClose={() => setOpen(false)} width={360}
+        <Dialog title="Not modelled" onClose={() => setOpen(false)} width={360}
           footer={<button type="button" className="winos-btn primary" onClick={() => setOpen(false)}>OK</button>}>
-          <div style={{ fontSize: 12.5 }}>{what} is not simulated in this lab. Nothing was changed.</div>
+          <div style={{ fontSize: 12.5 }}>{what} is not modelled in this lab. Nothing was changed.</div>
         </Dialog>
       )}
     </>

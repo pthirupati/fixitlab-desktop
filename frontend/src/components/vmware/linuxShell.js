@@ -1905,7 +1905,7 @@ export function createLinuxShell(vm, opts = {}) {
     }
     const spend = () => {
       if (loopBudget > 0) { loopBudget -= 1; return true }
-      collected.push(`bash: loop stopped after ${MAX_LOOP} iterations (the limit of this simulated shell)`)
+      collected.push(`bash: loop stopped after ${MAX_LOOP} iterations (the limit of this modelled shell)`)
       status = 1
       return false
     }

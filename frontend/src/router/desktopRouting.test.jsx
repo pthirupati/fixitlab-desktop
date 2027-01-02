@@ -37,7 +37,7 @@ describe('desktop navigation', () => {
     const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
     expect(labels).toEqual([
-      'Home', 'Dashboard', 'Technologies', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Simulators', 'Certifications',
+      'Home', 'Dashboard', 'Technologies', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Lab consoles', 'Certifications',
       'Interviews', 'Achievements', 'Bookmarks', 'Notes', 'Notifications', 'Ticket Board', 'Company CMDB', 'Datacenters', 'Service Operations', 'History', 'Profile', 'Settings & Updates',
     ])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {

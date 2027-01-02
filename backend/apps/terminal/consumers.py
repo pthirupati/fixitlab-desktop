@@ -151,7 +151,7 @@ def _resolve_hosting_context(
     tech = (tech_slug or "").strip().lower()
 
     if st == "aws" or tech == "aws" or low.startswith(("academy-aws", "aws-", "ec2-")):
-        return "Hosted as: simulated AWS EC2 instance (same guest as the simulated AWS console)"
+        return "Hosted as: modelled AWS EC2 instance (same guest as the modelled AWS console)"
     if st == "azure" or tech == "azure" or low.startswith(("academy-azure", "azure-")):
         return "Hosted as: Azure Virtual Machine (same guest as Azure Portal)"
     if st == "gcp" or tech == "gcp" or low.startswith(("academy-gcp", "gcp-")):

@@ -600,7 +600,7 @@ export default function AgentWorkflowSimulator({
         </div>
 
         <p className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-simulated-note">
-          Simulated: no AI model or network is used. LLM steps are keyword rules, HTTP, database, notification and MCP calls
+          Modelled: no AI model or network is used. LLM steps are keyword rules, HTTP, database, notification and MCP calls
           return prepared lab data, and tokens, cost and latency are estimates.
         </p>
 
@@ -629,7 +629,7 @@ export default function AgentWorkflowSimulator({
 
           {/* ── CANVAS ── */}
           <div className="ag-canvas" ref={canvasRef} {...mouseOnly(() => setSelectedId(null))}>
-            <span className="ag-sim-badge" data-testid="agent-simulated">Simulated</span>
+            <span className="ag-sim-badge" data-testid="agent-simulated">Modelled</span>
             <div className="ag-canvas-inner" style={{ width: canvasW, height: canvasH }}>
               <Edges nodes={nodes} edges={edges} traceVisited={traceVisited} />
               {nodes.map(n => (
@@ -694,7 +694,7 @@ export default function AgentWorkflowSimulator({
 
           {usage && (
             <div className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-usage">
-              Simulated usage of the last run: {usage.total_tokens ?? 0} tokens · ${Number(usage.cost_usd || 0).toFixed(6)} ·{' '}
+              Modelled usage of the last run: {usage.total_tokens ?? 0} tokens · ${Number(usage.cost_usd || 0).toFixed(6)} ·{' '}
               {usage.latency_ms ?? 0} ms · {usage.tool_calls ?? 0} tool call(s)
             </div>
           )}
@@ -747,7 +747,7 @@ export default function AgentWorkflowSimulator({
             <div className="space-y-3">
               {notifications.length > 0 && (
                 <div className="ag-card p-3">
-                  <div className="ag-label">Notifications (simulated, nothing was sent)</div>
+                  <div className="ag-label">Notifications (modelled, nothing was sent)</div>
                   {notifications.map((n, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs mb-1">
                       <span className="ag-badge ag-b-ok"><CheckCircle2 size={11} /> {n.channel}</span>

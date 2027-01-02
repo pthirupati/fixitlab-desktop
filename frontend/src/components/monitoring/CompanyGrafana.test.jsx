@@ -16,7 +16,7 @@ describe('CompanyGrafana', () => {
   it('draws only figures the simulator reports and says so when there are none', () => {
     render(<CompanyGrafana />)
     expect(screen.getByText('CPU 41%')).toBeTruthy()
-    expect(screen.getByText('Simulated: vCenter performance samples')).toBeTruthy()
+    expect(screen.getByText('Modelled: vCenter performance samples')).toBeTruthy()
     expect(screen.getByText(/No usage data: no running lab reports this machine/)).toBeTruthy()
     expect(screen.getByText('Affected by datastore-ssd-01')).toBeTruthy()
   })

@@ -862,13 +862,13 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                   <div className="text-[11px] text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
                 </div>
                 <span className="flex-1" />
-                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Sharing links is not simulated in this lab')}>
+                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Sharing links is not modelled in this lab')}>
                   <Share2 size={13} /> Share
                 </button>
                 <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Panel changes are saved as you make them in this lab')}>
                   <Save size={13} /> Save
                 </button>
-                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Dashboard settings are not simulated in this lab')}>
+                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Dashboard settings are not modelled in this lab')}>
                   <Settings size={13} /> Settings
                 </button>
                 <button type="button" className="mon-btn-primary !text-xs flex items-center gap-1" onClick={() => setAdding(true)}>

@@ -600,7 +600,7 @@ export function GenericResourceDetail() {
         {kind === 'route53/hosted-zones' && <RecordSets zone={row} />}
         {!primary && kind !== 'route53/hosted-zones' && (
           <div className="aws-hint" data-testid="aws-run-not-simulated" style={{ marginBottom: 12 }}>
-            Running or testing this resource is not simulated. Its settings, tags and deletion are.
+            Running or testing this resource is not modelled. Its settings, tags and deletion are.
           </div>
         )}
         <div className="aws-card" style={{ marginBottom: 16 }}>
@@ -669,9 +669,9 @@ export function GenericResourceDetail() {
                   {[...new Set([`aws ${cliService} ${cli.list}`, `aws ${cliService} ${cli.describe} --${cli.nameFlag} ${row.name}`, `aws ${cliService} ${cli.delete} --${cli.nameFlag} ${row.name}`])].join('\n')}
                 </pre>
               ) : (
-                <div className="aws-hint" style={{ marginTop: 8 }}>CLI commands for this resource type are not simulated.</div>
+                <div className="aws-hint" style={{ marginTop: 8 }}>CLI commands for this resource type are not modelled.</div>
               )}
-              <div className="aws-hint" style={{ marginTop: 8 }}>Integrations with other services are not simulated.</div>
+              <div className="aws-hint" style={{ marginTop: 8 }}>Integrations with other services are not modelled.</div>
             </div>
           )}
           {tab === 'monitoring' && (

@@ -34,9 +34,9 @@ describe('AgentWorkflowSimulator', () => {
   it('says on the canvas that it is simulated, including the usage figures', async () => {
     render(<AgentWorkflowSimulator sessionId="s1" scenario={{ slug: 'x' }} />)
     expect(await screen.findByText('Planner')).toBeTruthy()
-    expect(screen.getByTestId('agent-simulated').textContent).toBe('Simulated')
+    expect(screen.getByTestId('agent-simulated').textContent).toBe('Modelled')
     expect(screen.getByTestId('agent-simulated-note').textContent).toMatch(/no AI model or network/)
-    expect(screen.getByTestId('agent-usage').textContent).toMatch(/Simulated usage.*12 tokens/)
+    expect(screen.getByTestId('agent-usage').textContent).toMatch(/Modelled usage.*12 tokens/)
   })
 
   it('saves a text setting once, on blur, not on every key', async () => {

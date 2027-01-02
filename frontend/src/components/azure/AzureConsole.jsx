@@ -1004,7 +1004,7 @@ export default function AzureConsole({
           </button>
         </>}>
         <div className="space-y-3">
-          <p className="text-xs text-slate-500">Basics · Disks · Networking · Management (lab simulation)</p>
+          <p className="text-xs text-slate-500">Basics · Disks · Networking · Management (modelled lab)</p>
           <label className="block text-sm">Virtual machine name
             <input className="w-full mt-1 border rounded px-2 py-1.5" value={newVmName} onChange={(e) => setNewVmName(e.target.value)} />
           </label>
@@ -1048,7 +1048,7 @@ export default function AzureConsole({
             <label className="block text-sm">SSH public key
               <textarea
                 className="w-full mt-1 border rounded px-2 py-1.5 font-mono text-xs min-h-[72px]"
-                placeholder="ssh-rsa AAAA… (optional — lab uses a simulated fingerprint if empty)"
+                placeholder="ssh-rsa AAAA… (optional — lab uses a modelled fingerprint if empty)"
                 value={newVmSshKey}
                 onChange={(e) => setNewVmSshKey(e.target.value)}
               />
@@ -1058,7 +1058,7 @@ export default function AzureConsole({
               <input
                 type="password"
                 className="w-full mt-1 border rounded px-2 py-1.5"
-                placeholder="Not stored — simulation only"
+                placeholder="Not stored — this lab does not keep it"
                 value={newVmPassword}
                 onChange={(e) => setNewVmPassword(e.target.value)}
                 autoComplete="new-password"

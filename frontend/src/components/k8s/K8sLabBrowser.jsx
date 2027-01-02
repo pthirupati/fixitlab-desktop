@@ -133,7 +133,7 @@ export default function K8sLabBrowser({ sessionId, cluster, forwards = [] }) {
         </p>
       )}
       <div className="flex-1 min-h-0 border border-slate-300 rounded bg-white overflow-hidden">
-        {!page && <p className="p-4 text-xs text-slate-500">This browser only reaches your simulated cluster. It has no cookies or storage, and opens no network connection.</p>}
+        {!page && <p className="p-4 text-xs text-slate-500">This browser only reaches your modelled cluster. It has no cookies or storage, and opens no network connection.</p>}
         {page && !page.ok && <p className="p-4 text-sm text-rose-700" role="alert">{page.error}</p>}
         {html && <iframe ref={frameRef} title="Deployed application" sandbox={LAB_BROWSER_SANDBOX} srcDoc={pageDocument(page.body)} className="w-full h-full border-0" />}
         {page?.ok && !html && <pre className="p-3 text-xs whitespace-pre-wrap overflow-auto h-full text-slate-900" data-testid="k8s-browser-text">{page.body}</pre>}

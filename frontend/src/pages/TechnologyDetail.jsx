@@ -77,7 +77,7 @@ const TECH_TUTORIAL_TOPICS = {
   nmap: ['Nmap'],
   wireshark: ['Wireshark'],
   peoplesoft: ['PeopleSoft'],
-  simulation: ['Lab environment', 'Simulation'],
+  simulation: ['Lab environment', 'Modelled'],
   opentelemetry: ['Jaeger', 'Tempo', 'ELK', 'OpenTelemetry', 'Loki'],
   soc: ['SOC', 'SIEM'],
   gitops: ['ArgoCD', 'GitOps'],
@@ -380,7 +380,7 @@ export default function TechnologyDetail() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-base font-bold text-white m-0">Your own cluster</h2>
-              <p className="text-xs text-surface-400 mt-1 mb-0">A simulated cluster that is kept between visits and not graded. Build, deploy and open your own application on it.</p>
+              <p className="text-xs text-surface-400 mt-1 mb-0">A modelled cluster that is kept between visits and not graded. Build, deploy and open your own application on it.</p>
             </div>
             <Link to="/kubernetes" className="btn-secondary text-sm shrink-0">Open the cluster</Link>
           </div>

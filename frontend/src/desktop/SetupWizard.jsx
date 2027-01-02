@@ -162,7 +162,7 @@ export default function SetupWizard({ onDone }) {
             <section>
               <h2 className="text-xl font-bold m-0">You are all set</h2>
               <ul className="text-sm text-surface-300 mt-4 space-y-1.5 list-disc pl-5">
-                <li>Labs: built-in simulator, with nothing else to install</li>
+                <li>Labs: built-in lab engine, with nothing else to install</li>
                 <li>Interviews: {llm === 'ollama' && model ? `local AI (${model}), set up in the background; the built-in engine until it is ready` : 'built-in engine'}</li>
                 <li>All labs, scenarios, tutorials and interviews are unlocked.</li>
               </ul>

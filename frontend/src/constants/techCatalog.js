@@ -36,7 +36,7 @@ export const TECH_CATALOG = [
   { name: 'Windows Server', slug: 'windows', color: '#49b5ff', tag: 'AD & PowerShell labs', description: 'Administer Windows Server — Active Directory, services, networking, and PowerShell.' },
   { name: 'JavaScript', slug: 'javascript', color: '#f7c843', tag: 'Coding IDE', description: 'Solve JavaScript and Node tasks in a browser IDE with instant auto-grading.' },
   { name: 'Forward Deployed Engineering', slug: 'fde', color: '#2dd4bf', tag: 'Customer delivery labs', description: 'Take customer engagements from discovery through integration, data, agents, deployment and acceptance.' },
-  { name: 'Cybersecurity', slug: 'cybersecurity', color: '#f43f5e', tag: 'Cyber range labs', description: 'Harden, detect, respond and test on a simulated company estate, with consoles, logs and alerts.' },
+  { name: 'Cybersecurity', slug: 'cybersecurity', color: '#f43f5e', tag: 'Cyber range labs', description: 'Harden, detect, respond and test on a modelled company estate, with consoles, logs and alerts.' },
 ]
 
 export function catalogEntryForTech(tech) {
