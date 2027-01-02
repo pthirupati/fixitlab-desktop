@@ -1,5 +1,5 @@
-title: Firewall rules in the wrong order, access switch acting as spanning-tree root and PC that cannot resolve
-  intranet names
+title: Web server still serving an expired certificate, web server serving the certificate of another name and router
+  LAN interface shut down
 slug: academy-networking-029-backup-tls-3
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
-  https://10.0.0.10 but nothing else there; it reaches neither. (2) Monitoring shows the access switch EDGE-S is
-  the spanning-tree root for VLAN 100. (3) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. Fix all of
-  them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Browsers refuse https://portal.corp.local:
+  the certificate has expired. (2) https://reports.corp.local fails with a certificate name error. (3) Nothing on
+  the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the network. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Monitoring
-  shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-DNS can ping 10.0.0.10 but `ping intranet`
-  fails there.
+  SYMPTOM: Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local fails
+  with a certificate name error. Nothing on the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the network.
 
 
-  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. CORE-S is the spanning-tree root
-  bridge for VLAN 100. PC-DNS resolves the short name `intranet` through the company DNS server.
+  OBJECTIVE: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. R1''s interface for 10.13.0.0/24 is up and
+  PC-ID reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,60 +37,62 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
   LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
-  are not modelled; nothing was compared with real gear. TLS and certificates are not modelled: the tasks are the
-  network faults listed.'
+  are not modelled; nothing was compared with real gear. TLS is modelled as which certificate and key a web server
+  serves and whether a client accepts them: handshakes, ciphers and certificate chains are not modelled.'
 objectives:
-- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
-- CORE-S is the spanning-tree root bridge for VLAN 100.
-- PC-DNS resolves the short name `intranet` through the company DNS server.
+- PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL.
+- PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS.
+- R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Monitoring
-  shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-DNS can ping 10.0.0.10 but `ping intranet`
-  fails there.
+initial_state: 'Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local
+  fails with a certificate name error. Nothing on the 10.13.0.0/24 LAN (PC-ID) can reach the rest of the network.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
-    top, first match wins. (2) `show spanning-tree vlan 100` on both switches shows who the root is and each bridge
-    priority. (3) On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`.'
+  content: 'Several separate faults are present. Start here: (1) On PC-PORTAL run `curl https://portal.corp.local`;
+    on WEB-PORTAL read /etc/nginx/conf.d/site.conf and list /etc/nginx/certs. (2) Compare the name `curl` complains
+    about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS. (3) `show ip interface brief` on R1 lists
+    every interface with its status.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) access switch acting
-    as spanning-tree root: `show spanning-tree vlan 100`. (3) PC that cannot resolve intranet names: `cat /etc/resolv.conf`.'
+  content: 'What shows each one: (1) web server still serving an expired certificate: `openssl s_client -connect
+    portal.corp.local:443`. (2) web server serving the certificate of another name: `openssl s_client -connect reports.corp.local:443`.
+    (3) router LAN interface shut down: `show ip interface brief`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
-    to find after that: access switch acting as spanning-tree root, PC that cannot resolve intranet names.'
+  content: 'Cause of fault 1: The renewed certificate and key are on the server, but the site file still names the
+    2025 pair. Still to find after that: web server serving the certificate of another name, router LAN interface
+    shut down.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
-    (2) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN 100. (3) The nameserver
-    line points at a server that does not exist and there is no search domain; DNS runs on 10.0.0.10 for corp.local.'
+  content: 'All the causes: (1) The renewed certificate and key are on the server, but the site file still names
+    the 2025 pair. (2) The site uses the certificate issued for legacy.corp.local; the one for reports.corp.local
+    is in the same directory. (3) R1 Gi0/13 is administratively down.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
-    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0;
-    end. (3) On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
-summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. CORE-S is the spanning-tree root bridge
-  for VLAN 100. PC-DNS resolves the short name `intranet` through the company DNS server.
+  content: 'Full fix: (1) On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (2) On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (3) On R1: configure terminal; interface gi0/13; no shutdown; end.'
+summary: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. R1's interface for 10.13.0.0/24 is up and
+  PC-ID reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- dns
-- firewall
-- harden
+- certificates
+- interface
 - networking
-- resolution
+- routing
 - security
-- switching
-- vlan
+- tls
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
-- The lowest bridge ID wins the election, so the core should be configured to win on purpose.
-- The resolver asks the configured nameservers in order and appends the search domain to short names.
+- Renewing a certificate changes nothing until the server is told to use the new file and reloads.
+- A certificate is accepted only for the names it was issued to, and its key has to be the matching one.
+- A shut router interface removes the connected route for the whole subnet.
 environment:
   nodes:
   - role: primary
@@ -105,80 +107,82 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
-    host 10.0.0.10 eq 443; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. On PC-DNS:
-    echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
+  summary: 'On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On R1: configure terminal; interface gi0/13; no shutdown; end.'
   files_changed: []
   commands_run:
+  - WEB-PORTAL | sed -i 's/portal-2025/portal-renewed/g' /etc/nginx/conf.d/site.conf
+  - WEB-PORTAL | nginx -t
+  - WEB-PORTAL | systemctl reload nginx
+  - WEB-REPORTS | sed -i 's/legacy/reports/g' /etc/nginx/conf.d/site.conf
+  - WEB-REPORTS | nginx -t
+  - WEB-REPORTS | systemctl reload nginx
   - R1 | configure terminal
-  - R1 | ip access-list extended KIOSK-IN
-  - R1 | no 20
-  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | interface gi0/13
+  - R1 | no shutdown
   - R1 | end
-  - CORE-S | configure terminal
-  - CORE-S | spanning-tree vlan 100 priority 0
-  - CORE-S | end
-  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
-  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
-  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
-  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
+solution_explanation: '1. Web server still serving an expired certificate: Renewing a certificate changes nothing
+  until the server is told to use the new file and reloads. On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g''
+  /etc/nginx/conf.d/site.conf; nginx -t; systemctl reload nginx.
 
-  2. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
-  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.
+  2. Web server serving the certificate of another name: A certificate is accepted only for the names it was issued
+  to, and its key has to be the matching one. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+  nginx -t; systemctl reload nginx.
 
-  3. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
-  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-  >> /etc/resolv.conf.'
+  3. Router LAN interface shut down: A shut router interface removes the connected route for the whole subnet. On
+  R1: configure terminal; interface gi0/13; no shutdown; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall rules in the wrong order, access switch acting as spanning-tree root and PC that cannot resolve
-    intranet names
-  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. CORE-S is the spanning-tree
-    root bridge for VLAN 100. PC-DNS resolves the short name `intranet` through the company DNS server.
-  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
-    else there; it reaches neither. (2) Monitoring shows the access switch EDGE-S is the spanning-tree root for
-    VLAN 100. (3) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. Fix all of them without breaking or
-    loosening anything that works today.
+  title: Web server still serving an expired certificate, web server serving the certificate of another name and
+    router LAN interface shut down
+  description: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+    the certificate of https://reports.corp.local served by WEB-REPORTS. R1's interface for 10.13.0.0/24 is up and
+    PC-ID reaches SRV1.
+  background: '3 problems have been reported. (1) Browsers refuse https://portal.corp.local: the certificate has
+    expired. (2) https://reports.corp.local fails with a certificate name error. (3) Nothing on the 10.13.0.0/24
+    LAN (PC-ID) can reach the rest of the network. Fix all of them without breaking or loosening anything that works
+    today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall rules in the wrong order; access switch acting as spanning-tree root;
-      PC that cannot resolve intranet names.'
+    error_message: 'Not fixed yet: web server still serving an expired certificate; web server serving the certificate
+      of another name; router LAN interface shut down.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
   nothing was compared with real gear.'
-- 'TLS and certificates are not modelled: the tasks are the network faults listed.'
+- 'TLS is modelled as which certificate and key a web server serves and whether a client accepts them: handshakes,
+  ciphers and certificate chains are not modelled.'
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acl-order
-    command: '# task:acl-order'
+    task: tls-expired
+    command: '# task:tls-expired'
     next_on: task_check
-    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
-    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
-      when you are done; the check reads the live state.'
-    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    title: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PO…
+    instruction: On PC-PORTAL run `curl https://portal.corp.local`; on WEB-PORTAL read /etc/nginx/conf.d/site.conf
+      and list /etc/nginx/certs. Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL
   - step: 2
-    task: stp-root
-    command: '# task:stp-root'
+    task: tls-name
+    command: '# task:tls-name'
     next_on: task_check
-    title: CORE-S is the spanning-tree root bridge for VLAN 100
-    instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
-      Press Check this task when you are done; the check reads the live state.'
-    expected_output: CORE-S is the spanning-tree root bridge for VLAN 100
+    title: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-…
+    instruction: Compare the name `curl` complains about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS.
+      Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS
   - step: 3
-    task: resolver
-    command: '# task:resolver'
+    task: router-if-down
+    command: '# task:router-if-down'
     next_on: task_check
-    title: PC-DNS resolves the short name `intranet` through the company DNS server
-    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server
+    title: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1
+    instruction: '`show ip interface brief` on R1 lists every interface with its status. Press Check this task when
+      you are done; the check reads the live state.'
+    expected_output: R1's interface for 10.13.0.0/24 is up and PC-ID reaches SRV1

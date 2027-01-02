@@ -1,4 +1,5 @@
-title: 'Grafana: alert pending for a day, alert threshold out of reach and panel filtering on a wrong job'
+title: 'Grafana: provisioning file that provisions nothing, provisioned datasource uid that no dashboard uses and
+  Loki datasource in browser access mode'
 slug: academy-grafana-027-automation-provisioning-3
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. batch-1 has been overloaded since morning and its alert is still Pending.
+  1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  2. cache-1 is saturated and the Cache overloaded rule is Normal.
+  2. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  3. The Healthy nodes panel on the Fleet dashboard is empty.
+  3. The Audit logs datasource cannot resolve its host although Loki is up.
 
 
-  OBJECTIVE: Resolve every reported problem: Batch host overloaded alerts after 1 to 15 minutes; Cache overloaded
-  fires above a load of 4 and not on an idle host; The Healthy nodes panel counts the node exporters.
+  OBJECTIVE: Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+  The Billing dashboard finds its datasource by the uid it was built with; The Audit logs Loki datasource passes
+  Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,45 +38,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Tune the pending period
-- Set a reachable threshold
-- Filter with the right labels
-initial_state: '1. batch-1 has been overloaded since morning and its alert is still Pending.
+- Check what a provisioning run applied
+- Keep datasource uids stable across rebuilds
+- Reach Loki through the Grafana server
+initial_state: '1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-  2. cache-1 is saturated and the Cache overloaded rule is Normal.
+  2. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  3. The Healthy nodes panel on the Fleet dashboard is empty.'
+  3. The Audit logs datasource cannot resolve its host although Loki is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the for value of the rule (2)
-    the threshold of Cache overloaded (3) the query of Healthy nodes
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the datasource list and /etc/grafana/provisioning/datasources/search-metrics.yaml
+    (2) the panel's datasource uid and the uid in billing-metrics.yaml (3) Save & test on the Audit logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the pending period is a full day. (2) the threshold is far above anything
-    the host reaches. (3) the job label value is wrong.'
+  content: 'What is wrong underneath: (1) the list is under `datasource`, a key Grafana does not read; it must be
+    `datasources`. (2) the file gives the datasource a different uid from the one the dashboard refers to. (3) the
+    datasource uses browser access.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Look at the pending period. (2) The host has a load of 9 when saturated.
-    (3) Check the job label on the up metric.'
+  content: 'How to approach each repair: (1) Reload provisioning reports how many datasources came from files. Compare
+    the top-level keys with another file. (2) The dashboard panel asks for the datasource uid billing-metrics. (3)
+    Grafana, not the browser, must call Loki.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Batch host overloaded alerts after 1 to 15 minutes. (2) Cache
-    overloaded fires above a load of 4 and not on an idle host. (3) The Healthy nodes panel counts the node exporters.'
+  content: 'What has to be true when you finish: (1) The Search metrics datasource is provisioned from its file
+    and answers. (2) The Billing dashboard finds its datasource by the uid it was built with. (3) The Audit logs
+    Loki datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set for to 5m on Batch host overloaded.
+    Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Set the threshold of Cache overloaded to greater than 4.
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Use count(up{job="node"} == 1) in Healthy nodes.'
-summary: 'Resolve every reported problem: Batch host overloaded alerts after 1 to 15 minutes; Cache overloaded fires
-  above a load of 4 and not on an idle host; The Healthy nodes panel counts the node exporters.'
+    Set access to proxy on the Audit logs datasource.'
+summary: 'Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+  The Billing dashboard finds its datasource by the uid it was built with; The Audit logs Loki datasource passes
+  Save & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +91,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- pending versus alerting
-- rule thresholds
-- label matchers
+- provisioning file format
+- datasource uids
+- server access mode for Loki
 environment:
   nodes:
   - role: primary
@@ -105,43 +111,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set for to 5m on Batch host overloaded.
+  summary: 'Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
-    Set the threshold of Cache overloaded to greater than 4.
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Use count(up{job="node"} == 1) in Healthy nodes.'
+    Set access to proxy on the Audit logs datasource.'
   files_changed: []
   commands_run:
-  - Set for to 5m on Batch host overloaded.
-  - Set the threshold of Cache overloaded to greater than 4.
-  - Use count(up{job="node"} == 1) in Healthy nodes.
+  - Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
+  - Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+  - Set access to proxy on the Audit logs datasource.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. Batch host overloaded alerts after 1 to 15 minutes. Cause: the pending period is a full
-  day.
+solution_explanation: '1. The Search metrics datasource is provisioned from its file and answers. Cause: the list
+  is under `datasource`, a key Grafana does not read; it must be `datasources`.
 
-  Set for to 5m on Batch host overloaded.
-
-
-  2. Cache overloaded fires above a load of 4 and not on an idle host. Cause: the threshold is far above anything
-  the host reaches.
-
-  Set the threshold of Cache overloaded to greater than 4.
+  Rename the top-level key to datasources in search-metrics.yaml. Then press Reload provisioning.
 
 
-  3. The Healthy nodes panel counts the node exporters. Cause: the job label value is wrong.
+  2. The Billing dashboard finds its datasource by the uid it was built with. Cause: the file gives the datasource
+  a different uid from the one the dashboard refers to.
 
-  Use count(up{job="node"} == 1) in Healthy nodes.'
+  Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Audit logs Loki datasource passes Save & test. Cause: the datasource uses browser access.
+
+  Set access to proxy on the Audit logs datasource.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: alert pending for a day, alert threshold out of reach and panel filtering on a wrong job'
-  description: 'Resolve every reported problem: Batch host overloaded alerts after 1 to 15 minutes; Cache overloaded
-    fires above a load of 4 and not on an idle host; The Healthy nodes panel counts the node exporters.'
-  background: '1. batch-1 has been overloaded since morning and its alert is still Pending.
+  title: 'Grafana: provisioning file that provisions nothing, provisioned datasource uid that no dashboard uses
+    and Loki datasource in browser access mode'
+  description: 'Resolve every reported problem: The Search metrics datasource is provisioned from its file and answers;
+    The Billing dashboard finds its datasource by the uid it was built with; The Audit logs Loki datasource passes
+    Save & test.'
+  background: '1. The Search metrics datasource does not exist after the rebuild, although its file is on the server.
 
-    2. cache-1 is saturated and the Cache overloaded rule is Normal.
+    2. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-    3. The Healthy nodes panel on the Fleet dashboard is empty.'
+    3. The Audit logs datasource cannot resolve its host although Loki is up.'
   validation:
     type: custom_script
     script: check.sh
@@ -149,4 +157,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'
