@@ -7,6 +7,7 @@ The lab's own server is not handled here (``RHELShell`` already reports it), onl
 from __future__ import annotations
 
 import logging
+from importlib import import_module
 
 from . import hw_faults, hw_shell, sim_store
 from .sim_graph import short_name
@@ -45,9 +46,52 @@ def apply(session_id, hostname: str, reboot: bool) -> bool:
             from .server_identity import stop_cloud_instance
 
             return bool(stop_cloud_instance(sid, name))
+        return cloud_reboot(sid, {name})
     except Exception:  # noqa: BLE001 - the shell's own reboot still happens
         logger.warning("could not tell the platform of %s about its power", name, exc_info=True)
     return False
+
+
+# engine -> (list of machines in its state, state field, value of a running machine, address field)
+_CLOUDS = {"aws": ("instances", "state", "running", "privateIp"), "azure": ("vms", "power_state", "running", "private_ip"),
+           "gcp": ("instances", "status", "RUNNING", "internal_ip")}
+
+
+def cloud_reboot(session_id, names: set, addresses: set = frozenset()) -> bool:
+    """A reboot from inside the guest of a running cloud instance: counted on the instance and written to the
+    console's event and activity log. The instance stays running, as it does in a real cloud, so no lifecycle
+    transition runs and nothing a lab grades changes. True when a cloud console here holds the machine."""
+    sid = str(session_id or "")
+    try:
+        return bool(sid) and any([_log_guest_reboot(sid, engine, names, addresses) for engine in _CLOUDS])
+    except Exception:  # noqa: BLE001 - the shell's own reboot still happens
+        logger.warning("could not record a guest reboot in the cloud console", exc_info=True)
+        return False
+
+
+def _log_guest_reboot(session_id: str, engine: str, names: set, addresses: set) -> bool:
+    module = import_module(f"apps.vmware_sim.{engine}_engine")
+    listing, field, running, address = _CLOUDS[engine]
+    with sim_store.lock(session_id):
+        entry = module._load(session_id)  # noqa: SLF001 - never seed a cloud that was not opened
+        if not entry:
+            return False
+        state = entry["state"]
+        module._advance_lifecycle(state)  # noqa: SLF001
+        machine = next((m for m in state.get(listing) or []
+                        if short_name(m.get("name")) in names or (m.get(address) and m.get(address) in addresses)), None)
+        if machine is None or machine.get(field) != running:
+            return False
+        machine["boots"] = machine.get("boots", 0) + 1
+        message = f"Guest OS reboot of {machine.get('name')} (from inside the instance)"
+        module._event(state, message, "info")  # noqa: SLF001
+        if engine == "azure":
+            state["activity_log"][0]["caller"] = "guest operating system"
+        if engine == "gcp":
+            state.setdefault("log_entries", []).insert(
+                0, {"severity": "NOTICE", "instance": machine.get("name"), "message": message})
+        module._save(session_id, entry)  # noqa: SLF001
+        return True
 
 
 def _hypervisor(sid: str, name: str, reboot: bool, floor: dict) -> bool:

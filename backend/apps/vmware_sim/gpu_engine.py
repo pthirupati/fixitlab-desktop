@@ -67,6 +67,8 @@ def _ensure(session_id, slug: str = "") -> dict:
         S = gpu_world.base_world(slug.lower())
         LABS.setup_lab(S, slug)
         gpu_world.clean_trace(S)
+        from . import gpu_stack
+        gpu_stack.follow_company(S)  # their cards are handed out before any fault raised later
         entry = {"session_id": sid, "scenario_slug": slug, "state": S}
         _save(sid, entry)
     _follow(sid, entry)

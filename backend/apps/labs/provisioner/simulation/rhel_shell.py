@@ -280,6 +280,7 @@ class RHELShell:
         """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
         self._depth = getattr(self, "_depth", 0) + 1
         on, before = self.state, {}
+        said, guard = None, None
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
@@ -293,11 +294,15 @@ class RHELShell:
                 svc_runtime.sync(self.state)
                 on = self.state
                 before = event_bus.terminal_services(on)
-            return self._run_line(line)
+                guard = self._live_guard(on)
+            said = self._run_line(line)
+            return self._held(said, guard)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
                 raise  # abandon the whole line, not only the nested command
             self.state.last_exit_code = 1 if isinstance(exc, ShellLimit) else 2
+            if said is None:
+                self._held("", guard)  # what the line had already written before it failed
             if isinstance(exc, ShellLimit):
                 return str(exc)
             if isinstance(exc, RecursionError):
@@ -312,6 +317,22 @@ class RHELShell:
                 self._report_services(on, before)
                 self._follow_product_lab(self.state)
             self._depth -= 1
+
+    @staticmethod
+    def _live_guard(state):
+        if not getattr(state, "session_id", None):
+            return None
+        from apps.itsm import product_labs
+
+        return product_labs.live_guard(state)
+
+    def _held(self, said, guard):
+        """``said``, followed by the refusal when the line changed a live file without its change."""
+        refusal = guard() if guard else ""
+        if not refusal:
+            return said
+        self.state.last_exit_code = 1
+        return f"{said}\n{refusal}" if said else refusal
 
     @staticmethod
     def _report_services(state, before: dict) -> None:
@@ -7752,6 +7773,7 @@ class RHELShell:
             pass
         self._report_power(self.state, action != "poweroff")
         if action != "poweroff":
+            self._tell_cloud()
             return
         try:
             from apps.labs import crosstech  # its terminal host is not the console's instance
@@ -7768,8 +7790,19 @@ class RHELShell:
         self.state.__dict__["_platform_told"] = True
         held = platform_power.apply(getattr(self.state, "session_id", None), self.state.hostname, reboot)
         if reboot:
+            if held:
+                self.state.boot_time = time.time()
             hw_faults.reset_done(self.state.session_id, self.state.hostname)
         return held
+
+    def _tell_cloud(self) -> None:
+        """This machine rebooted itself: the cloud console that holds it records it."""
+        from . import guest_platform, platform_power
+
+        self.state.__dict__["_platform_told"] = True
+        names, addresses = guest_platform._identity(self)  # noqa: SLF001 - the names its platforms know it by
+        if platform_power.cloud_reboot(getattr(self.state, "session_id", None), names, addresses):
+            self.state.boot_time = time.time()  # this boot, not a second one when the console's event is read
 
     def _change_block(self, action: str) -> str | None:
         """Refusal text when this lab is under change control and ``action`` has no approved change."""

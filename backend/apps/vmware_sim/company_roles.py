@@ -51,7 +51,7 @@ def role_of(console: str, groups: list[str]) -> str:
 
 
 def privileged(action: str, payload: dict) -> bool:
-    if action in ("cli", "az_cli", "aws_cli", "gcloud", "run_command"):
+    if action in ("cli", "az_cli", "cloud_shell", "aws_cli", "gcloud", "gcloud_cli", "run_command"):
         return bool(_PRIVILEGED_LINE.search(str(payload.get("command") or payload.get("line") or "")))
     return bool(_PRIVILEGED.search(action))
 

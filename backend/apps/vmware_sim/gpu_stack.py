@@ -551,6 +551,88 @@ def in_use(S: dict) -> dict:
     return out
 
 
+# ── the company's AI workloads on this node ──────────────────────────────
+
+# (deployment, image, what its log says while it holds its card). Each takes one GPU at a low priority.
+COMPANY_NS = "company-ai"
+COMPANY = (("support-assistant-batch", "registry.fixitlab.local/ai/support-assistant-batch:v1.4.0",
+            "batch queue empty; holding the device, no CUDA context until the next batch"),
+           ("doc-embedding-worker", "registry.fixitlab.local/ai/doc-embedding-worker:v0.9.2",
+            "waiting for documents; holding the device, no CUDA context until the next batch"))
+
+
+def _member(S: dict) -> bool:
+    k = S.get("k8s") or {}
+    return "pods" in k and S["host"]["name"] in k.get("nodes", {})
+
+
+def _lab_cards(S: dict) -> set[int]:
+    """Cards the node's own work holds or is about to: host processes, pods with devices, and the cards the next
+    assignment gives to running pods that have none yet."""
+    held = {i for p in S.get("procs") or [] for i in p.get("gpu") or []}
+    running = [p for p in S["k8s"]["pods"] if p["phase"] == "Running" and pod_gpu_req(p)]
+    held |= {i for p in running for i in p.get("devices") or []}
+    waiting = sum(pod_gpu_req(p) for p in running if "devices" not in p)
+    free = [g["idx"] for g in S.get("gpus") or [] if not g["off_bus"] and g["idx"] not in held]
+    return held | set(free[:waiting])
+
+
+def follow_company(S: dict) -> None:
+    """Give each company workload a card the node's own work does not use, highest index first. The node's work comes
+    first: a card it takes is given up, and the workload waits until one is free. A workload keeps a card that fails."""
+    if not _member(S):
+        return
+    kept = S.setdefault("company_ai", {})
+    mine = _lab_cards(S)
+    n = node(S)
+    closed = n["unschedulable"] or S.get("powered_off") or untolerated_taint(n.get("taints", []), [])
+    cards = {g["idx"]: g for g in S.get("gpus") or []}
+    for name, _image, _log in COMPANY:
+        row = kept.setdefault(name, {"card": None, "gen": 1})
+        if row["card"] in mine:
+            row.update(card=None, lost=None)
+        if row["card"] is None and not closed and gpu_allocatable(S):
+            taken = mine | {r["card"] for r in kept.values()}
+            row["card"] = next((i for i in sorted(cards, reverse=True) if i not in taken and not cards[i]["off_bus"]
+                                and "floor_failed" not in cards[i] and cards[i].get("mig_mode") != "Enabled"), None)
+        card = cards.get(row["card"])
+        if card and (card["off_bus"] or "floor_failed" in card):
+            row["lost"] = row.get("lost") or S["clock"]
+        elif row.get("lost"):
+            row["restarts"] = row.get("restarts", 0) + 1 + min(20, (S["clock"] - row.pop("lost")) // 300)
+
+
+def company_pods(S: dict) -> list[dict]:
+    """The company's pods on this node, in the shape of the node's own. They are kept apart from ``S["k8s"]["pods"]``,
+    which is the lab's record and what it grades."""
+    if not _member(S):
+        return []
+    follow_company(S)
+    out = []
+    for name, image, log in COMPANY:
+        row = S["company_ai"][name]
+        placed, lost = row["card"] is not None, row.get("lost")
+        events = [("Normal", "Scheduled", f"Successfully assigned {COMPANY_NS}/{name} to {S['host']['name']}")] if placed else [
+            ("Warning", "FailedScheduling", "0/1 nodes are available: no nvidia.com/gpu is free for a low-priority pod.")]
+        if lost:
+            events.append(("Warning", "BackOff", "Back-off restarting failed container"))
+        out.append({"ns": COMPANY_NS, "company": name, "controller": "", "daemonset": "", "kind": "", "reason": "",
+                    "name": f"{name}-{M.h('crs', name)[:9]}-{M.h('cp', name, row['gen'])[:5]}",
+                    "phase": "Running" if placed else "Pending", "ready": placed and not lost,
+                    "restarts": row.get("restarts", 0), "node": S["host"]["name"] if placed else "",
+                    "created": S["clock"] - 86400 * 12, "started": S["clock"] - 86400 * 12, "tolerations": [],
+                    "devices": [row["card"]] if placed else [], **({"gpu_lost": lost} if lost else {}),
+                    "containers": [{"name": name, "image": image, "gpu": 1, "spec": {}}], "events": events,
+                    "logs": [log] if placed else []})
+    return out
+
+
+def evict_company(S: dict, pod: dict) -> None:
+    """A company pod is deleted or drained: its deployment makes another."""
+    row = S["company_ai"][pod["company"]]
+    row.update(card=None, lost=None, restarts=0, gen=row["gen"] + 1)
+
+
 def untolerated_taint(taints: list[str], tolerations: list[dict]) -> str | None:
     for t in taints:
         body, _, effect = t.rpartition(":")
@@ -623,6 +705,7 @@ def reconcile(S: dict) -> None:
                     free[name] = free.get(name, 0) - cnt
     for h in k["hpas"].values():
         hpa_eval(S, h)
+    follow_company(S)
 
 
 def start_pod(S: dict, p: dict) -> None:
@@ -798,6 +881,7 @@ def kubectl(S: dict, args: list[str]) -> R:
     out_fmt = next((rest[i + 1] for i, a in enumerate(rest) if a == "-o" and i + 1 < len(rest)), next((a.split("=", 1)[1] for a in rest if a.startswith("--output=")), ""))
     pos = [a for i, a in enumerate(rest) if not a.startswith("-") and not (i > 0 and rest[i - 1] in ("-o", "--tail", "-c", "-f", "--timeout"))]
     n = node(S)
+    every = [*k["pods"], *company_pods(S)]
     if verb == "get":
         kind = pos[0].split("/")[0] if pos else ""
         kind = {"no": "nodes", "node": "nodes", "po": "pods", "pod": "pods", "ds": "daemonsets", "daemonset": "daemonsets", "deploy": "deployments", "deployment": "deployments", "hpa": "hpa", "horizontalpodautoscaler": "hpa", "horizontalpodautoscalers": "hpa"}.get(kind, kind)
@@ -809,7 +893,7 @@ def kubectl(S: dict, args: list[str]) -> R:
             st = "Ready,SchedulingDisabled" if n["unschedulable"] else "Ready"
             return ok("NAME           STATUS   ROLES           AGE   VERSION\n" + f"{S['host']['name']:<14} {st:<8} <none>          {age(S, n['created'])}   v1.29.4")
         if kind == "pods":
-            pods = [p for p in k["pods"] if (allns or p["ns"] == ns) and (not name or p["name"] == name)]
+            pods = [p for p in every if (allns or p["ns"] == ns) and (not name or p["name"] == name)]
             if name and not pods:
                 return fail(f"Error from server (NotFound): pods \"{name}\" not found", 1)
             rows = ["NAMESPACE   " if allns else ""]
@@ -839,7 +923,7 @@ def kubectl(S: dict, args: list[str]) -> R:
             M.note(S, "k8s-get-hpa")
             return ok("\n".join(rows))
         if kind == "events":
-            rows = [f"{e[0]}   {e[1]}   {e[2]}" for p in k["pods"] for e in p["events"]]
+            rows = [f"{e[0]}   {e[1]}   {e[2]}" for p in every for e in p["events"]]
             if gpu_health(S):
                 rows.insert(0, f"Warning   GpuHardwareFault   node/{S['host']['name']}: {gpu_health(S)}")
             return ok("\n".join(rows) or "No resources found in default namespace.")
@@ -851,7 +935,7 @@ def kubectl(S: dict, args: list[str]) -> R:
             M.note(S, "k8s-describe-node")
             return ok(describe_node(S, name))
         if kind in ("pod", "pods", "po"):
-            p = next((p for p in k["pods"] if p["name"] == name or (name and p["name"].startswith(name))), None)
+            p = next((p for p in every if p["name"] == name or (name and p["name"].startswith(name))), None)
             if p is None:
                 return fail(f"Error from server (NotFound): pods \"{name}\" not found", 1)
             M.note(S, "k8s-describe-pod", p["name"])
@@ -867,7 +951,7 @@ def kubectl(S: dict, args: list[str]) -> R:
         return fail("error: you must specify the type of resource to describe (node, pod, hpa)", 1)
     if verb == "logs":
         name = pos[0].split("/")[-1] if pos else ""
-        p = next((p for p in k["pods"] if p["name"] == name or (name and p["name"].startswith(name))), None)
+        p = next((p for p in every if p["name"] == name or (name and p["name"].startswith(name))), None)
         if p is None:
             return fail(f"Error from server (NotFound): pods \"{name}\" not found", 1)
         M.note(S, "k8s-logs", p["name"])
@@ -876,7 +960,11 @@ def kubectl(S: dict, args: list[str]) -> R:
         kind = (pos[0] if pos else "").split("/")[0]
         name = pos[1] if len(pos) > 1 else (pos[0].split("/")[1] if pos and "/" in pos[0] else "")
         if kind in ("pod", "pods", "po"):
-            p = next((p for p in k["pods"] if p["name"] == name and (allns or p["ns"] == ns)), None)
+            p = next((p for p in every if p["name"] == name and (allns or p["ns"] == ns)), None)
+            if p is not None and p.get("company"):
+                evict_company(S, p)
+                reconcile(S)
+                return ok(f"pod \"{p['name']}\" deleted")
             if p is None:
                 return fail(f"Error from server (NotFound): pods \"{name}\" not found", 1)
             k["pods"].remove(p)
@@ -913,6 +1001,10 @@ def kubectl(S: dict, args: list[str]) -> R:
                 S.setdefault("evicted", []).append({"pod": p["name"], "prod": bool(pr.get("prod"))})
             if p.get("controller") and p["controller"] in k["deploys"]:
                 new_pod_from_deploy(S, k["deploys"][p["controller"]])
+        for p in every:
+            if p.get("company") and p["node"]:
+                evict_company(S, p)
+                out += [f"evicting pod {p['ns']}/{p['name']}", f"pod/{p['name']} evicted"]
         out.append(f"node/{S['host']['name']} drained")
         M.note(S, "k8s-drain")
         reconcile(S)
@@ -1012,12 +1104,15 @@ def describe_node(S: dict, name: str) -> str:
     allocatable = head + "".join(f"\n  {k + ':':<19} {v}" for k, v in res.items())
     health = gpu_health(S)
     condition = f"\nConditions:\n  Type         Status  Reason         Message\n  GpuHealthy   False   HardwareFault  {health}" if health else ""
+    theirs = [p for p in company_pods(S) if p["node"]]
     use = in_use(S)
+    if theirs and "nvidia.com/gpu" in res:
+        use["nvidia.com/gpu"] = use.get("nvidia.com/gpu", 0) + len(theirs)
     alloc_res = ("  Resource           Requests     Limits\n  --------           --------     ------\n  cpu                1200m (0%)   0 (0%)\n  memory             840Mi (0%)   0 (0%)"
                  + "".join(f"\n  {k:<18} {use.get(k, 0)}            {use.get(k, 0)}" for k in res))
     taints = ", ".join(n["taints"]) or "<none>"
     return (f"Name:               {S['host']['name']}\nRoles:              <none>\nLabels:             " + "\n                    ".join(f"{k}={v}" for k, v in n["labels"].items())
-            + f"\nTaints:             {taints}\nUnschedulable:      {'true' if n['unschedulable'] else 'false'}{condition}\nCapacity:\n{cap}\nAllocatable:\n{allocatable}\nNon-terminated Pods:          ({sum(1 for p in S['k8s']['pods'] if p['phase'] == 'Running')} in total)\nAllocated resources:\n{alloc_res}\n")
+            + f"\nTaints:             {taints}\nUnschedulable:      {'true' if n['unschedulable'] else 'false'}{condition}\nCapacity:\n{cap}\nAllocatable:\n{allocatable}\nNon-terminated Pods:          ({sum(1 for p in [*S['k8s']['pods'], *theirs] if p['phase'] == 'Running')} in total)\nAllocated resources:\n{alloc_res}\n")
 
 
 def describe_pod(S: dict, p: dict) -> str:

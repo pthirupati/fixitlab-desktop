@@ -18,6 +18,7 @@ import uuid
 import json
 import random
 import re
+import sys
 import time
 from typing import Any
 
@@ -369,6 +370,13 @@ def check_port_reachable(session_id: str, port: str = "22") -> bool:
     return _nsg_allows(nsg, port)
 
 
+def _console_line(session_id: str, command: str) -> dict:
+    """A Cloud Shell line, answered as the lab terminal answers it."""
+    from apps.labs.provisioner.simulation import cloud_cli
+
+    return cloud_cli.console_line(sys.modules[__name__], session_id, command)
+
+
 @sim_store.locked
 @gated("azure")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
@@ -406,7 +414,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     # The portal's Cloud Shell: the same CLI in every session (az_cli stays the graded-lab action).
     if action == "cloud_shell":
-        return run_command(session_id, payload.get("command") or "")
+        return _console_line(session_id, payload.get("command") or "")
     if action == "managed_k8s":
         return k8s_managed_console.action(session_id, "aks", payload)
     if action in ("create_aks_cluster", "scale_aks_node_pool") and k8s_managed_console.view(session_id, "aks"):
@@ -419,7 +427,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if state.get("graded"):
         if action == "az_cli":
-            return run_command(session_id, payload.get("command") or "")
+            return _console_line(session_id, payload.get("command") or "")
         from . import azure_ops
         res = azure_ops.apply(state, action, payload, session_id=session_id)
         if res is not None:

@@ -61,6 +61,7 @@ What a fault or a power action does:
 | Server off (BMC, shell, vCenter) | No view reaches it; power on is a new boot |
 | ESXi host reboot or shutdown | In vCenter it needs maintenance mode (also `esxcli system shutdown`); the floor, vCenter and the host's shell show the same boot. VMs move with HA, or restart with their host |
 | Reboot typed over `ssh` | Done to that machine on its platform, not to the lab's server |
+| Reboot typed inside a cloud instance | The instance stays running; the cloud console counts the boot and logs `Guest OS reboot of <name>` (EC2 events and `cloudtrail lookup-events`, Azure activity log, GCP operations and `logging read`). Nothing a lab grades changes |
 
 ## Product and topic labs
 
@@ -212,13 +213,16 @@ changes only if a patched one was waiting.
 - **Roles** are a command level (read, operate, administer), not IAM policy documents or Kubernetes RBAC objects. The
   cluster console inside a graded lab only gates directory sign-ins.
 - **SOC quarantine.** Quarantining an asset shows as maintenance; it does not cut the machine off.
-- **The GPU lab node** takes no company workloads. `kubectl get pods` on the node lists the node's own pods only, and
-  edits made to its mirrored objects in the Kubernetes console, other than the commands forwarded to the node, are
-  replaced by the node's record at the next refresh.
-- **A guest reboot of a cloud instance** is not recorded in the cloud console. Cloud instances are not on the data
-  center floor.
-- **The Cloud Shell panel** of a cloud console has its own command parser; the lab terminal's `az` and `gcloud` are
-  read by the console's engine.
+- **The GPU lab node** takes only the company's two AI workloads (namespace `company-ai`), at a priority below the
+  node's own work: they take cards that work leaves free, wait when there is none, and are not part of what the lab
+  grades. They hold their card between batches, so `nvidia-smi` shows no process for them. Edits made to mirrored
+  objects in the Kubernetes console, other than the commands forwarded to the node, are replaced by the node's record at
+  the next refresh.
+- **Cloud instances** are not on the data center floor.
+- **Cloud Shell** reads `az`, `gcloud` and `gsutil` with the same engine as the lab terminal, but is not a shell: no
+  pipes or redirects. `kubectl` in the Google Cloud Shell is the GCP engine's, not the terminal's cluster.
+- **Product labs** (`labs/tracks/prod_*.py`, the Windows product labs) keep their own objects. None of them reads or
+  changes a console engine's machines.
 - **Lesson machines, CI/CD and GitOps labs, and the `oc`, `cilium` and cluster add-on labs** each plant a small cluster
   of their own: a pipeline target or a separate platform, not the company cluster.
 - **Kubernetes nodes** follow the machine they are placed on, with their own uptime and container restarts, but have

@@ -86,7 +86,9 @@ A topic lab (`labs/tracks/dev_*.py`) works on a project folder, so its commands 
 declares its work (`change=` on the lab): the class of change its editable files are the live settings of (database
 objects, proxy, monitoring, identity, firewall, mesh, Vault ...), or none for code, analysis and plans, which change no
 running system until a pipeline releases them. Writing a live file, by a command, a redirect or the editor, needs that
-change; for the two data loads (`apply=`) running the load does. A script that writes the file is not read for this.
+change; for the two data loads (`apply=`) running the load does, from a script too. A script or program that writes a
+live file is not refused before it runs: the terminal compares the live files after the line, puts them back when there
+is no approved change and says so (what else the line did stays done).
 
 ## Lab text
 

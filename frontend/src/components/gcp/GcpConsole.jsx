@@ -750,15 +750,10 @@ export default function GcpConsole({
           provider="gcp"
           accent={ACCENT}
           onClose={() => setCloudShellOpen(false)}
-          rawPrefixes={['gcloud ', 'gsutil ', 'kubectl ']}
+          commands={['gcloud', 'gsutil', 'kubectl']}
           onRawLine={async (line) => {
             const res = await gcpApi.action(sessionId, 'gcloud_cli', { command: line })
             await refresh()
-            return res
-          }}
-          onCommand={async (action, payload) => {
-            const res = await gcpApi.action(sessionId, action, payload)
-            await run(() => Promise.resolve(res), res?.message || 'Cloud Shell command')
             return res
           }}
         />
