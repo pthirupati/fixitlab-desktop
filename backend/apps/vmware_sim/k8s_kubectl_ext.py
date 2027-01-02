@@ -574,7 +574,7 @@ def cmd_top(ctx: Any, a: Any) -> None:
 
 def cmd_diff(ctx: Any, a: Any, read_manifest) -> None:
     files = a.all("-f", "--filename")
-    if not files:
+    if not files and not a.get("-k", "--kustomize"):
         raise K8sError("error: must specify one of -f and -k")
     ns = a.get("-n", "--namespace", default=ctx.ns) or "default"
     docs = read_manifest(ctx, a, files)

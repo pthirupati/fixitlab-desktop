@@ -77,9 +77,12 @@ def istioctl(shell, argv):
         if not (opts.get("-y") or opts.get("--skip-confirmation")):
             raise Usage(f"This will install the Istio {ISTIO_VERSION} \"{profile}\" profile into the cluster. Proceed? (y/N)\n"
                         "Error: this terminal cannot answer the prompt; re-run with -y")
-        if "istio-system" not in cluster.namespaces:
+        if hasattr(cluster, "install_mesh"):  # the company cluster: a real Deployment, and new pods get the sidecar
+            if not _istiod(cluster):
+                cluster.install_mesh(ISTIO_VERSION)
+        elif "istio-system" not in cluster.namespaces:
             cluster.namespaces.append("istio-system")
-        if not _istiod(cluster):
+        if not hasattr(cluster, "install_mesh") and not _istiod(cluster):
             cluster.pods.append(K8sPod("istiod-7f9c6d8b5-q2xvn", namespace="istio-system", image=f"istio/pilot:{ISTIO_VERSION}",
                                        labels={"app": "istiod"}, owner="istiod"))
         return "✔ Istio core installed\n✔ Istiod installed\n✔ Installation complete"
@@ -87,7 +90,10 @@ def istioctl(shell, argv):
         opts, _ = flags(args[1:], values, switches, "istioctl uninstall")
         if not opts.get("--purge") or not (opts.get("-y") or opts.get("--skip-confirmation")):
             raise Usage("Error: at least one of the --revision or --purge flags must be set, with -y to confirm")
-        cluster.pods = [p for p in cluster.pods if p.namespace != "istio-system"]
+        if hasattr(cluster, "uninstall_mesh"):
+            cluster.uninstall_mesh()
+        else:
+            cluster.pods = [p for p in cluster.pods if p.namespace != "istio-system"]
         return "✔ Uninstall complete"
     if sub == "verify-install":
         flags(args[1:], values, switches, "istioctl verify-install")

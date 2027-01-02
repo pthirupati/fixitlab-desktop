@@ -25,10 +25,10 @@ class KubernetesHttpApiTests(SimpleTestCase):
     def test_list_pods_returns_pod_list(self):
         sid = "k8s-http-pods"
         ke.drop_session(sid)
-        cluster = ke.get_state(sid).get("cluster") or {}
+        ke.get_state(sid)
         status, body = ke.kubernetes_http_api(
             "https://127.0.0.1:6443/api/v1/pods",
-            cluster,
+            ke._load_session(sid)["state"],
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["kind"], "PodList")
@@ -44,7 +44,7 @@ class KubernetesHttpApiTests(SimpleTestCase):
         ns = (cluster.get("deployments") or [{}])[0].get("namespace") or "default"
         status, body = ke.kubernetes_http_api(
             f"/apis/apps/v1/namespaces/{ns}/deployments",
-            cluster,
+            ke._load_session(sid)["state"],
         )
         self.assertEqual(status, 200)
         self.assertEqual(body["kind"], "DeploymentList")
@@ -53,7 +53,7 @@ class KubernetesHttpApiTests(SimpleTestCase):
     def test_missing_pod_is_404(self):
         status, body = ke.kubernetes_http_api(
             "/api/v1/namespaces/default/pods/does-not-exist-xyz",
-            {"pods": [], "deployments": []},
+            {},
         )
         self.assertEqual(status, 404)
         self.assertEqual(body["status"], "Failure")

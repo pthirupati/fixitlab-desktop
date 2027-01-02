@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 ACTED = "k8s_deploys"  # which of the consoles below the learner has changed something in
 SOURCES = ("cicd", "mesh")
+# On a Deployment another console put here: which one, what it held when last copied, and whether its release is down.
+SOURCE_KEY, MIRRORED_KEY, DOWN_KEY = "fixitlab.io/deployed-by", "fixitlab.io/deployed-state", "fixitlab.io/release-down"
 
 sim_store.register(ACTED, prefix=ACTED, ttl=4 * 3600)
 
@@ -66,11 +68,16 @@ def resources(source: str, entry: dict) -> list[dict]:
 def reflect(env_id, state: dict) -> bool:
     """The other direction: a Deployment scaled or re-imaged in the Kubernetes console is changed in the console that
     deployed it, so the two do not disagree (and the next mirror does not undo it)."""
+    from . import k8s_model as M
+
     changed = False
-    for dep in state.get("deployments", []):
-        source, mirrored = dep.get("source"), dep.get("mirrored")
-        if source not in SOURCES or not mirrored or [dep["replicas"], dep["image"]] == mirrored:
+    for deployment in M.listing(state, "Deployment"):
+        notes = deployment["metadata"].get("annotations") or {}
+        source, mirrored = notes.get(SOURCE_KEY), notes.get(MIRRORED_KEY)
+        if source not in SOURCES or not mirrored or _held(deployment) == mirrored:
             continue
+        dep = {"name": M.name_of(deployment), "namespace": M.ns_of(deployment), "replicas": deployment["spec"].get("replicas", 1),
+               "image": deployment["spec"]["template"]["spec"]["containers"][0]["image"]}
         entry = sim_store.load(str(env_id), source)
         theirs = (entry or {}).get("state") or {}
         if source == "cicd":
@@ -80,7 +87,7 @@ def reflect(env_id, state: dict) -> bool:
                 continue
             obj["spec"]["replicas"] = dep["replicas"]
             containers = ((obj["spec"].get("template") or {}).get("spec") or {}).get("containers")
-            if containers and dep["image"] != mirrored[1]:
+            if containers and dep["image"] != mirrored.split(" ", 1)[1]:
                 containers[0]["image"] = dep["image"]
         else:
             key = f"{dep['namespace']}/{dep['name']}"
@@ -94,7 +101,7 @@ def reflect(env_id, state: dict) -> bool:
             cluster["pods"] = mesh_labs.build_pods(theirs["world"], cluster["ns_labels"], cluster["gen"], only=key,
                                                    old=cluster["pods"])
         sim_store.save(str(env_id), source, entry)
-        dep["mirrored"] = [dep["replicas"], dep["image"]]
+        notes[MIRRORED_KEY] = _held(deployment)
         changed = True
     return changed
 
@@ -108,56 +115,58 @@ def mirror(env_id) -> bool:
         return False
     entry = sim_store.load(str(env_id), "kubernetes")
     state = (entry or {}).get("state")
-    if not state or state.get("graded"):
+    if not state or "objs" not in state or state.get("graded"):
         return False
-    reflected = reflect(env_id, state)
-    wanted = []
+    from . import k8s_ctl, k8s_world
+
+    changed = reflect(env_id, state)
     for source, read in (("cicd", _cicd_workloads), ("mesh", _mesh_workloads)):
         if not acted.get(source):
             continue
         try:
             found = (sim_store.load(str(env_id), source) or {}).get("state") or {}
-            wanted += [{**w, "source": source} for w in read(found)]
+            for workload in read(found):
+                changed = _apply(state, {**workload, "source": source}) or changed
         except Exception:  # a console that cannot be read is left out
             logger.warning("could not read the %s deployments of %s", source, env_id, exc_info=True)
-    changed = reflected
-    for workload in wanted:
-        changed = _apply(state, workload) or changed
     if changed:
+        k8s_ctl.reconcile(state)
+        k8s_world.project(state)
         sim_store.save(str(env_id), "kubernetes", entry)
     return changed
 
 
-def _apply(state: dict, workload: dict) -> bool:
-    from . import k8s_engine
+def _held(dep: dict) -> str:
+    """The replicas and image of a Deployment, as recorded when it was last copied."""
+    return f'{dep["spec"].get("replicas", 1)} {dep["spec"]["template"]["spec"]["containers"][0]["image"]}'
 
-    name, namespace = workload["name"], workload["namespace"]
-    replicas, ready, image = workload["replicas"], workload["ready"], workload["image"]
-    deployments = state.setdefault("deployments", [])
-    dep = next((d for d in deployments if d["name"] == name and d["namespace"] == namespace), None)
-    if dep is None:
-        if not workload["healthy"]:
-            return False
-        dep = k8s_engine._deployment(name, namespace, replicas, ready, ready, image)  # noqa: SLF001
-        dep["source"] = workload["source"]
-        deployments.append(dep)
-    elif dep.get("source") != workload["source"]:
+
+def _apply(state: dict, workload: dict) -> bool:
+    from . import k8s_api, k8s_company, k8s_world
+    from . import k8s_model as M
+
+    name, namespace, image = workload["name"], workload["namespace"], workload["image"]
+    replicas, ready = workload["replicas"], workload["ready"]
+    dep = M.get(state, "Deployment", namespace, name)
+    if dep is None and not workload["healthy"]:
+        return False
+    notes = (dep["metadata"].get("annotations") or {}) if dep else {}
+    if dep is not None and notes.get(SOURCE_KEY) != workload["source"]:
         return False  # the cluster's own workload of that name
-    elif (dep["replicas"], dep["readyReplicas"], dep["image"]) == (replicas, ready, image):
-        if dep.get("mirrored") == [replicas, image]:
-            return False
-    dep["mirrored"] = [replicas, image]  # what the source console holds; a later difference was made here
-    dep.update(replicas=replicas, readyReplicas=ready, availableReplicas=ready, updatedReplicas=replicas, image=image)
-    namespaces = state.setdefault("namespaces", [])
-    if not any(n["name"] == namespace for n in namespaces):
-        namespaces.append({"name": namespace, "status": "Active", "labels": {}})
-    nodes = [n["name"] for n in state.get("nodes", []) if n.get("status") == "Ready" and not n.get("unschedulable")]
-    pods = [p for p in state.get("pods", []) if not (p["namespace"] == namespace and p["labels"].get("app") == name)]
-    for i in range(replicas):
-        running = i < ready and bool(nodes)
-        pods.append(k8s_engine._pod(  # noqa: SLF001
-            f"{name}-{i}", namespace, {"app": name}, phase="Running" if running else "Pending",
-            node=nodes[i % len(nodes)] if nodes else "", container_name=name, container_image=image,
-            container_state="running" if running else "waiting", age_seconds=2))
-    state["pods"] = pods
+    down = bool(replicas) and not ready
+    if dep is not None and notes.get(MIRRORED_KEY) == f"{replicas} {image}" and bool(notes.get(DOWN_KEY)) == down:
+        return False  # the source console has not changed; a later difference was made here
+    k8s_company.image_for(state, image, name=name)
+    override = {"startup_error": {"code": 1, "log": [f"FATAL {name} did not become ready in its release"]}} if down else {}
+    k8s_world.tag_override(state, image, **override)
+    k8s_world.ensure_namespace(state, namespace)
+    annotations = {SOURCE_KEY: workload["source"], MIRRORED_KEY: f"{replicas} {image}", **({DOWN_KEY: "true"} if down else {})}
+    k8s_api.apply(state, {
+        "apiVersion": "apps/v1", "kind": "Deployment",
+        "metadata": {"name": name, "namespace": namespace, "labels": {"app": name}, "annotations": annotations},
+        # A release going down or coming back changes the template, so Recreate replaces the running pods with it.
+        "spec": {"replicas": replicas, "selector": {"matchLabels": {"app": name}}, "strategy": {"type": "Recreate"},
+                 "template": {"metadata": {"labels": {"app": name}, **({"annotations": {DOWN_KEY: "true"}} if down else {})},
+                              "spec": {"containers": [{"name": name, "image": image}]}}},
+    }, namespace)
     return True

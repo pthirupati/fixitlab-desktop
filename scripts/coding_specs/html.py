@@ -1,11 +1,22 @@
 """HTML coding labs: one distinct task per lab (see scripts/build_coding_labs.py for the entry format)."""
 
 # Small JavaScript helpers, added to a check only when it uses them. Attribute order and quote style do not matter.
-_ATTRS = r"""((?:"[^"]*"|'[^']*'|[^'">])*)"""
+# The document tree the element checks read: comments and the text of script, style, textarea and title are not
+# markup, elements nest (a <div> inside a <div> ends at its own closing tag), and an omitted </li>, </p>, </tr>,
+# </td>, </option>, </dt> or </dd> is closed the way a browser closes it.
+_PARSE = (
+    r"""const P=h=>{const V=/^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/,R=/^(script|style|textarea|title)$/,I=/^(li|p|tr|td|th|option|dt|dd)$/,all=[],open=[];"""
+    r"""const re=/<!--[\s\S]*?(?:-->|$)|<(\/?)([a-zA-Z][^\s\/>]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;let m;while((m=re.exec(h))){if(!m[2])continue;const n=m[2].toLowerCase();"""
+    r"""const at=open.map(o=>o.n).lastIndexOf(n);if(m[1]){if(at>=0)open.splice(at).forEach(o=>o.end=m.index);continue}"""
+    r"""if(I.test(n)&&at>=0&&!open.slice(at+1).some(o=>/^(ul|ol|table|select|dl)$/.test(o.n)))open.splice(at).forEach(o=>o.end=m.index);"""
+    r"""const el={n,a:m[3],start:re.lastIndex,end:h.length};all.push(el);if(V.test(n))el.end=el.start;"""
+    r"""else if(R.test(n)){const c=h.slice(el.start).search(new RegExp('</'+n+'[\\s/>]','i'));if(c>=0)el.end=el.start+c;re.lastIndex=el.end}else open.push(el)}return all};"""
+)
 _HELPERS = [
     ("A(", r"""const A=s=>Object.fromEntries([...s.matchAll(/([^\s=\/"'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)].map(m=>[m[1].toLowerCase(),m[2]??m[3]??m[4]??'']));"""),
-    ("T(", r"""const T=n=>[...PAGE_HTML.matchAll(new RegExp('<'+n+'(?=[\\s/>])((?:"[^"]*"|\'[^\']*\'|[^\'">])*)>','gi'))].map(m=>A(m[1]));"""),
-    ("E(", r"""const E=(n,h=PAGE_HTML)=>[...h.matchAll(new RegExp('<'+n+'(?=[\\s/>])((?:"[^"]*"|\'[^\']*\'|[^\'">])*)>([\\s\\S]*?)</'+n+'\\s*>','gi'))].map(m=>({a:A(m[1]),in:m[2],text:m[2].replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()}));"""),
+    ("P(", _PARSE),
+    ("T(", r"""const T=n=>P(PAGE_HTML).filter(e=>e.n===n).map(e=>A(e.a));"""),
+    ("E(", r"""const E=(n,h=PAGE_HTML)=>P(h).filter(e=>e.n===n).map(e=>{const s=h.slice(e.start,e.end);return {a:A(e.a),in:s,text:s.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim()}});"""),
     ("M(", r"""const M=k=>{const m=T('meta').find(a=>(a.name||a.property||a['http-equiv']||'').toLowerCase()===k);return m?(m.content||''):''};"""),
     ("L(", r"""const L=r=>T('link').filter(a=>(a.rel||'').toLowerCase().split(/\s+/).includes(r));"""),
     ("LD(", r"""const LD=t=>E('script').filter(s=>(s.a.type||'').toLowerCase()==='application/ld+json').flatMap(s=>{try{const d=JSON.parse(s.in);return [].concat(d['@graph']||d)}catch(e){return []}}).find(o=>o['@type']===t)||null;"""),

@@ -76,7 +76,11 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
     d["guided_mode"] = {"authored": True, "enabled": True, "steps": guided_steps(tasks)}
     d["tasks"] = [{"id": "task_1", "title": spec["title"], "description": spec["summary"], "background": spec["symptom"],
                    "validation": {"type": "custom_script", "script": "check.sh", "error_message": spec["fail"]}}]
-    d["solution"] = {"summary": spec["solution"], "files_changed": [], "commands_run": [spec["solution"]],
+    # The console lines of the fix are kept in the lab file (they match the tables the tests type); a new lab
+    # starts with the summary until its lines are written.
+    typed = (old.get("solution") or {}).get("commands_run") or []
+    d["solution"] = {"summary": spec["solution"], "files_changed": [],
+                     "commands_run": typed if len(typed) > 1 else [spec["solution"]],
                      "reference_docs": "networking-fundamentals"}
     d["limitations"] = spec.get("limits") or LIM
     d.pop("is_active", None)

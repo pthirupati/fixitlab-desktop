@@ -87,3 +87,19 @@ class ForgedMarkerTest(SimpleTestCase):
                 continue
             self.assertIs(y["is_active"], False, slug)
             self.assertIn("D-001", y["retired_reason"])
+
+
+class PlaceholderTextTest(SimpleTestCase):
+    """Generator filler that says nothing about the lab in front of the learner must not come back."""
+
+    PLACEHOLDERS = ("Run a read-only diagnostic before changing anything", "# your fix command here",
+                    "Restore healthy behavior for", "teaches systematic troubleshooting",
+                    "Reproduce the defect named in the title")
+
+    def test_no_placeholder_text_in_any_lab(self):
+        root = Path(__file__).resolve().parents[2] / "scenarios"
+        found = []
+        for path in root.glob("*/*/scenario.yaml"):
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            found += [f"{path.parent.name}: {p}" for p in self.PLACEHOLDERS if p in text]
+        self.assertEqual(found, [], f"{len(found)} placeholders, e.g. {found[:10]}")

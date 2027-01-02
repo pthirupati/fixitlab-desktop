@@ -2022,6 +2022,25 @@ def _is_graded_k8s_lab(slug: str) -> bool:
         return False
 
 
+def _is_general_lab_terminal(engine: "UnifiedSimulationEngine") -> bool:
+    """A provisioned lab on the general-purpose terminal. A tutorial's machine (no lab session) keeps its own cluster."""
+    return engine.simulation_type == "generic" and bool(getattr(engine, "lab_session_id", None))
+
+
+def _general_kubectl(engine: "UnifiedSimulationEngine", shell: RHELShell, parts: list[str], line: str):
+    from apps.vmware_sim import k8s_terminal
+
+    sid = str(engine.lab_session_id)
+
+    def read_file(path: str):
+        return shell.state.read_file(shell.state.resolve_path(path))
+
+    answer = k8s_terminal.lab_command(sid, engine.scenario_slug, line, read_file)
+    if answer is not None:
+        return CmdOut(answer[1], 0 if answer[0] else 1)
+    return CmdOut(shell._company_kubectl(sid, parts), shell.state.last_exit_code or 0)  # noqa: SLF001
+
+
 def _graded_k8s_command(engine: "UnifiedSimulationEngine", shell: RHELShell, parts: list[str], line: str):
     """A graded Kubernetes lab has ONE cluster: the object-model cluster the console and the grader read. The OS terminal's
     kubectl / ssh <node> therefore run against it (manifests written in the terminal are handed over by path)."""
@@ -2076,6 +2095,8 @@ def _register_k8s(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
             return _graded_k8s_command(engine, shell, parts, line)
         if not parts or parts[0] != "kubectl":
             return None
+        if _is_general_lab_terminal(engine):
+            return _general_kubectl(engine, shell, parts, line)
         # Re-fold any VMware node action performed since the last command so the
         # terminal reflects a node added/reset in the VMware simulator (the two
         # run in different workers; the bridge cache is the shared source).

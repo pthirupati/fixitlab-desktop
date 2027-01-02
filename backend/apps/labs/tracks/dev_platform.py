@@ -177,7 +177,7 @@ dlab("docker", "docker-compose-watch-sync", "easy", "Every Saved File Rebuilds t
             ("Documentation changes do nothing", _plan_is(("README.md",), "ignore"))],
      fix=[wr("compose.yaml", _COMPOSE_GOOD), "cd /root/work", "docker compose watch --dry-run"],
      partial=[["sed -i 's/path: \\./path: package.json/' /root/work/compose.yaml"]],
-     hints=["`docker compose watch --dry-run` shows what each changed file triggers.", "watch has the actions sync and rebuild.",
+     hints=["`docker compose watch --dry-run` shows what each changed file triggers.", "watch has the actions sync and rebuild. Decide which changed paths need only a copy and which need a new image.",
             "Sync copies files into the running container; rebuild is for what is baked into the image.",
             "Add action: sync, path: ./src, target: /app/src and limit rebuild to package.json."],
      learn=["develop.watch actions", "What needs a rebuild"], change="", limits=_DOCKER_LIMITS + " The dry run lists the action per changed file of changes.txt.")
@@ -438,7 +438,7 @@ dlab("grafana", "graf-tempo-trace-to-logs", "medium", "Slow Traces Cannot Be Fol
             ("Spans link to Loki, matched by service and trace id", lambda s: check(_logs_link(s), "tracesToLogsV2 is missing or does not map service.name to service"))],
      fix=[wr("datasources.yaml", _DS_GOOD), "grafana-ctl test Tempo", "grafana-ctl trace 4bf92f35"],
      partial=[["sed -i 's#tempo.mon:3100#tempo.mon:3200#' /root/work/datasources.yaml"]],
-     hints=["`grafana-ctl test Tempo` shows why the data source fails.", "Port 3100 belongs to Loki.",
+     hints=["`grafana-ctl test Tempo` shows why the data source fails.", "Port 3100 belongs to Loki. Check which port each data source address is really pointing at.",
             "The trace-to-logs link is configured under jsonData.tracesToLogsV2 of the Tempo data source.",
             "datasourceUid: loki-main, tags: service.name to service, filterByTraceID: true, url port 3200."],
      learn=["Provisioning a Tempo data source", "Trace to logs correlation"],
@@ -658,7 +658,7 @@ dlab("shell-script", "sh-jq-inventory-filter", "easy", "The Patch List Includes 
             ("Exactly the unpatched ones, as plain names", lambda s: check(sorted(x for x in _jq(s) if isinstance(x, str)) == ["web-prod-01", "web-prod-03"] and len(_jq(s)) == 2, "the list is not web-prod-01 and web-prod-03"))],
      fix=[wr("filter.jq", '.hosts[] | select(.env == "prod") | select(.role == "web") | select(.patched == false) | .name'), "cd /root/work", "patch-list"],
      partial=[[wr("filter.jq", '.hosts[] | select(.role == "web") | select(.patched == false) | .name')]],
-     hints=["Run `patch-list` and compare what it prints with what the ticket wants.", "Each host has env, role and patched.",
+     hints=["Run `patch-list` and compare what it prints with what the ticket wants.", "Each host has env, role and patched. Select on all three fields before printing the names.",
             "`select` takes one condition; several selects in a row narrow the list.",
             "Pipe through select(.env == \"prod\"), select(.role == \"web\") and select(.patched == false), then .name."],
      learn=["Filtering JSON with jq select"], change="", limits="The jq filter really runs on the inventory file; patching itself is not performed.")
@@ -742,7 +742,7 @@ dlab("shell-script", "sh-shellcheck-cleanup-script", "medium", "The Cleanup Scri
             ("The script stops if it cannot enter the spool, and still cleans it", _guarded)],
      fix=[wr("cleanup.sh", _CLEAN_GOOD), "cd /root/work", "shellcheck cleanup.sh"],
      partial=[["sed -i 's/rm -f $f/rm -f \"$f\"/' /root/work/cleanup.sh"]],
-     hints=["Start with `shellcheck cleanup.sh`.", "A path with a space breaks into two words unless quoted.",
+     hints=["Start with `shellcheck cleanup.sh`. Fix each warning that it reports, starting at the top.", "A path with a space breaks into two words unless quoted.",
             "Check cd, quote expansions, loop over a glob and use $( ) instead of backticks.",
             "cd \"$SPOOL\" || exit 1; for f in ./*.tmp; do rm -f \"$f\"; done; echo \"done at $(date)\"."],
      learn=["Reading shellcheck findings", "Safe deletion in scripts"],
@@ -848,7 +848,7 @@ dlab("service-mesh", "mesh-consul-intentions-open", "medium", "Any Service in th
      fix=[wr("payments.hcl", _INT_GOOD), "consul intention check checkout payments"],
      partial=[["sed -i 's/\"allow\"/\"deny\"/' /root/work/payments.hcl"]],
      hints=["`consul intention check reporting payments` shows the decision.", "An exact source name wins over the wildcard.",
-            "Allow the one caller, deny `*`.", "Sources: checkout allow, and * deny."],
+            "Allow the one caller, deny `*`. A specific source rule takes priority over the wildcard.", "Sources: checkout allow, and * deny. Write both entries in the intention for that destination."],
      learn=["Consul service intentions and precedence"], change="access", limits="Only intention matching by source name is modelled; no Consul agent or proxy runs.")
 
 # ------------------------------------------------------------------------------------------------ Service mesh: Gateway API
