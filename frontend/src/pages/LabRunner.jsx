@@ -1610,7 +1610,7 @@ export default function LabRunner() {
     hostedAsLabel, scenarioSlug, vmwareServerHref, showSimVmwareLink, showDatacenterLink, showHostedAwsLink,
     showHostedBaremetalLink, showLxdLink, showHostedAzureLink, showHostedGcpLink, primaryConsoleLabel,
     showVmwareCompanionLink, showAwxLink, showVyosLink, showPackerLink, floatingCompanionChips
-  } = resolveLabSurface(scenario, { techSubs, session })
+  } = resolveLabSurface(scenario, { techSubs, session, sessionId })
   awxIsPrimaryRef.current = isAwxLab
   const simOverlayOpen = Boolean(crossConsole) || (!isSimPrimaryLab && (
     showMonitoringSim || showNmapSim || showWiresharkSim

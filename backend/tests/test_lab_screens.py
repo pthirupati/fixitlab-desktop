@@ -61,20 +61,24 @@ def needed(solution) -> tuple[str, set]:
 
 
 class EveryLabScreenTest(TestCase):
+    _catalogue = None
+
     @classmethod
     def setUpTestData(cls):
         call_command("seed_scenarios", dir=str(ROOT / "scenarios"), verbosity=0)
 
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        from tests.labsim import providers
+    def setUp(self):
+        # Worked out once for the class, inside a test so that a failure here is rolled back like any other.
+        if EveryLabScreenTest._catalogue is None:
+            from tests.labsim import providers
 
-        cls.yaml = load_yaml()
-        cls.rows = list(Scenario.objects.filter(slug__in=list(cls.yaml)).select_related("technology")
+            authored = load_yaml()
+            rows = list(Scenario.objects.filter(slug__in=list(authored)).select_related("technology")
                         .prefetch_related("tags"))
-        cls.screens = surfaces([lab_page_scenario(row) for row in cls.rows])
-        cls.solutions = providers.collect({s: d for s, d in cls.yaml.items() if d.get("is_active", True)})
+            EveryLabScreenTest._catalogue = (
+                authored, rows, surfaces([lab_page_scenario(row) for row in rows]),
+                providers.collect({s: d for s, d in authored.items() if d.get("is_active", True)}))
+        self.yaml, self.rows, self.screens, self.solutions = EveryLabScreenTest._catalogue
 
     def report(self, bad: list[tuple[str, str]]):
         """Fail with one line per kind of mismatch, so a whole family reads as one."""

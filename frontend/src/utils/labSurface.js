@@ -48,7 +48,7 @@ export function autoOpenCompanion(scenario, { awxIsPrimary = false } = {}) {
 
 export { COMPANION_KINDS }
 
-export function resolveLabSurface(scenario, { techSubs = null, session = null } = {}) {
+export function resolveLabSurface(scenario, { techSubs = null, session = null, sessionId = '' } = {}) {
   // Cross-technology labs (shared server in both VMware + terminal) open the Linux
   // terminal but expose an "Open VMware" link so the hypervisor-side step can be
   // performed in the SAME lab session.
