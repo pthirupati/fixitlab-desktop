@@ -22,6 +22,17 @@ from .test_sim_store import LOCMEM, SimStoreTestCase
 REFUSED = "without an approved change"
 
 
+class _Refusable(EnvironmentCase):
+    """A change-control refusal is a plain JSON response, which has no ``data``."""
+
+    def act(self, console: str, action: str, payload: dict | None = None, ok: bool = True) -> dict:
+        if ok:
+            return super().act(console, action, payload)
+        response = self.client.post(self.url(console) + "action/", {"action": action, "payload": payload or {}},
+                                    format="json")
+        return response.json()
+
+
 @override_settings(CACHES=LOCMEM)
 class CloudGuestRebootTests(GuestCase):
     CLOUDS = (
@@ -70,7 +81,7 @@ class CloudGuestRebootTests(GuestCase):
 
 
 @override_settings(CACHES=LOCMEM)
-class CloudShellEngineTests(EnvironmentCase):
+class CloudShellEngineTests(_Refusable):
     def _azure(self, line: str) -> dict:
         return azure_engine.apply_action(self.sid, "cloud_shell", {"command": line})
 
@@ -153,7 +164,7 @@ class CloudShellEngineTests(EnvironmentCase):
 
 
 @override_settings(CACHES=LOCMEM, ITSM_CHANGE_CONTROL=True)
-class HostPowerChangeTests(GuestCase):
+class HostPowerChangeTests(_Refusable, GuestCase):
     def _approve(self, classes: str):
         said = chg.terminal_door(LabSession.objects.get(pk=self.sid), f"chg raise --wait actions={classes}", "", None)
         self.assertIn("implementing", said)
@@ -261,7 +272,7 @@ class ScriptedDataLoadTests(_LabCase):
 
 
 @override_settings(CACHES=LOCMEM, ITSM_CHANGE_CONTROL=True)
-class WindowsProductIncidentTests(_LabCase, EnvironmentCase):
+class WindowsProductIncidentTests(_LabCase, _Refusable):
     SLUG, TECH = "win-failover-cluster-witness", "windows"
 
     def setUp(self):

@@ -568,11 +568,15 @@ def _member(S: dict) -> bool:
 
 def _lab_cards(S: dict) -> set[int]:
     """Cards the node's own work holds or is about to: host processes, pods with devices, and the cards the next
-    assignment gives to running pods that have none yet."""
-    held = {i for p in S.get("procs") or [] for i in p.get("gpu") or []}
+    assignment gives to running pods whose devices are not recorded and whose processes do not show them yet."""
+    procs = S.get("procs") or []
+    held = {i for p in procs for i in p.get("gpu") or []}
     running = [p for p in S["k8s"]["pods"] if p["phase"] == "Running" and pod_gpu_req(p)]
     held |= {i for p in running for i in p.get("devices") or []}
-    waiting = sum(pod_gpu_req(p) for p in running if "devices" not in p)
+    waiting = 0
+    for pod in (p for p in running if "devices" not in p):
+        shown = {i for p in procs if p.get("pod") == pod["name"] for i in p.get("gpu") or []}
+        waiting += max(0, pod_gpu_req(pod) - len(shown))
     free = [g["idx"] for g in S.get("gpus") or [] if not g["off_bus"] and g["idx"] not in held]
     return held | set(free[:waiting])
 

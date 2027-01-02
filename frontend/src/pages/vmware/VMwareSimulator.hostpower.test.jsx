@@ -6,7 +6,8 @@ import VMwareSimulator from './VMwareSimulator'
 import { vmwareApi } from '../../api/vmware'
 
 const host = { id: 'host-01', name: 'esxi-01.fixitlab.local', ip: '192.168.10.11', status: 'connected', maintenance_mode: true,
-  cpu_sockets: 2, cpu_cores_per_socket: 8, memory_gb: 64, vmnics: [], vmkernel: [] }
+  cpu_sockets: 2, cpu_cores_per_socket: 8, memory_gb: 64, cpu_usage_percent: 10, memory_usage_percent: 20,
+  vmnics: [], vmkernel: [], dns_servers: [] }
 const state = { inventory: { datacenter: 'DC-01', cluster: 'Cluster-01', hosts: [host], vms: [], datastores: [], networks: [] },
   events: [], tasks: [], alarms: [] }
 
@@ -22,8 +23,12 @@ describe('vCenter host Power menu', () => {
     vmwareApi.getState.mockResolvedValue(state)
     vmwareApi.action.mockResolvedValue({ ok: true, message: 'Host shut down', state })
     render(<MemoryRouter><VMwareSimulator embedded sessionId="s1" /></MemoryRouter>)
-    const names = await screen.findAllByText(/esxi-01/)
-    fireEvent.contextMenu(names[0])
+    const datacenter = await waitFor(() => screen.getAllByText('DC-01').map(n => n.closest('[role="button"]')).find(Boolean))
+    fireEvent.keyDown(datacenter, { key: 'ArrowRight' }) // expand the datacenter and then the cluster
+    const cluster = screen.getAllByText('Cluster-01').map(n => n.closest('[role="button"]')).find(Boolean)
+    fireEvent.keyDown(cluster, { key: 'ArrowRight' })
+    const row = screen.getAllByText('esxi-01.fixitlab.local').map(n => n.closest('[role="button"]')).find(Boolean)
+    fireEvent.contextMenu(row)
     const power = await screen.findByText('Power')
     fireEvent.click(power)
     fireEvent.click(await screen.findByText('Shut Down'))
