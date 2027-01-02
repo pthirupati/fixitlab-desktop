@@ -884,7 +884,7 @@ KY_README = '''\
 Goal: no workload may be admitted with an image that is untagged (an implicit :latest) or tagged :latest, in ANY namespace except
 kube-system (platform agents are managed separately). Images pinned by digest are fine, so are version tags.
 
-Commands: `kyverno apply policy/disallow-latest-tag.yaml --resource k8s/` evaluates the policy; `admit k8s/` simulates the admission webhook
+Commands: `kyverno apply policy/disallow-latest-tag.yaml --resource k8s/` evaluates the policy; `admit k8s/` stands in for the admission webhook
 (Audit policies only report, Enforce policies deny). A Pod-kind rule is applied to Deployments, StatefulSets, DaemonSets, Jobs and CronJobs automatically.
 Init containers are containers too.
 '''
@@ -976,7 +976,7 @@ def register_kyverno():
         ],
         constraints=[ky_collateral],
         limits=["The Kyverno model evaluates validate.pattern/anyPattern with `*`, `?*`, `!`, `&`, `|` and the `=()` anchor, match/exclude on kinds and namespaces, and Pod-rule autogeneration for the common controllers; it is not Kyverno (no conditions, preconditions, JMESPath, mutate or generate rules).",
-                "`admit` is a lab command that simulates the admission webhook; there is no cluster."],
+                "`admit` is a lab command that stands in for the admission webhook; there is no cluster."],
         world=KY_WORLD, open_file="policy/disallow-latest-tag.yaml", with_ci=False,
         extra={"kyverno": _cmd(KY_WORLD, "kyverno", "kyverno apply <policy.yaml> --resource <file|dir> [--audit-warn]"), "admit": _cmd(KY_WORLD, "admit", "admit <file|dir>   simulate the admission webhook for policy/*.yaml")},
         toolbar=(("kyverno apply", "kyverno apply policy/disallow-latest-tag.yaml --resource k8s/"), ("admit k8s/", "admit k8s/")),

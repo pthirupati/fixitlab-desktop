@@ -808,7 +808,7 @@ LABS.register(
     tasks=[
         ("diagnose", "See how each port is bound", "ss -ltn shows 127.0.0.1:8096 and 127.0.0.1:9001; docker ps shows 127.0.0.1:8096->80/tcp.", _lo_diag),
         ("reports", "`reports` is published on all interfaces", "docker rm -f reports; docker run -d --name reports ... -p 8096:80 ... (no 127.0.0.1: prefix).", _lo_reports),
-        ("remote", "http://10.116.0.2:8096 answers", "curl http://10.116.0.2:8096 simulates the monitoring server using the host's network address.", _lo_remote),
+        ("remote", "http://10.116.0.2:8096 answers", "curl http://10.116.0.2:8096 stands for the monitoring server using the host's network address.", _lo_remote),
         ("admin", "`admin-ui` is still loopback-only and still works locally", "Do not touch admin-ui: curl http://10.116.0.2:9001 must keep failing while curl localhost:9001 works.", _lo_admin),
         ("kept", "`reports` keeps its environment and restart policy", "-e REPORT_TZ=UTC --restart unless-stopped", _lo_kept),
     ],
