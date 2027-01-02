@@ -2574,6 +2574,11 @@ export default function LabRunner() {
                         </div>
                       )}
 
+                      <Link to={`/review/${sessionId}`}
+                        className="block text-center w-full px-3 py-2 rounded-md border border-accent-cyan/40 text-accent-cyan text-xs font-medium">
+                        Compare with the reference solution
+                      </Link>
+
                       {/* Review your own run. Opens beside the lab on purpose —
                           it is mid-close-countdown and navigating away
                           would lose the rest of this panel. */}
