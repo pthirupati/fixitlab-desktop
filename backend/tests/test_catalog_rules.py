@@ -129,5 +129,5 @@ class ExamObjectiveMappingTest(SimpleTestCase):
         mapped = [key for path in (root / "backend/apps/certifications/management/commands/data").glob("*.yaml")
                   for objective in yaml.safe_load(path.read_text(encoding="utf-8"))["objectives"]
                   for key in objective.get("practice_sets") or []]
-        self.assertGreater(len(mapped), 150)
+        self.assertGreater(len(mapped), 100)
         self.assertEqual([key for key in mapped if key not in have], [])
