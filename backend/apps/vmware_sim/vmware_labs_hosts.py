@@ -128,6 +128,8 @@ def _move_vm(state: dict, vm: dict, host: dict) -> None:
 def ensure_services(host: dict) -> None:
     svc = host.setdefault("services", {})
     for key, label, running in SERVICES:
+        if key == "TSM-SSH":
+            running = bool(host.get("ssh_enabled"))  # the host summary and the Services list are one fact
         entry = svc.setdefault(key, {"label": label, "running": running, "policy": "on" if key != "TSM-SSH" else "off"})
         entry["label"] = label
     host.setdefault("ntp_servers", [host.get("ntp_server") or "ntp.fixitlab.local"])
@@ -316,6 +318,8 @@ def op_host_service(state, p, ctx):
         if key == "ntpd" and act in ("start", "restart") and not host.get("ntp_servers"):
             return _err("Add at least one NTP server before starting the NTP daemon")
         svc["running"] = act != "stop"
+        if key == "TSM-SSH":
+            host["ssh_enabled"] = svc["running"]
         if key in ("vpxa", "hostd") and act == "stop":
             host["status"] = "notResponding"
             host["connection_state"] = "notResponding"

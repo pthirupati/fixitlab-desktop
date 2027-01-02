@@ -342,7 +342,9 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
             {host.host_profile ? (
               <>
                 <Row label="Attached Profile" value={host.host_profile} color="#5b9bf5" />
-                <Row label="Compliance" value="Compliant" color="#5DB85D" />
+                <Row label="Compliance" value={host.host_profile_compliance || 'Not checked'}
+                  color={{ Compliant: '#5DB85D', 'Non-compliant': '#D9534F' }[host.host_profile_compliance]} />
+                <button type="button" disabled={acting} onClick={() => onAction('check_host_profile_compliance', { name: host.host_profile })} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2 mt-2">Check compliance</button>
               </>
             ) : (
               <p className="text-2xs text-[#8FA5B8]">No host profile attached. Extract a profile from this host to standardise configuration across the cluster.</p>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 /** vSphere Client V2 admin blades — host profiles, SPBM, tags, DRS/HA, guest OS, LCM. */
 
@@ -15,54 +15,51 @@ function Panel({ title, children, action }) {
 }
 
 function HostProfiles({ rows = [], onAction, acting }) {
+  const button = (label, action, payload) => (
+    <button type="button" disabled={acting} className="text-2xs text-[#5b9bf5] hover:underline mr-2"
+      onClick={() => onAction(action, payload)}>{label}</button>
+  )
   return (
     <Panel
       title="Host Profiles"
       action={
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            disabled={acting}
-            className="vm-btn vm-btn-blue text-2xs py-0.5 px-2"
-            onClick={() => onAction('extract_host_profile', {
-              host: 'esxi-01.lab.local',
-              profile_name: `Profile-${(rows.length || 0) + 1}`,
-            })}
-          >
-            Extract…
-          </button>
-          <button
-            type="button"
-            disabled={acting}
-            className="vm-btn vm-btn-blue text-2xs py-0.5 px-2"
-            onClick={() => onAction('attach_host_profile', { name: `Profile-${(rows.length || 0) + 1}`, host: 'esxi-new.lab.local' })}
-          >
-            Attach profile…
-          </button>
-        </div>
+        <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2"
+          onClick={() => onAction('extract_host_profile', { profile_name: `Profile-${(rows.length || 0) + 1}` })}>
+          Extract from first host…
+        </button>
       }
     >
       <table className="vm-table">
         <thead>
-          <tr>{['Name', 'Compliance', 'Hosts', ''].map((h) => <th key={h || 'x'}>{h}</th>)}</tr>
+          <tr>{['Name', 'Compliance', 'Hosts', 'Actions'].map((h) => <th key={h}>{h}</th>)}</tr>
         </thead>
         <tbody>
-          {(rows.length ? rows : []).map((p) => (
-            <tr key={p.id}>
-              <td className="text-[#5b9bf5]">{p.name}</td>
-              <td>{p.compliance}</td>
-              <td className="text-[#8FA5B8]">{(p.hosts || []).join(', ')}</td>
-              <td>
-                <button
-                  type="button"
-                  disabled={acting}
-                  className="text-2xs text-[#5b9bf5] hover:underline"
-                  onClick={() => onAction('check_host_profile_compliance', { profile_id: p.id })}
-                >
-                  Check compliance
-                </button>
-              </td>
-            </tr>
+          {rows.map((p) => (
+            <Fragment key={p.id}>
+              <tr>
+                <td className="text-[#5b9bf5]">{p.name}</td>
+                <td>{p.compliance === 'Unknown' ? 'Not checked' : p.compliance}</td>
+                <td className="text-[#8FA5B8]">{(p.hosts || []).join(', ')}</td>
+                <td>
+                  {button('Check compliance', 'check_host_profile_compliance', { profile_id: p.id })}
+                  {button('Attach to all hosts', 'attach_host_profile', { profile_id: p.id })}
+                </td>
+              </tr>
+              {(p.results || []).filter((r) => r.differences?.length).map((r) => (
+                <tr key={r.host}>
+                  <td />
+                  <td colSpan={2} className="text-[#E8EDF2]">
+                    {r.host}
+                    <ul className="m-0 pl-4 text-[#8FA5B8]">
+                      {r.differences.map((d) => (
+                        <li key={d.setting}>{d.setting}: profile has {d.expected}, host has {d.actual}</li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td>{button('Remediate', 'remediate_host_profile', { profile_id: p.id, host_name: r.host })}</td>
+                </tr>
+              ))}
+            </Fragment>
           ))}
           {!rows.length && (
             <tr><td colSpan={4} className="text-[#8FA5B8]">No host profiles</td></tr>
