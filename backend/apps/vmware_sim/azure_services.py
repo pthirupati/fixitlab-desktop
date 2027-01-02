@@ -799,7 +799,7 @@ def _redis_delete(c: Call):
 
 
 def _keys(row: dict) -> dict:
-    return {f"{k.lower()}Key": f"(simulated {k.lower()} key, generation {n})" for k, n in row["keys"].items()}
+    return {f"{k.lower()}Key": f"(modelled {k.lower()} key, generation {n})" for k, n in row["keys"].items()}
 
 
 @_cmd("redis list-keys", BASE)

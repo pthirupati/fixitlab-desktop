@@ -93,6 +93,46 @@ class StepOutcomeTest(SimpleTestCase):
         self.assertTrue(all(s["expected_output"].startswith("Look again with ") for s in steps), steps)
 
 
+class WrittenOutcomeTest(SimpleTestCase):
+    """step_outcomes.py against the scenario files, and a ceiling on steps still repeating their title."""
+
+    # Steps with no outcome yet (the guide hides the line). Lower it when outcomes are added; never raise it.
+    STILL_REPEATING = 3486
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from pathlib import Path
+
+        import yaml
+
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        cls.labs = {}
+        for path in (Path(__file__).resolve().parents[2] / "scenarios").glob("*/*/scenario.yaml"):
+            data = yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+            cls.labs[data.get("slug") or path.parent.name] = data
+
+    def test_repeats_do_not_grow(self):
+        left = sum(rules.repeats_title(s) for d in self.labs.values() for s in rules.guided_mode(d).get("steps") or [])
+        self.assertLessEqual(left, self.STILL_REPEATING)
+
+    def test_every_written_outcome_replaces_a_step_of_its_lab(self):
+        import re
+
+        banned = re.compile(r"(?i)\b(simulation|simulator|simulated|demo|mock|fake)\b")
+        problems = []
+        for slug, written in rules.OUTCOMES.items():
+            data = self.labs.get(slug) or {}
+            steps = {str(s.get("task")): s for s in (data.get("guided_mode") or {}).get("steps") or []}
+            for task, text in written.items():
+                step = steps.get(task)
+                if not step or not rules.repeats_title(step):
+                    problems.append(f"{slug}:{task}: no step that repeats its title")
+                elif rules.repeats_title({**step, "expected_output": text}) or banned.search(text):
+                    problems.append(f"{slug}:{task}: {text}")
+        self.assertEqual(problems, [])
+
+
 class PracticeSetTest(SimpleTestCase):
     def test_labs_of_one_topic_are_numbered_in_series_order(self):
         labs = [("aws", "academy-aws-011-build-ec2-2"), ("aws", "academy-aws-001-learn-ec2"),

@@ -16,7 +16,7 @@ TODAY = date(2026, 12, 28)
 USAGE = ("usage: vm assets | vm scan <host> | vm scan --all | vm findings [--host <h>] [--status open|fixed|excepted]\n"
          "       vm show <id> | vm patch <host> <package> | vm restart <host> <service>\n"
          "       vm exception add <id> <host> --until YYYY-MM-DD --reason \"...\" | vm exception list\n"
-         "Simulated: modelled after vulnerability management consoles; other options are refused.")
+         "Modelled after vulnerability management consoles; other options are refused.")
 
 
 def _version(text: str) -> tuple:

@@ -194,7 +194,7 @@ register("aws-ec2-root-volume-detached", title="legacy-app-01 will not start: it
                 ("healthy", "Wait until legacy-app-01 passes both status checks.",
                  "EC2 > Instances > Status checks: 2/2 checks passed.", _rv_final)],
          constraints=[_rv_c_scratch, _rv_c_inst],
-         limitations=["The guest operating system is not simulated: 'healthy' means the instance is running with its root volume attached.",
+         limitations=["The guest operating system is not modelled: 'healthy' means the instance is running with its root volume attached.",
                       "Boot takes a few seconds; real instances take about a minute."])
 
 
@@ -265,7 +265,7 @@ register("aws-ebs-snapshot-restore", title="Restore the ledger data volume from 
                 ("verify", "Make sure nothing from the corrupted snapshot was restored, and every snapshot is kept.",
                  "If you created a volume from snap-0d4a6c8e0f2b40423 by mistake, delete that volume (not the snapshot).", _sr_final)],
          constraints=[_sr_c_snaps, _sr_c_inst],
-         limitations=["Snapshot contents are not simulated: a restored volume is identified by the snapshot it came from.",
+         limitations=["Snapshot contents are not modelled: a restored volume is identified by the snapshot it came from.",
                       "Volumes created from snapshots are available at once; real EBS restores lazily and benefits from fast snapshot restore."])
 
 

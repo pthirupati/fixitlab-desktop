@@ -693,7 +693,7 @@ resource "aws_security_group" "b" {
         finally:
             tcli._dispatch = orig
         self.assertEqual(rc, 1)
-        self.assertIn("simulator bug", out)
+        self.assertIn("bug in the lab model", out)
 
 
 def _unused():

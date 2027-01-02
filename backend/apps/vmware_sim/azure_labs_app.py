@@ -201,5 +201,5 @@ al.LABS.register(
     constraints=[lambda st: al.ok(not any(set(a["fired_on"]) - {"vm-web01"} for a in ops.alert_states(st)), "An alert now fires on a healthy VM"),
                  al.not_deleted("vm-web01", "vm-web02", "vm-db01"),
                  lambda st: al.ok(_rule(st)["metric"] == "Percentage CPU" and len(st["monitor"]["alert_rules"]) == 1, "The rule's metric was changed or the rule was replaced")],
-    limitations=al.LIMITS + ["Alerts evaluate immediately from the current CPU figure (a fixed workload divided by vCPUs); frequency, window, severity routing and notification delivery are not simulated."],
+    limitations=al.LIMITS + ["Alerts evaluate immediately from the current CPU figure (a fixed workload divided by vCPUs); frequency, window, severity routing and notification delivery are not modelled."],
 )

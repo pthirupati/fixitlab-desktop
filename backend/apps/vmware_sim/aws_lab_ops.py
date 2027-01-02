@@ -327,7 +327,7 @@ def apply(state: dict, action: str, payload: dict) -> dict | None:  # noqa: C901
         log.append({"principal": who, "action": payload.get("action"), "resource": resource, "decision": res["decision"],
                     "matched": res["matched"], "context": dict(ctx or {})})
         del log[:-100]
-        return {"ok": True, "message": "Simulation complete", "result": res, "resource": resource}
+        return {"ok": True, "message": "Evaluation complete", "result": res, "resource": resource}
 
     if action == "update_assume_role_policy":
         rl = m.role(state, payload.get("role") or "")

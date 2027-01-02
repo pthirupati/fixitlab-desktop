@@ -99,7 +99,7 @@ LABS.register(
         ("verify", "Both sources connect successfully", "Run the connection test again from the office address and from web01.", _q_final),
     ],
     constraints=[_q_constraints],
-    limitations=["Connections are evaluated against authorized networks, the public/private IP flags and instance state; SSL modes, the Auth Proxy, IAM database authentication and real credentials are not simulated."],
+    limitations=["Connections are evaluated against authorized networks, the public/private IP flags and instance state; SSL modes, the Auth Proxy, IAM database authentication and real credentials are not modelled."],
 )
 
 
@@ -387,7 +387,7 @@ LABS.register(
         ("verify", "A fresh test request returns 200", "Send another test request.", _rb_final),
     ],
     constraints=[_rb_constraints],
-    limitations=["Revision health is derived from the image tag, port and memory; logs, error-rate alerts, gradual rollouts and traffic tags are not simulated."],
+    limitations=["Revision health is derived from the image tag, port and memory; logs, error-rate alerts, gradual rollouts and traffic tags are not modelled."],
 )
 
 
@@ -431,7 +431,7 @@ LABS.register(
     constraints=[lambda s: (m2.by_name(s["cloud_run_services"], "reports-ui").get("ingress") == "all" and
                             any(b["member"] == "allUsers" for b in m2.by_name(s["cloud_run_services"], "reports-ui")["iam"]),
                             "ingress and the public invoker binding must stay as they were")],
-    limitations=["The workload is a profile (port, memory need), not a container: crashes, probes, CPU throttling and concurrency are not simulated."],
+    limitations=["The workload is a profile (port, memory need), not a container: crashes, probes, CPU throttling and concurrency are not modelled."],
 )
 
 
@@ -730,7 +730,7 @@ LABS.register(
         ("verify", "kubectl get nodes shows only the new version", "Run kubectl get nodes.", _sk_final),
     ],
     constraints=[_sk_constraints],
-    limitations=["Upgrades finish instantly with no surge or drain; maintenance windows, release channels and PDB-aware draining are not simulated."],
+    limitations=["Upgrades finish instantly with no surge or drain; maintenance windows, release channels and PDB-aware draining are not modelled."],
 )
 
 

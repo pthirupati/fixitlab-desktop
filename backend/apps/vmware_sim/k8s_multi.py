@@ -38,7 +38,7 @@ def run_line(state: dict, line: str) -> tuple[str, int]:
         return k8s_kubectl.run_line(state, line)
     named = set(re.findall(r"--context[= ]+([\w@.-]+)", line.split("\n", 1)[0]))
     if len(named) > 1:
-        return "error: use one --context per command line in this simulator", 1
+        return "error: use one --context per command line in this model", 1
     wanted = named.pop() if named else None
     if wanted and wanted not in (state["home_context"], *state["peers"]):
         return f'error: context "{wanted}" does not exist', 1

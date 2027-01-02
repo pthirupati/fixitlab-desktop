@@ -18,7 +18,7 @@ from .baremetal_labs_life import _failed_test, _LIMITS
 _PXE_LIMITS = [
     "A model of MAAS 3.x DHCP/TFTP/boot-image behaviour with one rack controller; the NIC's recorded VLAN stands in for what the "
     "switch port really carries.",
-    "Commissioning takes seconds and its scripts are simulated; the outcome is decided by the power and PXE path.",
+    "Commissioning takes seconds and its scripts are modelled; the outcome is decided by the power and PXE path.",
 ]
 
 

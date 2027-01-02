@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from .step_outcomes import OUTCOMES
+
 # The first objective of a series lab. Its other objectives are lines shared with the sister labs that draw on the same
 # faults; this one names the lab's own set. The checklist ticks it when every other objective is ticked.
 OWN_PREFIX = "Close this ticket in full: "
@@ -162,7 +164,9 @@ def guided_mode(data: dict) -> dict:
     if guided.get("authored") is not True:
         return {}
     steps = [s for s in guided.get("steps") or [] if isinstance(s, dict)]
-    outcomes = _outcomes(data, steps) if any(map(repeats_title, steps)) else None
-    if not outcomes:
+    if not any(map(repeats_title, steps)):
         return guided
+    written = OUTCOMES.get(str(data.get("slug") or ""), {})
+    derived = _outcomes(data, steps) or [""] * len(steps)
+    outcomes = [written.get(str(s.get("task"))) or new for s, new in zip(steps, derived)]
     return {**guided, "steps": [{**s, "expected_output": new} if new and repeats_title(s) else s for s, new in zip(steps, outcomes)]}

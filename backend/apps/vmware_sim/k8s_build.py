@@ -167,7 +167,7 @@ def contract_for(image: dict, digest: str) -> tuple[dict, dict]:
         exposed = cfg.get("exposed") or []
         contract.update(listen=int(exposed[0]) if exposed else 0, endpoints={"/": 200})
         content = {"kind": "code", "files": {}}
-        contract["log_start"] = (f"(simulator: {name} code is not executed"
+        contract["log_start"] = (f"(model: {name} code is not executed"
                                  + ("" if exposed else "; no EXPOSE line, so no listening port is known") + ")")
         if not args:
             contract["startup_error"] = {"code": 0, "log": []}  # an interpreter with no script and no terminal exits

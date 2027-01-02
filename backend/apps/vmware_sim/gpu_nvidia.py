@@ -159,7 +159,7 @@ def _dcgmi(orig, S, args, stdin, env):
             return down
         if "--list" in args:
             M.note(S, "dcgmi-profile-list")
-            return sh.ok("Field ID  Field name (simulated list)\n" + "\n".join(f"{f:<10}{PROF_FIELDS[f][1]}" for f in PROF_FIELDS))
+            return sh.ok("Field ID  Field name (modelled list)\n" + "\n".join(f"{f:<10}{PROF_FIELDS[f][1]}" for f in PROF_FIELDS))
         S["dcgm_prof_paused"] = "--pause" in args
         M.note(S, "dcgmi-profile", "pause" if "--pause" in args else "resume")
         return sh.ok("Profiling " + ("paused" if "--pause" in args else "resumed") + " for the host engine.")
@@ -221,7 +221,7 @@ def c_proftester(S, args, stdin, env):
     M.advance(S, secs)
     S["proftester"] = {"field": field, "t": S["clock"]}
     M.note(S, "proftester", field)
-    return sh.ok(f"Generating load for field {field} ({PROF_FIELDS[field][1]}) on {len(S['gpus'])} GPUs for {secs}s (SIMULATED: no CUDA runs)\n"
+    return sh.ok(f"Generating load for field {field} ({PROF_FIELDS[field][1]}) on {len(S['gpus'])} GPUs for {secs}s (MODELLED: no CUDA runs)\n"
                  f"Read it with: dcgmi dmon -e {field} -c 3")
 
 
@@ -231,9 +231,9 @@ def c_bug_report(S, args, stdin, env):
         return sh.fail("bash: nvidia-bug-report.sh: command not found", 127)
     path = next((a.split("=", 1)[1] for a in args if a.startswith("--output-file=")), "") or _opt(args, "--output-file", "nvidia-bug-report.log")
     full = sh.norm(S, path if path.endswith(".gz") else path + ".gz")
-    M.put_file(S, full, "nvidia-bug-report (simulated)\n" + "\n".join(S["kernlog"][-20:]))
+    M.put_file(S, full, "nvidia-bug-report (modelled)\n" + "\n".join(S["kernlog"][-20:]))
     M.note(S, "bug-report", full)
-    return sh.ok(f"nvidia-bug-report.sh will now collect information about your system and create the file '{full}'.\n done. (simulated: the file holds only the lab's kernel log)")
+    return sh.ok(f"nvidia-bug-report.sh will now collect information about your system and create the file '{full}'.\n done. (modelled: the file holds only the lab's kernel log)")
 
 
 _ = net  # imported first so its dcgmi exists before it is wrapped
@@ -299,7 +299,7 @@ def _admin_tool(S: dict, args: list[str]) -> sh.R:
                 g[f"{kind}_pending"] = want
                 out.append(f"{name} {label} mode {want} staged; it takes effect after a GPU reset or reboot")
             M.note(S, f"gpu-admin-{kind}", want)
-    return sh.ok("\n".join(out + ["(SIMULATED: no GPU exists)"]))
+    return sh.ok("\n".join(out + ["(MODELLED: no GPU exists)"]))
 
 
 @sh.cmd(ADMIN_TOOL)

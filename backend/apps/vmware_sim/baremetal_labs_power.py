@@ -9,7 +9,7 @@ from .baremetal_labs import (LABS, VAULT_ADMIN, VAULT_MAAS, all_commissioned, by
 _LIMITS = [
     "A model of MAAS 3.x power control and IPMI 2.0, not a real BMC: the ipmitool in this console implements chassis power, "
     "bootdev, lan print, user, channel getaccess/setaccess, sel, sdr and mc info only.",
-    "Commissioning takes seconds and its scripts are simulated; the outcome is decided by the power and PXE path.",
+    "Commissioning takes seconds and its scripts are modelled; the outcome is decided by the power and PXE path.",
 ]
 
 
@@ -73,7 +73,7 @@ LABS.register(
          "Set the pool to gpu from the machine list or its Configuration tab.", _creds_pool),
     ],
     constraints=[_creds_own_account, untouched("gpu-node-01")],
-    limitations=_LIMITS + ["The password lives in the ticket text because there is no vault in the simulator."],
+    limitations=_LIMITS + ["The password lives in the ticket text because there is no vault in the model."],
 )
 
 

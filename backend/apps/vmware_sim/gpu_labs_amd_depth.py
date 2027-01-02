@@ -29,7 +29,7 @@ def setup_firmware(S):
     for name, part, version in (("mi300x-bundle-lab-A.pldm", "mi300x", OLD_BUNDLE), ("mi300x-bundle-lab-B.pldm", "mi300x", NEW_BUNDLE)):
         path = f"{FIRMWARE_DIR}/{name}"
         n["fw"]["files"][path] = {"part": part, "version": version}
-        M.put_file(S, path, f"(simulated PLDM bundle {version} for {part})")
+        M.put_file(S, path, f"(modelled PLDM bundle {version} for {part})")
     M.put_file(S, FIRMWARE_DIR + "/baseline.txt", f"MI300X PLDM_BUNDLE {NEW_BUNDLE}   (lab version string)")
     M.add_proc(S, "batch", "python", "python reindex_embeddings.py", 6, 40000, 30, age=3 * 86400)
 
@@ -55,7 +55,7 @@ def setup_hip(S):
     world(S, "amd-hip-code-object", installed="6.4")
     M.put_file(S, "/opt/app/saxpy.hip", "// y = a * x + y on the GPU (lab source)\n#include <hip/hip_runtime.h>")
     M.put_file(S, "/opt/app/build.sh", BUILD, "0755")
-    M.put_file(S, "/opt/app/saxpy", "(simulated HIP binary holding one code object: gfx90a)", "0755")
+    M.put_file(S, "/opt/app/saxpy", "(modelled HIP binary holding one code object: gfx90a)", "0755")
     S["programs"]["/opt/app/saxpy"] = {"kind": "hip", "arch": "gfx90a"}
 
 
@@ -172,7 +172,7 @@ def setup_perf(S):
     for g in n["gpus"]:
         g["power_cap"] = 400
     M.put_file(S, "/etc/profile.d/train.sh", "export AMD_SERIALIZE_KERNEL=3")
-    M.put_file(S, "/opt/bench/train_step", "(simulated training step benchmark)", "0755")
+    M.put_file(S, "/opt/bench/train_step", "(modelled training step benchmark)", "0755")
     M.put_file(S, "/root/step-baseline.txt", "train_step mean step time last month: 182 ms")
     S["programs"]["/opt/bench/train_step"] = {"kind": "train_step"}
     S["env"] = net.login_env(S)

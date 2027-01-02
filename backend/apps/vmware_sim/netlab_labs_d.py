@@ -209,7 +209,7 @@ LABS.register(
            ("full", "All adjacencies are FULL and PC2, PC3 and PC1 reach each other with learned routes only", "After the elections settle, `show ip ospf neighbor` on R1 should list R2 and R3 as FULL.",
             all_of(_dr_is_r1, _dr_r3_never, _dr_full))],
     constraints=[lambda st: no_static_routes(st, "R1", "R2", "R3")], limitations=NET_LIMITS + [
-        "OSPF DR/BDR election is modelled per segment with election history; hello timers, wait timers and database exchange are not simulated, so the election settles instantly."])
+        "OSPF DR/BDR election is modelled per segment with election history; hello timers, wait timers and database exchange are not modelled, so the election settles instantly."])
 
 
 # =============================================================================

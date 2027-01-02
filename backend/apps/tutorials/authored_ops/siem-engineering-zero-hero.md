@@ -811,7 +811,7 @@ check: cut -d, -f2 closed_december.csv | sort | uniq -c
       2 fp
     611 tp
 ```
-== fail The tuned rule no longer matches the attack simulation
+== fail The tuned rule no longer matches the attack model
 cause: A new condition assumed an attribute the malicious case does not have, such as requiring an interactive logon.
 fix: Revert, run the fixtures before merging any tuning change, and add the missed case as a permanent test.
 check: ./run_tests.sh encoded_powershell

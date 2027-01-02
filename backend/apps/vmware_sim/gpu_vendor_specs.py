@@ -32,7 +32,7 @@ SPECS = {
             "dcgmi diag -r 1",
             "kubectl uncordon gpu-node-07",
         ],
-        "limitations": ["Package installation, module load and DKMS are simulated state changes; no driver is built."],
+        "limitations": ["Package installation, module load and DKMS are modelled state changes; no driver is built."],
     },
     "nv-driver-rollback": {
         "title": "Roll the NVIDIA driver back to 535 and pin it",
@@ -62,7 +62,7 @@ SPECS = {
             "nvidia-smi",
             "dcgmi diag -r 1",
         ],
-        "limitations": ["The reported regression is part of the ticket and is not simulated; the lab grades the rollback itself."],
+        "limitations": ["The reported regression is part of the ticket and is not modelled; the lab grades the rollback itself."],
     },
     "nv-driver-remove": {
         "title": "Remove the NVIDIA driver stack from a repurposed server",
@@ -254,7 +254,7 @@ SPECS = {
             "rocminfo",
             "amd-smi list",
         ],
-        "limitations": ["Downloads, packages and the DKMS build are simulated."],
+        "limitations": ["Downloads, packages and the DKMS build are modelled."],
     },
     "amd-rocm-upgrade": {
         "title": "Upgrade ROCm and amdgpu from 6.2 to 6.4",
@@ -314,7 +314,7 @@ SPECS = {
             "apt-mark showhold",
             "rocminfo",
         ],
-        "limitations": ["The framework breakage is part of the ticket and is not simulated."],
+        "limitations": ["The framework breakage is part of the ticket and is not modelled."],
     },
     "amd-rocm-remove": {
         "title": "Remove ROCm and amdgpu from a server that is leaving the GPU pool",
@@ -425,7 +425,7 @@ SPECS = {
             "amd-smi bad-pages",
             "amd-smi metric -e",
         ],
-        "limitations": ["The error, the retired page addresses and the reset result are simulated."],
+        "limitations": ["The error, the retired page addresses and the reset result are modelled."],
     },
     "amd-kernel-log-triage": {
         "title": "Read the amdgpu kernel log and triage four events",
@@ -447,7 +447,7 @@ SPECS = {
             "dmesg | grep amdgpu",
             "printf '0000:22:00.0 XGMI RESET_GPU\\n0000:9f:00.0 UMC_UE RESET_GPU\\n0000:af:00.0 RING_TIMEOUT RESTART_APP\\n0000:c1:00.0 THERMAL CHECK_COOLING\\n' > /root/ras-triage.txt",
         ],
-        "limitations": ["The messages are simulated and shortened; the event and action names are this lab's runbook, not an AMD code list."],
+        "limitations": ["The messages are modelled and shortened; the event and action names are this lab's runbook, not an AMD code list."],
     },
     "amd-container-devices": {
         "title": "A ROCm container starts but sees no GPU",
@@ -534,7 +534,7 @@ SPECS = {
             'systemctl enable --now nvidia-fabricmanager nvidia-persistenced',
             'nvidia-smi',
         ],
-        "limitations": ["Key creation, signing and MokManager are simulated; mokmanager is this lab's stand-in for the console screen, not a real command."],
+        "limitations": ["Key creation, signing and MokManager are modelled; mokmanager is this lab's stand-in for the console screen, not a real command."],
     },
     'nv-firmware-baseline': {
         "title": 'One GPU is behind the firmware baseline',

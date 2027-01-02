@@ -84,7 +84,7 @@ register(
     constraints=[lambda s: ok("nvidia.com/gpu.product" in ((obj(s, "Job", "default", "train-h100") or {}).get("spec", {})
                               .get("template", {}).get("spec", {}).get("nodeSelector") or {}) or not _done(s, "train-h100"),
                               "train-h100 must still select its GPU model by label, not rely on where it happens to land")],
-    limitations=["GPU hardware is modelled; the two nodes have different simulated GPU models."],
+    limitations=["GPU hardware is modelled; the two nodes have different modelled GPU models."],
 )
 
 

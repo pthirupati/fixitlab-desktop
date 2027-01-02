@@ -48,7 +48,7 @@ def _blocks(slug: str, entry: Entry) -> dict[str, str]:
         example += ["", "#### On your own system", "", "```bash", entry.commands.strip(), "```"]
     printed = simulator_outputs(slug)
     if printed:
-        example += ["", "#### Run it in the simulator", "", SIMULATOR_NOTE]
+        example += ["", "#### Run it in the model", "", SIMULATOR_NOTE]
         for command, output, _ in printed:
             example += ["", shell_block(command, output)]
     parts["example"] = "\n".join(example)

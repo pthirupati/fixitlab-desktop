@@ -219,7 +219,7 @@ LABS.register(
          "Re-plan after applying; both changes should now be in state.", pred(_live_t3)),
     ],
     constraints=[pred(_live_guard)],
-    limitations=LIMITATIONS + ["Time is simulated: each CLI command advances the clock 20 seconds and -lock-timeout waits fast-forward it."],
+    limitations=LIMITATIONS + ["Time is modelled: each CLI command advances the clock 20 seconds and -lock-timeout waits fast-forward it."],
 )
 
 
@@ -535,7 +535,7 @@ def _sens_setup(state: dict) -> None:
               runbook=("Ticket TF-2433 (security finding). The billing database password is committed in terraform.tfvars and the pipeline log prints it in the outputs. "
                        "Someone has already marked the variable sensitive, and now terraform plan fails.\n"
                        "Required: the password must not exist in any committed file, outputs must not reveal it, and the password is supplied at run time "
-                       f"(-var or TF_VAR_db_password). Training value of the current password (simulated): {SECRET}\n"
+                       f"(-var or TF_VAR_db_password). Training value of the current password (modelled): {SECRET}\n"
                        "Note: marking a value sensitive hides it in plan/apply output and `terraform output`; it is still stored in the state file in plain text, "
                        "which is why the state backend must be encrypted and access-controlled."))
 

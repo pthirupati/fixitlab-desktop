@@ -11,7 +11,7 @@ class ProfilingToolTests(SimpleTestCase):
         out = sh.run_line(S, "/usr/local/cuda/extras/demo_suite/bandwidthTest --htod --device=all")["out"]
         self.assertIn("Host to Device Bandwidth", out)
         self.assertNotIn("Device to Host", out)
-        self.assertIn("SIMULATED", out)
+        self.assertIn("MODELLED", out)
         total = float(out.split("33554432")[1].split()[0])
         table = sh.run_line(S, "nvbandwidth -t host_to_device_memcpy_ce")["out"].splitlines()
         row = next(line.split()[1:] for line in table if line.startswith("0 "))

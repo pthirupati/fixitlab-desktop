@@ -66,7 +66,7 @@ def _describe(record) -> str:
         out.append(f"  impact: {info['assessed_impact']}")
     for a in info.get("approvals") or []:
         state = a["decision"] if info.get("stage") != change.STAGE_AUTHORIZE else "pending"
-        out.append(f"  {a['role']}: {a['name']} (simulated) - {state}")
+        out.append(f"  {a['role']}: {a['name']} (modelled) - {state}")
     if info.get("stage") == change.STAGE_REJECTED:
         out += [f"  - {reason}" for reason in info.get("cab_reasons") or []]
     return "\n".join(out)

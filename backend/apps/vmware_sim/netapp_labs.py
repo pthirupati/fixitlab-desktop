@@ -543,7 +543,7 @@ def _setup_snap_policy(state: dict) -> None:
     _gv(state, "vol_db_data")["snapshot_policy"] = "none"
     state["goal"] = {"title": "vol_db_data has no scheduled snapshots",
                      "objective": "Compliance requires daily snapshots of vol_db_data, keeping seven. Create and apply a "
-                                  "snapshot policy, then advance simulated time by at least 8 days to prove seven daily "
+                                  "snapshot policy, then advance modelled time by at least 8 days to prove seven daily "
                                   "snapshots exist. Manual snapshots do not count."}
 
 
@@ -556,7 +556,7 @@ def _validate_snap_policy(state: dict) -> tuple[bool, str]:
     if daily["count"] < 7:
         return False, f"the daily schedule keeps {daily['count']} snapshot(s); compliance needs 7"
     if state.get("sim_hours", 0) < 24 * 8:
-        return False, f"only {state.get('sim_hours', 0)} simulated hours have passed — advance at least 192 (8 days)"
+        return False, f"only {state.get('sim_hours', 0)} modelled hours have passed — advance at least 192 (8 days)"
     kept = [s for s in state.get("snapshots", []) if s["volume"] == "vol_db_data" and s.get("schedule") == "daily"]
     if len(kept) < 7:
         return False, f"{len(kept)} scheduled daily snapshots exist; need 7"
@@ -632,7 +632,7 @@ def _validate_disk_failed(state: dict) -> tuple[bool, str]:
     if status == "degraded":
         return False, "aggr1 is still degraded — it has no spare disk to rebuild onto"
     if status == "reconstructing":
-        return False, f"aggr1 is reconstructing ({aggr.get('reconstruct_remaining_h')}h remaining) — let simulated time pass until it finishes"
+        return False, f"aggr1 is reconstructing ({aggr.get('reconstruct_remaining_h')}h remaining) — let modelled time pass until it finishes"
     if status != "normal":
         return False, f"aggr1 RAID status is {status}"
     return True, "aggr1 finished reconstruction and is back to full redundancy"
@@ -680,8 +680,8 @@ def _setup_rpo(state: dict) -> None:
     sm.update(schedule="none", last_transfer_h=0, lag="30:00:00")
     state["goal"] = {"title": "DR copy is 30 hours behind and nothing keeps it current",
                      "objective": "The business requires an RPO of 2 hours for svm-dr:vol_dr_copy, but the relationship has no "
-                                  "transfer schedule and last updated 30 simulated hours ago. Make replication meet the RPO "
-                                  "permanently — a manual update only helps once — then advance simulated time by at least 3 hours "
+                                  "transfer schedule and last updated 30 modelled hours ago. Make replication meet the RPO "
+                                  "permanently — a manual update only helps once — then advance modelled time by at least 3 hours "
                                   "to show the lag stays within 1 hour."}
 
 
@@ -692,7 +692,7 @@ def _validate_rpo(state: dict) -> tuple[bool, str]:
     if sm.get("schedule") != "hourly":
         return False, f"schedule is {sm.get('schedule')!r}; an hourly schedule is needed to hold a 2-hour RPO"
     if state.get("sim_hours", 0) < 33:
-        return False, f"only {state.get('sim_hours', 0) - 30} simulated hour(s) passed since the incident — advance at least 3"
+        return False, f"only {state.get('sim_hours', 0) - 30} modelled hour(s) passed since the incident — advance at least 3"
     lag = lag_hours(state, sm)
     if lag is None or lag > 1:
         return False, f"replication lag is {lag}h; it should be within 1 hour"

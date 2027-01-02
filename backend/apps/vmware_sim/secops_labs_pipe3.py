@@ -980,7 +980,7 @@ def register_kyverno():
         world=KY_WORLD, open_file="policy/disallow-latest-tag.yaml", with_ci=False,
         extra={"kyverno": _cmd(KY_WORLD, "kyverno", "kyverno apply <policy.yaml> --resource <file|dir> [--audit-warn]"), "admit": _cmd(KY_WORLD, "admit", "admit <file|dir>   simulate the admission webhook for policy/*.yaml")},
         toolbar=(("kyverno apply", "kyverno apply policy/disallow-latest-tag.yaml --resource k8s/"), ("admit k8s/", "admit k8s/")),
-        grading="Graded by running the admission simulation on the workloads in k8s/ and on workloads the grader adds in other namespaces.")
+        grading="Graded by running the admission model on the workloads in k8s/ and on workloads the grader adds in other namespaces.")
 
 
 # ══ 18. Licence compliance gate ══════════════════════════════════════════════════════════════════════════════════════════

@@ -9,7 +9,7 @@ _LIMITS = [
     "A model of MAAS 3.x DHCP/TFTP/boot-image behaviour: one rack controller (rack-1), per-VLAN DHCP with a primary rack, "
     "DHCP relay between VLANs, dynamic ranges and synced boot images. No packet-level DHCP (no option 66/67, no secondary rack, "
     "no IPv6, no UEFI vs BIOS boot-file selection).",
-    "Commissioning takes seconds and its scripts are simulated; the outcome is decided by the power and PXE path.",
+    "Commissioning takes seconds and its scripts are modelled; the outcome is decided by the power and PXE path.",
 ]
 
 

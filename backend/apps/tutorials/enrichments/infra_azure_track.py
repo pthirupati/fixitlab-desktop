@@ -10,7 +10,7 @@ ENTRIES: dict[str, Entry] = {
 #### States and money
 `Running` and `Stopped` (shut down from inside the guest, or with `az vm stop`) both keep the hardware reserved and billed. `Stopped (deallocated)` releases it. Deallocation still leaves charges for managed disks, snapshots, static public IPs and backup. It also loses the temporary disk, may change a dynamic address, and does not guarantee capacity when you start again.
 
-Note that the real `az vm list` shows power state only with `-d`, and real `az vm` commands take `--resource-group` with `--name`; the simulator is more forgiving.
+Note that the real `az vm list` shows power state only with `-d`, and real `az vm` commands take `--resource-group` with `--name`; the model is more forgiving.
 
 #### Deciding what is idle
 Low CPU alone proves little: a standby node, a licence server or a month-end batch host looks idle. Check several weeks of CPU, network and disk, read owner tags and ask. Make the change reversible: deallocate first, delete later.

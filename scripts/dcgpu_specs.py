@@ -1,6 +1,6 @@
 """Lab text for the dcgpu-* GPU-hall labs (see dcgpu_lab_authoring.py for the field list). Wording is original; hints are progressive."""
 
-_TAGS = ["fix", "hands-on", "datacenter", "gpu", "hgx", "dcgm", "simulation"]
+_TAGS = ["fix", "hands-on", "datacenter", "gpu", "hgx", "dcgm"]
 
 SPECS = {
     "dcgpu-xid79-gpu-off-bus": {

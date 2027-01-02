@@ -272,7 +272,7 @@ register(Lab(
     partial=[["dnf reinstall -y curl"], ["rm -f /usr/local/bin/.update", "rm -f /etc/cron.d/sysupdate", "sed -i '/backup@update-svc/d' /root/.ssh/authorized_keys"]],
     limits=["rpm verification covers size, mode and digest of a small set of packaged files whose original content the lab keeps; `rpm -V` flags follow the real layout, other attributes are not compared.",
             "dnf reinstall restores the files of the named package from the lab's copy; no repository is contacted, and modified configuration files are preserved as rpm does.",
-            "Only cron, setuid files and authorized_keys are persistence places in this lab; systemd units, shell profiles and kernel modules are not simulated."],
+            "Only cron, setuid files and authorized_keys are persistence places in this lab; systemd units, shell profiles and kernel modules are not modelled."],
 ))
 
 
@@ -769,7 +769,7 @@ register(Lab(
              ["printf '%%oncall ALL=(root) NOPASSWD: /usr/bin/systemctl restart *, /usr/bin/systemctl status *, /usr/bin/journalctl -u *\\n' > /etc/sudoers.d/oncall"]],
     limits=["sudoers is parsed with the user-spec grammar (aliases, tags, runas, negation, last match wins); Defaults entries are accepted but not evaluated.",
             "Command matching follows sudoers(5) for exact arguments, a trailing * and directories; regular-expression and sudoedit specs are not modelled.",
-            "The commands are decided by policy; sudo -l shows the matching rules, and no PAM or password prompt is simulated."],
+            "The commands are decided by policy; sudo -l shows the matching rules, and no PAM or password prompt is modelled."],
 ))
 
 

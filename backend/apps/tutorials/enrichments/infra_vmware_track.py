@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .entry import Entry
 
-_VC = " The vc commands in the simulator stand in for vSphere Client actions; on real systems use the client, govc or PowerCLI."
+_VC = " The vc commands in the model stand in for vSphere Client actions; on real systems use the client, govc or PowerCLI."
 
 ENTRIES: dict[str, Entry] = {
     "track-vmware-vm-will-not-start": Entry(

@@ -509,5 +509,5 @@ LABS.register(
     ],
     constraints=[_fan_only, not_overridden("burnin-03"), untouched("burnin-01", "burnin-02")],
     limitations=_LIMITS + ["Temperatures come from a simple formula (inlet + 16 C idle, +14 C per failed fan, +38 C under load, throttle at 90 C), "
-                           "not a thermal simulation."],
+                           "not a thermal model."],
 )

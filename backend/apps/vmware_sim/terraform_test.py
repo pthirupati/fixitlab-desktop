@@ -255,7 +255,7 @@ def command(sess, flags: dict, pos: list[str], cmd: str) -> int:
     if pos:
         raise Fail("Error: Too many command line arguments\n\nExpected no positional arguments.\n")
     if flags.get("json"):
-        raise Fail("terraform test -json is not simulated in this lab console.\n")
+        raise Fail("terraform test -json is not modelled in this lab console.\n")
     folder = str(flags.get("test-directory") or "tests").strip("/")
     names = sorted(n for n in sess.files if n.endswith(".tftest.hcl") and n.rpartition("/")[0] in ("", folder))
     wanted = [w[2:] if w.startswith("./") else w for w in flags.get("filter", [])]

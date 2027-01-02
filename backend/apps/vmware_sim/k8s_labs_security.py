@@ -62,5 +62,5 @@ register(
     ],
     constraints=[lambda s: ok(((M.get(s, "Namespace", "", "payments") or {}).get("metadata") or {}).get("labels", {}).get(k8s_admission.ENFORCE) == "restricted",
                               "the namespace no longer enforces the restricted standard")],
-    limitations=["Pod Security Admission models enforce mode only; whether the image can actually run as the chosen user is not simulated."],
+    limitations=["Pod Security Admission models enforce mode only; whether the image can actually run as the chosen user is not modelled."],
 )

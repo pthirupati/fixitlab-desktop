@@ -18,7 +18,7 @@ FRAMING = (SIMULATOR_NOTE, "Work through the steps in order. Each one shows the 
 # What the lesson machine printed. Lessons that run the same command on the same machine show the same output.
 # Track tutorials print every command's output the same way, under each step.
 TRACK_OUTPUT = re.compile(r"```bash\n\$ .*?```", re.S)
-SIMULATOR_OUTPUT = re.compile(r"#### Run it in the simulator.*?(?=\n#{1,3} |\Z)", re.S)
+SIMULATOR_OUTPUT = re.compile(r"#### Run it in the model.*?(?=\n#{1,3} |\Z)", re.S)
 # Shorter blocks (a sub-heading, a one-line command) may honestly recur.
 MIN_BLOCK = 80
 _FENCE = re.compile(r"(```.*?```)", re.S)

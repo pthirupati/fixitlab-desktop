@@ -1437,7 +1437,7 @@ PROJECTS = [
         "slug": "vmware-foundations-datacenter-vm",
         "architecture_type": "custom",
         "description": (
-            "Stand up your first vSphere environment in the simulator. Create a datacenter, add ESXi hosts to "
+            "Stand up your first vSphere environment in the vSphere console. Create a datacenter, add ESXi hosts to "
             "the inventory, attach storage, build a virtual machine, install a guest, and manage its power "
             "lifecycle. The foundation for every VMware project."
         ),
@@ -5867,7 +5867,7 @@ PROJECTS = [
                 "jira_key": "OBS-6",
                 "title": "Route and test alerts",
                 "description": "Route alerts to a channel and verify the notification path end to end.",
-                "acceptance_criteria": "A simulated breach delivers an alert to the configured channel with context.",
+                "acceptance_criteria": "A modelled breach delivers an alert to the configured channel with context.",
                 "hint": "Configure Alertmanager routing to email/Slack/pager. Include runbook links in the alert. Test by forcing a breach.",
                 "order": 6,
                 "depends_on": "OBS-5",
@@ -6170,7 +6170,7 @@ PROJECTS = [
                 "jira_key": "GPM-6",
                 "title": "Set up alerting",
                 "description": "Export GPU metrics and alert on high temp, ECC errors, or low availability.",
-                "acceptance_criteria": "An alert fires on a simulated thermal/ECC threshold breach.",
+                "acceptance_criteria": "An alert fires on a modelled thermal/ECC threshold breach.",
                 "hint": "Use DCGM exporter (or scrape nvidia-smi) into Prometheus, then alert on temp/ECC/util. Treat ECC errors as a hardware warning.",
                 "order": 6,
                 "depends_on": "GPM-4",
@@ -6622,7 +6622,7 @@ PROJECTS = [
                 "jira_key": "RAID-6",
                 "title": "Add a hot spare",
                 "description": "Configure a hot spare so a failed disk is replaced automatically.",
-                "acceptance_criteria": "On a simulated failure, the spare is pulled in without manual intervention.",
+                "acceptance_criteria": "On a modelled failure, the spare is pulled in without manual intervention.",
                 "hint": "Add a spare with `mdadm --add` (it stays idle until needed). On failure, mdadm rebuilds onto the spare automatically — less downtime.",
                 "order": 6,
                 "depends_on": "RAID-3",
@@ -7541,7 +7541,7 @@ PROJECTS = [
         "architecture_type": "custom",
         "description": (
             "CROSS-TECHNOLOGY CAPSTONE (VMware + Linux + Kubernetes + Docker). Provision a VM in the vSphere "
-            "simulator, install and harden Linux on it, turn it into a single-node Kubernetes host, "
+            "model, install and harden Linux on it, turn it into a single-node Kubernetes host, "
             "containerise an app, and deploy it with a Service and Ingress — the full journey from bare "
             "infrastructure to a running cloud-native workload."
         ),
@@ -7558,7 +7558,7 @@ PROJECTS = [
             {
                 "jira_key": "CAP1-1",
                 "title": "Provision the VM in vSphere",
-                "description": "Create a VM in the simulator with adequate CPU/RAM/disk on a datastore and VM network.",
+                "description": "Create a VM in the vSphere console with adequate CPU/RAM/disk on a datastore and VM network.",
                 "acceptance_criteria": "A suitably-sized VM exists, powered on, on the right datastore and network.",
                 "hint": "Use New Virtual Machine; size it for a K8s node (2+ vCPU, 4GB+). Attach it to a datastore and VM-Net. (VMware skills.)",
                 "order": 1,
@@ -7714,7 +7714,7 @@ PROJECTS = [
                 "jira_key": "CAP2-8",
                 "title": "Add alerting and tear down",
                 "description": "Define an alert on an SLO, test it, then cleanly destroy everything with Terraform.",
-                "acceptance_criteria": "An alert fires on a simulated breach; `terraform destroy` removes all infra.",
+                "acceptance_criteria": "An alert fires on a modelled breach; `terraform destroy` removes all infra.",
                 "hint": "Wire an alert to a channel and test it. Then prove reproducibility by destroying and (optionally) re-applying. (Full IaC lifecycle.)",
                 "order": 8,
                 "depends_on": "CAP2-7",
@@ -7976,7 +7976,7 @@ PROJECTS = [
                 "jira_key": "CAP5-8",
                 "title": "Alert and run a tabletop",
                 "description": "Add security alerts and run a brief incident tabletop to validate the response.",
-                "acceptance_criteria": "A simulated intrusion triggers an alert and a documented response runs.",
+                "acceptance_criteria": "A modelled intrusion triggers an alert and a documented response runs.",
                 "hint": "Alert on auth anomalies/integrity changes. Walk through detect→contain→recover. Security is only real if you can respond. (IR.)",
                 "order": 8,
                 "depends_on": "CAP5-7",
@@ -9681,7 +9681,7 @@ PROJECTS = [
             {
                 "jira_key": "CAP13-6",
                 "title": "Game-day: kill the primary and recover",
-                "description": "Run a live game-day — deliberately kill the primary under simulated load, execute the failover, and record actual RTO/RPO against target.",
+                "description": "Run a live game-day — deliberately kill the primary under modelled load, execute the failover, and record actual RTO/RPO against target.",
                 "acceptance_criteria": "With the primary killed under load, the failover recovers service within the RTO/RPO targets and the timeline is captured against the objectives.",
                 "hint": "Do it on purpose, on a calm afternoon, with the whole team watching — that's the only way to trust it on a bad night. Compare measured vs. target and file the gaps. (DevOps game-day.)",
                 "order": 6,
@@ -10001,7 +10001,7 @@ PROJECTS = [
                 "jira_key": "CAP17-5",
                 "title": "Fence the single writer",
                 "description": "Add a fencing mechanism (leader lease / quorum / STONITH-style guard) so that at most ONE region can be promoted to writer — the passive region refuses writes until it provably owns the lease.",
-                "acceptance_criteria": "Under a simulated partition, only one region ever accepts writes; the other refuses promotion, and there is no window where both are writable.",
+                "acceptance_criteria": "Under a modelled partition, only one region ever accepts writes; the other refuses promotion, and there is no window where both are writable.",
                 "hint": "THE LESSON: DNS failover + async replication with no fencing = split-brain. During a partition both sides think they're primary, both accept writes, and the data can never be reconciled. Fence writes to a single owner. (Database fencing / single-writer.)",
                 "order": 5,
                 "depends_on": "CAP17-4",

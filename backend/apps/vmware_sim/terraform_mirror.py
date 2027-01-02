@@ -543,7 +543,7 @@ def apply_footer(tf_state: dict) -> str:
     links = console_links(tf_state)
     if not links:
         return ""
-    lines = ["", "Created in the simulated cloud (use the Open buttons in the Terraform workspace):"]
+    lines = ["", "Created in the modelled cloud (use the Open buttons in the Terraform workspace):"]
     for link in links[:20]:
         lines.append(f"  {link['address']}  ->  {CONSOLE_NAMES[link['provider']]}  [{link['id']}]")
         if link.get("ssh"):

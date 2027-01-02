@@ -37,7 +37,7 @@ def lab(slug: str, *, title: str, ticket: str, area: str, difficulty: str, minut
     limitations = list(limits) + COMMON_LIMITS
     register_lab(slug, tech=TECH, title=title, ticket=ticket, files=dict(files or {}), readonly=tuple(readonly), tasks=list(tasks),
                  constraints=list(constraints), limits=limitations, commands=commands, toolbar=tuple(toolbar), open_file=open_file,
-                 grading="the state of the simulated estate and the values in your files", world=world)
+                 grading="the state of the modelled estate and the values in your files", world=world)
     SPECS[slug] = {
         "title": title, "ticket": ticket, "area": area, "difficulty": difficulty, "minutes": minutes, "xp": xp,
         "summary": summary, "hints": list(hints), "solution": solution, "learn": list(learn), "tags": list(tags),

@@ -304,7 +304,7 @@ def _reset(ctx: Any, node: dict, apt: dict, args: list[str]) -> tuple[str, int]:
     if node.get("_machine"):
         return "[preflight] Running pre-flight checks\n[reset] Nothing to reset: this machine is not part of a cluster.", 0
     if is_control_plane(node):
-        return "kubeadm reset on the only control plane node would destroy this lab cluster; it is not simulated here.", 1
+        return "kubeadm reset on the only control plane node would destroy this lab cluster; it is not modelled here.", 1
     host = node["_host"]
     host["reset"] = True
     host.setdefault("units", {})["kubelet"] = {"active": False, "state": "inactive (dead)"}

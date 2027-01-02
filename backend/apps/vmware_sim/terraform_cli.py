@@ -703,7 +703,7 @@ def _run_one(state: dict, line: str) -> tuple[int, str]:
         return _run_one_inner(state, line)
     except Exception as exc:  # noqa: BLE001 - a bug in the simulator must not 500 the console
         logging.getLogger(__name__).exception("terraform console internal error for %r", line[:200])
-        return 1, f"Error: the lab console hit an internal error ({exc.__class__.__name__}); this is a simulator bug, not a problem with your configuration.\n"
+        return 1, f"Error: the lab console hit an internal error ({exc.__class__.__name__}); this is a bug in the lab model, not a problem with your configuration.\n"
     finally:
         lang.WORKSPACE_FILES.reset(token)
 
@@ -844,7 +844,7 @@ def _dispatch(sess: Session, args: list[str]) -> int:
     if cmd == "console":
         raise Fail("Error: terraform console needs an interactive terminal\n\nThis lab console is not interactive. Pipe one expression into it instead, for example:\n  echo 'length(var.names)' | terraform console\n")
     if cmd in ("login", "logout", "metadata"):
-        raise Fail(f'terraform {cmd} is a real command but is not simulated in this lab console. Use init, validate, test, fmt, plan, apply, destroy, refresh, import, state, workspace, force-unlock, output, show, graph, taint.\n')
+        raise Fail(f'terraform {cmd} is a real command but is not modelled in this lab console. Use init, validate, test, fmt, plan, apply, destroy, refresh, import, state, workspace, force-unlock, output, show, graph, taint.\n')
     raise Fail(f'Terraform has no command named "{cmd}".\n\nTo see all of Terraform\'s top-level commands, run:\n  terraform -help\n')
 
 
@@ -952,7 +952,7 @@ def hcl_str(v: str) -> str:
 def _providers(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     cfg = sess.load(validate=False)
     if pos and pos[0] in ("schema", "mirror"):
-        raise Fail(f"terraform providers {pos[0]} is a real command but is not simulated in this lab console.\n")
+        raise Fail(f"terraform providers {pos[0]} is a real command but is not modelled in this lab console.\n")
     if pos and pos[0] == "lock":
         if not sess.tfw["init"]["done"] or not sess.files.get(LOCK_FILE):
             raise Fail("Error: Inconsistent dependency lock file\n\nThere is no dependency lock file to update. Run terraform init first.\n")
@@ -1045,7 +1045,7 @@ def _init(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
                            "The referenced S3 bucket must have been previously created. If the S3 bucket was created within the last minute, please wait for a minute or two and try again.\n\n"
                            "Error: NoSuchBucket: The specified bucket does not exist\n\tstatus code: 404\n")
         elif want["type"] not in ("local",):
-            raise Fail(f'Error: Unsupported backend type\n\nThe backend type "{want["type"]}" is not simulated in this lab (supported: local, s3).\n')
+            raise Fail(f'Error: Unsupported backend type\n\nThe backend type "{want["type"]}" is not modelled in this lab (supported: local, s3).\n')
         if changed and not reconfigure and not migrate:
             old_has = _state_has_data(sess, implied)
             if cur is not None or old_has:
@@ -1671,7 +1671,7 @@ def _plan(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     if pos:
         raise Fail("Error: Too many command line arguments\n\nExpected no positional arguments.\n")
     if flags.get("json"):
-        raise Fail("terraform plan -json (machine-readable UI) is not simulated in this lab console.\n")
+        raise Fail("terraform plan -json (machine-readable UI) is not modelled in this lab console.\n")
     if flags.get("destroy") and flags.get("refresh-only"):
         raise Fail("Error: Incompatible plan options\n\nThe -destroy and -refresh-only options are mutually exclusive.\n")
     return _run_plan_apply(sess, flags, apply=False, destroy=bool(flags.get("destroy")), refresh_only=bool(flags.get("refresh-only")))
@@ -1679,7 +1679,7 @@ def _plan(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
 
 def _apply(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     if flags.get("json"):
-        raise Fail("terraform apply -json (machine-readable UI) is not simulated in this lab console.\n")
+        raise Fail("terraform apply -json (machine-readable UI) is not modelled in this lab console.\n")
     if len(pos) > 1:
         raise Fail("Error: Too many command line arguments\n\nExpected at most one positional argument: a saved plan file.\n")
     if pos and (flags.get("var") or flags.get("target") or flags.get("replace") or flags.get("destroy") or flags.get("refresh-only")):
@@ -1951,7 +1951,7 @@ def _state_push(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
         raise Fail("Error: Exactly one argument expected.\n\nUsage: terraform [global options] state push [options] PATH\n")
     path = pos[0][2:] if pos[0].startswith("./") else pos[0]
     if path == "-":
-        raise Fail("Reading the state from standard input is not simulated in this lab console; pass a file.\n")
+        raise Fail("Reading the state from standard input is not modelled in this lab console; pass a file.\n")
     if path not in sess.files:
         raise Fail(f"Error loading source state: open {pos[0]}: no such file or directory\n")
     try:
@@ -2243,4 +2243,4 @@ def _aws(sess: Session, args: list[str]) -> tuple[int, str]:
     if (svc, sub) == ("ec2", "describe-subnets"):
         return 0, json.dumps({"Subnets": [{"SubnetId": r["id"], "VpcId": r.get("vpc_id"), "CidrBlock": r.get("cidr_block"), "AvailabilityZone": r.get("availability_zone")}
                                            for _, r in cloud.find("aws_subnet")]}, indent=4) + "\n"
-    return 252, f"aws: this lab console only models read-only describe/get calls (sts get-caller-identity, ec2 describe-security-groups|describe-instances|describe-images|describe-vpcs|describe-subnets, s3api list-buckets|head-bucket|get-bucket-versioning, kms list-keys|get-key-policy, rds describe-db-instances, sqs list-queues|get-queue-attributes, logs describe-log-groups, dynamodb scan). '{svc} {sub}' is not simulated.\n"
+    return 252, f"aws: this lab console only models read-only describe/get calls (sts get-caller-identity, ec2 describe-security-groups|describe-instances|describe-images|describe-vpcs|describe-subnets, s3api list-buckets|head-bucket|get-bucket-versioning, kms list-keys|get-key-policy, rds describe-db-instances, sqs list-queues|get-queue-attributes, logs describe-log-groups, dynamodb scan). '{svc} {sub}' is not modelled.\n"

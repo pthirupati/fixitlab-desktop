@@ -13,7 +13,7 @@ USAGE = {
     "nc": "usage: nc -z[v] [-u] <host> <port>[-<port>]", "curl": "usage: curl [-I] [-s] [-k] <http://host[:port]/>",
     "dig": "usage: dig [+short] <name> | dig [+short] -x <address>", "host": "usage: host <name or address>",
 }
-NOTE = "# simulated: answered from the lab model; this is not scan evidence"
+NOTE = "# modelled: answered from the lab model; this is not scan evidence"
 MAX_PORTS = 100
 
 

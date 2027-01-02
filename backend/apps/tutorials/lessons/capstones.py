@@ -162,7 +162,7 @@ WEB_PLATFORM = Lesson(
     failures=(("A console refuses an action", "chg list", "raise and start a change that covers it"),
               ("Backup refused", "read the reason; vc datastore list", "free or add datastore space"),
               ("An upgrade misbehaves", "compare with the requirement", "revert the snapshot taken before it")),
-    real_world="Simulated: the hypervisor, monitoring and backup are models that share one environment. The order of work "
+    real_world="Modelled: the hypervisor, monitoring and backup are models that share one environment. The order of work "
                "and the reasons for it are the ones a real delivery uses.",
     setup=_web_setup, hostname="api-prod-01",
     consoles=(("p-commvault", "cv-vmware-project-protect-drill"), ("p-vsphere", "cv-vmware-project-protect-drill"),
@@ -328,7 +328,7 @@ AI_SERVICE = Lesson(
     failures=(("CrashLoopBackOff", "kubectl logs deploy/llm", "size memory: quantize or add GPUs"),
               ("ImagePullBackOff", "kubectl describe pod", "kubectl rollout undo"),
               ("Node NotReady", "dc list and the monitoring target", "restore the server")),
-    real_world="Simulated: no model is loaded and no GPU is used; memory figures are estimates from the manifest.",
+    real_world="Modelled: no model is loaded and no GPU is used; memory figures are estimates from the manifest.",
     setup=_ai_setup, hostname="ops01",
     consoles=(("p-kube", "k8s-ai-serving-gpu-oom"), ("p-floor", ""), ("p-monitoring", "prom-alert-never-fires"), ("p-change", "")),
     steps=(
@@ -457,7 +457,7 @@ MIGRATION = Lesson(
            ("security group", "limits who reaches the target", "SSH open to the internet")),
     failures=(("Backup refused", "read the reason", "add datastore capacity"), ("Apply refused", "chg list", "approve a change"),
               ("Target exposed", "aws ec2 describe-security-groups", "narrow the range in code and apply")),
-    real_world="Simulated: vSphere and AWS are models in one environment. Disk contents are not copied between them; "
+    real_world="Modelled: vSphere and AWS are models in one environment. Disk contents are not copied between them; "
                "a real migration adds data replication and a DNS or load balancer switch.",
     setup=_mig_setup, hostname="ops01",
     consoles=(("p-commvault", "cv-vmware-project-protect-drill"), ("p-vsphere", "cv-vmware-project-protect-drill"),
@@ -529,7 +529,7 @@ _ALERT = """Alert: api-prod-01 is making periodic connections nobody can explain
 You own the response: find how they got in, keep evidence, contain, remove every foothold, harden and report.
 Reset and snapshot need care: a reset needs an approved change.
 """
-_IMPLANT = "#!/bin/bash\n# SIMULATED ARTEFACT: stands in for an implant. It only sleeps.\nexec sleep infinity\n"
+_IMPLANT = "#!/bin/bash\n# TRAINING ARTEFACT: stands in for an implant. It only sleeps.\nexec sleep infinity\n"
 _UNIT = ("[Unit]\nDescription=System update helper\n\n[Service]\nType=simple\nExecStart=/usr/local/bin/.sysd\n"
          "Restart=always\n\n[Install]\nWantedBy=multi-user.target\n")
 _UNIT_PATH = "/etc/systemd/system/sys-update.service"
@@ -566,7 +566,7 @@ def _exists(path: str):
 
 def _copied(env):
     kept = [env.state.read_file(p) or "" for p in list(env.state.vfs) if p.startswith("/root/evidence/")]
-    return all(any(want in text for text in kept) for want in ("SIMULATED ARTEFACT", "ExecStart=/usr/local/bin/.sysd",
+    return all(any(want in text for text in kept) for want in ("TRAINING ARTEFACT", "ExecStart=/usr/local/bin/.sysd",
                                                              "INTRUDERSIMULATEDKEY"))
 
 
@@ -613,7 +613,7 @@ INCIDENT = Lesson(
            ("service manager", "starts things at boot", "the implant returns")),
     failures=(("It came back", "systemctl is-enabled", "disable and remove the unit, not only stop it"),
               ("Cannot prove the file is unchanged", "compare hashes", "hash evidence as you collect it")),
-    real_world="Every artefact here is simulated text: the implant only sleeps. Real incidents also involve a team, legal "
+    real_world="Every artefact here is modelled text: the implant only sleeps. Real incidents also involve a team, legal "
                "advice and rebuilding from a known-good image.",
     setup=_incident_setup, hostname="api-prod-01",
     consoles=(("p-vsphere", ""), ("p-change", "")),

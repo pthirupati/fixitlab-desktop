@@ -994,10 +994,10 @@ class SimulationProvisioner:
             try:
                 lab_session = LabSession.objects.select_related("scenario").get(id=session_key)
             except LabSession.DoesNotExist:
-                raise RuntimeError(f"Simulation session {session_key} not found")
+                raise RuntimeError(f"Lab session {session_key} not found")
             entry = ensure_sim_session(lab_session)
             if not entry:
-                raise RuntimeError(f"Simulation session {session_key} not found")
+                raise RuntimeError(f"Lab session {session_key} not found")
 
         engine = entry["state"]["engine"]
         hk = host_key or "primary"
@@ -1078,7 +1078,7 @@ class SimulationProvisioner:
     def execute_command(self, resource_id, command):
         # Only the grader script itself: a learner's healthcheck.sh or precheck.sh is an ordinary file.
         if re.search(r"(?<![\w.-])check\.sh\b", command or ""):
-            return 127, "simulation: use validation_script"
+            return 127, "lab: use validation_script"
         entry = get_sim_session_by_resource(resource_id)
         if not entry:
             from apps.labs.models import LabSession
@@ -1086,10 +1086,10 @@ class SimulationProvisioner:
                 lab_session = LabSession.objects.select_related("scenario").get(container_id=resource_id)
                 entry = ensure_sim_session(lab_session)
             except LabSession.DoesNotExist:
-                return 1, "simulation session not found"
+                return 1, "lab session not found"
         engine = entry.get("state", {}).get("engine") if entry else None
         if not engine:
-            return 1, "simulation engine not ready"
+            return 1, "lab engine not ready"
         from .simulation.rhel_shell import RHELShell
         from .simulation.simulation_modules import register_modules
         shell = RHELShell(
@@ -1490,7 +1490,7 @@ class SimulationProvisioner:
                 _dgl = _DcGpuLab.objects.get(container_id=resource_id)
                 return _vdcgpu(str(_dgl.id), slug)
             except _DcGpuLab.DoesNotExist:
-                return False, "GPU hall simulation session not found"
+                return False, "GPU hall lab session not found"
         from apps.vmware_sim.gpu_labs import LABS as _GPU_LABS
         if _GPU_LABS.has_lab(low_slug):
             from apps.labs.models import LabSession as _GpuLab
@@ -1499,7 +1499,7 @@ class SimulationProvisioner:
                 _gl = _GpuLab.objects.get(container_id=resource_id)
                 return _vgpu(str(_gl.id), slug)
             except _GpuLab.DoesNotExist:
-                return False, "GPU simulation session not found"
+                return False, "GPU lab session not found"
         # Graded OpenTelemetry (otel-*) and service-mesh (mesh-*) labs: slug substrings such as "mesh", "tls" or "retry" appear in other
         # technologies' branches below, so these registries are consulted first.
         from apps.vmware_sim.otel_labs import LABS as _OTEL_LABS
@@ -1534,7 +1534,7 @@ class SimulationProvisioner:
                 _cicd_ensure(str(_cl.id), slug)
                 return _vcicd(str(_cl.id), slug)
             except _CicdLab.DoesNotExist:
-                return False, "CI/CD simulation session not found"
+                return False, "CI/CD lab session not found"
         # Graded security-workbench labs (sec-*, dso-*: vulnerable code, TLS/headers/IAM/secrets and CI-pipeline labs) are graded by
         # running the learner's files against hidden attack and legitimate-use cases; they must reach their grader before any
         # slug-substring branch below (several dso-* slugs contain words such as "provenance" or "cosign").
@@ -1559,7 +1559,7 @@ class SimulationProvisioner:
                 _win_ensure(str(_wl.id), slug)
                 return _vwl(str(_wl.id), slug)
             except _WinLab.DoesNotExist:
-                return False, "Windows Server simulation session not found"
+                return False, "Windows Server lab session not found"
         # Graded networking labs (net-*): graded on the computed reachability and configuration of the network model.
         from apps.vmware_sim.netlab_labs import LABS as _NETLAB_LABS
         if _NETLAB_LABS.has_lab(low_slug):
@@ -1570,7 +1570,7 @@ class SimulationProvisioner:
                 _nl_ensure(str(_nl.id), slug)
                 return _vnl(str(_nl.id), slug)
             except _NlLab.DoesNotExist:
-                return False, "Network lab simulation session not found"
+                return False, "Network lab lab session not found"
         # Graded Kubernetes labs (k8s_labs registry) are graded on the live object-model cluster and nothing else.
         from apps.vmware_sim.k8s_labs import LABS as _K8S_LABS
         if _K8S_LABS.has_lab(low_slug):
@@ -1614,7 +1614,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_vmware_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "VMware simulation session not found"
+                return False, "VMware lab session not found"
         if low_slug.startswith("nmap-") or sim_type == "nmap":
             from apps.labs.models import LabSession
             from apps.vmware_sim.nmap_engine import validate_nmap_lab, _ensure_session
@@ -1623,7 +1623,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_nmap_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Nmap simulation session not found"
+                return False, "Nmap lab session not found"
         from apps.vmware_sim.wireshark_labs import LABS as _ws_registry
         if low_slug.startswith("wireshark-") or sim_type == "wireshark" or _ws_registry.has_lab(low_slug):
             from apps.labs.models import LabSession
@@ -1633,7 +1633,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_wireshark_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Wireshark simulation session not found"
+                return False, "Wireshark lab session not found"
         # ai-agent normalizes to "generic", so gate on the slug prefix OR the RAW
         # (pre-normalize) simulation_type. Read the raw type off the scenario when
         # the cached entry doesn't carry it (e.g. after a worker restart).
@@ -1653,7 +1653,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_aiml_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Agent simulation session not found"
+                return False, "Agent lab session not found"
         # windows-server normalizes to "generic", so gate on the slug prefix
         # (win-gui-, reliable) OR the RAW (pre-normalize) simulation_type read off
         # the scenario when the cached entry doesn't carry it (e.g. worker restart).
@@ -1680,7 +1680,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_windows_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Windows Server simulation session not found"
+                return False, "Windows Server lab session not found"
         # peoplesoft normalizes to "generic"; gate on the slug prefix (ps-, reliable)
         # OR the RAW (pre-normalize) simulation_type read off the scenario.
         _raw_ps_type = sim_type
@@ -1699,7 +1699,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_peoplesoft_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "PeopleSoft simulation session not found"
+                return False, "PeopleSoft lab session not found"
         # Graded Docker labs (dock-*): graded on the container-runtime model. The older docker-* / academy-docker-*
         # scenarios are terminal labs and keep the terminal grader below.
         from apps.vmware_sim.docker_labs import LABS as _docker_labs
@@ -1712,7 +1712,7 @@ class SimulationProvisioner:
                 docker_ensure(str(lab_session.id), slug)
                 return validate_docker_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Docker simulation session not found"
+                return False, "Docker lab session not found"
         # data-dashboard normalizes to "generic", so gate on the slug prefix OR the
         # RAW (pre-normalize) simulation_type read off the scenario.
         if low_slug.startswith("ds-dashboard-"):
@@ -1723,7 +1723,7 @@ class SimulationProvisioner:
                 _ensure_session(str(lab_session.id), slug)
                 return validate_datascience_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Data dashboard simulation session not found"
+                return False, "Data dashboard lab session not found"
         from apps.labs.models import LabSession
         try:
             _ds_session = LabSession.objects.select_related("scenario").get(container_id=resource_id)
@@ -1754,7 +1754,7 @@ class SimulationProvisioner:
                 awx_ensure(str(lab_session.id), slug)
                 return validate_awx_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "AWX simulation session not found"
+                return False, "AWX lab session not found"
         # Commvault CommCell (backup/restore). Raw simulation_type "commvault"
         # may normalize to "generic"; gate on that OR a commvault-* slug.
         _raw_cv_type = sim_type
@@ -1773,7 +1773,7 @@ class SimulationProvisioner:
                 cv_ensure(str(lab_session.id), slug)
                 return validate_commvault_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Commvault simulation session not found"
+                return False, "Commvault lab session not found"
         # NetApp ONTAP System Manager.
         _raw_na_type = sim_type
         if not _raw_na_type or _raw_na_type == "generic":
@@ -1791,7 +1791,7 @@ class SimulationProvisioner:
                 na_ensure(str(lab_session.id), slug)
                 return validate_netapp_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "NetApp simulation session not found"
+                return False, "NetApp lab session not found"
         # Dell EMC Unisphere / PowerMax.
         _raw_de_type = sim_type
         if not _raw_de_type or _raw_de_type == "generic":
@@ -1809,7 +1809,7 @@ class SimulationProvisioner:
                 de_ensure(str(lab_session.id), slug)
                 return validate_dellemc_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Dell EMC simulation session not found"
+                return False, "Dell EMC lab session not found"
         # Physical datacenter (DCIM) break/fix.
         _raw_dc_type = sim_type
         if not _raw_dc_type or _raw_dc_type == "generic":
@@ -1827,7 +1827,7 @@ class SimulationProvisioner:
                 dc_ensure(str(lab_session.id), slug)
                 return validate_datacenter_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Datacenter simulation session not found"
+                return False, "Datacenter lab session not found"
         # SOC / SIEM (cybersecurity) triage.
         _raw_soc_type = sim_type
         if not _raw_soc_type or _raw_soc_type == "generic":
@@ -1845,7 +1845,7 @@ class SimulationProvisioner:
                 soc_ensure(str(lab_session.id), slug)
                 return validate_soc_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "SOC simulation session not found"
+                return False, "SOC lab session not found"
         # Microsoft Azure Portal (VMs, NSGs, Managed Disks).
         _raw_az_type = sim_type
         if not _raw_az_type or _raw_az_type == "generic":
@@ -1869,7 +1869,7 @@ class SimulationProvisioner:
                 if not (not _az_ok and _az_msg == "NO_VALIDATION_SCRIPT"):
                     return _az_ok, _az_msg
             except LabSession.DoesNotExist:
-                return False, "Azure simulation session not found"
+                return False, "Azure lab session not found"
         # Google Cloud Console (Compute Engine, VPC firewall, Persistent Disks).
         _raw_gcp_type = sim_type
         if not _raw_gcp_type or _raw_gcp_type == "generic":
@@ -1890,7 +1890,7 @@ class SimulationProvisioner:
                 if not (not _gcp_ok and _gcp_msg == "NO_VALIDATION_SCRIPT"):
                     return _gcp_ok, _gcp_msg
             except LabSession.DoesNotExist:
-                return False, "GCP simulation session not found"
+                return False, "GCP lab session not found"
         # OpenStack Horizon / CLI (Nova / Neutron / Cinder). Keyword overlays
         # seed broken markers for attach/power/launch labs; unmapped slugs
         # fall through to the terminal sentinel (audit §G6).
@@ -1917,7 +1917,7 @@ class SimulationProvisioner:
                 if not (not _os_ok and _os_msg == "NO_VALIDATION_SCRIPT"):
                     return _os_ok, _os_msg
             except LabSession.DoesNotExist:
-                return False, "OpenStack simulation session not found"
+                return False, "OpenStack lab session not found"
         # Monitoring (Grafana / Prometheus observability). Legacy simulation_type
         # "monitoring"/"loki"/"alertmanager"/"promql" normalize to grafana/prometheus;
         # gate on the normalized persona, the RAW scenario type, or the slug. The
@@ -1946,7 +1946,7 @@ class SimulationProvisioner:
                 mon_ensure(str(lab_session.id), slug)
                 return validate_monitoring_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Monitoring simulation session not found"
+                return False, "Monitoring lab session not found"
         # CI/CD pipeline (DevOps) — `cicd_engine` intentionally NOT dispatched
         # here. It models a GUI-driven job DAG (image/needs/manual-gate/
         # failing-job faults) that only the CicdPipelineSim frontend can clear
@@ -1987,7 +1987,7 @@ class SimulationProvisioner:
                 tf_ensure(str(lab_session.id), slug)
                 return validate_terraform_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "IaC simulation session not found"
+                return False, "IaC lab session not found"
         _raw_bm_type = sim_type
         if not _raw_bm_type or _raw_bm_type == "generic":
             from apps.labs.models import LabSession
@@ -2007,7 +2007,7 @@ class SimulationProvisioner:
                 bm_ensure(str(lab_session.id), slug)
                 return validate_baremetal_lab(str(lab_session.id), slug)
             except LabSession.DoesNotExist:
-                return False, "Bare metal simulation session not found"
+                return False, "Bare metal lab session not found"
         # AWS console simulator: sim_type "aws" OR aws-/ec2-/s3-/iam- slug.
         # Academy packs (academy-aws-*) used to be excluded wholesale because no
         # slug had a console objective. aws_engine._apply_academy_preset now
@@ -2050,13 +2050,13 @@ class SimulationProvisioner:
                 # packs still have a terminal sentinel to grade against, so fall
                 # through rather than stranding them on a dispatch-only error.
                 if not low_slug.startswith("academy-aws-"):
-                    return False, "AWS simulation session not found"
+                    return False, "AWS lab session not found"
         script = resolve_simulation_validation_script(slug, validation_script or "")
         if engine and hasattr(engine, "state"):
             return validate_simulation_state(engine.state, script, engine=engine)
         if not script or is_trivial_validation_script(script):
             return False, "NO_VALIDATION_SCRIPT"
-        return False, "Simulation session not found"
+        return False, "Lab session not found"
 
     def get_status(self, resource_id):
         if get_sim_session_by_resource(resource_id):

@@ -9,7 +9,7 @@ SOURCE = r'''
 import json as _json
 import re as _re
 
-MODEL_NOTE = "[simulated model: fixed rules, no neural network]"
+MODEL_NOTE = "[stand-in model: fixed rules, no neural network]"
 _STOP = {"the", "a", "an", "is", "are", "of", "to", "in", "on", "for", "and", "or", "what", "how", "do", "does", "i", "my",
          "you", "we", "it", "can", "with", "be", "long", "much", "many", "when", "who", "where", "me", "our", "your"}
 _MATH = _re.compile(r"\d+(?:\.\d+)?(?:\s*[-+*/]\s*\d+(?:\.\d+)?)+")
@@ -110,7 +110,7 @@ def vector_search(points, query, limit=3):
 
 
 def vector_api(collections, method, path, body):
-    """(status, object) for the simulated vector database's HTTP API."""
+    """(status, object) for the modelled vector database's HTTP API."""
     parts = [x for x in path.split("/") if x]
     if method == "GET" and parts == ["collections"]:
         return 200, {"collections": sorted(collections)}

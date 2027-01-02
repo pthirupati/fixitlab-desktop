@@ -235,7 +235,7 @@ LABS.register(
          "Commit the corrected workflow to main and read the job's runner name in its log.", pred(_runner_t3)),
     ],
     constraints=[pred(_runner_keep)],
-    limitations=["Runners are listed in the lab (a name, labels, online or offline) and jobs are matched by labels; no runner software is involved. GitHub-hosted images are all simulated as Linux."],
+    limitations=["Runners are listed in the lab (a name, labels, online or offline) and jobs are matched by labels; no runner software is involved. GitHub-hosted images are all modelled as Linux."],
 )
 
 

@@ -48,7 +48,7 @@ class NvidiaClusterTests(GpuCase):
         self.settle()
         listed = self.ok("kubectl exec two -- nvidia-smi -L")
         self.assertEqual(len(listed.strip().splitlines()), 2, listed)
-        self.assertIn("[simulated]", self.ok("kubectl exec two -- nvidia-smi"))
+        self.assertIn("[modelled]", self.ok("kubectl exec two -- nvidia-smi"))
         self.assertEqual(self.run_line("kubectl exec two -- amd-smi")["exit_code"], 126)
 
     def test_devices_are_never_oversubscribed(self):
@@ -102,7 +102,7 @@ class AmdClusterTests(GpuCase):
         self.assertRegex(self.ok("kubectl describe node gpu-worker-1"), r"amd\.com/gpu:\s+8")
         logs = self.ok("kubectl logs pod/amd-smi")
         self.assertIn("MI300X", logs)
-        self.assertIn("[simulated]", logs)
+        self.assertIn("[modelled]", logs)
 
     def test_removing_the_plugin_withdraws_the_gpus(self):
         self.ok("kubectl create -f gpu-amd/k8s-ds-amdgpu-dp.yaml")
