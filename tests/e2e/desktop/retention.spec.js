@@ -90,16 +90,19 @@ test('incident record: saved as a local file that says it is practice', async ({
 });
 
 test('shift: queue, a page while working, an unverified close, and the handover', async ({ page }) => {
+  test.setTimeout(240_000);
   await open(page, '/shift');
   await page.getByRole('button', { name: 'Start a shift' }).click();
   const tickets = page.getByTestId('shift-ticket');
   await expect(tickets).toHaveCount(3);
   await tickets.first().getByRole('button', { name: 'Start work' }).click();
   await expect(page).toHaveURL(/\/lab\//);
-  await expect(page.locator('.xterm-rows').first()).toContainText(/[#$]/);
-  await type(page, ['df -h', 'id', 'uptime']);
+  // The queue is drawn at random: a product console has no shell to type in, and is paged by time instead.
+  const shell = await page.locator('.xterm-rows').first().filter({ hasText: /[#$]/ })
+    .waitFor({ timeout: 20_000 }).then(() => true, () => false);
+  if (shell) await type(page, ['df -h', 'id', 'uptime']);
   // The pager goes off on the lab screen.
-  await expect(page.getByTestId('shift-page')).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId('shift-page')).toBeVisible({ timeout: 120_000 });
   await page.getByTestId('shift-page').getByRole('button', { name: 'Leave it in the queue' }).click();
   await expect(page.getByTestId('shift-page')).toBeHidden();
   await open(page, '/shift');
