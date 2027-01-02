@@ -123,7 +123,7 @@ lab("cyr-sso-token-abuse",
 
 _INTRUDER = "203.0.113.140"
 _SHELL = "/var/www/shop/uploads/avatar.php"
-_SHELL_TEXT = ("SIMULATED ARTEFACT - inert text, not a program.\n"
+_SHELL_TEXT = ("TRAINING ARTEFACT - inert text, not a program.\n"
                "Stands for an uploaded script that would run whatever a request parameter names.\nMARKER: FIXIT-WEBSHELL-SIM\n")
 UPLOAD = """\
 # How the shop accepts profile pictures (modelled)
@@ -150,7 +150,7 @@ def _web_world():
               hit("2026-12-27T23:52:15", _INTRUDER, "GET", "/uploads/avatar.php?c=cat+/var/www/shop/private/customers.csv", 200),
               hit("2026-12-28T00:30:00", "192.0.2.51", "GET", "/", 200)]
     files = {_SHELL: {"content": _SHELL_TEXT, "owner": "www", "mtime": "2026-12-27 23:47"},
-             "/var/www/shop/uploads/me.png": {"content": "PNG picture (simulated)\n", "owner": "www", "mtime": "2026-12-27 22:10"},
+             "/var/www/shop/uploads/me.png": {"content": "PNG picture (modelled)\n", "owner": "www", "mtime": "2026-12-27 22:10"},
              "/var/www/shop/index.html": {"content": "<h1>Shop</h1>\n", "owner": "deploy", "mtime": "2026-12-20 10:00"}}
     return world(hosts=hosts("web-prod-01", "api-prod-01"), events=events,
                  endpoints={"web-prod-01": {"files": files, "procs": [], "conns": [], "autoruns": []}})

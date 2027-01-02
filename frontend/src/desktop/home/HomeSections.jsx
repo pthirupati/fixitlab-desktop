@@ -11,7 +11,7 @@ const MODES = [
 ]
 
 const FEATURES = [
-  { icon: Terminal, title: 'Terminals and consoles', desc: 'A shell plus consoles such as Grafana, AWX, vCenter, Terraform and Windows Server. Each lab says whether it is simulated or runs in a container.' },
+  { icon: Terminal, title: 'Terminals and consoles', desc: 'A shell plus consoles such as Grafana, AWX, vCenter, Terraform and Windows Server. Each lab says whether its systems are modelled or run in a container.' },
   { icon: Ticket, title: 'Ticket workflow', desc: 'Labs open with an incident ticket: what happened, the priority, and what resolved looks like.' },
   { icon: Zap, title: 'Instant checking', desc: 'Check Solution inspects the lab and tells you what is still wrong. Practice labs are marked as unscored.' },
   { icon: Bot, title: 'Hints in steps', desc: 'A nudge first, then diagnostic steps, then the full fix. You choose how much help to take.' },
@@ -21,13 +21,13 @@ const FEATURES = [
 
 const PRODUCTS = [
   { to: '/interviews', icon: Mic2, title: 'Mock interviews', desc: 'Voice interview rounds on your own machine, with a written report at the end.', cta: 'Open interviews' },
-  { to: '/simulators', icon: Monitor, title: 'VMware and more', desc: 'A vCenter-style console with hosts, virtual machines and realistic faults, alongside the other simulators.', cta: 'Open simulators' },
+  { to: '/simulators', icon: Monitor, title: 'VMware and more', desc: 'A vCenter-style console with hosts, virtual machines and realistic faults, alongside the other lab consoles.', cta: 'Open lab consoles' },
   { to: '/technologies/ai-infra', icon: Server, title: 'Datacenter and GPU', desc: 'GPU and AI infrastructure labs, including a 3D datacenter where you replace failed hardware.', cta: 'See the labs' },
 ]
 
 const STEPS = [
   { icon: BookOpen, color: '#49b5ff', title: 'Pick a ticket', desc: 'Choose a technology and a lab. The ticket tells you what is wrong.' },
-  { icon: Monitor, color: '#d6a8ee', title: 'Start the lab', desc: 'A simulated system, or a Docker container on this computer if you have Docker.' },
+  { icon: Monitor, color: '#d6a8ee', title: 'Start the lab', desc: 'A modelled system, or a Docker container on this computer if you have Docker.' },
   { icon: CheckCircle2, color: '#56e0b0', title: 'Fix and check', desc: 'Diagnose, repair, then check your answer and read the explanation.' },
 ]
 
@@ -60,7 +60,7 @@ export default function HomeSections() {
         </div>
       </section>
 
-      <section aria-label="Interviews, simulators and datacenter" className="fx-home-section !py-12 !px-6">
+      <section aria-label="Interviews, lab consoles and datacenter" className="fx-home-section !py-12 !px-6">
         <div className="fx-home-section-inner">
           <Heading eyebrow="Beyond the terminal" title="Interviews, VMware and the datacenter" />
           <div className="fx-challenge-grid">

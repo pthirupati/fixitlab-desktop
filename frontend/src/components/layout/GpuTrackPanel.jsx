@@ -48,7 +48,7 @@ export default function GpuTrackPanel({ slug, onShowLabs }) {
           {part('Architecture', `How an ${track.name} GPU node is put together`)}
         </Link>
         <button type="button" onClick={onShowLabs} className={box}>
-          {part('Labs', `Break-fix labs on a simulated ${track.name} node`)}
+          {part('Labs', `Break-fix labs on a modelled ${track.name} node`)}
         </button>
         <Link to={`/journeys/${track.journey}`} className={box}>
           {part('Learning path', 'Lessons, labs and projects in order')}
@@ -66,7 +66,7 @@ export default function GpuTrackPanel({ slug, onShowLabs }) {
             </div>
           ))}
         </div>
-        <p className="text-xs text-surface-500 mt-3 mb-0">Run these in a lab terminal. Their output is simulated; no real GPU is involved.</p>
+        <p className="text-xs text-surface-500 mt-3 mb-0">Run these in a lab terminal. Their output is modelled; no real GPU is involved.</p>
       </details>
     </FxPanel>
   )

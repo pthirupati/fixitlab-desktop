@@ -425,7 +425,7 @@ register(
     ],
     constraints=[lambda s: unchanged(s, "ConfigMap", NS, "handbook-docs", "the documents"),
                  lambda s: unchanged(s, "Deployment", NS, "llm", "the model server")],
-    limitations=[RUNS_CODE, "The vector database and embedding models are simulated: chunks are real, and they are ranked by "
+    limitations=[RUNS_CODE, "The vector database and embedding models are modelled: chunks are real, and they are ranked by "
                             "TF-IDF similarity rather than by a neural embedding."],
 )
 
@@ -604,7 +604,7 @@ register(
     constraints=[lambda s: unchanged(s, "Deployment", NS, "billing-agent", "the billing agent"),
                  lambda s: unchanged(s, "Deployment", NS, "infra-agent", "the infra agent"),
                  lambda s: unchanged(s, "ConfigMap", NS, "agent-docs", "the agents' documents")],
-    limitations=[RUNS_CODE, "Calls between your services are carried by the simulated cluster network, one request at a time."],
+    limitations=[RUNS_CODE, "Calls between your services are carried by the modelled cluster network, one request at a time."],
 )
 
 
@@ -1026,7 +1026,7 @@ register(
         ("fast", "The model span is under 30 seconds",
          "Compare duration_ms of the spans. A CPU model server does not get faster with a larger batch: see MAX_BATCH_SIZE.", _t_fast),
     ],
-    limitations=[RUNS_CODE, "Span durations are modelled from the simulated model server, not measured."],
+    limitations=[RUNS_CODE, "Span durations come from the stand-in model server, not from measurement."],
 )
 
 

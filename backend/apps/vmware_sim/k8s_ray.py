@@ -18,7 +18,7 @@ RAY_VERSION = "2.41.0"
 RAY_IMAGE = f"docker.io/rayproject/ray:{RAY_VERSION}"
 CHART = {
     "name": "kuberay-operator", "version": VERSION, "appVersion": VERSION, "repo": REPO.rstrip("/"),
-    "description": "The KubeRay operator (simulated: RayCluster only)", "values": {},
+    "description": "The KubeRay operator (modelled: RayCluster only)", "values": {},
     "templates": {"deployment.yaml": f"""apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -184,7 +184,7 @@ def statuses(state: dict) -> None:
 def exec_ray(state: dict, pod: dict, args: list[str]) -> tuple[str, int]:
     """`kubectl exec <ray pod> -- ray status`."""
     if args != ["status"]:
-        return f"ray: only `ray status` is modelled in this simulator (not `ray {' '.join(args)}`)", 2
+        return f"ray: only `ray status` is modelled here (not `ray {' '.join(args)}`)", 2
     from . import k8s_ctl as C
     name = M.labels_of(pod).get("ray.io/cluster")
     peers = [p for p in M.listing(state, "Pod", M.ns_of(pod)) if M.labels_of(p).get("ray.io/cluster") == name]
@@ -198,5 +198,5 @@ def exec_ray(state: dict, pod: dict, args: list[str]) -> tuple[str, int]:
     if total[2]:
         lines.append(f" 0.0/{float(total[2])} GPU")
     lines += [f" 0B/{total[1]:.2f}GiB memory", "", "Demands:", " (no resource demands)",
-              "[simulated] no Ray processes run: usage is always zero."]
+              "[modelled] no Ray processes run: usage is always zero."]
     return "\n".join(lines), 0

@@ -274,7 +274,7 @@ def setup_accept(S):
     n["gpus"][5]["perf"] = "low"
     M.put_file(S, "/etc/profile.d/rccl.sh", RCCL_ENV)
     S["env"] = net.login_env(S)
-    S["kernlog"].append(f"[  913.000000] amdgpu {n['gpus'][1]['bdf']}: amdgpu: xGMI link error reported (simulated)")
+    S["kernlog"].append(f"[  913.000000] amdgpu {n['gpus'][1]['bdf']}: amdgpu: xGMI link error reported (modelled)")
 
 
 def env_clean(S):

@@ -472,7 +472,7 @@ def _vx(state: dict, a: str, p: dict) -> dict | None:
         if fails:
             return _err(f"Upgrade refused: precheck failed — {fails[0]}")
         vx["lcm"].update(status="Running", progress=[])
-        return _ok(f"Rolling upgrade to {vx['bundle']} started (one node per simulated hour)")
+        return _ok(f"Rolling upgrade to {vx['bundle']} started (one node per modelled hour)")
     return None
 
 
@@ -606,5 +606,5 @@ def _idrac(state: dict, a: str, p: dict) -> dict | None:
         if not x:
             return _err(f"{name} not found")
         d["sel"].insert(0, {"time": m.now(), "sev": "CRITICAL", "msg": f"{name} failed"})
-        return _ok(f"Simulator: {name} failed")
+        return _ok(f"Model: {name} failed")
     return None

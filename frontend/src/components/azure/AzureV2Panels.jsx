@@ -135,7 +135,7 @@ export function renderAzureV2Page({
               { key: 'state', label: 'Status', render: (r) => <SimStatusBadge status={r.state === 'Running' ? 'success' : 'pending'} label={r.state} /> },
               { key: 'runtime', label: 'Runtime' },
               { key: 'plan', label: 'Plan' },
-              { key: 'url', label: 'URL', render: (r) => <span className="font-mono text-xs" title="Simulated app: this address is not reachable from your browser">{r.url}</span> },
+              { key: 'url', label: 'URL', render: (r) => <span className="font-mono text-xs" title="Modelled app: this address is not reachable from your browser">{r.url}</span> },
               {
                 key: 'actions', label: 'Slots',
                 render: (r) => (

@@ -38,7 +38,7 @@ class GradedApplyReachesTheConsolesTests(SimpleTestCase):
 
     def test_apply_fills_the_aws_account_links_and_ssh_without_changing_tfw(self):
         output = self._fix()
-        self.assertIn("Created in the simulated cloud", output)
+        self.assertIn("Created in the modelled cloud", output)
         account = self._aws()
         self.assertTrue(account["terraform_managed"])
         instances = account["instances"]

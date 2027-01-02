@@ -220,7 +220,7 @@ def _cmd_simple(state: dict, line: str) -> tuple[bool, str]:
             for kind, table in (("receivers", oc.RECEIVERS), ("processors", oc.PROCESSORS), ("exporters", oc.EXPORTERS),
                                 ("connectors", oc.CONNECTORS), ("extensions", {e: None for e in oc.EXTENSIONS})):
                 lines.append(f"{kind}: " + " ".join(f"{t}{'' if t in oc.MODELLED else '*'}" for t in sorted(table)))
-            lines.append("(* accepted by the config grammar but not simulated: it does nothing in this lab)")
+            lines.append("(* accepted by the config grammar but not modelled: it does nothing in this lab)")
             return True, "\n".join(lines)
         if a[1:2] == ["validate"]:
             f = _flag(a, "--config") or next((x.split("=", 1)[1] for x in a if x.startswith("--config=")), None)

@@ -75,7 +75,7 @@ def _recorded(values: dict, *needs):
     return check
 
 
-_NOTE = " The capture is simulated, and `ws` is this lesson's stand-in for the Wireshark window, not a real command."
+_NOTE = " The capture is modelled, and `ws` is this lesson's stand-in for the Wireshark window, not a real command."
 
 
 # =========================================================================== beginner

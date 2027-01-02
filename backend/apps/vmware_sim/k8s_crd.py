@@ -61,19 +61,19 @@ def validate_definition(state: dict, o: dict, old: dict | None, inv) -> None:
         raise inv("spec.scope", f'Unsupported value: "{spec.get("scope", "")}": supported values: "Cluster", "Namespaced"'
                   if spec.get("scope") else "Required value")
     if (spec.get("conversion") or {}).get("strategy", "None") != "None":
-        raise K8sError("error: conversion webhooks are not modelled by this simulator (only conversion strategy None)")
+        raise K8sError("error: conversion webhooks are not modelled here (only conversion strategy None)")
     if old is not None:
         for field in ("group", "scope"):
             if spec.get(field) != old["spec"].get(field):
                 raise inv(f"spec.{field}", f'Invalid value: "{spec.get(field)}": field is immutable')
         if kind != old["spec"]["names"]["kind"] or plural != old["spec"]["names"]["plural"]:
-            raise inv("spec.names", "Invalid value: changing the kind or plural name is not modelled by this simulator")
+            raise inv("spec.names", "Invalid value: changing the kind or plural name is not modelled here")
     else:
         taken = {w for k, v in M.KINDS.items() for w in (k.lower(), v[0], *v[3])}
         wanted = [kind.lower(), plural, *(names.get("shortNames") or [])]
         clash = next((w for w in wanted if w in taken), None)
         if clash:
-            raise K8sError(f'error: the name "{clash}" is already used by another resource; this simulator does not model '
+            raise K8sError(f'error: the name "{clash}" is already used by another resource; this model does not cover '
                            "two resources sharing a name")
     versions = spec.get("versions") or []
     if not versions:
@@ -90,7 +90,7 @@ def validate_definition(state: dict, o: dict, old: dict | None, inv) -> None:
         if not schema:
             raise inv(f"{path}.schema.openAPIV3Schema", "Required value: schemas are required")
         if "scale" in (v.get("subresources") or {}):
-            raise K8sError("error: the scale subresource of a custom resource is not modelled by this simulator")
+            raise K8sError("error: the scale subresource of a custom resource is not modelled here")
         if schema.get("type") != "object":
             raise inv(f"{path}.schema.openAPIV3Schema.type", "Required value: must not be empty at the root")
         _check_schema(schema, f"{path}.schema.openAPIV3Schema", inv)
@@ -101,7 +101,7 @@ def _check_schema(s: Any, path: str, inv) -> None:
         raise inv(path, "Invalid value: must be a schema object")
     for key in s:
         if key not in SCHEMA_KEYS:
-            raise K8sError(f"error: {path}.{key}: this OpenAPI keyword is not modelled by this simulator, so the "
+            raise K8sError(f"error: {path}.{key}: this OpenAPI keyword is not modelled here, so the "
                            "CustomResourceDefinition is refused rather than accepted without enforcing it")
     loose = s.get("x-kubernetes-int-or-string") or s.get("x-kubernetes-preserve-unknown-fields")
     if "type" not in s and not loose:
@@ -109,7 +109,7 @@ def _check_schema(s: Any, path: str, inv) -> None:
     if "type" in s and s["type"] not in TYPES:
         raise inv(f"{path}.type", f'Unsupported value: "{s["type"]}": supported values: ' + ", ".join(f'"{t}"' for t in TYPES))
     if "format" in s and s["format"] not in FORMATS:
-        raise K8sError(f'error: {path}.format: the format "{s["format"]}" is not modelled by this simulator')
+        raise K8sError(f'error: {path}.format: the format "{s["format"]}" is not modelled here')
     if "pattern" in s:
         try:
             re.compile(s["pattern"])

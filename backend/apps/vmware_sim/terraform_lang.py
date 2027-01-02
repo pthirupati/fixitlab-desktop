@@ -179,7 +179,7 @@ def _scan_template(src: str, start: int, line: int, file: str, closing: str = '"
             continue
         if c == "%" and src.startswith("%{", i):
             raise TFError("Unsupported template directive",
-                          "%{ ... } template directives (if/for) are not supported by this simulator.", file, line)
+                          "%{ ... } template directives (if/for) are not supported by this model.", file, line)
         if c == "%" and src.startswith("%%{", i):
             buf.append("%{")
             i += 3
@@ -959,7 +959,7 @@ def evaluate(e: Any, ctx: EvalCtx) -> Any:
         return _call(e, ctx)
     if kind == "for":
         return _for(e, ctx)
-    raise TFError("Unsupported expression", f"The simulator cannot evaluate a {kind} expression.")
+    raise TFError("Unsupported expression", f"This lab cannot evaluate a {kind} expression.")
 
 
 def _root(name: str, ctx: EvalCtx, line: int) -> Any:

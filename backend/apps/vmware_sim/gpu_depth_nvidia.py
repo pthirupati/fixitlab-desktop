@@ -133,7 +133,7 @@ sh.COMMANDS["reboot"] = c_reboot
 def _signing_key(S: dict) -> None:
     """Installing the DKMS driver creates the machine owner key on a Secure Boot host."""
     if sb(S)["enabled"] and S["drv"]["pkgs"].get("nvidia-driver") and MOK_DER not in S["fs"]:
-        M.put_file(S, MOK_DER, "(simulated DER certificate: DKMS module signing key)")
+        M.put_file(S, MOK_DER, "(modelled DER certificate: DKMS module signing key)")
 
 
 # ── a package set left broken by an interrupted upgrade ─────────────────────────────────────────────────────────────────
@@ -214,7 +214,7 @@ BMC_PASSWORD = "lab-bmc-pass"
 def _fw_table(S: dict, pkg: dict | None) -> str:
     fw = S["sysfw"]
     head = f"{'Component':<22}{'Installed':<12}{'Package':<12}Up-To-Date" if pkg else f"{'Component':<22}Installed"
-    rows = ["Firmware inventory (SIMULATED versions, not real NVIDIA release numbers)", head]
+    rows = ["Firmware inventory (MODELLED versions, not real NVIDIA release numbers)", head]
     for comp, ver in fw["installed"].items():
         if pkg:
             want = pkg["versions"].get(comp, "-")
@@ -264,7 +264,7 @@ def c_nvfwupd(S, args, stdin, env):
     fw["staged"] = {c: v for c, v in pkg["versions"].items() if fw["installed"].get(c) != v}
     fw["task"] = 1
     M.note(S, "nvfwupd-update", pkg["platform"])
-    return sh.ok("Updating the GPU tray (SIMULATED: nothing is flashed)\nFW update started, Task Id: 1")
+    return sh.ok("Updating the GPU tray (MODELLED: nothing is flashed)\nFW update started, Task Id: 1")
 
 
 def _boot_firmware(S: dict) -> None:
@@ -294,7 +294,7 @@ def c_nvbandwidth(S, args, stdin, env):
         return sh.ok("\n".join(tests))
     if args[:1] != ["-t"] or len(args) < 2 or any(t not in tests for t in args[1:]):
         return sh.fail("usage: nvbandwidth -l | -t <testcase> [<testcase>...]", 1)
-    out = ["nvbandwidth (SIMULATED: no copy is performed; figures follow the trained PCIe link)"]
+    out = ["nvbandwidth (MODELLED: no copy is performed; figures follow the trained PCIe link)"]
     for t in args[1:]:
         out += [f"Running {t}.", f"{tests[t]} bandwidth (GB/s)", "          " + " ".join(f"{g['idx']:>7}" for g in S["gpus"]),
                 "0         " + " ".join(f"{h2d(g):>7.2f}" for g in S["gpus"]), ""]
@@ -320,7 +320,7 @@ def c_bandwidth_test(S, args, stdin, env):
     picked = list(S["gpus"]) if device == "all" else gpu_smi.pick(S, device)
     if not picked or any(g["off_bus"] for g in picked):
         return sh.fail(f"bandwidthTest: invalid device {device}", 1)
-    out = ["[CUDA Bandwidth Test] (SIMULATED: nothing is copied; figures follow the trained PCIe link and the model)",
+    out = ["[CUDA Bandwidth Test] (MODELLED: nothing is copied; figures follow the trained PCIe link and the model)",
            "Running on...", ""] + [f" Device {g['idx']}: {M.sku_of(g)['name']}" for g in picked] + ["", " Quick Mode"]
     for flag, label in BWTEST_DIRECTIONS.items():
         if any(k in opts for k in BWTEST_DIRECTIONS) and flag not in opts:
@@ -346,7 +346,7 @@ NSYS_TRACES = ("cuda", "nvtx", "osrt", "nccl", "cublas", "cudnn", "mpi", "opengl
 @_nvidia("nsys")
 def c_nsys(S, args, stdin, env):
     if args in (["--version"], ["-v"]):
-        return sh.ok("NVIDIA Nsight Systems (SIMULATED command line)")
+        return sh.ok("NVIDIA Nsight Systems (MODELLED command line)")
     reports = S.setdefault("nsys_reports", {})
     if args[:1] == ["stats"]:
         path = sh.norm(S, args[1]) if len(args) == 2 else ""
@@ -355,7 +355,7 @@ def c_nsys(S, args, stdin, env):
             return sh.fail(f"nsys stats: cannot open report {args[1] if len(args) == 2 else ''}\n{NSYS_USAGE}", 1)
         M.note(S, "nsys-stats", path)
         out = [f"Report of: {r['cmd']} (exit status {r['rc']})",
-               "SIMULATED summary: times come from the model's clocks and links, not from a trace.", ""]
+               "MODELLED summary: times come from the model's clocks and links, not from a trace.", ""]
         if not r["gpus"]:
             return sh.ok("\n".join(out + ["No CUDA activity was recorded in this report."]))
         out += [" ** CUDA GPU Kernel Summary:", "", " GPU  SM clock (MHz)  Total Time (ms)  Instances  Name"]
@@ -398,12 +398,12 @@ def c_nsys(S, args, stdin, env):
             rows.append((g["idx"], clock, round(800.0 * M.sku_of(g)["boost"] / clock, 1), round(4000.0 / h2d(g), 1)))
     stem = name or f"report{len(reports) + 1}"
     path = sh.norm(S, stem if stem.endswith(".nsys-rep") else stem + ".nsys-rep")
-    problem = sh.write_file(S, path, "(simulated Nsight Systems report: read it with nsys stats)")
+    problem = sh.write_file(S, path, "(modelled Nsight Systems report: read it with nsys stats)")
     if problem:
         return sh.fail(problem, 1)
     reports[path] = {"cmd": " ".join(rest), "rc": app.code, "gpus": rows}
     M.note(S, "nsys-profile", rest[0])
-    text = app.out + f"Generating '{path}' (SIMULATED)\n"
+    text = app.out + f"Generating '{path}' (MODELLED)\n"
     return sh.R(text, app.err, app.code)
 
 
@@ -432,7 +432,7 @@ def c_hpl(S, args, stdin, env):
     S["hpl_last"] = {"tflops": got, "t": S["clock"]}
     M.advance(S, 900)
     M.note(S, "hpl", got)
-    return sh.ok("HPL (SIMULATED OUTPUT: nothing is solved; the rate is computed from power limits and clocks)\n"
+    return sh.ok("HPL (MODELLED OUTPUT: nothing is solved; the rate is computed from power limits and clocks)\n"
                  "T/V                N    NB     P     Q               Time                 Gflops\n"
                  f"WR03L2L2      264192  1024     2     4             {1.23e7 / (got * 1000):>6.2f}             {got * 1000:.3e}\n"
                  "||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=        0.0001 ...... PASSED")
@@ -452,7 +452,7 @@ def runner(S: dict, prog: dict, argv: list[str]) -> sh.R:
         return sh.fail("dcgmprofrunner: the DCGM profiling module is paused; dcgmproftester would read no values", 1)
     m = re.search(r"^THRESHOLD=([\d.]+)", sh.read_file(S, RUNNER_CONF) or "", re.M)
     threshold = float(m.group(1)) if m else 0.8
-    bad, rows = [], ["dcgmprofrunner (this lab's site script, not an NVIDIA tool; SIMULATED values)",
+    bad, rows = [], ["dcgmprofrunner (this lab's site script, not an NVIDIA tool; MODELLED values)",
                      f"threshold {threshold:.2f} of the field's expected maximum", "GPU  " + "  ".join(f"{f:>6}" for f in RUNNER_FIELDS) + "  RESULT"]
     for g in S["gpus"]:
         s = M.sku_of(g)

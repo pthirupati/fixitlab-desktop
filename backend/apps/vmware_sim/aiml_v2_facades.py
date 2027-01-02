@@ -591,12 +591,12 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
             # Keep the grounded excerpt bounded — the panel renders it inline.
             excerpt = body if len(body) <= 700 else body[:700].rsplit(" ", 1)[0] + "…"
             response = (
-                f"[simulated {model}] {excerpt}\n\nSources: {cited}"
+                f"[modelled {model}] {excerpt}\n\nSources: {cited}"
             )
             grounded = True
         else:
             response = (
-                f"[simulated {model}] The knowledge base has no chunk matching that question, "
+                f"[modelled {model}] The knowledge base has no chunk matching that question, "
                 "so there is nothing to ground an answer on. Index a relevant document "
                 "or rephrase the query."
             )

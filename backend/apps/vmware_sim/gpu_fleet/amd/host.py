@@ -135,9 +135,9 @@ def c_wget(S, node, args, stdin, env):
     for rel in RELEASES:
         if url == deb_url(rel):
             path = sh.norm(S, deb_name(rel))
-            M.put_file(S, path, f"simulated amdgpu-install package for ROCm {rel}")
+            M.put_file(S, path, f"modelled amdgpu-install package for ROCm {rel}")
             M.note(S, "wget", rel)
-            return sh.ok(f"Saving to: '{deb_name(rel)}'\n'{deb_name(rel)}' saved (simulated download)")
+            return sh.ok(f"Saving to: '{deb_name(rel)}'\n'{deb_name(rel)}' saved (modelled download)")
     return sh.fail(f"wget: unable to resolve or fetch '{url}'. This lab only serves " + " and ".join(deb_url(r) for r in RELEASES), 4)
 
 
@@ -261,7 +261,7 @@ def c_amdgpu_install(S, node, args, stdin, env):
         node["pkgs"]["rocm"], node["rocm_in_path"], node["rocm_release"] = rel, True, rel
         out.append(f"Setting up rocm ({RELEASES[rel]}) ...")
     M.note(S, "amdgpu-install", ",".join(sorted(cases)))
-    out.append("Done (simulated). A new kernel driver takes effect after a reboot.")
+    out.append("Done (modelled). A new kernel driver takes effect after a reboot.")
     return sh.ok("\n".join(out))
 
 
@@ -492,7 +492,7 @@ def c_rvs(S, node, args, stdin, env):
         return sh.ok("Supported GPUs available:\n" + "\n".join(f"{g['bdf']} - GPU[ {g['idx']}] {N.sku(node)['name']}" for g in cards))
     if args[:1] == ["-r"] and len(args) == 2:
         bad = [g for g in cards if g["pending"] or g["xgmi_down"] or g["perf"] == "low"]
-        lines = ["rvs run level " + args[1] + " (SIMULATED: nothing is executed on any GPU)"]
+        lines = ["rvs run level " + args[1] + " (MODELLED: nothing is executed on any GPU)"]
         lines += [f"[RESULT] gpu {g['idx']} {g['bdf']}: " + ("FAIL" if g in bad else "PASS") for g in cards]
         S["rvs_last"] = {"ok": not bad and len(cards) == 8, "t": S["clock"]}
         M.note(S, "rvs-run", "pass" if S["rvs_last"]["ok"] else "fail")
@@ -519,7 +519,7 @@ def c_rccl_tests(S, node, args, stdin, env):
     bus = 12.0 if p2p_off else (90.0 if down else 280.0)
     S["rccl_last"] = {"bus": bus, "gpus": want, "t": S["clock"]}
     M.note(S, "rccl-test", bus)
-    head = ["# rccl-tests (SIMULATED OUTPUT: no GPU exists; bandwidth is computed from the configuration, not measured)",
+    head = ["# rccl-tests (MODELLED OUTPUT: no GPU exists; bandwidth is computed from the configuration, not measured)",
             "#      size       count    type   redop     time(us)  algbw(GB/s)  busbw(GB/s)"]
     rows = []
     for size, scale in ((1048576, 0.08), (16777216, 0.6), (268435456, 0.95), (1073741824, 1.0)):

@@ -127,7 +127,7 @@ LABS.register(
     tasks=[("free", "The LAN pool has at least 20 free addresses", "`show ip dhcp pool` and `show ip dhcp binding`: where did the addresses go? An excluded range is never leased.", _exh_free),
            ("infra", "10.20.0.1-10.20.0.9 are still excluded from leasing", "Replace the big exclusion with a small one that covers only the infrastructure addresses.", all_of(_exh_free, _exh_infra)),
            ("laptops", "LAP1, LAP2 and LAP3 obtain leases from the pool and reach the gateway", "After the pool is fixed run `dhclient eth0` on each laptop.", all_of(_exh_free, _exh_infra, _exh_laptops))],
-    constraints=[_exh_infra], limitations=NET_LIMITS + ["Leases do not expire in this model (no simulated time): old bindings stay until you clear them."])
+    constraints=[_exh_infra], limitations=NET_LIMITS + ["Leases do not expire in this model (no modelled time): old bindings stay until you clear them."])
 
 
 # =============================================================================
@@ -551,4 +551,4 @@ LABS.register(
            ("saved", "Both fixes survive a reload of BR and ACC (they are in the startup configuration)", "`copy running-config startup-config` (or `write memory`) on BOTH devices. The check reboots copies of them and tests again.",
             all_of(_rl_both, after_reload(_rl_both, "BR", "ACC")))],
     constraints=[lambda st: (baseline_same(st, "HQ", "ifaces", "routes"), "HQ is read-only and correct: do not change it")],
-    limitations=NET_LIMITS + ["`reload` boots from the startup configuration: only configuration that was saved survives. Boot time and convergence delays are not simulated, and `erase startup-config` is refused."])
+    limitations=NET_LIMITS + ["`reload` boots from the startup configuration: only configuration that was saved survives. Boot time and convergence delays are not modelled, and `erase startup-config` is refused."])

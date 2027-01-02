@@ -46,7 +46,7 @@ def add(state: dict, name: str, labels: dict | None = None, taints: list | None 
 
 def command(state: dict, args: list[str]) -> tuple[str, int]:
     if args[:2] != ["scale", "node"]:
-        return f"error: only `kwokctl scale node` is modelled in this simulator\n{USAGE}", 1
+        return f"error: only `kwokctl scale node` is modelled here\n{USAGE}", 1
     names, replicas, rest = [], None, args[2:]
     while rest:
         word = rest.pop(0)
@@ -65,7 +65,7 @@ def command(state: dict, args: list[str]) -> tuple[str, int]:
     mine = [n for n in fake_nodes(state) if M.name_of(n).rsplit("-", 1)[0] == prefix]
     others = len(fake_nodes(state)) - len(mine)
     if others + replicas > MAX_NODES:
-        return f"error: this simulator holds at most {MAX_NODES} fake nodes", 1
+        return f"error: this model holds at most {MAX_NODES} fake nodes", 1
     wanted = [f"{prefix}-{i:06d}" for i in range(replicas)]
     have = {M.name_of(n) for n in mine}
     clash = next((w for w in wanted if w not in have and M.get(state, "Node", "", w) is not None), None)

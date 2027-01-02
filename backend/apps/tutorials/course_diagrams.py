@@ -150,7 +150,7 @@ _COURSE_COMPONENTS: dict[str, list[tuple[str, str]]] = {
     "maas": [("region", "Region controller"), ("rack", "Rack controllers"), ("commission", "Commissioning"), ("deploy", "Curtin deploy"), ("machine", "Provisioned node")],
     "vmware": [("vc", "vCenter"), ("esxi", "ESXi hosts"), ("vm", "Virtual machines"), ("net", "vSwitch / port group"), ("store", "Datastore / vSAN")],
     "peoplesoft": [("browser", "Browser"), ("web", "Web server"), ("app", "App server"), ("process", "Process scheduler"), ("db", "Database")],
-    "simulation": [("terminal", "Terminal lab"), ("state", "Real state checks"), ("gui", "GUI simulator"), ("grade", "Grader"), ("feedback", "Feedback")],
+    "simulation": [("terminal", "Terminal lab"), ("state", "Real state checks"), ("gui", "GUI model"), ("grade", "Grader"), ("feedback", "Feedback")],
 }
 
 # Topics whose modules are lifecycle-shaped (create → configure → operate →

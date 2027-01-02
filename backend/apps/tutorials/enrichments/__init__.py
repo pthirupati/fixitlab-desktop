@@ -14,11 +14,11 @@ from importlib import import_module
 from ..notes_dev import practice_text
 from ..quiz_bank import PASS_SCORE
 from ..track_tutorials import SIMULATOR_NOTE, question, shell_block, table
-from . import ai_infrastructure, gpu_course, gpu_operations, platform_guides
+from . import ai_infrastructure, dev_guides, gpu_course, gpu_operations, platform_guides
 from .entry import Entry
 
 ENTRIES: dict[str, Entry] = {**ai_infrastructure.ENTRIES, **gpu_course.ENTRIES, **gpu_operations.ENTRIES,
-                             **platform_guides.ENTRIES}
+                             **platform_guides.ENTRIES, **dev_guides.ENTRIES}
 # One file per infrastructure course (infra_<course>.py); a tutorial already written above keeps that entry.
 for _module in sorted(m.name for m in pkgutil.iter_modules(__path__) if m.name.startswith("infra_")):
     for _slug, _entry in import_module(f"{__name__}.{_module}").ENTRIES.items():
@@ -48,7 +48,7 @@ def _blocks(slug: str, entry: Entry) -> dict[str, str]:
         example += ["", "#### On your own system", "", "```bash", entry.commands.strip(), "```"]
     printed = simulator_outputs(slug)
     if printed:
-        example += ["", "#### Run it in the simulator", "", SIMULATOR_NOTE]
+        example += ["", "#### Run it in the model", "", SIMULATOR_NOTE]
         for command, output, _ in printed:
             example += ["", shell_block(command, output)]
     parts["example"] = "\n".join(example)

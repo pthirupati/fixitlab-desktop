@@ -8,6 +8,7 @@ import os
 import yaml
 from django.core.management.base import BaseCommand, CommandError
 from django.utils.text import Truncator
+from apps.question_bank import catalog_rules
 from apps.question_bank.models import Technology, Scenario
 from apps.question_bank.linked_tutorial_map import resolve_linked_tutorial
 from apps.hints.models import Hint
@@ -68,7 +69,7 @@ TECH_META = {
     "gcp": {"slug": "gcp", "name": "Google Cloud Platform", "icon": "cloud", "color": "yellow", "order": 45},
     "fde": {"slug": "fde", "name": "Forward Deployed Engineering", "icon": "briefcase", "color": "teal", "order": 46},
     "cybersecurity": {"slug": "cybersecurity", "name": "Cybersecurity", "icon": "shield", "color": "red", "order": 47},
-    "platform-ops": {"slug": "platform-ops", "name": "Messaging & CI (Kafka, RabbitMQ, Pipelines)", "icon": "layers", "color": "orange", "order": 50},
+    "platform-ops": {"slug": "platform-ops", "name": "Messaging, CI & Document Stores (Kafka, RabbitMQ, MongoDB, Pipelines)", "icon": "layers", "color": "orange", "order": 50},
     "k8s-platform": {"slug": "k8s-platform", "name": "Kubernetes Platform (Add-ons, Cilium, OpenShift)", "icon": "box", "color": "indigo", "order": 51},
     "web-identity": {"slug": "web-identity", "name": "Web, TLS, Vault & Identity", "icon": "key", "color": "green", "order": 52},
     "sec-engineering": {"slug": "sec-engineering", "name": "Detection & Policy as Code", "icon": "shield", "color": "red", "order": 53},
@@ -199,6 +200,17 @@ class Command(BaseCommand):
             )
             raise CommandError("\n".join(lines))
 
+    def _number_practice_sets(self) -> None:
+        rows = list(Scenario.objects.filter(Scenario.browsable_q()).values_list("technology__slug", "slug"))
+        sets = catalog_rules.practice_sets(rows)
+        changed = []
+        for lab in Scenario.objects.only("id", "slug", "practice_set", "set_number", "set_size"):
+            wanted = sets.get(lab.slug, ("", 0, 0))
+            if (lab.practice_set, lab.set_number, lab.set_size) != wanted:
+                lab.practice_set, lab.set_number, lab.set_size = wanted
+                changed.append(lab)
+        Scenario.objects.bulk_update(changed, ["practice_set", "set_number", "set_size"], batch_size=500)
+
     def handle(self, *args, **options):
         scenarios_dir = options["dir"]
         tech_filter = {
@@ -302,8 +314,7 @@ class Command(BaseCommand):
                 if not isinstance(lab_servers, list):
                     lab_servers = []
                 # Only authored steps are stored (see Scenario.guided_mode); template steps are ignored.
-                guided = data.get("guided_mode") if isinstance(data.get("guided_mode"), dict) else {}
-                guided_mode = guided if guided.get("authored") is True else {}
+                guided_mode = catalog_rules.guided_mode(data)
                 if merge_only and Scenario.objects.filter(slug=slug).exists():
                     Scenario.objects.filter(slug=slug).update(
                         lab_mode=lab_mode,
@@ -328,9 +339,9 @@ class Command(BaseCommand):
                             Scenario._meta.get_field("subtitle").max_length),
                         "technology": technology,
                         "category": data.get("category", "General"),
-                        "difficulty": data.get("difficulty", "easy"),
+                        "difficulty": catalog_rules.difficulty(data),
                         "description": data.get("description", ""),
-                        "objectives": data.get("objectives", []),
+                        "objectives": catalog_rules.objectives(data),
                         "initial_state": data.get("initial_state", ""),
                         "solution_explanation": data.get("solution_explanation", "") or "",
                         "validation_script": validation_script,
@@ -396,6 +407,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"  {action}: {data['title']} [{technology.name}] ({lab_mode}/{sim_type})")
                 count += 1
 
+        self._number_practice_sets()
         self.stdout.write(self.style.SUCCESS(f"\nSeeded {count} scenarios successfully."))
         try:
             from apps.question_bank.cache_utils import invalidate_technologies_cache

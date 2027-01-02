@@ -145,7 +145,7 @@ TECH_TO_TUTORIAL_TOPICS: dict[str, list[str]] = {
     "peoplesoft": ["PeopleSoft"],
     "simulation": ["Simulation"],
     "git": ["Git"],
-    "platform-ops": ["Messaging & CI (Kafka, RabbitMQ, Pipelines)"],
+    "platform-ops": ["Messaging, CI & Document Stores (Kafka, RabbitMQ, MongoDB, Pipelines)"],
     "k8s-platform": ["Kubernetes Platform (Add-ons, Cilium, OpenShift)"],
     "web-identity": ["Web, TLS, Vault & Identity"],
     "sec-engineering": ["Detection & Policy as Code"],

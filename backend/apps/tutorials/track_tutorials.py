@@ -60,7 +60,7 @@ _LEVELS = {
 }
 
 _MAX_LINES = 24
-SIMULATOR_NOTE = ("> [!NOTE] The output shown here comes from the FixItLab simulator. Names, versions, sizes and "
+SIMULATOR_NOTE = ("> [!NOTE] The output shown here comes from the FixItLab lab model. Names, versions, sizes and "
                   "timings on your own systems will differ.")
 
 

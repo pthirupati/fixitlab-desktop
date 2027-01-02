@@ -3,7 +3,7 @@ import { WORKSPACE_ID } from '../api/k8s'
 import DirectorySignIn from '../components/k8s/DirectorySignIn'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
 
-const SCENARIO = { slug: '', title: 'Your own cluster (simulated)' }
+const SCENARIO = { slug: '', title: 'Your own cluster (modelled)' }
 
 /** The learner's own simulated cluster: kept between visits, not graded. */
 export default function KubernetesWorkspace() {

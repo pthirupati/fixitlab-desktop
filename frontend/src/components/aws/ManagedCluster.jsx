@@ -161,8 +161,8 @@ export default function ManagedCluster({ managed, onAction, onRefresh }) {
   return (
     <div className="space-y-3 p-3 text-slate-900" data-testid="managed-cluster">
       <div className="text-xs rounded border border-amber-300 bg-amber-50 p-2">
-        {managed.title} of this Kubernetes lab, in a simulated account. Changes here and in the lab terminal act on the same cluster.
-        Deleting clusters and {names.pool}s is not simulated.
+        {managed.title} of this Kubernetes lab, in a modelled account. Changes here and in the lab terminal act on the same cluster.
+        Deleting clusters and {names.pool}s is not modelled.
         {onRefresh && <button type="button" className={`${button} ml-2`} onClick={onRefresh}>Refresh</button>}
       </div>
       {result && (

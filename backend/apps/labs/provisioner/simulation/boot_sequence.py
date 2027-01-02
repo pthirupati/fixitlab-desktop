@@ -351,7 +351,7 @@ class BootState:
             )
         if "fstab" in low and ("uuid=" in low or "/ " in low):
             self.initramfs_fixed = True
-            return "fstab entry updated (simulated)"
+            return "fstab entry updated (modelled)"
         if "grub2-mkconfig" in low:
             self.grub_fixed = True
             return "Generating grub configuration file ... done"
@@ -367,5 +367,5 @@ class BootState:
             self.initramfs_fixed = True
             return "initramfs rebuilt successfully"
         if "mount /sysroot" in low or "chroot /sysroot" in low:
-            return "(rescue chroot simulated — run dracut -f or fix fstab)"
+            return "(rescue chroot modelled — run dracut -f or fix fstab)"
         return None

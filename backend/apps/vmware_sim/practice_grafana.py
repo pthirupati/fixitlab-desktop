@@ -24,8 +24,9 @@ FAULTS: list[Fault] = []
 MUT: dict[str, dict] = {}
 
 
-def fault(key, title, topics, *, brk, ref, listeners=None, jobs=None, world=None, fix, **kw):
-    MUT[key] = {"brk": brk, "ref": ref, "listeners": listeners or {}, "jobs": jobs or {}, "world": world}
+def fault(key, title, topics, *, brk, ref, listeners=None, jobs=None, world=None, files=None, fix, **kw):
+    """``files`` maps a provisioning file to (the text the lab starts with, a correct text)."""
+    MUT[key] = {"brk": brk, "ref": ref, "listeners": listeners or {}, "jobs": jobs or {}, "world": world, "files": files or {}}
     FAULTS.append(Fault(key=key, title=title, topics=tuple(topics.split()), setup=None, fix=(fix,), **kw))
 
 
@@ -582,6 +583,62 @@ fault("mute", "pages swallowed by a mute timing", "mute-timings notification-pol
       cause="a mute timing covering the whole day is attached.", fix="Remove the mute timing from the team=api policy.",
       objective="Find muted notifications", learn="mute timings")
 
+
+# -- data source provisioning files --------------------------------------
+
+def _prov_file(name, uid, url="http://prometheus:9090", key="datasources"):
+    entry = {"name": name, "uid": uid, "type": "prometheus", "access": "proxy", "url": url, "jsonData": {"timeInterval": "30s"}}
+    return f"# Provisioned by configuration management. Data sources made here are read only in the UI.\n" + yaml.safe_dump(
+        {"apiVersion": 1, key: [entry]}, sort_keys=False)
+
+
+def _provisioned_ok(uid, dash_uid):
+    def pred(state):
+        ds = next((d for d in _graf(state)["datasources"] if d["uid"] == uid), None)
+        if ds is not None and not ds.get("provisioned"):
+            return False, f"data source {uid} was not provisioned from its file, so the next rebuild will lose it"
+        return _ds_ok(uid, dash_uid)(state)
+    return pred
+
+
+def _prov_fault(key, title, *, stem, name, uid, dash_uid, broken, task, hint, symptom, look, cause, fix, objective, learn):
+    path = f"{G.PROVISIONING_DIR}{stem}.yaml"
+
+    def mutate(g):
+        _dash(g, dash_uid, f"{name} overview", [_panel(1, "Targets up", "count(up == 1)", datasource=uid)])
+    fault(key, title, "provisioning datasources", brk=mutate, ref=mutate,
+          files={path: (_prov_file(name, **{"uid": uid, **broken}), _prov_file(name, uid))},
+          check=_provisioned_ok(uid, dash_uid), task=task, hint=hint, symptom=symptom, look=look, cause=cause,
+          fix=f"{fix} Then press Reload provisioning.", objective=objective, learn=learn)
+
+
+_prov_fault("prvurl", "provisioned datasource with a wrong port", stem="edge-metrics", name="Edge metrics", uid="edge-metrics",
+            dash_uid="edge-overview", broken={"url": "http://prometheus:9091"},
+            task="The provisioned Edge metrics datasource answers and its panel shows data",
+            hint="Prometheus listens on 9090. The UI refuses edits to a provisioned datasource.",
+            symptom="The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.",
+            look="Save & test on Edge metrics, then /etc/grafana/provisioning/datasources/edge-metrics.yaml",
+            cause="the provisioning file points at port 9091.", fix="Set url to http://prometheus:9090 in edge-metrics.yaml.",
+            objective="Repair a datasource at its source file", learn="read-only provisioned datasources")
+_prov_fault("prvuid", "provisioned datasource uid that no dashboard uses", stem="billing-metrics", name="Billing metrics",
+            uid="billing-metrics", dash_uid="billing-overview", broken={"uid": "billing-metrics-v2"},
+            task="The Billing dashboard finds its datasource by the uid it was built with",
+            hint="The dashboard panel asks for the datasource uid billing-metrics.",
+            symptom="Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.",
+            look="the panel's datasource uid and the uid in billing-metrics.yaml",
+            cause="the file gives the datasource a different uid from the one the dashboard refers to.",
+            fix="Set uid to billing-metrics in billing-metrics.yaml.",
+            objective="Keep datasource uids stable across rebuilds", learn="datasource uids")
+_prov_fault("prvkey", "provisioning file that provisions nothing", stem="search-metrics", name="Search metrics",
+            uid="search-metrics", dash_uid="search-overview", broken={"key": "datasource"},
+            task="The Search metrics datasource is provisioned from its file and answers",
+            hint="Reload provisioning reports how many datasources came from files. Compare the top-level keys with another file.",
+            symptom="The Search metrics datasource does not exist after the rebuild, although its file is on the server.",
+            look="the datasource list and /etc/grafana/provisioning/datasources/search-metrics.yaml",
+            cause="the list is under `datasource`, a key Grafana does not read; it must be `datasources`.",
+            fix="Rename the top-level key to datasources in search-metrics.yaml.",
+            objective="Check what a provisioning run applied", learn="provisioning file format")
+
 BY_KEY = {f.key: f for f in FAULTS}
 
 
@@ -610,6 +667,9 @@ def reference_steps(slug):
         steps += [("save", kind, o) for o in ref.get(coll) or [] if o != old.get(o[key])]
     if brk["policy"] != ref["policy"]:
         steps.append(("save", "policy", ref["policy"]))
+    files = [(path, text) for k in PLAN[slug] for path, (_, text) in MUT[k]["files"].items()]
+    if files:
+        steps += [("write", path, text) for path, text in files] + [("provision",)]
     return steps
 
 
@@ -648,7 +708,11 @@ def _register(slug):
                 if MUT[k]["world"]:
                     MUT[k]["world"](w)
         files = {PROM_YML: yaml.safe_dump(prom, sort_keys=False), ALERTS_YML: "groups: []\n"}
+        for k in keys:
+            files.update({path: broken for path, (broken, _) in MUT[k]["files"].items()})
         state["mon"] = new_mon(files, world=world, grafana=build(keys, "brk"))
+        _, err = G.provision(state["mon"])
+        assert not err, err
 
     LABS.register(slug, title=title_of("Grafana", faults), ticket=ticket_of(faults, "The Grafana estate has problems."),
                   setup=lab_setup, tasks=tasks_of(faults), constraints=[_nothing_removed(slug)], limitations=LIM_COMMON + LIM_GRAFANA)
@@ -668,6 +732,7 @@ TOPICS = {
     'contact-points': ('webhook', 'slack', 'pdkey', 'email'),
     'auth': ('folder',),
     'sharing': ('library',),
+    'provisioning': ('prvurl', 'prvuid', 'prvkey'),
     'loki': ('lokiport', 'lokiaccess', 'lokitenant'),
     'grafana-loki-datasource-down': ('lokiport', 'lokiaccess', 'lokitenant'),
 }

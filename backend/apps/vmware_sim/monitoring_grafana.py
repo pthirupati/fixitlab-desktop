@@ -14,6 +14,8 @@ import json
 import re
 from typing import Any
 
+import yaml
+
 from . import monitoring_promql as pq
 from . import monitoring_world as W
 
@@ -605,8 +607,53 @@ _KEY = {"datasource": ("datasources", "uid"), "dashboard": ("dashboards", "uid")
         "library_panel": ("library_panels", "uid"), "folder": ("folders", "title"), "team": ("teams", "name")}
 
 
+# ── data source provisioning files ──────────────────────────────────────────
+
+PROVISIONING_DIR = "/etc/grafana/provisioning/datasources/"
+PROVISIONED_REFUSAL = ("data source '{name}' is provisioned from a file and cannot be changed in the UI: "
+                       "edit the file under " + PROVISIONING_DIR + " and reload provisioning")
+
+
+def provision(mon: dict) -> tuple[int, str]:
+    """Apply the data source files, as a start or a provisioning reload does. (number applied, error).
+
+    A data source is matched by name and replaced; one that a file no longer names stays, as in Grafana
+    without `deleteDatasources`. A file with no `datasources` list provisions nothing and is not an error.
+    """
+    wanted = []
+    for path, text in sorted(mon["files"].items()):
+        if not path.startswith(PROVISIONING_DIR):
+            continue
+        try:
+            doc = yaml.safe_load(text) or {}
+        except yaml.YAMLError as exc:
+            return 0, f"{path}: {exc}"
+        entries = doc.get("datasources") if isinstance(doc, dict) else None
+        if not isinstance(doc, dict) or (entries is not None and not isinstance(entries, list)):
+            return 0, f"{path}: expected a mapping with a `datasources` list"
+        for e in entries or []:
+            if not isinstance(e, dict) or not all(isinstance(e.get(k), str) and e[k] for k in ("name", "type", "url")):
+                return 0, f"{path}: every data source needs a name, a type and a url"
+            uid = str(e.get("uid") or re.sub(r"[^a-z0-9]+", "-", e["name"].lower()).strip("-"))
+            wanted.append({"access": "proxy", "isDefault": False, "jsonData": {}, **{k: v for k, v in e.items() if k != "editable"},
+                           "uid": uid, "provisioned": True, "readOnly": not e.get("editable", False)})
+    items = copy.deepcopy(mon["grafana"]["datasources"])
+    for ds in wanted:
+        others = [x for x in items if x["name"] != ds["name"]]
+        if any(x["uid"] == ds["uid"] for x in others):
+            return 0, f"data source {ds['name']!r}: another data source already has the uid {ds['uid']!r}"
+        items = others + [ds]
+    mon["grafana"]["datasources"] = items
+    return len(wanted), ""
+
+
 def act(mon: dict, action: str, p: dict) -> dict | None:
     graf = mon["grafana"]
+    if action == "mon_graf_reload_provisioning":
+        count, err = provision(mon)
+        if err:
+            return {"ok": True, "applied": False, "message": f"provisioning failed, the data sources are unchanged: {err}"}
+        return {"ok": True, "applied": True, "message": f"Data source provisioning reloaded: {count} provisioned from files"}
     if action == "mon_graf_save":
         kind = str(p.get("kind", ""))
         if kind not in _KEY and kind != "policy":
@@ -623,6 +670,11 @@ def act(mon: dict, action: str, p: dict) -> dict | None:
         coll, idk = _KEY[kind]
         orig = p.get("original")
         items = graf.setdefault(coll, [])
+        if kind == "datasource":
+            for it in items:
+                if it.get("readOnly") and (it["uid"] in (orig, obj.get("uid")) or it["name"] == obj.get("name")):
+                    return {"ok": False, "error": PROVISIONED_REFUSAL.format(name=it["name"])}
+            obj = {k: v for k, v in obj.items() if k not in ("provisioned", "readOnly")}
         if orig and orig != obj.get(idk):
             if kind in ("datasource", "dashboard", "alert_rule", "library_panel"):
                 return {"ok": False, "error": f"the {idk} of an existing {kind.replace('_', ' ')} cannot be changed"}
@@ -650,6 +702,10 @@ def act(mon: dict, action: str, p: dict) -> dict | None:
             return {"ok": False, "error": f"contact point '{key}' is used by the notification policy and cannot be deleted"}
         if kind == "mute_timing" and _policy_uses_timing(graf["policy"], key):
             return {"ok": False, "error": f"mute timing '{key}' is used by the notification policy and cannot be deleted"}
+        if kind == "datasource":
+            locked = next((i for i in graf.get(coll, []) if i.get("uid") == key and i.get("readOnly")), None)
+            if locked:
+                return {"ok": False, "error": PROVISIONED_REFUSAL.format(name=locked["name"])}
         before = len(graf.get(coll, []))
         graf[coll] = [i for i in graf.get(coll, []) if i.get(idk) != key]
         if len(graf[coll]) == before:

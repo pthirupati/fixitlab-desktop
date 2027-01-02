@@ -113,7 +113,7 @@ LABS.register(
          "Finish with a plan; a clean plan proves no server was replaced.", pred(_cf_t3)),
     ],
     constraints=[pred(_cf_keep)],
-    limitations=LIMITATIONS + ["`moved` blocks are honoured in the root module only; module-qualified moves are not simulated."],
+    limitations=LIMITATIONS + ["`moved` blocks are honoured in the root module only; module-qualified moves are not modelled."],
 )
 
 

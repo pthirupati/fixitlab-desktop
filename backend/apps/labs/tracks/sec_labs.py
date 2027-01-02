@@ -145,7 +145,9 @@ _sigma_lab("det-office-child-shell", "Macro Attacks Start Shells From Office",
 
 # --------------------------------------------------------------------------- Policy as code
 POLICY_LIMITS = ["`policy test` evaluates the Kyverno-style fields used here (match kinds, validationFailureAction, require-non-root, "
-                 "allowed registries, required labels, required limits) against the manifests; `policy apply` installs it. No cluster."]
+                 "allowed registries, required labels, required limits) against the manifests; `policy apply` installs it. No cluster.",
+                 "The fields under `rules` are a short form written for these labs. A real Kyverno ClusterPolicy states the same "
+                 "things with `match` and `validate` patterns, so this YAML will not work on a cluster."]
 
 
 def _pods(*pods):

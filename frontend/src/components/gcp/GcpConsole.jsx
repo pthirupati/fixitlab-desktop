@@ -832,7 +832,7 @@ export default function GcpConsole({
           </button>
         </>}>
         <div className="space-y-3">
-          <p className="text-xs text-slate-500">Name and region · Machine configuration · Boot disk · Networking (lab simulation)</p>
+          <p className="text-xs text-slate-500">Name and region · Machine configuration · Boot disk · Networking (modelled lab)</p>
           <label className="block text-sm">Name
             <input className="w-full mt-1 border rounded px-2 py-1.5" value={vmName} onChange={(e) => setVmName(e.target.value)} />
           </label>

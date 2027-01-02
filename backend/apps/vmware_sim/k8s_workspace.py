@@ -29,20 +29,20 @@ PROFILES = {
     "standard": {"label": "1 control plane and 3 workers", "workers": 3},
     "small": {"label": "1 control plane and 2 workers", "workers": 2},
     "single": {"label": "Single node (the control plane runs workloads)", "workers": 0},
-    "openshift": {"label": "OpenShift style (simulated): oc, projects, routes and SCCs, 2 workers", "workers": 2, "platform": "openshift"},
-    "nvidia-gpu": {"label": "NVIDIA GPUs (simulated): 1 CPU worker and 2 nodes with 8 x A100", "workers": 1, "accel": "nvidia", "gpu_nodes": 2},
-    "amd-gpu": {"label": "AMD GPUs (simulated): 1 CPU worker and 2 nodes with 8 x MI300X", "workers": 1, "accel": "amd", "gpu_nodes": 2},
+    "openshift": {"label": "OpenShift style (modelled): oc, projects, routes and SCCs, 2 workers", "workers": 2, "platform": "openshift"},
+    "nvidia-gpu": {"label": "NVIDIA GPUs (modelled): 1 CPU worker and 2 nodes with 8 x A100", "workers": 1, "accel": "nvidia", "gpu_nodes": 2},
+    "amd-gpu": {"label": "AMD GPUs (modelled): 1 CPU worker and 2 nodes with 8 x MI300X", "workers": 1, "accel": "amd", "gpu_nodes": 2},
 }
 MAX_CLUSTERS = 3
 MAX_LINE = 64 * 1024
 _NAME = re.compile(r"[a-z]([a-z0-9-]{0,28}[a-z0-9])?")
 LIMITATIONS = [
-    "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built. Static web pages "
+    "Modelled cluster (kubeadm style): there is no container runtime, so images are not really built. Static web pages "
     "are served from the files you built. A Python web server (http.server or wsgiref, standard library only) is really "
     "run, in the sandbox that runs the coding labs, once when its pod starts and once per request; so is a Node.js web "
     "server (built-in modules only, no npm packages). Nothing a program keeps in memory survives between requests. Other "
     "code is not executed.",
-    "AI images under models.local (model server, trainer) are simulated: no model is loaded or trained, the model's "
+    "AI images under models.local (model server, trainer) are modelled: no model is loaded or trained, the model's "
     "answers come from fixed rules, and GPU memory, throughput and loss are estimates from the manifest.",
     "Version-specific API changes between releases are not modelled: only the reported versions differ. "
     "kubeadm runs over `ssh <node>`: upgrades (package repository, apt, `kubeadm upgrade`, kubelet restart), token, join and "
@@ -202,7 +202,7 @@ def _run(entry: dict, line: str) -> dict:
     name = entry["current"]
     if named:
         if len(named) > 1:
-            return {"ok": False, "output": "error: use one --context per command line in this simulator", "exit_code": 1}
+            return {"ok": False, "output": "error: use one --context per command line in this model", "exit_code": 1}
         wanted = named.pop()
         match = next((n for n in entry["clusters"] if _context_name(n) == wanted), None)
         if match is None:

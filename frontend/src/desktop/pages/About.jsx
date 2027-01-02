@@ -26,7 +26,7 @@ export default function About() {
       </Card>
       <Card title="What is in the desktop app">
         <ul>
-          <li>Hands-on troubleshooting labs, simulated on your computer</li>
+          <li>Hands-on troubleshooting labs on systems modelled on your computer</li>
           <li>Tutorials, projects, certification tracks and guided journeys</li>
           <li>Mock interviews with a built-in engine or an optional local AI model</li>
           <li>No account and no sign-in; labs and progress work offline</li>

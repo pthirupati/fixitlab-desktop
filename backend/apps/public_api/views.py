@@ -17,7 +17,7 @@ from django.shortcuts import get_object_or_404
 from common.identity import public_handle, public_holder_name
 from django.utils import timezone
 from django.db import connection, transaction
-from django.db.models import Q, Count, Avg, Sum, Max, F, Exists, OuterRef, Value, BooleanField, Prefetch
+from django.db.models import Q, Count, Avg, Sum, Max, Min, F, Exists, OuterRef, Value, BooleanField, Prefetch
 
 from common.throttles import LabStartThrottle, StrictAnonRateThrottle
 from common.api_security import require_authentication
@@ -37,6 +37,7 @@ from apps.labs.start_gates import lab_start_block_reason, lab_start_block_http_s
 from apps.labs.provisioner import get_provisioner, terminate_lab_session, DockerProvisioner
 from apps.labs.common_mistakes import with_common_mistakes
 from apps.labs.completion import finalize_validated_session, practice_verdict
+from apps.question_bank import catalog_rules
 from apps.question_bank.scenario_copy import public_objectives
 from apps.hints.models import Hint, HintFeedback
 from apps.labs.completion import hint_cost
@@ -775,7 +776,7 @@ class ScenariosListView(APIView):
         if not request.user.is_authenticated:
             params = request.query_params
             cache_key = (
-                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}"
+                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}_{params.get('practice_set','')}_{params.get('one_per_set','')}"
             )
             cached = cache.get(cache_key)
             if cached is not None:
@@ -878,11 +879,17 @@ class ScenariosListView(APIView):
         elif scoring != "all":
             qs = qs.filter(is_practice=False)
 
+        if practice_set := request.query_params.get("practice_set"):
+            qs = qs.filter(practice_set=practice_set)
         difficulty_counts = dict(
             qs.order_by().values_list("difficulty").annotate(n=Count("id", distinct=True))
         )
         if difficulty:
             qs = qs.filter(difficulty=difficulty)
+        if request.query_params.get("one_per_set") == "1":
+            # The first lab of each set among those the other filters leave, beside every lab that is in no set.
+            firsts = qs.exclude(practice_set="").order_by().values("practice_set").annotate(first=Min("id")).values("first")
+            qs = qs.filter(Q(practice_set="") | Q(id__in=firsts))
 
         if request.user.is_authenticated:
             qs = qs.annotate(
@@ -1559,19 +1566,23 @@ def _task_results_safe(provisioner, resource_id, slug):
 
 
 def _checklist_objectives(objectives, results):
-    """Objectives for the live checklist.
+    """(objectives, results) for the live checklist.
 
     ``public_objectives`` drops objectives that read like remediation steps ("Make ...", "Grow ..."). When the
     simulator publishes per-task results, dropping some of them shifts every later tick onto the wrong task (or
     falls back to a keyword guess), so keep the full list whenever it is the one that lines up with the tasks.
+    A series lab's own first objective has no task of its own: it is ticked when every task is.
     """
-    filtered = public_objectives(objectives)
-    if results and len(filtered) != len(results):
-        raw = [o for o in (objectives if isinstance(objectives, list) else [objectives])
-               if isinstance(o, str) and o.strip()]
-        if len(raw) == len(results):
-            return raw
-    return filtered
+    items = objectives if isinstance(objectives, list) else [objectives]
+    items = [o for o in items if isinstance(o, str) and o.strip()]
+    lead = [o for o in items[:1] if o.startswith(catalog_rules.OWN_PREFIX)]
+    rest = items[len(lead):]
+    shown = public_objectives(rest)
+    if results and len(shown) != len(results) and len(rest) == len(results):
+        shown = rest
+    if lead and results and len(shown) == len(results):
+        results = [{"done": all(r.get("done") for r in results)}, *results]
+    return [*lead, *shown], results
 
 
 class ValidateLabView(APIView):
@@ -1651,8 +1662,9 @@ class ValidateLabView(APIView):
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
                 payload = finalize_validated_session(session, request.user, provisioner)
                 payload["output"] = output
+                lines, _results = _checklist_objectives(session.scenario.objectives, _results)
                 payload["checklist"] = build_acceptance_checklist(
-                    _checklist_objectives(session.scenario.objectives, _results),
+                    lines,
                     passed=True,
                     output=output or "",
                     results=_results,
@@ -1663,12 +1675,13 @@ class ValidateLabView(APIView):
                     check_guard.record_failure(session.id)
                 from apps.labs.acceptance_checklist import build_acceptance_checklist
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
+                lines, _results = _checklist_objectives(session.scenario.objectives, _results)
                 return Response({
                     "passed": False,
                     "output": output,
                     "message": "Validation failed. Keep trying!",
                     "checklist": build_acceptance_checklist(
-                        _checklist_objectives(session.scenario.objectives, _results),
+                        lines,
                         passed=False,
                         output=output or "",
                         results=_results,
@@ -2444,6 +2457,60 @@ class ActiveLabsView(APIView):
         return Response(serializer.data)
 
 
+def lab_page_scenario(scenario) -> dict:
+    """What the lab page is told about the scenario. It picks the screen from this (frontend/src/utils/labSurface.js), and
+    tests/test_lab_screens.py runs that choice over the whole catalogue."""
+    from apps.labs.provisioner.simulation import linux_labs
+
+    return {
+        "id": scenario.id,
+        "title": scenario.title,
+        "slug": scenario.slug,
+        "difficulty": scenario.difficulty,
+        "description": scenario.description,
+        "instructions": getattr(scenario, "instructions", "") or "",
+        # Expected-outcome objectives drive the right-hand panel in both
+        # the terminal sidebar and the coding IDE. Without them the panel
+        # rendered empty for running labs (the status endpoint omitted
+        # them while the detail serializer included them).
+        "objectives": public_objectives(scenario.objectives),
+        "lab_mode": scenario.lab_mode,
+        "simulation_type": scenario.simulation_type,
+        "coding_mode": bool(getattr(scenario, "coding_mode", False)),
+        "is_practice": scenario.is_practice,
+        # Cross-technology flags so the LabRunner surfaces the "Open VMware"
+        # link for a shared-server scenario (e.g. add a disk in VMware that
+        # then appears in this terminal after a rescan/reboot).
+        "cross_technology": bool(getattr(scenario, "cross_technology", False)),
+        "vmware_link": has_vcenter(scenario),
+        # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
+        "crosstech_consoles": consoles_for(scenario),
+        # The consoles the scenario lists, first one first: the lab page opens that one (utils/labSurface.js). A terminal
+        # lab that lists none says "terminal", or its technology or slug would open a console that does not grade it.
+        "consoles": list(scenario.consoles or []) or (["terminal"] if linux_labs.has_lab(scenario.slug) else []),
+        # The lab page keeps the terminal for a lab tagged "terminal-lab" (a helm or jenkins slug is not
+        # by itself a CI/CD console lab).
+        "tags": [t.slug for t in scenario.tags.all() if t.slug == "terminal-lab"],
+        # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
+        # mount the ITSM ticket panel (open ticket + raise sub-tickets to
+        # other teams) for this scenario.
+        "itsm_enabled": bool(getattr(scenario, "itsm_enabled", False)),
+        "itsm_ticket_type": getattr(scenario, "itsm_ticket_type", "") or "incident",
+        # coding_kind lets the frontend route coding_mode scenarios to the
+        # right surface without fetching the full spec — "prompt" opens the
+        # PromptPlayground, anything else opens the code IDE.
+        "coding_kind": (scenario.coding_spec or {}).get("kind", ""),
+        # Surfaced so the terminal can warn before sending a disallowed
+        # command (the consumer also enforces this server-side).
+        "blocked_commands": scenario.blocked_commands or [],
+        "dual_terminal": bool(getattr(scenario, "dual_terminal", False)),
+        "technology": {
+            "name": scenario.technology.name,
+            "slug": scenario.technology.slug,
+        } if scenario.technology else None,
+    }
+
+
 class LabSessionStatusView(APIView):
     """
     Lightweight endpoint for polling a single session's status.
@@ -2477,47 +2544,7 @@ class LabSessionStatusView(APIView):
             "untimed": session.is_untimed,
             "paused": session.is_paused,
             "started_at": session.started_at.isoformat() if session.started_at else None,
-            "scenario": {
-                "id": session.scenario.id,
-                "title": session.scenario.title,
-                "slug": session.scenario.slug,
-                "difficulty": session.scenario.difficulty,
-                "description": session.scenario.description,
-                "instructions": getattr(session.scenario, "instructions", "") or "",
-                # Expected-outcome objectives drive the right-hand panel in both
-                # the terminal sidebar and the coding IDE. Without them the panel
-                # rendered empty for running labs (the status endpoint omitted
-                # them while the detail serializer included them).
-                "objectives": public_objectives(session.scenario.objectives),
-                "lab_mode": session.scenario.lab_mode,
-                "simulation_type": session.scenario.simulation_type,
-                "coding_mode": bool(getattr(session.scenario, "coding_mode", False)),
-                "is_practice": session.scenario.is_practice,
-                # Cross-technology flags so the LabRunner surfaces the "Open VMware"
-                # link for a shared-server scenario (e.g. add a disk in VMware that
-                # then appears in this terminal after a rescan/reboot).
-                "cross_technology": bool(getattr(session.scenario, "cross_technology", False)),
-                "vmware_link": has_vcenter(session.scenario),
-                # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
-                "crosstech_consoles": consoles_for(session.scenario),
-                # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
-                # mount the ITSM ticket panel (open ticket + raise sub-tickets to
-                # other teams) for this scenario.
-                "itsm_enabled": bool(getattr(session.scenario, "itsm_enabled", False)),
-                "itsm_ticket_type": getattr(session.scenario, "itsm_ticket_type", "") or "incident",
-                # coding_kind lets the frontend route coding_mode scenarios to the
-                # right surface without fetching the full spec — "prompt" opens the
-                # PromptPlayground, anything else opens the code IDE.
-                "coding_kind": (session.scenario.coding_spec or {}).get("kind", ""),
-                # Surfaced so the terminal can warn before sending a disallowed
-                # command (the consumer also enforces this server-side).
-                "blocked_commands": session.scenario.blocked_commands or [],
-                "dual_terminal": bool(getattr(session.scenario, "dual_terminal", False)),
-                "technology": {
-                    "name": session.scenario.technology.name,
-                    "slug": session.scenario.technology.slug,
-                } if session.scenario.technology else None,
-            },
+            "scenario": lab_page_scenario(session.scenario),
             "score": session.score,
             "hints_used": session.hints_used,
             "validation_passed": session.validation_passed,

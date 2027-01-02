@@ -2,7 +2,7 @@
 export default function SimulationNote() {
   return (
     <p className="text-xs text-accent-amber" data-testid="simulation-note">
-      Simulation: an invented company. Nothing here runs on real infrastructure.
+      Modelled environment: an invented company. Nothing here runs on real infrastructure.
     </p>
   )
 }

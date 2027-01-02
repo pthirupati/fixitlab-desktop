@@ -202,6 +202,9 @@ def monitoring_fix(lab, steps):
             lab.write(step[1], step[2])
         elif step[0] == "save":
             lab.save(step[1], step[2])
+        elif step[0] == "provision":
+            res = lab.act("mon_graf_reload_provisioning")
+            assert res.get("applied"), res
         elif step[0] == "reload":
             res = lab.reload()
             assert res.get("applied"), res

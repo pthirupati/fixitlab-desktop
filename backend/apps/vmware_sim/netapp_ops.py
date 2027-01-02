@@ -442,7 +442,7 @@ def apply_ops_action(state: dict, action: str, p: dict) -> dict | None:
             return _err(f"Volume {p.get('volume')} not found")
         if vol.get("data_state") == "encrypted":
             return _err(f"Volume {vol['name']} is already encrypted")
-        message = f"Simulated attack: data on {vol['name']} is being encrypted"
+        message = f"Modelled attack: data on {vol['name']} is being encrypted"
         if vol.get("arp") in ("dry_run", "enabled"):
             n = 1 + sum(1 for s in state["snapshots"] if s.get("schedule") == "arp")
             for old in state["snapshots"]:

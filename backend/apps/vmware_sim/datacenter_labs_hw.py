@@ -374,7 +374,7 @@ dl.register(
          "Re-read the BMC sensors after the next live scrape. Airflow is restored once the fan bank is healthy.", _fan_cool),
     ],
     constraints=[_keep_running(APP), _fan_others_cool, _others_up(APP)],
-    limitations=["Thermals are a simple offset model (each dead fan adds a fixed rise); airflow, fan curves, throttling and CPU thermal mass are not simulated."],
+    limitations=["Thermals are a simple offset model (each dead fan adds a fixed rise); airflow, fan curves, throttling and CPU thermal mass are not modelled."],
 )
 
 
@@ -456,7 +456,7 @@ dl.register(
          "BMC tab: press the on power control. Then open the BIOS tab and Run POST; the host must reach the OS with the memory component healthy.", _dimm_online),
     ],
     constraints=[_dimm_collateral, _others_up(DB)],
-    limitations=["Memory is modelled per DIMM slot with an error counter; channel interleaving, ranks, memory mirroring and page retirement behaviour are not simulated."],
+    limitations=["Memory is modelled per DIMM slot with an error counter; channel interleaving, ranks, memory mirroring and page retirement behaviour are not modelled."],
 )
 
 

@@ -17,7 +17,7 @@ DAY = 86400.0
 LIM = [
     "A training model of a CommCell, not Commvault software: names and behaviour follow the product documentation for the part a lab needs, "
     "job timelines are seconds, and nothing was compared with a licensed install.",
-    "The clock only moves when you press 'advance time'; schedules run at the hour they are set for on that simulated clock.",
+    "The clock only moves when you press 'advance time'; schedules run at the hour they are set for on that modelled clock.",
 ]
 
 
@@ -393,7 +393,7 @@ LABS.register(
     constraints=[
         lambda s: _ok(_db(s).get("recovery_model") == "FULL", "FULL recovery kept", "do not switch Orders to SIMPLE: that discards point-in-time restore"),
         lambda s: _ok(not str(_db(s).get("state")).startswith("read-only"), "database online", "the database went read-only (log full)"),
-    ], limitations=LIM + ["Log growth is a fixed rate per simulated hour; real growth follows the workload."])
+    ], limitations=LIM + ["Log growth is a fixed rate per modelled hour; real growth follows the workload."])
 
 
 # ── 9. plan / SLA ───────────────────────────────────────────────────────────

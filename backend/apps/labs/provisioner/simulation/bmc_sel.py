@@ -69,4 +69,4 @@ def command(state, args: list[str]) -> tuple[str, int]:
         state.__dict__["sel"] = {"events": [], "cleared": time.time()}
         record(state, "Event Logging Disabled", "Log area reset/cleared")
         return "Clearing SEL.  Please allow a few seconds to erase.", 0
-    return f'fixitlab: "ipmitool sel {verb}" is not supported in this simulator (use list, elist, info or clear)', 1
+    return f'fixitlab: "ipmitool sel {verb}" is not supported in this model (use list, elist, info or clear)', 1

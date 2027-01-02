@@ -118,7 +118,7 @@ export default function ChangeSection({ ticket, onUpdated }) {
       </p>
       {stage === 'authorize' && (
         <ul className="text-[11px] text-surface-400">
-          {(current.change.approvals || []).map((a) => <li key={a.role}>{a.role}: {a.name} (simulated) · {a.decision}</li>)}
+          {(current.change.approvals || []).map((a) => <li key={a.role}>{a.role}: {a.name} (modelled) · {a.decision}</li>)}
         </ul>
       )}
       {current && (

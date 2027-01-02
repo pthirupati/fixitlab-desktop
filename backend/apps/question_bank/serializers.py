@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .models import Technology, Scenario, Tag, Bookmark
+from . import catalog_rules
 from .scenario_copy import public_objectives
 
 
@@ -48,12 +49,12 @@ class ScenarioListSerializer(serializers.ModelSerializer):
             "is_bookmarked", "learn", "is_practice",
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
-            "created_at",
+            "practice_set", "set_number", "set_size", "created_at",
         ]
 
     def get_learn(self, scenario):
         # Cap at 2 bullets to keep the list payload light.
-        return public_objectives(scenario.objectives)[:2]
+        return [o for o in public_objectives(scenario.objectives) if not o.startswith(catalog_rules.OWN_PREFIX)][:2]
 
 
 class ScenarioDetailSerializer(serializers.ModelSerializer):
@@ -76,7 +77,7 @@ class ScenarioDetailSerializer(serializers.ModelSerializer):
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "consoles", "lab_servers", "linked_tutorial", "guided_mode",
-            "is_practice", "created_at", "updated_at",
+            "is_practice", "practice_set", "set_number", "set_size", "created_at", "updated_at",
         ]
 
     def get_objectives(self, scenario):

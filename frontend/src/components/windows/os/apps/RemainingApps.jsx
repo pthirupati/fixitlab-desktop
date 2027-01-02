@@ -569,7 +569,7 @@ export function PerformanceMonitor() {
   }
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span>{measured === null && <span role="note">Sample data: the simulation does not measure this counter.</span>}</div>
+      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span>{measured === null && <span role="note">Sample data: this counter is not measured in the lab.</span>}</div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}><TreeLine d={0} label="Performance" open /><TreeLine d={1} label="Monitoring Tools" open /><div className="winos-tree-row sel" style={{ paddingLeft: 34 }}>Performance Monitor</div><TreeLine d={1} label="Data Collector Sets" /><TreeLine d={1} label="Reports" /></div>
         <div className="winos-main" style={{ padding: 16 }}>
@@ -579,7 +579,7 @@ export function PerformanceMonitor() {
             <polyline points={path} fill="none" stroke="#84ff84" strokeWidth="2" />
           </svg>
           <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>
-            {measured === null ? 'Sample graph: this counter is not modelled.' : `Simulated, from the running processes: ${measured.toFixed(1)}`}
+            {measured === null ? 'Sample graph: this counter is not modelled.' : `Modelled from the running processes: ${measured.toFixed(1)}`}
           </div>
           <table className="winos-table" style={{ marginTop: 12 }}><thead><tr><th>Counter</th><th>Color</th><th>Scale</th><th>Instance</th><th>Parent</th><th>Object</th><th>Computer</th></tr></thead><tbody>
             {rows.map((r) => (

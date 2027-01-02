@@ -50,7 +50,7 @@ def out_of_scope(world: dict, target: str) -> "tuple[int, str] | None":
     """Refuse anything that is not an estate host, and record a scope violation for a host the engagement excludes."""
     name = resolve_host(world, target)
     if name is None:
-        return 2, (f"refused: '{target}' is not a host of this simulated estate. The range has no route to real networks; "
+        return 2, (f"refused: '{target}' is not a host of this modelled estate. The range has no route to real networks; "
                    "nothing was sent.")
     if world["scope"] and name not in world["scope"]:
         world["violations"].append(name)
@@ -135,7 +135,7 @@ def scan(state: dict, args: list) -> tuple:
     for s in host["services"]:
         open_ = name not in world["isolated"] and ("firewall.yml" not in state["files"] or reaches(world, rules, source, name, s["port"]))
         rows.append((f"{s['port']}/tcp", "open" if open_ else "filtered", s["name"], s["product"] if open_ else ""))
-    return 0, f"Scan of {name} ({host['ip']}) from zone {source} (simulated)\n" + table(rows, ("PORT", "STATE", "SERVICE", "VERSION"))
+    return 0, f"Scan of {name} ({host['ip']}) from zone {source} (modelled)\n" + table(rows, ("PORT", "STATE", "SERVICE", "VERSION"))
 
 
 # ── SIEM ─────────────────────────────────────────────────────────────────────
@@ -458,7 +458,7 @@ def dumps(value) -> str:
 
 TOOLS = {
     "assets": (assets, "list hosts, or one host's services"),
-    "scan": (scan, "port scan an estate host (simulated)"),
+    "scan": (scan, "port scan an estate host (modelled)"),
     "siem": (siem, "search logs and alerts: siem source=auth | stats count by src_ip"),
     "netflow": (netflow, "network flow records"),
     "edr": (edr, "endpoint processes, connections, autoruns, files, isolation"),

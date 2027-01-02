@@ -343,7 +343,7 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
         asserts = []
         for sub in body.blocks:
             if sub.type != "assert":
-                raise TFError("Unsupported block type", f'Blocks of type "{sub.type}" are not expected here. This simulator supports only "assert" inside check blocks.',
+                raise TFError("Unsupported block type", f'Blocks of type "{sub.type}" are not expected here. This model supports only "assert" inside check blocks.',
                               fname, sub.line)
             cond, msg = sub.body.attrs.get("condition"), sub.body.attrs.get("error_message")
             if cond is None or msg is None:

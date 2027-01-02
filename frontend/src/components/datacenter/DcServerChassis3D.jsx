@@ -275,7 +275,7 @@ export function CrashCartMonitor({ server, consoleState, busy, onRunPost, onSetu
         <button type="button" disabled={busy || server?.power_state !== 'on'} onClick={onSetup}>{setupOpen ? 'Exit BIOS setup' : 'Enter BIOS setup (F2)'}</button>
         <button type="button" disabled={busy} onClick={onKvm}>Attach KVM console</button>
       </div>
-      <div className="dc-chassis-cart-note">Text comes from the simulator's BIOS/BMC state; it is not a hardware console.</div>
+      <div className="dc-chassis-cart-note">Text comes from the modelled BIOS/BMC state; it is not a hardware console.</div>
     </div>
   )
 }

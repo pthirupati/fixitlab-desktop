@@ -82,6 +82,10 @@ def _track_objectives_payload(track, user):
         for ts in obj.track_scenarios.all()
     ]
     completed_ids = _completed_scenario_ids(user, all_ids)
+    set_sizes = dict(
+        Scenario.objects.filter(practice_set__in=[k for obj in objectives for k in obj.practice_sets])
+        .values_list("practice_set").annotate(n=Count("id")).order_by()
+    )
 
     obj_payloads = []
     weighted_sum = 0
@@ -125,6 +129,7 @@ def _track_objectives_payload(track, user):
                 "completed_scenarios": completed,
                 "percent": percent,
                 "scenarios": scenarios,
+                "practice_sets": [{"key": k, "labs": set_sizes[k]} for k in obj.practice_sets if k in set_sizes],
             }
         )
 

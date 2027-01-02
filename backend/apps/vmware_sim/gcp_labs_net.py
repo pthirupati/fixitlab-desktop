@@ -96,7 +96,7 @@ LABS.register(
         ("verify", "Re-run the Connectivity Test and see REACHABLE on port 443", "Run the same test again.", _t_final),
     ],
     constraints=[_t_constraints],
-    limitations=["Firewall evaluation follows the documented model (priority, tags, ranges, protocols); there is no packet-level simulation and rules apply instantly."],
+    limitations=["Firewall evaluation follows the documented model (priority, tags, ranges, protocols); there is no packet-level model and rules apply instantly."],
 )
 
 
@@ -158,7 +158,7 @@ LABS.register(
         ("verify", "Registry is reachable, other internet destinations are still denied, and the test says REACHABLE", "Re-run the test; also check that an arbitrary address on another port stays denied.", _e_final),
     ],
     constraints=[_e_constraints],
-    limitations=["The model evaluates egress firewall rules, routes and NAT; DNS, proxies and TLS are not simulated."],
+    limitations=["The model evaluates egress firewall rules, routes and NAT; DNS, proxies and TLS are not modelled."],
 )
 
 
@@ -352,7 +352,7 @@ LABS.register(
         ("verify", "SSH to web01 and run lsblk: google-data1 is the restored disk", "VM instances > SSH, run lsblk.", _s_final),
     ],
     constraints=[_s_constraints],
-    limitations=["Disk contents are not simulated: a disk records which snapshot it was restored from and whether the original is corrupt. Detaching a mounted disk does not need an unmount step here."],
+    limitations=["Disk contents are not modelled: a disk records which snapshot it was restored from and whether the original is corrupt. Detaching a mounted disk does not need an unmount step here."],
 )
 
 
@@ -417,7 +417,7 @@ LABS.register(
         ("verify", "gsutil ls on the assets bucket works from report01", "Run the same command again.", _p_final),
     ],
     constraints=[_p_constraints],
-    limitations=["Private Google Access is modelled as a boolean on the subnet; restricted.googleapis.com VIPs, DNS zones and VPC Service Controls are not simulated."],
+    limitations=["Private Google Access is modelled as a boolean on the subnet; restricted.googleapis.com VIPs, DNS zones and VPC Service Controls are not modelled."],
 )
 
 
@@ -556,5 +556,5 @@ LABS.register(
         ("verify", "A Connectivity Test from web01 to db01:5432 is REACHABLE", "Run the test again.", _v_final),
     ],
     constraints=[_v_constraints],
-    limitations=["Peering is modelled as two directional peerings that must both exist; custom-route import/export, subnet-route filtering and transitive peering are not simulated."],
+    limitations=["Peering is modelled as two directional peerings that must both exist; custom-route import/export, subnet-route filtering and transitive peering are not modelled."],
 )

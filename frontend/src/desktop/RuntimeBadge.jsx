@@ -1,9 +1,9 @@
 /**
  * Says where a lab or console actually runs. Nothing in the desktop app runs in a cloud:
- * it is a simulation, a container on this computer, or the learner's code on this computer.
+ * it is a model of a system, a container on this computer, or the learner's code on this computer.
  */
 const KINDS = {
-  simulated: ['Simulated', 'A simulated system inside FixItLab on this computer. Commands do not touch real machines.'],
+  simulated: ['Modelled', 'A modelled system inside FixItLab on this computer. Commands do not touch real machines.'],
   container: ['Local container', 'A real Docker container running on this computer.'],
   code: ['Runs on this computer', 'Your code is run by a sandbox on this computer.'],
 }

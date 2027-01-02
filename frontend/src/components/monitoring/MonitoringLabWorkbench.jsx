@@ -57,14 +57,15 @@ function FilesTab({ view, run, busy }) {
   useEffect(() => { if (!path && files[0]) setPath(files[0].path) }, [files, path])
   if (!current) return <div className="mon-panel-sub">No files.</div>
   const isAm = current.kind === 'alertmanager'
+  const isGrafana = current.kind === 'grafana'
   const readonly = current.path.endsWith('README')
   const save = async () => {
     const res = await run('mon_file_save', { path: current.path, text: draft })
     if (res?.ok) setDrafts((d) => { const n = { ...d }; delete n[current.path]; return n })
   }
   const check = () => run(isAm ? 'mon_amtool_check' : 'mon_promtool_check', {})
-  const reload = () => run(isAm ? 'mon_am_reload' : 'mon_prom_reload', {})
-  const rl = (isAm ? view.reload?.alertmanager : view.reload?.prometheus) || {}
+  const reload = () => run(isGrafana ? 'mon_graf_reload_provisioning' : isAm ? 'mon_am_reload' : 'mon_prom_reload', {})
+  const rl = (isGrafana ? null : isAm ? view.reload?.alertmanager : view.reload?.prometheus) || {}
   return (
     <div className="grid grid-cols-[220px_1fr] gap-3" data-testid="mon-files">
       <ul className="space-y-1" aria-label="Configuration files">
@@ -85,8 +86,8 @@ function FilesTab({ view, run, busy }) {
           {!readonly && <button type="button" className="mon-btn" disabled={busy || !dirty} onClick={save} data-testid="mon-file-save"><Save size={13} /> Save file</button>}
           {!readonly && (
             <>
-              <button type="button" className="mon-btn" disabled={busy || dirty} onClick={check} data-testid="mon-file-check"><ShieldCheck size={13} /> {isAm ? 'amtool check-config' : 'promtool check config'}</button>
-              <button type="button" className="mon-btn" disabled={busy || dirty} onClick={reload} data-testid="mon-file-reload"><RefreshCw size={13} /> {isAm ? 'Reload Alertmanager' : 'Reload Prometheus'}</button>
+              {!isGrafana && <button type="button" className="mon-btn" disabled={busy || dirty} onClick={check} data-testid="mon-file-check"><ShieldCheck size={13} /> {isAm ? 'amtool check-config' : 'promtool check config'}</button>}
+              <button type="button" className="mon-btn" disabled={busy || dirty} onClick={reload} data-testid="mon-file-reload"><RefreshCw size={13} /> {isGrafana ? 'Reload provisioning' : isAm ? 'Reload Alertmanager' : 'Reload Prometheus'}</button>
             </>
           )}
           {dirty && <span className="mon-panel-sub">Unsaved changes: save the file before checking or reloading.</span>}

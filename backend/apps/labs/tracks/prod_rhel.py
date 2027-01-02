@@ -145,6 +145,7 @@ plab("rhel-linux", "rh-insights-recommendations", "easy", "Host Is Missing From 
      keep=("The client stays registered", lambda w: w["client"]["insights"]["registered"] or bool(w["finding"])),
      fix=["insights-client --register --done true", "insights-client --enable-schedule --timer enabled", "insights-client", "insights-remediate vm-swappiness-database", "insights-remediate CVE-openssh", "insights-client --check-results"],
      damage=[["insights-client --register --done false"]],
+     limits=("`--done true` is how this lab takes the action; the real `insights-client` command has no such option.",),
      hints=["Check the client status.", "Register, then upload.", "Remediate each result."], learn=["Insights registration", "Remediations"])
 
 

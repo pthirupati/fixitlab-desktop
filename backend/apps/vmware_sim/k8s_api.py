@@ -618,7 +618,7 @@ def _create_fake_node(state: dict, o: dict, raw: dict, filename: str) -> tuple[s
         raise K8sError(f'Error from server (AlreadyExists): error when creating "{filename or "STDIN"}": nodes "{name}" already exists')
     validate(state, o, None, True, filename)
     if len(k8s_kwok.fake_nodes(state)) >= k8s_kwok.MAX_NODES:
-        raise K8sError(f"error: this simulator holds at most {k8s_kwok.MAX_NODES} fake nodes")
+        raise K8sError(f"error: this model holds at most {k8s_kwok.MAX_NODES} fake nodes")
     node = k8s_kwok.add(state, name, o["metadata"].get("labels"), (o.get("spec") or {}).get("taints"),
                         (raw.get("status") or {}).get("allocatable") or (raw.get("status") or {}).get("capacity"))
     node["metadata"]["annotations"].update(o["metadata"].get("annotations") or {})

@@ -11,7 +11,7 @@ const TEAMS = [
 ]
 
 /**
- * A Teams-style channel for each open ticket (simulated: nothing is sent to Microsoft Teams). Messages are the
+ * A Teams-style channel for each open ticket (modelled: nothing is sent to Microsoft Teams). Messages are the
  * ticket's comments, so the same operations teams answer and the same changes happen in the lab as on the ticket.
  */
 export default function TeamChat() {
@@ -82,7 +82,7 @@ export default function TeamChat() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-4">
-      <PageHeader title="Team chat" subtitle="Ask the operations teams for help on a ticket. Simulated: the teams are bots and nothing leaves this computer." />
+      <PageHeader title="Team chat" subtitle="Ask the operations teams for help on a ticket. Modelled: the teams are bots and nothing leaves this computer." />
       {channels === null ? <p className="text-surface-400">Loading…</p> : channels.length === 0 ? (
         <p className="text-surface-400">There are no open tickets. Start a lab and its ticket appears here as a channel.</p>
       ) : (

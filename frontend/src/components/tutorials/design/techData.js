@@ -283,7 +283,7 @@ export const TECH = {
     'What happens to a page request',
     [['Web tier', 'The web server receives it.'], ['Application server', 'A server process runs the logic.'], ['Database', 'Data and definitions are read.'], ['Batch', 'Long jobs are queued to the process scheduler.']]),
   simulation: t(240, 'layers', 'Practise on modelled machines where mistakes are free.',
-    [['Lab brief', 'the task'], ['Console', 'where you act'], ['Simulated system', 'state that reacts'], ['Checker', 'verifies the result']],
+    [['Lab brief', 'the task'], ['Console', 'where you act'], ['Modelled system', 'state that reacts'], ['Checker', 'verifies the result']],
     'How a lab is graded',
     [['Set up', 'The machine is created with a fault or a goal.'], ['Investigate', 'You read state and logs.'], ['Change', 'Your commands alter the modelled system.'], ['Check', 'The checker inspects the final state.']]),
 }

@@ -101,6 +101,13 @@ Inside the checked technologies:
 - Dell `symcfg`, `symdev`, `symaccess` and `symsnapvx` options: reviewed from knowledge only.
 - The simulator lessons under `lessons/` still use the older `amd-smi set --power-cap WATTS`.
 
+Also compared, January 2027 (from knowledge unless a source is named, nothing executed): the Jenkins inbound agent
+flags and linter endpoint, the MySQL semi-sync plugin, variable and status names, the Helm value-reuse and Argo CD
+hook statements, the PeopleSoft log file names, and the OpenTelemetry queue, trace buffer and histogram defaults in
+`depth_notes/`. The filter processor's `trace_conditions` key and the deprecation of `traces.span` were checked
+against the processor's README. No error was found in these. RouterOS, VyOS, NVIDIA and BMC sample layouts are
+still unchecked, as are the items below.
+
 Not looked at:
 
 - `notes_dev` courses not named above, and `authored_ops` Bitbucket, cybersecurity, ELK, simulation,

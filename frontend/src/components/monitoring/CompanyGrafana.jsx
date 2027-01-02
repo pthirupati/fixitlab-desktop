@@ -48,7 +48,7 @@ export default function CompanyGrafana() {
       </div>
       {data.alerts?.length > 0 && (
         <div className="mon-card mb-3" data-testid="company-alerts">
-          <div className="text-sm">Firing alerts ({data.alerts.length}, simulated)</div>
+          <div className="text-sm">Firing alerts ({data.alerts.length}, modelled)</div>
           {data.alerts.slice(0, 20).map((a) => (
             <div key={a.ci} className="mon-panel-sub">
               <span className={colour(a.status)}>{a.severity}</span> {a.name}: {a.summary}{a.incident ? ` (${a.incident})` : ''}
@@ -74,7 +74,7 @@ export default function CompanyGrafana() {
                 <Spark values={ci.cpu} color="#f7913b" />
                 <div className="mon-panel-sub">Memory {ci.memory.length ? `${ci.memory[ci.memory.length - 1]}%` : ''}</div>
                 <Spark values={ci.memory} color="#56e0b0" />
-                {ci.usage_source && <div className="mon-panel-sub">Simulated: {ci.usage_source}</div>}
+                {ci.usage_source && <div className="mon-panel-sub">Modelled: {ci.usage_source}</div>}
               </div>
             )}
           </div>

@@ -124,7 +124,7 @@ LABS.register(
          "Compare the instance id before and after; a clean plan after apply proves state, config and the real server agree.", pred(_ami_t3)),
     ],
     constraints=[pred(_ami_keep)],
-    limitations=LIMITATIONS + ["Instance replacement is modelled as destroy then create with a new id; the 200 GB cache is not simulated."],
+    limitations=LIMITATIONS + ["Instance replacement is modelled as destroy then create with a new id; the 200 GB cache is not modelled."],
 )
 
 
@@ -537,7 +537,7 @@ LABS.register(
         ("protected", "prevent_destroy is still in place and plan is clean",
          "The guard rail exists for exactly this accident; keep it, and finish with a clean plan.", pred(_db_t3)),
     ],
-    limitations=LIMITATIONS + ["RDS modifications are applied immediately in the model; maintenance windows and downtime are not simulated."],
+    limitations=LIMITATIONS + ["RDS modifications are applied immediately in the model; maintenance windows and downtime are not modelled."],
 )
 
 
@@ -656,5 +656,5 @@ LABS.register(
          "Add a statement rather than replacing the existing one; confirm with a final plan.", pred(_kms_t3)),
     ],
     constraints=[pred(_kms_alias)],
-    limitations=LIMITATIONS + ["AWS's lockout safety check on key policies (bypass_policy_lockout_safety_check) is not modelled; IAM evaluation is not simulated, the policy document itself is graded."],
+    limitations=LIMITATIONS + ["AWS's lockout safety check on key policies (bypass_policy_lockout_safety_check) is not modelled; IAM evaluation is not modelled, the policy document itself is graded."],
 )

@@ -177,7 +177,7 @@ THIN = _ontap(
           _is(lambda s: _volume(s, "vol_logs").get("autosize", {}).get("mode") == "grow"
               and _volume(s, "vol_logs")["autosize"].get("max_gb") == 200, "vol_logs does not autosize up to 200GB."),
           ["volume autosize -vserver svm-prod -volume vol_logs -mode grow -maximum-size 200GB"], ["volume autosize -volume NAME -mode grow -maximum-size 200GB"]),
-     task("write", "Prove it grows", "Write 30GB to vol_logs with the simulator's write-test.",
+     task("write", "Prove it grows", "Write 30GB to vol_logs with the model's write-test.",
           _is(lambda s: _volume(s, "vol_logs").get("used_gb", 0) >= 120 and _volume(s, "vol_logs").get("size_gb", 0) > 100,
               "The 30GB write has not succeeded yet."),
           ["write-test -volume vol_logs -gb 30"], ["write-test -volume NAME -gb N"])),
@@ -220,7 +220,7 @@ POLICY = _ontap(
      task("manual", "Mark a good moment", "Take snapshot before_change.",
           _is(lambda s: "before_change" in _snaps(s), "There is no before_change snapshot."),
           ["volume snapshot create -vserver svm-prod -volume vol_finance -snapshot before_change"], ["volume snapshot create -volume V -snapshot NAME"]),
-     see("time", "Let time pass", "Advance the simulator three hours so the schedule runs.", ["advance-time -hours 3", "volume snapshot show -volume vol_finance"],
+     see("time", "Let time pass", "Advance the model three hours so the schedule runs.", ["advance-time -hours 3", "volume snapshot show -volume vol_finance"],
          how="Three hourly copies appear above your manual one."),
      task("restore", "Roll back", "The change went wrong. Restore vol_finance to before_change.",
           after(_is(lambda s: _snaps(s) == ["before_change"], "vol_finance has not been restored to before_change."),

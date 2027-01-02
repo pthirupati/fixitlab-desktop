@@ -250,7 +250,7 @@ def run_epsa(state: dict, srv: dict, suite: str) -> dict:
     ssup = srv_support(srv)
     report = {"id": f"EPSA-{sup['epsa_count']:04d}", "seq": next_seq(state), "suite": suite, "result": result,
               "findings": findings, "tested": tested, "service_tag": srv.get("service_tag"),
-              "note": "Simulated diagnostic computed from the twin's hardware state."}
+              "note": "Modelled diagnostic computed from the twin's hardware state."}
     ssup["epsa_runs"].insert(0, report)
     del ssup["epsa_runs"][12:]
     return report

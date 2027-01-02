@@ -231,7 +231,7 @@ export default function CloudResourceDetail({ provider, collection, name, st, bu
       <p className="text-xs text-slate-500">{kind.label}</p>
       <div className="flex flex-wrap gap-2 items-center mt-3">
         {actions}
-        {!actions.length && <span className="text-xs text-slate-500">No actions are simulated for this resource here; use the list page or Cloud Shell.</span>}
+        {!actions.length && <span className="text-xs text-slate-500">No actions are modelled for this resource here; use the list page or Cloud Shell.</span>}
       </div>
       <div className="flex gap-3 border-b border-slate-200 mt-4 text-sm" role="tablist">
         {tabs.map(([key, label]) => (

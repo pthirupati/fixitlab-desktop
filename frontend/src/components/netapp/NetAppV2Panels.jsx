@@ -46,7 +46,7 @@ function FlexGroups({ st, busy, run, sessionId }) {
   const doAct = (action, payload, msg) => act(() => run(() => netappApi.action(sessionId, action, payload), msg))
   return (
     <div className="space-y-3" data-testid="na-flexgroups">
-      <Header title="FlexGroup volumes" note="A FlexGroup draws an even share of its size from each selected aggregate. Mounting/exporting a FlexGroup and constituent rebalancing are not simulated.">
+      <Header title="FlexGroup volumes" note="A FlexGroup draws an even share of its size from each selected aggregate. Mounting/exporting a FlexGroup and constituent rebalancing are not modelled.">
         <button type="button" className="na-btn-primary flex items-center gap-1" disabled={busy}
           onClick={() => { setName(''); setSvm(svms[0] || ''); setAggrs(aggregates.slice(0, 1)); setSize(500); setOpen(true) }}><Plus size={14} /> Create FlexGroup</button>
       </Header>
@@ -107,7 +107,7 @@ function S3({ st, busy, run, sessionId }) {
   const s3Svms = (st.svms || []).filter((s) => (s.protocols || []).includes('s3')).map((s) => s.name)
   return (
     <div className="space-y-3" data-testid="na-s3">
-      <Header title="ONTAP S3" note={s3Svms.length ? `S3 is enabled on: ${s3Svms.join(', ')}.` : 'No storage VM allows S3 yet — enable it under Storage VMs first. Users, keys and policies are not simulated.'}>
+      <Header title="ONTAP S3" note={s3Svms.length ? `S3 is enabled on: ${s3Svms.join(', ')}.` : 'No storage VM allows S3 yet — enable it under Storage VMs first. Users, keys and policies are not modelled.'}>
         <button type="button" className="na-btn-primary flex items-center gap-1" disabled={busy}
           onClick={() => { setName(''); setSvm(s3Svms[0] || svms[0] || ''); setAggr(aggregates[0] || ''); setCap(100); setVer(false); setOpen(true) }}><Plus size={14} /> Create bucket</button>
       </Header>
@@ -123,7 +123,7 @@ function S3({ st, busy, run, sessionId }) {
         ) },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1 flex-wrap">
-            <button type="button" className="na-btn-sm" title="Simulator: upload objects as a client application" disabled={busy}
+            <button type="button" className="na-btn-sm" title="Lab control: upload objects as a client application" disabled={busy}
               onClick={(e) => { e.stopPropagation(); setUp(r) }}>Upload objects</button>
             <button type="button" className="na-btn-sm na-btn-outline" disabled={busy}
               onClick={act(() => run(() => netappApi.action(sessionId, 'delete_s3_bucket', { name: r.name, svm: r.svm }), 'Bucket deleted'))}>Delete</button>
@@ -159,7 +159,7 @@ function SvmDr({ st, busy, run, sessionId }) {
   const call = (action, id, msg) => act(() => run(() => netappApi.action(sessionId, action, { id }), msg))
   return (
     <div className="space-y-3" data-testid="na-svmdr">
-      <Header title="SVM disaster recovery" note="Replicates a whole storage VM to another. Needs a snapmirror-capable SVM peer. Identity preserve/discard, LIF replication and lag growth are not simulated.">
+      <Header title="SVM disaster recovery" note="Replicates a whole storage VM to another. Needs a snapmirror-capable SVM peer. Identity preserve/discard, LIF replication and lag growth are not modelled.">
         <button type="button" className="na-btn-primary flex items-center gap-1" disabled={busy}
           onClick={() => { setSrc(svms[0] || ''); setDst(svms[1] || svms[0] || ''); setOpen(true) }}><Plus size={14} /> Create relationship</button>
       </Header>

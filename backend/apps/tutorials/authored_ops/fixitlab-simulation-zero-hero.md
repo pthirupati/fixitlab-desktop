@@ -4,9 +4,9 @@ minutes: 25
 == overview
 A FixItLab lab is a ticket against a system that is broken in a specific way. For most labs that system is not a virtual machine or a cloud account. It is a model: Python code that holds users, files, services, volumes, pods or instances as data and answers your commands from that data.
 
-The reason is practical. A real environment for a storage array, a vCenter or a data-centre floor would need hardware and licences, and it would take minutes to build. A model starts at once, works without a network, can be put into exactly the same fault every time, and can be thrown away. The price is that a model only knows what it was written to know. A flag nobody implemented is refused, and a behaviour nobody modelled does not happen. Treat the simulator as a place to practise diagnosis and order of operations, then confirm version details against the real product's documentation before you use them at work.
+The reason is practical. A real environment for a storage array, a vCenter or a data-centre floor would need hardware and licences, and it would take minutes to build. A model starts at once, works without a network, can be put into exactly the same fault every time, and can be thrown away. The price is that a model only knows what it was written to know. A flag nobody implemented is refused, and a behaviour nobody modelled does not happen. Treat the lab model as a place to practise diagnosis and order of operations, then confirm version details against the real product's documentation before you use them at work.
 
-Docker is optional. When you choose the container runtime, container labs use it. Everything else stays simulated.
+Docker is optional. When you choose the container runtime, container labs use it. Everything else stays modelled.
 == how
 The desktop app is three layers. An Electron shell starts a Django backend bound to `127.0.0.1:8765` and opens a window onto it. The React interface in that window talks to the backend over HTTP and WebSocket. The backend keeps everything in one SQLite database in your per-user data folder.
 
@@ -57,7 +57,7 @@ fix: Verify the change in the console or terminal that owns the object, and only
 == practice
 Start any terminal lab, create a directory under `/tmp`, close the app completely, reopen it and resume the lab. You succeed when the directory is still there. Then stop the lab, start it again and confirm that the directory is gone, because a new session is a new machine.
 == real
-Teams use simulators for the parts of operations that are too risky or too costly to rehearse on live systems: a failed disk in an array, a locked Terraform state, a broken backup chain. The habit to carry over is to read state before changing it. The habit to drop is assuming that a command which worked in a model will behave identically on your version of the real product, so keep a short list of things to confirm in a test environment.
+Teams use modelled environments for the parts of operations that are too risky or too costly to rehearse on live systems: a failed disk in an array, a locked Terraform state, a broken backup chain. The habit to carry over is to read state before changing it. The habit to drop is assuming that a command which worked in a model will behave identically on your version of the real product, so keep a short list of things to confirm in a test environment.
 == takeaways
 - A lab is modelled state plus code that answers actions from that state.
 - The terminal and each console save their state separately.
@@ -82,7 +82,7 @@ Teams use simulators for the parts of operations that are too risky or too costl
 - The lab has run out of time
 - The database is corrupted
 - Docker is not installed
-= A simulator refuses what it does not model.
+= A lab model refuses what it does not model.
 ? What happens to console state when a lab is stopped?
 + It is removed with the lab
 - It is copied into the next lab of the same kind
@@ -496,7 +496,7 @@ On call, the equivalent of a hint is a runbook or a colleague, and escalating ha
 summary: Finding the right console, why consoles open only inside a lab, and choosing a scenario that exercises it.
 minutes: 15
 == overview
-The simulator launcher is a catalogue of the consoles FixItLab models: the Linux server terminal, vCenter, Terraform, AWX, Grafana, Prometheus, Windows Server, PeopleSoft, Nmap, Wireshark, an agent builder, a data dashboard, bare metal and OpenStack among them. It exists to answer one question: what can I practise on?
+The console launcher is a catalogue of the consoles FixItLab models: the Linux server terminal, vCenter, Terraform, AWX, Grafana, Prometheus, Windows Server, PeopleSoft, Nmap, Wireshark, an agent builder, a data dashboard, bare metal and OpenStack among them. It exists to answer one question: what can I practise on?
 
 It does not open a console by itself. Each card leads to that technology's scenarios, and a console appears inside a running lab. A console without a scenario would have no fault to find and nothing to grade.
 == how
@@ -591,7 +591,7 @@ minutes: 30
 == overview
 Terraform and AWX are the two automation consoles you meet most. Terraform declares the resources that should exist and keeps a state file describing what it manages. AWX (the open-source upstream of Ansible's automation controller) runs playbooks against inventories with stored credentials and records every job.
 
-Practising them in a simulator lets you break things that are frightening to break for real: a stale state lock, drift after a manual change, a job template pointing at the wrong inventory.
+Practising them on a model lets you break things that are frightening to break for real: a stale state lock, drift after a manual change, a job template pointing at the wrong inventory.
 == how
 A Terraform lab is a workspace with HCL files, a state file, a backend, a lock table and a modelled AWS account. The lab is built by applying a previous, working configuration and then swapping in the faulty files or changing the cloud behind Terraform's back. Nothing is a flag you can clear: tasks test files, state, backend, locks and cloud.
 

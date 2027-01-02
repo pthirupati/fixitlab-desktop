@@ -525,7 +525,7 @@ export default function WiresharkSimulator({
     else if (item === 'Zoom In') setZoom((z) => Math.min(140, z + 10))
     else if (item === 'Zoom Out') setZoom((z) => Math.max(80, z - 10))
     else if (item === 'About Wireshark') setModal('about')
-    else toast(`${menu} > ${item} is not simulated in this lab. Nothing was changed.`, { id: 'not-simulated' })
+    else toast(`${menu} > ${item} is not modelled in this lab. Nothing was changed.`, { id: 'not-simulated' })
   }
 
   return (

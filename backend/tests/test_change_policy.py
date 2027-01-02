@@ -92,7 +92,7 @@ class GateFlowTests(TestCase):
         self.assertIsNone(self.door("ls -l"))
         said = self.door("chg raise --wait actions=reboot")
         self.assertIn("implementing", said)
-        self.assertIn("(simulated)", said)
+        self.assertIn("(modelled)", said)
         self.assertIsNone(self.door("reboot"))
         self.assertIn("without an approved change", self.door("dnf update -y"))
 

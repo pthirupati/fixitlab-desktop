@@ -29,7 +29,7 @@ def _persistent(env):
 NVIDIA = Lesson(
     slug="nvidia-gpu-node-architecture", tech="NVIDIA GPU", title="How an NVIDIA GPU node is put together",
     level="beginner", minutes=20,
-    summary="Follow the stack from the PCIe device to CUDA, NVLink, DCGM and the container runtime on a simulated node.",
+    summary="Follow the stack from the PCIe device to CUDA, NVLink, DCGM and the container runtime on a modelled node.",
     simple="A GPU is a second computer inside the server. The driver is how Linux talks to it, and CUDA is how programs "
            "give it work.",
     analogy="The GPU is a factory floor, the kernel driver is the front door, CUDA is the order form and DCGM is the "
@@ -86,7 +86,7 @@ def _groups(env):
 AMD = Lesson(
     slug="amd-rocm-node-architecture", tech="AMD GPU", title="How an AMD Instinct ROCm node is put together",
     level="beginner", minutes=20,
-    summary="Follow the stack from the accelerator to amdgpu, the KFD device, ROCm, RCCL and containers on a simulated node.",
+    summary="Follow the stack from the accelerator to amdgpu, the KFD device, ROCm, RCCL and containers on a modelled node.",
     simple="amdgpu is the Linux driver, ROCm is the software programs use to compute, and /dev/kfd is the door between them.",
     analogy="amdgpu runs the machine room, /dev/kfd is its service hatch and group membership is the key to the hatch.",
     why="Most first failures on a ROCm node are a missing module, a release mismatch or a user without device access.",

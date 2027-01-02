@@ -68,7 +68,7 @@ def explain(state: dict, pod: dict) -> dict:
 
 def render(view: dict) -> str:
     lines = [f"Pod: {view['pod']}" + (f" (currently on {view['boundTo']})" if view["boundTo"] else ""),
-             "[simulator view of the scheduler's decision if it ran now; not a kubectl command]", ""]
+             "[model view of the scheduler's decision if it ran now; not a kubectl command]", ""]
     if view["preFilter"]:
         return "\n".join(lines + [f"Refused before any node was looked at: {view['preFilter']}"])
     rows = []

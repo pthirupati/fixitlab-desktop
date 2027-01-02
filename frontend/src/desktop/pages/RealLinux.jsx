@@ -59,7 +59,7 @@ export default function RealLinux() {
       <h1 className="font-display text-2xl font-bold text-white m-0">Real Linux</h1>
       <p className="text-sm text-surface-400 m-0">
         A real Alpine Linux kernel and BusyBox shell in an emulator inside this window. It has no network, so packages
-        cannot be installed, and its files are gone when you stop it. Labs are graded on the simulated machines, not here.
+        cannot be installed, and its files are gone when you stop it. Labs are graded on the modelled machines, not here.
       </p>
       {component && !component.installed && (
         <p className="text-sm text-amber-300 m-0">

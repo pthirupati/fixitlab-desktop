@@ -91,7 +91,7 @@ def _change(S: dict, node: dict, sub: str, rest: list[str]) -> sh.R:
                     g["bad_pages"] = g.get("bad_pages", []) + [f"0x{0x1f4000 + 4096 * k:010x}" for k in range(g["pending"])]
                     g["pending"] = 0
                 g["ue"] = 0
-                S["kernlog"].append(f"[ 1204.000000] amdgpu {g['bdf']}: amdgpu: GPU reset succeeded (simulated)")
+                S["kernlog"].append(f"[ 1204.000000] amdgpu {g['bdf']}: amdgpu: GPU reset succeeded (modelled)")
                 M.note(S, "amd-reset", g["idx"])
             note = ("\nNOTE (lab): only the selected card is reset in this model. AMD's documentation says not to assume per-GPU containment "
                     "inside an XGMI hive: on real hardware drain every GPU workload before a reset.") if len(N.present(node)) > 1 else ""
@@ -100,7 +100,7 @@ def _change(S: dict, node: dict, sub: str, rest: list[str]) -> sh.R:
             for g in cards:
                 g["power_cap"] = N.sku(node)["tbp_w"]
             M.note(S, "amd-reset", "power-cap")
-            return sh.ok("Power cap reset to the default (simulated)")
+            return sh.ok("Power cap reset to the default (modelled)")
         return _usage("amd-smi", [sub, *rest])
     # ROCm 7.2 names the power cap type before the watts (`--power-cap ppt0 550`); older releases take the watts only.
     if len(rest) == 3 and rest[0] in ("-o", "--power-cap") and rest[1].lower() == "ppt0":
@@ -285,7 +285,7 @@ def c_transferbench(S, args, stdin, env):
         # a card whose xGMI link is down reaches its peers over PCIe through the host
         return f"{(22.0 if a['xgmi_down'] or b['xgmi_down'] else 47.0) * share:.1f}"
 
-    head = ["TransferBench " + args[0] + " (SIMULATED OUTPUT: no GPU exists; GB/s is computed from the configuration, not measured)",
+    head = ["TransferBench " + args[0] + " (MODELLED OUTPUT: no GPU exists; GB/s is computed from the configuration, not measured)",
             "SRC\\DST  " + "".join(f"{'GPU ' + format(g['idx'], '02'):>8}" for g in cards)]
     M.note(S, "transferbench", args[0])
     return sh.ok("\n".join(head + [f"GPU {a['idx']:02}  " + "".join(f"{cell(a, b):>8}" for b in cards) for a in cards]))

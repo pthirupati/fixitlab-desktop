@@ -1,5 +1,5 @@
-title: Firewall rules in the wrong order, router pointed at a dead time server and VLAN missing from a trunk's allowed
-  list
+title: Web server still serving an expired certificate, web server serving the certificate of another name and router
+  pointed at a dead time server
 slug: academy-networking-059-backup-tls-6
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
-  https://10.0.0.10 but nothing else there; it reaches neither. (2) Log timestamps on branch router BR-TM drift;
-  the company NTP server is 10.0.0.10. (3) PC-TR behind switch ACC-T cannot reach its gateway although management
-  on the same uplink works. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Browsers refuse https://portal.corp.local:
+  the certificate has expired. (2) https://reports.corp.local fails with a certificate name error. (3) Log timestamps
+  on branch router BR-TM drift; the company NTP server is 10.0.0.10. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +22,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Log timestamps
-  on branch router BR-TM drift; the company NTP server is 10.0.0.10. PC-TR behind switch ACC-T cannot reach its
-  gateway although management on the same uplink works.
+  SYMPTOM: Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local fails
+  with a certificate name error. Log timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10.
 
 
-  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. BR-TM is synchronised to the NTP
-  server 10.0.0.10. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  OBJECTIVE: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. BR-TM is synchronised to the NTP server 10.0.0.10.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,42 +36,45 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
 
   LIMITATIONS: A deterministic model of a small network, not real devices: only the IOS and Linux commands listed
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
-  are not modelled; nothing was compared with real gear. TLS and certificates are not modelled: the tasks are the
-  network faults listed.'
+  are not modelled; nothing was compared with real gear. TLS is modelled as which certificate and key a web server
+  serves and whether a client accepts them: handshakes, ciphers and certificate chains are not modelled.'
 objectives:
-- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL.
+- PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS.
 - BR-TM is synchronised to the NTP server 10.0.0.10.
-- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. Log
-  timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10. PC-TR behind switch ACC-T cannot
-  reach its gateway although management on the same uplink works.
+initial_state: 'Browsers refuse https://portal.corp.local: the certificate has expired. https://reports.corp.local
+  fails with a certificate name error. Log timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
-    top, first match wins. (2) `show ntp associations` and `show ntp status` on BR-TM. (3) Run `show interfaces
-    trunk` on both DIST-T and ACC-T and compare the allowed lists.'
+  content: 'Several separate faults are present. Start here: (1) On PC-PORTAL run `curl https://portal.corp.local`;
+    on WEB-PORTAL read /etc/nginx/conf.d/site.conf and list /etc/nginx/certs. (2) Compare the name `curl` complains
+    about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS. (3) `show ntp associations` and `show ntp
+    status` on BR-TM.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) router pointed
-    at a dead time server: `show ntp status`. (3) VLAN missing from a trunk''s allowed list: `show interfaces trunk`.'
+  content: 'What shows each one: (1) web server still serving an expired certificate: `openssl s_client -connect
+    portal.corp.local:443`. (2) web server serving the certificate of another name: `openssl s_client -connect reports.corp.local:443`.
+    (3) router pointed at a dead time server: `show ntp status`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
-    to find after that: router pointed at a dead time server, VLAN missing from a trunk''s allowed list.'
+  content: 'Cause of fault 1: The renewed certificate and key are on the server, but the site file still names the
+    2025 pair. Still to find after that: web server serving the certificate of another name, router pointed at a
+    dead time server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
-    (2) BR-TM''s only `ntp server` line names 10.0.0.99, which does not exist. (3) DIST-T allows only VLAN 10 on
-    Gi0/2; VLAN 60 has to be added without removing VLAN 10.'
+  content: 'All the causes: (1) The renewed certificate and key are on the server, but the site file still names
+    the 2025 pair. (2) The site uses the certificate issued for legacy.corp.local; the one for reports.corp.local
+    is in the same directory. (3) BR-TM''s only `ntp server` line names 10.0.0.99, which does not exist.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
-    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server
-    10.0.0.10; end. (3) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
-summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. BR-TM is synchronised to the NTP server
-  10.0.0.10. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  content: 'Full fix: (1) On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (2) On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+    nginx -t; systemctl reload nginx. (3) On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10;
+    end.'
+summary: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+  the certificate of https://reports.corp.local served by WEB-REPORTS. BR-TM is synchronised to the NTP server 10.0.0.10.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -80,20 +82,18 @@ prerequisites:
 tags:
 - automation
 - backup
-- firewall
-- harden
+- certificates
 - networking
 - ntp
 - observability
 - security
-- switching
-- trunk
-- vlan
+- tls
+- troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- Renewing a certificate changes nothing until the server is told to use the new file and reloads.
+- A certificate is accepted only for the names it was issued to, and its key has to be the matching one.
 - NTP synchronises only with a configured server that answers on udp/123.
-- A trunk silently drops any VLAN that is not on its allowed list at either end.
 environment:
   nodes:
   - role: primary
@@ -108,70 +108,78 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
-    host 10.0.0.10 eq 443; end. On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.
-    On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
+  summary: 'On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf; nginx -t; systemctl
+    reload nginx. On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.'
   files_changed: []
   commands_run:
-  - R1 | configure terminal
-  - R1 | ip access-list extended KIOSK-IN
-  - R1 | no 20
-  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
-  - R1 | end
+  - WEB-PORTAL | sed -i 's/portal-2025/portal-renewed/g' /etc/nginx/conf.d/site.conf
+  - WEB-PORTAL | nginx -t
+  - WEB-PORTAL | systemctl reload nginx
+  - WEB-REPORTS | sed -i 's/legacy/reports/g' /etc/nginx/conf.d/site.conf
+  - WEB-REPORTS | nginx -t
+  - WEB-REPORTS | systemctl reload nginx
   - BR-TM | configure terminal
   - BR-TM | no ntp server 10.0.0.99
   - BR-TM | ntp server 10.0.0.10
   - BR-TM | end
-  - DIST-T | configure terminal
-  - DIST-T | interface gi0/2
-  - DIST-T | switchport trunk allowed vlan add 60
-  - DIST-T | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
-  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
-  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
+solution_explanation: '1. Web server still serving an expired certificate: Renewing a certificate changes nothing
+  until the server is told to use the new file and reloads. On WEB-PORTAL: sed -i ''s/portal-2025/portal-renewed/g''
+  /etc/nginx/conf.d/site.conf; nginx -t; systemctl reload nginx.
 
-  2. Router pointed at a dead time server: NTP synchronises only with a configured server that answers on udp/123.
-  On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.
+  2. Web server serving the certificate of another name: A certificate is accepted only for the names it was issued
+  to, and its key has to be the matching one. On WEB-REPORTS: sed -i ''s/legacy/reports/g'' /etc/nginx/conf.d/site.conf;
+  nginx -t; systemctl reload nginx.
 
-  3. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
-  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
+  3. Router pointed at a dead time server: NTP synchronises only with a configured server that answers on udp/123.
+  On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall rules in the wrong order, router pointed at a dead time server and VLAN missing from a trunk's
-    allowed list
-  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. BR-TM is synchronised to the
-    NTP server 10.0.0.10. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
-  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
-    else there; it reaches neither. (2) Log timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10.
-    (3) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works. Fix all
-    of them without breaking or loosening anything that works today.
+  title: Web server still serving an expired certificate, web server serving the certificate of another name and
+    router pointed at a dead time server
+  description: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL. PC-REPORTS accepts
+    the certificate of https://reports.corp.local served by WEB-REPORTS. BR-TM is synchronised to the NTP server
+    10.0.0.10.
+  background: '3 problems have been reported. (1) Browsers refuse https://portal.corp.local: the certificate has
+    expired. (2) https://reports.corp.local fails with a certificate name error. (3) Log timestamps on branch router
+    BR-TM drift; the company NTP server is 10.0.0.10. Fix all of them without breaking or loosening anything that
+    works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall rules in the wrong order; router pointed at a dead time server; VLAN
-      missing from a trunk''s allowed list.'
+    error_message: 'Not fixed yet: web server still serving an expired certificate; web server serving the certificate
+      of another name; router pointed at a dead time server.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
   nothing was compared with real gear.'
-- 'TLS and certificates are not modelled: the tasks are the network faults listed.'
+- 'TLS is modelled as which certificate and key a web server serves and whether a client accepts them: handshakes,
+  ciphers and certificate chains are not modelled.'
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: acl-order
-    command: '# task:acl-order'
+    task: tls-expired
+    command: '# task:tls-expired'
     next_on: task_check
-    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
-    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
-      when you are done; the check reads the live state.'
-    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    title: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PO…
+    instruction: On PC-PORTAL run `curl https://portal.corp.local`; on WEB-PORTAL read /etc/nginx/conf.d/site.conf
+      and list /etc/nginx/certs. Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL
   - step: 2
+    task: tls-name
+    command: '# task:tls-name'
+    next_on: task_check
+    title: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-…
+    instruction: Compare the name `curl` complains about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS.
+      Press Check this task when you are done; the check reads the live state.
+    expected_output: PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS
+  - step: 3
     task: ntp-server
     command: '# task:ntp-server'
     next_on: task_check
@@ -179,11 +187,3 @@ guided_mode:
     instruction: '`show ntp associations` and `show ntp status` on BR-TM. Press Check this task when you are done;
       the check reads the live state.'
     expected_output: BR-TM is synchronised to the NTP server 10.0.0.10
-  - step: 3
-    task: trunk-allowed
-    command: '# task:trunk-allowed'
-    next_on: task_check
-    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
-    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1

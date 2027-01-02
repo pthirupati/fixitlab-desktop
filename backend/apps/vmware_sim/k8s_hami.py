@@ -94,11 +94,11 @@ spec:
 """
 
 CHARTS = {
-    MOCK_CHART_REF: {"name": "nvml-mock", "version": MOCK_VERSION, "appVersion": MOCK_VERSION, "description": "Mock NVML: fake GB300 GPUs (simulated)",
+    MOCK_CHART_REF: {"name": "nvml-mock", "version": MOCK_VERSION, "appVersion": MOCK_VERSION, "description": "Mock NVML: fake GB300 GPUs (modelled)",
                      "values": {}, "templates": {"daemonset.yaml": _MOCK_TPL}},
     "hami-charts/hami": {
         "name": "hami", "version": HAMI_VERSION, "appVersion": HAMI_VERSION, "repo": HAMI_REPO.rstrip("/"),
-        "description": "Heterogeneous AI Computing Virtualization Middleware (simulated: scheduler and NVIDIA device plugin)",
+        "description": "Heterogeneous AI Computing Virtualization Middleware (modelled: scheduler and NVIDIA device plugin)",
         "values": {"devicePlugin": {"nvidiaDriverRoot": "/", "deviceSplitCount": 10, "nvidiaNodeSelector": {"gpu": "on"}}},
         "templates": {"device-plugin.yaml": _PLUGIN_TPL, "scheduler.yaml": _SCHEDULER_TPL},
     },
@@ -281,5 +281,5 @@ def nvidia_smi(state: dict, pod: dict, cmd: list[str]) -> tuple[str, int] | None
         return None
     node = pod["spec"].get("nodeName") or ""
     if cmd[1:] != ["-L"]:
-        return "only `nvidia-smi -L` is simulated for the mock GPUs", 1
+        return "only `nvidia-smi -L` is modelled for the mock GPUs", 1
     return "\n".join(f"GPU {i}: {GPU_MODEL} (UUID: {uuid_of(node, i)})" for i in range(CARDS)), 0

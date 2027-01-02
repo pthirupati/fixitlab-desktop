@@ -331,7 +331,7 @@ export default function AiHall({ hall, onAction, onClose, lab = null, goal = nul
             ? <DeviceDetail hall={hall} device={device} selection={selection} select={select} view={view} setView={setView} act={act} busy={busy} />
             : <Overview hall={hall} tab={tab} setTab={setTab} select={select} setView={setView} act={act} busy={busy} selection={selection}
                 carrying={carrying} setCarrying={setCarrying} />}
-          <p className="aih-hint">Training simulation with generic hardware and a simplified shell, BMC and vendor process. Nothing here talks to real equipment{lab ? ', and this lab is graded on the hall\'s state.' : '. Labs named "AI hall" are graded here.'}</p>
+          <p className="aih-hint">Training model with generic hardware and a simplified shell, BMC and vendor process. Nothing here talks to real equipment{lab ? ', and this lab is graded on the hall\'s state.' : '. Labs named "AI hall" are graded here.'}</p>
         </aside>
       </div>
     </div>

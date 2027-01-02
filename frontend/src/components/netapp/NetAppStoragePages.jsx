@@ -4,8 +4,8 @@ import { SimDataTable, SimStatusBadge, SimModal } from '../sim/shared'
 import { netappApi } from '../../api/netapp'
 import { VmwareConnections } from './NetAppVmwarePages'
 
-/* Storage, protection and HA pages for the simulated ONTAP cluster. Every control calls an engine
-   action; the backend decides the result. Controls labelled "Simulator" stand in for physical events
+/* Storage, protection and HA pages for the modelled ONTAP cluster. Every control calls an engine
+   action; the backend decides the result. Controls labelled "Lab control" stand in for physical events
    (cable pull, node halt) or the passage of time and are not ONTAP features. */
 
 const ACCENT = '#0f6d5c'
@@ -128,7 +128,7 @@ function Volumes({ st, busy, run, sessionId }) {
             )}
             <button type="button" className="na-btn-sm na-btn-outline" title="Mount this volume from client app01"
               onClick={act(() => netappApi.testMount(sessionId, r.name), 'Mount succeeded')}>Test mount</button>
-            <button type="button" className="na-btn-sm na-btn-outline" title="Simulator: write data as a client application"
+            <button type="button" className="na-btn-sm na-btn-outline" title="Lab control: write data as a client application"
               onClick={(e) => { e.stopPropagation(); setWrite(r.name); setWQtree(''); setWUser('') }}><PenLine size={11} /> Write data</button>
             <button type="button" className="na-btn-sm na-btn-outline" onClick={(e) => { e.stopPropagation(); openSettings(r) }}><Settings2 size={11} /> Settings</button>
             {(r.efficiency?.dedupe || r.efficiency?.compression) && !r.efficiency_saved_gb && (
@@ -170,7 +170,7 @@ function Volumes({ st, busy, run, sessionId }) {
         <Field label="New size (GB)"><input aria-label="New size (GB)" type="number" className={inputCls} value={rSize} onChange={(e) => setRSize(Number(e.target.value))} /></Field>
       </SimModal>
 
-      <SimModal shellClass="na-shell" open={!!write} onClose={() => setWrite(null)} title={`Write data (simulated client) — ${write || ''}`}
+      <SimModal shellClass="na-shell" open={!!write} onClose={() => setWrite(null)} title={`Write data (lab client) — ${write || ''}`}
         footer={<Footer onCancel={() => setWrite(null)} cancelLabel="Close" okLabel="Write" disabled={busy} onOk={() => {
           run(() => netappApi.action(sessionId, 'simulate_write', { volume: write, qtree: wQtree, gb: wGb, user: wUser.trim() }), 'Write completed')
         }} />}>
@@ -182,7 +182,7 @@ function Volumes({ st, busy, run, sessionId }) {
           </select>
         </Field>
         <Field label="As user (optional, for user quotas)"><input aria-label="As user" className={inputCls} placeholder="bob" value={wUser} onChange={(e) => setWUser(e.target.value)} /></Field>
-        {volWriteTarget && <p className="text-[11px] text-slate-500 mt-2">{volWriteTarget.name}: {volWriteTarget.used_gb} / {volWriteTarget.size_gb} GB used. Simulator control — stands in for an application writing to the volume.</p>}
+        {volWriteTarget && <p className="text-[11px] text-slate-500 mt-2">{volWriteTarget.name}: {volWriteTarget.used_gb} / {volWriteTarget.size_gb} GB used. Lab control — stands in for an application writing to the volume.</p>}
         {(st.write_tests || []).slice(0, 3).map((t, i) => (
           <p key={i} className={`text-xs mt-1 ${t.ok ? 'text-emerald-700' : 'text-red-700'}`}>{t.message}</p>
         ))}
@@ -323,14 +323,14 @@ function Snapshots({ st, busy, run, sessionId }) {
       </Header>
       <div className="na-panel p-3 flex items-end gap-3 flex-wrap">
         <div className="text-sm">
-          <div className="font-semibold">Simulated time</div>
+          <div className="font-semibold">Modelled time</div>
           <div className="text-xs text-slate-600" data-testid="na-sim-hours">{st.sim_hours || 0} hour(s) elapsed. Snapshot policies only run when time advances.</div>
         </div>
         <label className="text-xs">Advance by (hours)
           <input aria-label="Advance by (hours)" type="number" className="border rounded px-2 py-1 ml-2 w-24 text-sm" value={hours} onChange={(e) => setHours(Number(e.target.value))} />
         </label>
         <button type="button" className="na-btn-sm" disabled={busy} onClick={() => run(() => netappApi.action(sessionId, 'advance_time', { hours }), 'Time advanced')}>Advance time</button>
-        <span className="text-[11px] text-slate-500">Simulator control, not an ONTAP feature.</span>
+        <span className="text-[11px] text-slate-500">Lab control, not an ONTAP feature.</span>
       </div>
       <SimDataTable columns={[
         { key: 'name', label: 'Snapshot policy' },
@@ -557,7 +557,7 @@ function Protection({ st, busy, run, sessionId }) {
         <div className="na-panel p-3 space-y-2" data-testid="na-remote-cluster">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-semibold text-sm">DR cluster — {remote.name} <SimStatusBadge status={remote.reachable ? 'success' : 'error'} label={remote.reachable ? 'reachable' : 'unreachable'} /></h3>
-            <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} title="Simulator: stands in for a WAN or site outage"
+            <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} title="Lab control: stands in for a WAN or site outage"
               onClick={() => run(() => netappApi.action(sessionId, 'remote_set_reachable', { reachable: !remote.reachable }), 'Remote cluster state changed')}>
               {remote.reachable ? 'Make unreachable' : 'Make reachable'}
             </button>
@@ -568,7 +568,7 @@ function Protection({ st, busy, run, sessionId }) {
             { key: 'used', label: 'Used', render: (r) => `${r.used_gb} / ${r.size_gb} GB` },
             { key: 'actions', label: 'Actions', render: (r) => (
               <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} aria-label={`Mount ${r.name} from app-dr`}
-                title="Simulator: runs a mount from the DR client app-dr (10.9.0.15)"
+                title="Lab control: runs a mount from the DR client app-dr (10.9.0.15)"
                 onClick={() => run(() => netappApi.action(sessionId, 'mount_remote', { host: 'app-dr', volume: r.name, mode: 'rw' }), 'Mount succeeded')}>Mount from app-dr</button>
             ) },
           ]} rows={(remote.volumes || []).map((v) => ({ ...v, id: v.name }))} />
@@ -638,7 +638,7 @@ function Cluster({ st, busy, run, sessionId }) {
   const stateTone = (s) => (s === 'up' ? 'success' : s === 'waiting-for-giveback' ? 'warning' : 'error')
   const nodeBtn = (label, action, nd, msg, icon, outline = true) => (
     <button type="button" className={`na-btn-sm ${outline ? 'na-btn-outline' : ''}`} disabled={busy} aria-label={`${label} ${nd}`}
-      title={action === 'halt_node' || action === 'boot_node' || action === 'reboot_node' ? 'Simulator: stands in for a hardware event' : undefined}
+      title={action === 'halt_node' || action === 'boot_node' || action === 'reboot_node' ? 'Lab control: stands in for a hardware event' : undefined}
       onClick={() => run(() => netappApi.action(sessionId, action, { node: nd }), msg)}>{icon}{label}</button>
   )
   return (
@@ -659,7 +659,7 @@ function Cluster({ st, busy, run, sessionId }) {
           </div>
         ) },
       ]} rows={(st.nodes || []).map((n) => ({ ...n, id: n.name }))} searchKeys={['name']} />
-      <p className="text-[11px] text-slate-500">Halt and Boot are simulator controls standing in for hardware events. Takeover and Giveback follow ONTAP HA semantics.</p>
+      <p className="text-[11px] text-slate-500">Halt and Boot are lab controls standing in for hardware events. Takeover and Giveback follow ONTAP HA semantics.</p>
       <h3 className="font-semibold text-sm">Disks</h3>
       <SimDataTable columns={[
         { key: 'name', label: 'Disk', sortable: true }, { key: 'node', label: 'Node', sortable: true }, { key: 'type', label: 'Type' },
@@ -672,7 +672,7 @@ function Cluster({ st, busy, run, sessionId }) {
             ))}
             {!['unassigned', 'spare', 'failed'].includes(r.container) && (
               <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} aria-label={`Fail disk ${r.name}`}
-                title="Simulator: stands in for a physical disk failure" onClick={() => run(() => netappApi.action(sessionId, 'fail_disk', { disk: r.name }), 'Disk failed')}>Fail disk</button>
+                title="Lab control: stands in for a physical disk failure" onClick={() => run(() => netappApi.action(sessionId, 'fail_disk', { disk: r.name }), 'Disk failed')}>Fail disk</button>
             )}
           </div>
         ) },
@@ -696,7 +696,7 @@ function Network({ st, busy, run, sessionId, tab }) {
           { key: 'type', label: 'Type' }, { key: 'mtu', label: 'MTU' }, { key: 'speed_mbps', label: 'Speed (Mbps)' },
           { key: 'link', label: 'Link', render: (r) => <SimStatusBadge status={r.link === 'up' ? 'success' : 'error'} label={r.link} /> },
           { key: 'actions', label: 'Actions', render: (r) => (
-            <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} title="Simulator: stands in for pulling or restoring a cable"
+            <button type="button" className="na-btn-sm na-btn-outline" disabled={busy} title="Lab control: stands in for pulling or restoring a cable"
               aria-label={`${r.link === 'up' ? 'Pull cable on' : 'Restore cable on'} ${r.node}:${r.name}`}
               onClick={() => run(() => netappApi.action(sessionId, 'set_port_link', { node: r.node, port: r.name, link: r.link === 'up' ? 'down' : 'up' }), 'Port link changed')}>
               {r.link === 'up' ? 'Pull cable' : 'Restore cable'}

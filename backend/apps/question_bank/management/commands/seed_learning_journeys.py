@@ -498,7 +498,7 @@ JOURNEYS = [
         "level": "intermediate",
         "primary_tech": "cybersecurity",
         "description": (
-            "Harden, detect, respond, test and design on one simulated company estate. Every target, log and alert lives "
+            "Harden, detect, respond, test and design on one modelled company estate. Every target, log and alert lives "
             "inside the app. Basic networking and Linux are assumed."
         ),
         "steps": [
@@ -532,7 +532,7 @@ JOURNEYS = [
         "level": "intermediate",
         "primary_tech": "gpu",
         "description": (
-            "Run NVIDIA data-centre GPU nodes: driver and CUDA lifecycle, health checks, Xid triage, firmware and performance. All labs use a simulated node; no real GPU is involved."
+            "Run NVIDIA data-centre GPU nodes: driver and CUDA lifecycle, health checks, Xid triage, firmware and performance. All labs use a modelled node; no real GPU is involved."
         ),
         "steps": [
             {"kind": "tutorial_course", "title": "Learn the fundamentals: NVIDIA GPU course",
@@ -570,7 +570,7 @@ JOURNEYS = [
              "description": "Acceptance-test a node and handle its faults."},
             {"kind": "milestone", "title": "Milestone: NVIDIA GPU node operator",
              "est": None,
-             "description": "You can take an NVIDIA GPU node from install to diagnosed and returned to service, in simulation."},
+             "description": "You can take an NVIDIA GPU node from install to diagnosed and returned to service, on a modelled node."},
         ],
     },
     {
@@ -580,7 +580,7 @@ JOURNEYS = [
         "level": "intermediate",
         "primary_tech": "amd",
         "description": (
-            "Run AMD Instinct nodes: amdgpu and ROCm lifecycle, amd-smi, RAS errors, firmware, RCCL and performance. Read the architecture lesson from the AMD technology page first. All labs use a simulated node; no real GPU is involved."
+            "Run AMD Instinct nodes: amdgpu and ROCm lifecycle, amd-smi, RAS errors, firmware, RCCL and performance. Read the architecture lesson from the AMD technology page first. All labs use a modelled node; no real GPU is involved."
         ),
         "steps": [
             {"kind": "scenarios", "title": "First steps: install the driver and ROCm",
@@ -618,7 +618,7 @@ JOURNEYS = [
              "description": "Handle uncorrectable memory errors from alert to return to service."},
             {"kind": "milestone", "title": "Milestone: AMD Instinct node operator",
              "est": None,
-             "description": "You can take an AMD Instinct node from install to diagnosed and returned to service, in simulation."},
+             "description": "You can take an AMD Instinct node from install to diagnosed and returned to service, on a modelled node."},
         ],
     },
 ]

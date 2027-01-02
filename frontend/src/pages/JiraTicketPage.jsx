@@ -415,7 +415,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
             </div>
 
             <p className="mt-3 text-[10px] text-surface-600 text-center px-2">
-              FixitLab incident workspace — a built-in Jira simulation. No Atlassian account is involved.
+              FixitLab incident workspace — a built-in model of Jira. No Atlassian account is involved.
             </p>
           </aside>
         </div>

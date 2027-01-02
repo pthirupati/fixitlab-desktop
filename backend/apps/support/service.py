@@ -43,7 +43,7 @@ JIRA_LAB_REDIRECT = (
     "• Ask the customer bot about impact, timeline, symptoms, or logs\n"
     "• Mention @backup team, @database team, @application team for patching prep\n"
     "• Mention @storage team to provision disks or @network team for NIC/IP\n\n"
-    "Team bots reply after ~30 seconds and update the simulated server. "
+    "Team bots reply after ~30 seconds and update the modelled server. "
     "Then continue in the terminal."
 )
 
@@ -302,7 +302,7 @@ def _i_launch(ctx, **kw):
         "Launching a lab\n"
         "1. Go to Technologies in the sidebar and pick a stack (e.g. Linux, VMware, Kubernetes).\n"
         "2. Open a scenario and click Start Lab (subscription required for most scenarios).\n"
-        "3. Use the embedded terminal — commands run on a simulated server.\n"
+        "3. Use the embedded terminal — commands run on a modelled server.\n"
         "4. Complete the objectives, run Validate, then Stop Lab when finished.\n\n"
         "During the lab, open the Jira panel for ticket and team coordination." + extra
     )
@@ -496,11 +496,11 @@ def _i_team(ctx, **kw):
 def _i_jira_help(ctx, **kw):
     return (
         "How the lab Jira panel works\n"
-        "• Many scenarios open a simulated incident ticket alongside the terminal.\n"
+        "• Many scenarios open a modelled incident ticket alongside the terminal.\n"
         "• The customer bot answers questions about impact, timeline, and symptoms — just type in the ticket.\n"
         "• Mention a team to get action: @backup team, @database team, @application team (patching prep), "
         "@storage team (provision disks), @network team (NIC/IP).\n"
-        "• Team bots reply after ~30s and actually change the simulated server (e.g. attach a disk).\n\n"
+        "• Team bots reply after ~30s and actually change the modelled server (e.g. attach a disk).\n\n"
         "Do this inside the Jira panel of your lab — not in this assistant."
     )
 
@@ -789,7 +789,7 @@ def _i_nic(ctx, **kw):
     if ctx.get("scenario_slug"):
         lab_note = (
             "\n\nNote: in this lab, provisioning a NIC/IP is done by the platform — "
-            "mention @network team in the Jira panel and it will attach the interface to the simulated server."
+            "mention @network team in the Jira panel and it will attach the interface to the modelled server."
         )
     return (
         "Add a NIC / assign an IP on Linux\n"

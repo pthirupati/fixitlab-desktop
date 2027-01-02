@@ -242,12 +242,12 @@ Teams work on short-lived branches, open a pull request for review and keep `mai
 = Only fetch and push need the network.
 
 @@ simulation-engine-zero-to-hero
-summary: A tour of the lab simulator: how to approach a ticket, read evidence, verify a fix and grow from guided to unaided work.
+summary: A tour of the lab model: how to approach a ticket, read evidence, verify a fix and grow from guided to unaided work.
 minutes: 30
 == overview
-The simulation engine is what lets you break and repair systems with nothing but your own computer. A lab is a ticket plus a modelled environment in a known broken state. You investigate in a terminal or a web console, change the system, and the checker tests the result.
+The model engine is what lets you break and repair systems with nothing but your own computer. A lab is a ticket plus a modelled environment in a known broken state. You investigate in a terminal or a web console, change the system, and the checker tests the result.
 
-This guide is about getting from "I clicked around" to a method you can reuse at work: state the symptom, observe, form one hypothesis, change one thing, verify, and write down what you found. The simulator is a model, so it teaches the method and the common tooling well, and it cannot teach behaviour that nobody modelled.
+This guide is about getting from "I clicked around" to a method you can reuse at work: state the symptom, observe, form one hypothesis, change one thing, verify, and write down what you found. The model is a model, so it teaches the method and the common tooling well, and it cannot teach behaviour that nobody modelled.
 == how
 The app runs a local backend that holds the engines. The Linux engine models a host and answers shell commands. Console engines model products such as vCenter, AWX or Grafana. Each keeps its state in the local database, so a lab survives closing the app, and a stopped lab is discarded.
 
@@ -306,7 +306,7 @@ fix: Stop the lab, start it again and change one thing at a time, checking after
 == practice
 Solve one lab twice. The first time, write the five steps of the method as you go. The second time, a day later, predict what `check.sh` will print before you run it. You are ready for the next level when your prediction is right.
 == real
-The same loop is what separates a calm incident from a chaotic one. Teams that record symptom, evidence, hypothesis and change as they go can hand over without starting again, and write the post-incident review from their notes. Simulated practice is where the habit is cheapest to build.
+The same loop is what separates a calm incident from a chaotic one. Teams that record symptom, evidence, hypothesis and change as they go can hand over without starting again, and write the post-incident review from their notes. Modelled practice is where the habit is cheapest to build.
 == takeaways
 - Observe before you change.
 - One hypothesis, one change, one verification.

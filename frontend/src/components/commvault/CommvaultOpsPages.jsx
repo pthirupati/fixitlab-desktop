@@ -61,7 +61,7 @@ function Dashboard({ st }) {
   const libs = st.libraries || []
   const alerts = (st.cvx?.alerts?.log || []).slice(0, 5)
   return (
-    <Page title="Dashboard" hint="Simulated Command Center view of this lab's CommCell.">
+    <Page title="Dashboard" hint="Modelled Command Center view of this lab's CommCell.">
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <Tile label="Jobs completed" value={done} tone="#15803d" />
         <Tile label="Jobs failed" value={failed} tone={failed ? '#b91c1c' : undefined} />

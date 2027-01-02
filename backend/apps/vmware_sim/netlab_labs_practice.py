@@ -7,6 +7,7 @@ subnet 10.<n>.0.0/24 and, where a second router is needed, the link 10.255.<n>.0
 from __future__ import annotations
 
 from . import netlab_model as nm
+from . import netlab_tls as tls
 from . import practice_combo as pc
 from .netlab_labs import (LABS, NET_LIMITS, Net, all_of, baseline_same, bgp_established, bgp_setup, default_via, finish, no_static_routes,
                           ospf_full, ospf_setup, ping_ok, tcp_ok)
@@ -873,6 +874,124 @@ F("lag-member", "uplink left out of the load-sharing bundle",
   ("load", "balancing", "bonding", "switching"), _seed_lag_member, _lag_member_pred)
 
 
+# -- certificates -----------------------------------------------------------------------------------------------------------
+
+
+def _seed_web(s, n: int, web: str, pc_name: str, host: str, certs: dict, configured: str):
+    """PC and web server on one access switch; the PC finds the server by name through the company DNS."""
+    _sw_pc(s, n, f"SW-{web}", pc_name, n * 10)
+    s["devices"][f"SW-{web}"]["ifaces"]["Gi0/3"].update(mode="access", vlan=n * 10)
+    add_host(s, web, f"10.{n}.0.80", 24, f"10.{n}.0.1", kind="server", services=[22, 443], role=f"Web server for {host}",
+             tls={"conf": tls.site(host, configured, certs[configured]["key"]), "certs": certs, "active": configured})
+    link(s, web, "eth0", f"SW-{web}", "Gi0/3")
+    s["devices"][pc_name]["resolv"] = {"nameservers": [SRV], "search": ["corp.local"]}
+    s["devices"]["SRV1"]["dns_records"][host] = f"10.{n}.0.80"
+
+
+def _tls_pred(web: str, pc_name: str, host: str):
+    def pred(state):
+        n = Net(state)
+        r = n.resolve(pc_name, host)
+        if not r["ok"] or r["ip"] != f"{state['devices'][web]['ifaces']['eth0']['ip']}":
+            return False, f"{pc_name} no longer resolves {host} to {web}"
+        if not n.tcp(pc_name, r["ip"], 443)["ok"]:
+            return False, f"{pc_name} cannot connect to {host} on 443"
+        problem = tls.verify(state["devices"][web], host)
+        return (not problem), f"https://{host} from {pc_name}: {problem}"
+    return pred
+
+
+def _tls_keep(web: str, host: str):
+    def keep(state):
+        conf = state["devices"][web]["tls"]["conf"]
+        return ("listen 443 ssl;" in conf and f"server_name {host};" in conf,
+                f"{web} no longer serves {host} over TLS as it did")
+    return keep
+
+
+F("tls-expired", "web server still serving an expired certificate", "Browsers refuse https://portal.corp.local: the certificate has expired.",
+  "PC-PORTAL accepts the certificate of https://portal.corp.local served by WEB-PORTAL",
+  "On PC-PORTAL run `curl https://portal.corp.local`; on WEB-PORTAL read /etc/nginx/conf.d/site.conf and list /etc/nginx/certs.",
+  "The renewed certificate and key are on the server, but the site file still names the 2025 pair.",
+  "openssl s_client -connect portal.corp.local:443",
+  sh("WEB-PORTAL", "sed -i 's/portal-2025/portal-renewed/g' /etc/nginx/conf.d/site.conf", "nginx -t", "systemctl reload nginx"),
+  "Renewing a certificate changes nothing until the server is told to use the new file and reloads.",
+  ("tls", "certificates", "security"),
+  lambda s: _seed_web(s, 41, "WEB-PORTAL", "PC-PORTAL", "portal.corp.local",
+                      {"portal-2025.crt": tls.cert("portal.corp.local", "2025-11-30", "portal-2025.key"),
+                       "portal-renewed.crt": tls.cert("portal.corp.local", "2031-11-30", "portal-renewed.key")}, "portal-2025.crt"),
+  _tls_pred("WEB-PORTAL", "PC-PORTAL", "portal.corp.local"), keep=_tls_keep("WEB-PORTAL", "portal.corp.local"))
+
+F("tls-name", "web server serving the certificate of another name", "https://reports.corp.local fails with a certificate name error.",
+  "PC-REPORTS accepts the certificate of https://reports.corp.local served by WEB-REPORTS",
+  "Compare the name `curl` complains about with `openssl x509 -in <file> -noout -subject` on WEB-REPORTS.",
+  "The site uses the certificate issued for legacy.corp.local; the one for reports.corp.local is in the same directory.",
+  "openssl s_client -connect reports.corp.local:443",
+  sh("WEB-REPORTS", "sed -i 's/legacy/reports/g' /etc/nginx/conf.d/site.conf", "nginx -t", "systemctl reload nginx"),
+  "A certificate is accepted only for the names it was issued to, and its key has to be the matching one.",
+  ("tls", "certificates", "troubleshoot"),
+  lambda s: _seed_web(s, 42, "WEB-REPORTS", "PC-REPORTS", "reports.corp.local",
+                      {"legacy.crt": tls.cert("legacy.corp.local", "2031-06-30", "legacy.key"),
+                       "reports.crt": tls.cert("reports.corp.local", "2031-06-30", "reports.key")}, "legacy.crt"),
+  _tls_pred("WEB-REPORTS", "PC-REPORTS", "reports.corp.local"), keep=_tls_keep("WEB-REPORTS", "reports.corp.local"))
+
+# -- packet capture ---------------------------------------------------------------------------------------------------------
+
+
+def _captured_pred(host: str, n: int, ip_last: int, path: str):
+    """SRV1 gets answers from the host, and a saved capture on the host shows the requests and the replies."""
+    def pred(state):
+        ip = f"10.{n}.0.{ip_last}"
+        ok, why = ping_ok("SRV1", ip, f"SRV1 -> {host}")(state)
+        if not ok:
+            return ok, why
+        packets = (state.get("captures") or {}).get(host, {}).get("files", {}).get(path) or []
+        seen = {(p["type"], p["src"], p["dst"]) for p in packets}
+        if (8, SRV, ip) not in seen or (0, ip, SRV) not in seen:
+            return False, f"{path} on {host} does not yet show SRV1's echo requests and {host}'s replies"
+        return True, ""
+    return pred
+
+
+def _capture_steps(host: str, ip: str, path: str) -> list:
+    return sh(host, f"tcpdump -i eth0 -w {path} icmp &") + sh("SRV1", f"ping -c 3 {ip}") + sh(host, "kill %1")
+
+
+F("cap-return", "server that receives pings and never answers",
+  "SRV1's check of APP-CAP (10.43.0.20) gets no answer and the application team says nothing ever arrives. "
+  "Prove from a capture on APP-CAP what does arrive.",
+  "SRV1 gets replies from APP-CAP and /root/app-cap.pcap on APP-CAP shows the requests and replies",
+  "Start `tcpdump -i eth0 -w /root/app-cap.pcap icmp &` on APP-CAP, ping it from SRV1, `kill %1`, then `tcpdump -r` the file.",
+  "The requests arrive; APP-CAP's default route points at an address nobody holds, so the replies are never sent.",
+  "tcpdump -r /root/app-cap.pcap",
+  sh("APP-CAP", "ip route del default", "ip route add default via 10.43.0.1") + _capture_steps("APP-CAP", "10.43.0.20", "/root/app-cap.pcap"),
+  "A capture at the destination separates a lost request from a lost reply.",
+  ("packet", "capture", "troubleshoot"),
+  lambda s: _direct_pc(s, 43, "APP-CAP", 20, gw="10.43.0.254", kind="server", services=[22], role="Application server"),
+  _captured_pred("APP-CAP", 43, 20, "/root/app-cap.pcap"))
+
+
+def _seed_cap_filter(s):
+    _direct_pc(s, 44, "DB-CAP", 30, kind="server", services=[22, 23], role="Database server")
+    set_acl(s["devices"]["R1"], "MON-OUT", [acl_entry("deny", "icmp", "10.0.0.10/32", "10.44.0.0/24"),
+                                          acl_entry("deny", "tcp", "any", "10.44.0.30/32", 23), acl_entry("permit", "ip")])
+    s["devices"]["R1"]["ifaces"]["Gi0/44"]["acl_out"] = "MON-OUT"
+
+
+F("cap-filter", "monitoring pings that never reach the server",
+  "SRV1's check of DB-CAP (10.44.0.30) fails although the server is up. Prove from a capture on DB-CAP whether the "
+  "requests arrive.",
+  "SRV1 gets replies from DB-CAP and /root/db-cap.pcap on DB-CAP shows the requests and replies, with telnet still blocked",
+  "Capture on DB-CAP while SRV1 pings it. If the file stays empty, look at `show access-lists` on R1.",
+  "Nothing arrives: the outbound list MON-OUT on R1 drops ICMP from SRV1 to that LAN.",
+  "show access-lists",
+  ios("R1", "ip access-list extended MON-OUT", "no 10") + _capture_steps("DB-CAP", "10.44.0.30", "/root/db-cap.pcap"),
+  "An empty capture at the destination puts the fault on the path, not on the host.",
+  ("packet", "capture", "firewall"), _seed_cap_filter, _captured_pred("DB-CAP", 44, 30, "/root/db-cap.pcap"),
+  keep=lambda s: ((s["devices"]["R1"]["ifaces"]["Gi0/44"]["acl_out"] == "MON-OUT" and not Net(s).tcp("SRV1", "10.44.0.30", 23)["ok"]),
+                  "the MON-OUT filter was removed or loosened too far"))
+
+
 try:
     from .practice_net_map import MAP
 except ImportError:  # not generated yet
@@ -882,6 +1001,8 @@ except ImportError:  # not generated yet
 TOPICS = {
     "bonding": ("etherchannel", "duplex", "trunk-native"),
     "load-balancing": ("etherchannel", "lag-member"),
+    "tls": ("tls-expired", "tls-name"),
+    "packet-capture": ("cap-return", "cap-filter"),
     "dns": ("resolver", "acl-dns", "dhcp-relay"),
     "firewall": ("acl-order", "acl-dns", "ntp-filter"),
     "nat": ("nat",),

@@ -681,7 +681,7 @@ register(Lab(
     partial=[["sed -i 's/^OnCalendar=.*/OnCalendar=Mon..Fri 02:00/' /etc/systemd/system/backup-home.timer", "systemctl daemon-reload", "systemctl enable --now backup-home.timer"],
              ["echo '0 2 * * 1-5 backup /usr/local/bin/backup-home.sh' > /etc/cron.d/backup-home"]],
     damage=[["sed -i 's/oneshot/simple/' /etc/systemd/system/backup-home.service"], ["echo '0 2 * * 1-5 backup /usr/local/bin/backup-home.sh' > /etc/cron.d/backup-home"]],
-    limits=["Timers are modelled by their unit file (OnCalendar, Persistent, Unit, [Install]) and state; the trigger never actually runs the service and the catch-up after downtime is not simulated.",
+    limits=["Timers are modelled by their unit file (OnCalendar, Persistent, Unit, [Install]) and state; the trigger never actually runs the service and the catch-up after downtime is not modelled.",
             "OnCalendar supports weekday ranges/lists, dates, times, */step and the daily/weekly/hourly shortcuts; fuzzy forms (`~`, `UTC` suffix, microseconds) are not."],
 ))
 

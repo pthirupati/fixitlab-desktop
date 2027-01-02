@@ -179,7 +179,7 @@ def bastion(state: dict, tokens: list[str], do_raw: Do) -> dict:
                 f"ssh: connect to host {target} port {p}: Connection timed out")
     else:
         text = "HTTP/1.1 200 OK" if good else f"curl: (28) Failed to connect to {target} port {p}: Connection timed out"
-    note = f"\n[simulator: {res.get('message')}]" if not good else ""
+    note = f"\n[model: {res.get('message')}]" if not good else ""
     return {"ok": good, "rc": 0 if good else (255 if cmd == "ssh" else 1), "stdout": text, "stderr": "" if good else note.strip(),
             "message": text + note, "error": "" if good else text}
 
@@ -225,7 +225,7 @@ def _server(state, ctx, args, o, do):
         if o.get("state"):
             return _fail("Refused: `server set --state` only rewrites the database record (reset-state). "
                          "This lab is graded on the real state: fix the cause and relaunch.")
-        return _fail("openstack server set: only --state exists in this simulator, and it is refused in graded labs", 2)
+        return _fail("openstack server set: only --state exists in this model, and it is refused in graded labs", 2)
     if verb == "migrate":
         if not o.get("live_migration"):
             return _fail("openstack server migrate: cold migration (resize + confirm) is not modelled; use --live-migration", 2)

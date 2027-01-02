@@ -1,4 +1,5 @@
-title: 'Grafana: team locked out of its folder, dead webhook contact point and silent failure hidden as OK'
+title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioned datasource with a wrong port and
+  Loki datasource without a tenant header'
 slug: academy-grafana-067-automation-provisioning-7
 technology: grafana
 category: Optimize
@@ -20,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. dana from billing-team cannot open the Billing folder.
+  1. Every panel of the Billing metrics overview says its datasource was not found, although Save & test passes.
 
-  2. Database alerts fire but no page arrives.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.
 
 
-  OBJECTIVE: Resolve every reported problem: The billing team can view the Billing folder and nobody else gains
-  access; Critical db alerts are delivered by db-webhook; Ingest heartbeat alerts when its series disappears.
+  OBJECTIVE: Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+  with; The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource
+  passes Save & test.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,46 +38,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere. File provisioning is not modelled: the objects are edited in the Grafana
-  stack itself.'
+  is fixed and nothing is sent anywhere. Only data source provisioning files are modelled: dashboard and alerting
+  provisioning files are not.'
 objectives:
-- Grant least-privilege access
-- Test a webhook contact point
-- Handle missing data
-initial_state: '1. dana from billing-team cannot open the Billing folder.
+- Keep datasource uids stable across rebuilds
+- Repair a datasource at its source file
+- Query a multi-tenant Loki
+initial_state: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save
+  & test passes.
 
-  2. Database alerts fire but no page arrives.
+  2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-  3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.'
+  3. The Shop logs datasource answers 401 Unauthorized: no org id.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the permissions of folder Billing
-    (2) Test on contact point db-webhook (3) the no data handling of the rule
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the panel's datasource uid and
+    the uid in billing-metrics.yaml (2) Save & test on Edge metrics, then /etc/grafana/provisioning/datasources/edge-metrics.yaml
+    (3) Save & test on the Shop logs datasource
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the folder has no entry for the team. (2) the webhook URL path is wrong.
-    (3) no data is treated as OK.'
+  content: 'What is wrong underneath: (1) the file gives the datasource a different uid from the one the dashboard
+    refers to. (2) the provisioning file points at port 9091. (3) the gateway serves the tenant shop and the datasource
+    sends no X-Scope-OrgID header.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Grant the permission to the team, not to the Viewer role. (2) The on-call
-    endpoint path contains /pagerduty/v2/enqueue. (3) Decide what ''no data'' means for a heartbeat.'
+  content: 'How to approach each repair: (1) The dashboard panel asks for the datasource uid billing-metrics. (2)
+    Prometheus listens on 9090. The UI refuses edits to a provisioned datasource. (3) Multi-tenant Loki wants a
+    custom HTTP header.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The billing team can view the Billing folder and nobody else
-    gains access. (2) Critical db alerts are delivered by db-webhook. (3) Ingest heartbeat alerts when its series
-    disappears.'
+  content: 'What has to be true when you finish: (1) The Billing dashboard finds its datasource by the uid it was
+    built with. (2) The provisioned Edge metrics datasource answers and its panel shows data. (3) The Shop logs
+    Loki datasource passes Save & test.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add {team: billing-team, permission: View} to folder Billing.
+    Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set no_data_state to Alerting on Ingest heartbeat.'
-summary: 'Resolve every reported problem: The billing team can view the Billing folder and nobody else gains access;
-  Critical db alerts are delivered by db-webhook; Ingest heartbeat alerts when its series disappears.'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
+summary: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built with;
+  The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource passes
+  Save & test.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +94,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- folder permissions
-- contact point testing
-- no_data_state
+- datasource uids
+- read-only provisioned datasources
+- the X-Scope-OrgID header
 environment:
   nodes:
   - role: primary
@@ -106,42 +114,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add {team: billing-team, permission: View} to folder Billing.
+  summary: 'Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
-    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+    Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
 
-    Set no_data_state to Alerting on Ingest heartbeat.'
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.'
   files_changed: []
   commands_run:
-  - 'Add {team: billing-team, permission: View} to folder Billing.'
-  - Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
-  - Set no_data_state to Alerting on Ingest heartbeat.
+  - Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
+  - Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+  - On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The billing team can view the Billing folder and nobody else gains access. Cause: the
-  folder has no entry for the team.
+solution_explanation: '1. The Billing dashboard finds its datasource by the uid it was built with. Cause: the file
+  gives the datasource a different uid from the one the dashboard refers to.
 
-  Add {team: billing-team, permission: View} to folder Billing.
-
-
-  2. Critical db alerts are delivered by db-webhook. Cause: the webhook URL path is wrong.
-
-  Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+  Set uid to billing-metrics in billing-metrics.yaml. Then press Reload provisioning.
 
 
-  3. Ingest heartbeat alerts when its series disappears. Cause: no data is treated as OK.
+  2. The provisioned Edge metrics datasource answers and its panel shows data. Cause: the provisioning file points
+  at port 9091.
 
-  Set no_data_state to Alerting on Ingest heartbeat.'
+  Set url to http://prometheus:9090 in edge-metrics.yaml. Then press Reload provisioning.
+
+
+  3. The Shop logs Loki datasource passes Save & test. Cause: the gateway serves the tenant shop and the datasource
+  sends no X-Scope-OrgID header.
+
+  On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1 =
+  shop.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: team locked out of its folder, dead webhook contact point and silent failure hidden as OK'
-  description: 'Resolve every reported problem: The billing team can view the Billing folder and nobody else gains
-    access; Critical db alerts are delivered by db-webhook; Ingest heartbeat alerts when its series disappears.'
-  background: '1. dana from billing-team cannot open the Billing folder.
+  title: 'Grafana: provisioned datasource uid that no dashboard uses, provisioned datasource with a wrong port and
+    Loki datasource without a tenant header'
+  description: 'Resolve every reported problem: The Billing dashboard finds its datasource by the uid it was built
+    with; The provisioned Edge metrics datasource answers and its panel shows data; The Shop logs Loki datasource
+    passes Save & test.'
+  background: '1. Every panel of the Billing metrics overview says its datasource was not found, although Save &
+    test passes.
 
-    2. Database alerts fire but no page arrives.
+    2. The Edge metrics overview shows a connection error and the datasource cannot be edited in the UI.
 
-    3. The ingest job vanished from service discovery and Ingest heartbeat stayed green.'
+    3. The Shop logs datasource answers 401 Unauthorized: no org id.'
   validation:
     type: custom_script
     script: check.sh
@@ -149,4 +165,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
-- 'File provisioning is not modelled: the objects are edited in the Grafana stack itself.'
+- 'Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.'
