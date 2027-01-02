@@ -569,7 +569,8 @@ def _member(S: dict) -> bool:
 def _lab_cards(S: dict) -> set[int]:
     """Cards the node's own work holds or is about to: host processes, pods with devices, and the cards the next
     assignment gives to running pods whose devices are not recorded and whose processes do not show them yet."""
-    procs = S.get("procs") or []
+    # The node's daemons (DCGM, persistence, fabric manager) open every card without taking one for work.
+    procs = [p for p in S.get("procs") or [] if not p.get("daemon")]
     held = {i for p in procs for i in p.get("gpu") or []}
     running = [p for p in S["k8s"]["pods"] if p["phase"] == "Running" and pod_gpu_req(p)]
     held |= {i for p in running for i in p.get("devices") or []}
