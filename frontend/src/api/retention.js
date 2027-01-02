@@ -7,6 +7,16 @@ export const retentionApi = {
     return data // { graded_labs, min_labs, skills, next_step }
   },
 
+  async handled() {
+    const { data } = await api.get('/progress/handled/', { silentError: true })
+    return data // { statement, summary, incidents }
+  },
+
+  async exportHandled(as, name) {
+    const { data } = await api.get('/progress/handled/export/', { params: { as, name }, responseType: 'blob' })
+    return data
+  },
+
   async review(sessionId) {
     const { data } = await api.get(`/labs/${sessionId}/review/`, { silentError: true })
     return data

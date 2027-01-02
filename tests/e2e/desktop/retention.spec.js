@@ -74,3 +74,17 @@ test('after-pass review: the reference beside what was typed', async ({ page }) 
   await expect(page.getByTestId('review-yours')).toContainText('usermod -aG atlas-dev dana');
   await expect(page.getByTestId('review-extra')).toContainText('touch /tmp/not-needed');
 });
+
+test('incident record: saved as a local file that says it is practice', async ({ page }) => {
+  await open(page, '/handled');
+  await expect(page.getByTestId('handled-statement')).toContainText('modelled environment');
+  await expect(page.getByRole('link', { name: 'Shared Project Directory: Team Write, Contractor Read-Only' })).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save as web page' }).click();
+  const file = await (await download).createReadStream();
+  let text = '';
+  for await (const chunk of file) text += chunk;
+  expect(text).toContain('practice in a modelled environment');
+  expect(text).toContain('Shared Project Directory');
+  expect(text).not.toContain('setfacl');
+});

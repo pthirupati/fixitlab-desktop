@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import LoadFailed from '../../components/LoadFailed'
 
-const LINKS = [['/skills', 'Skill map'], ['/lab-history', 'Lab history']]
+const LINKS = [['/skills', 'Skill map'], ['/handled', 'Incidents handled'], ['/lab-history', 'Lab history']]
 
 export function RetentionNav({ here }) {
   return (
