@@ -69,7 +69,7 @@ class TopicLabsTest(SimpleTestCase):
             "grafana": set(importlib.import_module("apps.vmware_sim.practice_grafana").TOPICS),
             "networking": set(importlib.import_module("apps.vmware_sim.netlab_labs_practice").TOPICS),
         }
-        not_modelled = {"grafana": {"provisioning"}, "networking": {"tls", "packet-capture"}}
+        not_modelled: dict = {}
         # AWS series whose labs match their topic by the words on each fault instead of a TOPICS entry
         by_fault_words = importlib.import_module("apps.vmware_sim.aws_practice_faults").BY_KEY
         aws_map = importlib.import_module("apps.vmware_sim.aws_practice_map").MAP

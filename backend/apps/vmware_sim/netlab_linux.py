@@ -14,6 +14,7 @@ import shlex
 from . import netlab_boot as boot
 from . import netlab_capture as capture
 from . import netlab_model as nm
+from . import netlab_tls as tls
 from .netlab_cisco import traceroute_rows
 from .netlab_model import Net
 
@@ -567,6 +568,7 @@ def cmd_ping(sh: Sh, args: list[str]) -> None:
     sh.say("", f"--- {target} ping statistics ---",
            f"{count} packets transmitted, 0 received, " + (f"+{errs} errors, " if errs else "") + f"100% packet loss, time {1003 * (count - 1)}ms")
     _record(sh, res)
+    capture.record_lost(sh, ip, res, size, list(range(1, count + 1)))
 
 
 def _icmp_error_line(sh: Sh, f: dict, seq: int, kind: str) -> str | None:
@@ -699,7 +701,7 @@ _CURL_VARS = ("http_code", "time_connect", "time_total")
 
 
 def cmd_curl(sh: Sh, args: list[str]) -> None:
-    head = silent = False
+    head = silent = insecure = False
     url = out_file = write_out = None
     timeout = 5
     max_time = connect_timeout = None
@@ -711,6 +713,7 @@ def cmd_curl(sh: Sh, args: list[str]) -> None:
         elif re.fullmatch(r"-[sSvkLfI]+", a):
             silent = silent or "s" in a
             head = head or "I" in a
+            insecure = insecure or "k" in a
         elif a in ("-m", "--max-time", "--connect-timeout") and i + 1 < len(args):
             timeout = int(args[i + 1]) if args[i + 1].isdigit() else 5
             if a == "--connect-timeout":
@@ -766,6 +769,11 @@ def cmd_curl(sh: Sh, args: list[str]) -> None:
             return
         owner = sh.net.find_owner(ip)
         name = owner[0] if owner else host
+        if scheme == "https" and not insecure and owner and "tls" in sh.state["devices"][owner[0]]:
+            problem = tls.verify(sh.state["devices"][owner[0]], host)
+            if problem:
+                sh.fail(f"curl: (60) {problem}")
+                return
         if out_file is None:
             if head:
                 sh.say("HTTP/1.1 200 OK", "Server: lab-httpd", "Content-Type: text/html", f"X-Served-By: {name}", "")
@@ -1032,6 +1040,8 @@ def cmd_cat(sh: Sh, args: list[str]) -> None:
         sh.say(resolv_text(sh.d).rstrip("\n"))
     elif f == "/etc/hostname":
         sh.say(sh.d["hostname"])
+    elif f == tls.CONF and "tls" in sh.d:
+        sh.say(sh.d["tls"]["conf"].rstrip("\n"))
     elif f == "/etc/hosts":
         sh.say("127.0.0.1\tlocalhost", f"127.0.1.1\t{sh.d['hostname']}")
     else:
@@ -1078,7 +1088,8 @@ def cmd_echo(sh: Sh, line: str) -> None:
 
 
 def cmd_sed(sh: Sh, args: list[str]) -> None:
-    if len(args) < 3 or args[0] != "-i" or args[-1] != "/etc/resolv.conf":
+    site = "tls" in sh.d and args[-1:] == [tls.CONF]
+    if len(args) < 3 or args[0] != "-i" or (args[-1] != "/etc/resolv.conf" and not site):
         sh.fail("sed: only `sed -i 's/OLD/NEW/' /etc/resolv.conf` is modelled")
         return
     m = re.match(r"^s(.)(.*?)\1(.*?)\1(g?)$", args[1])
@@ -1087,11 +1098,72 @@ def cmd_sed(sh: Sh, args: list[str]) -> None:
         return
     _, old, new, g = m.groups()
     try:
-        text = re.sub(old, new, resolv_text(sh.d), count=0 if g else 1)
+        text = re.sub(old, new, sh.d["tls"]["conf"] if site else resolv_text(sh.d), count=0 if g else 1, flags=re.M)
     except re.error:
         sh.fail("sed: invalid regular expression")
         return
+    if site:  # a file on disk: it survives a reboot, and nginx reads it at its next reload
+        sh.d["tls"]["conf"] = text
+        saved = sh.state.get("startup", {}).get(sh.dev_name)
+        if saved:
+            saved["tls"]["conf"] = text
+        return
     _write_resolv(sh, text)
+
+
+def cmd_nginx(sh: Sh, args: list[str]) -> None:
+    if "tls" not in sh.d or args[:1] != ["-t"]:
+        sh.fail("nginx: only `nginx -t` on a web server is modelled by this lab")
+        return
+    err = tls.load_error(sh.d["tls"])
+    if err:
+        sh.fail(f"nginx: [emerg] {err}\nnginx: configuration file /etc/nginx/nginx.conf test failed")
+        return
+    sh.say("nginx: the configuration file /etc/nginx/nginx.conf syntax is ok",
+           "nginx: configuration file /etc/nginx/nginx.conf test is successful")
+
+
+def cmd_systemctl(sh: Sh, args: list[str]) -> None:
+    if args not in (["reload", "nginx"], ["restart", "nginx"]):
+        sh.fail("systemctl: only `systemctl reload nginx` is modelled by this lab")
+        return
+    if tls.load_error(sh.d["tls"]):
+        sh.fail("Job for nginx.service failed because the control process exited with error code. The running "
+                "configuration is unchanged; see `nginx -t`.")
+        return
+    active = tls._pair(sh.d["tls"]["conf"])[0].rsplit("/", 1)[-1]
+    sh.d["tls"]["active"] = active
+    saved = sh.state.get("startup", {}).get(sh.dev_name)
+    if saved:
+        saved["tls"]["active"] = active
+
+
+def cmd_openssl(sh: Sh, args: list[str]) -> None:
+    if args[:1] == ["x509"] and "-in" in args[:-1] and "tls" in sh.d:
+        path = args[args.index("-in") + 1]
+        entry = sh.d["tls"]["certs"].get(path.rsplit("/", 1)[-1]) if path.startswith(tls.CERT_DIR + "/") else None
+        if entry is None:
+            sh.fail(f"Could not open file or uri for loading certificate from {path}: No such file or directory")
+            return
+        sh.say(*tls.describe(entry))
+        return
+    if args[:1] == ["s_client"] and "-connect" in args[:-1]:
+        host, _, port = args[args.index("-connect") + 1].partition(":")
+        ip = _resolve_or_fail(sh, host, "openssl")
+        if ip is None:
+            return
+        res = sh.net.tcp(sh.dev_name, ip, int(port) if port.isdigit() else 443)
+        owner = sh.net.find_owner(ip)
+        if not res["ok"] or not owner or "tls" not in sh.state["devices"][owner[0]]:
+            sh.fail(f"connect:errno={111 if res.get('refused') else 110}")
+            return
+        dev = sh.state["devices"][owner[0]]
+        err = tls.verify(dev, args[args.index("-servername") + 1] if "-servername" in args[:-1] else host)
+        sh.say("CONNECTED(00000003)", "---", "Server certificate", *tls.describe(tls.served(dev)), "---",
+               "Verify return code: " + ("10 (certificate has expired)" if "expired" in err else
+                                         "62 (hostname mismatch)" if err else "0 (ok)"))
+        return
+    sh.fail("openssl: only `openssl x509 -in FILE -noout ...` and `openssl s_client -connect HOST:443` are modelled")
 
 
 def cmd_uptime(sh: Sh, args: list[str]) -> None:
@@ -1273,6 +1345,10 @@ def cmd_ls(sh: Sh, args: list[str]) -> None:
     long = any(a.startswith("-") and "l" in a for a in args)
     for pth in paths:
         pth = pth.rstrip("/") or "/"
+        if pth == tls.CERT_DIR and "tls" in sh.d:
+            certs = sh.d["tls"]["certs"]
+            sh.say("  ".join(sorted([*certs, *{c["key"] for c in certs.values()}])))
+            continue
         if pth not in FILES:
             sh.fail(f"ls: cannot access '{pth}': No such file or directory")
             continue
@@ -1360,6 +1436,9 @@ def run(state: dict, dev: str, line: str) -> dict:
     except ValueError:
         return {"out": "bash: unexpected EOF while looking for matching quote", "prompt": pr, "ok": False}
     cmd, rest = args[0], args[1:]
+    if cmd == "systemctl" and "tls" in sh.d:
+        cmd_systemctl(sh, rest)
+        return {"out": "\n".join(sh.out), "prompt": pr, "ok": sh.ok}
     if cmd in NOT_MODELLED:
         return {"out": f"{cmd}: not modelled by this lab: {NOT_MODELLED[cmd]}.", "prompt": pr, "ok": False}
     mut_ip = cmd == "ip" and any(t in ("add", "del", "delete", "flush", "replace", "set", "change") for t in rest[:3])
@@ -1369,7 +1448,8 @@ def run(state: dict, dev: str, line: str) -> dict:
     table = {"ip": cmd_ip, "ping": cmd_ping, "traceroute": cmd_traceroute, "tracepath": cmd_tracepath, "curl": cmd_curl, "nc": cmd_nc, "dig": cmd_dig,
              "nslookup": cmd_nslookup, "host": cmd_nslookup, "getent": cmd_getent, "dhclient": cmd_dhclient, "ethtool": cmd_ethtool,
              "iperf3": cmd_iperf3, "tcpdump": capture.tcpdump, "jobs": capture.jobs, "kill": capture.kill,
-             "pkill": capture.kill, "base64": capture.base64_file, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed, "tc": cmd_tc}
+             "pkill": capture.kill, "base64": capture.base64_file, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed, "tc": cmd_tc,
+             "openssl": cmd_openssl, "nginx": cmd_nginx}
     if cmd in table:
         table[cmd](sh, rest)
     elif cmd == "route":
@@ -1431,7 +1511,7 @@ def run(state: dict, dev: str, line: str) -> dict:
 
 
 COMMANDS = ["arp", "base64", "cat", "clear", "curl", "date", "dhclient", "dig", "echo", "ethtool", "getent", "help", "host", "hostname", "id", "ifconfig", "ip",
-            "iperf3", "jobs", "kill", "nc", "netstat", "nmcli", "nslookup", "ping", "reboot", "route", "sed", "shutdown", "ss", "tc", "tcpdump", "traceroute", "tracepath", "uname",
+            "iperf3", "jobs", "kill", "nc", "netstat", "nginx", "nmcli", "nslookup", "openssl", "ping", "reboot", "route", "sed", "shutdown", "ss", "tc", "tcpdump", "traceroute", "tracepath", "uname",
             "uptime", "whoami"]
 SUB = {"ip": ["address", "addr", "link", "route", "neighbour", "neigh"], "nmcli": ["connection", "device"],
        "ip address": ["show", "add", "del", "flush"], "ip route": ["show", "add", "del", "replace"], "ip link": ["show", "set"],
