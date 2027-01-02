@@ -3,6 +3,7 @@ import { Suspense } from 'react'
 import { lazyWithRetry } from '../utils/lazyWithRetry'
 import ErrorBoundary from '../components/ErrorBoundary'
 import RuntimeBadge from '../desktop/RuntimeBadge'
+import ShiftPager from '../pages/retention/ShiftPager'
 const RealLinux = lazyWithRetry(() => import('../desktop/pages/RealLinux'))
 const Workspaces = lazyWithRetry(() => import('../desktop/pages/Workspaces'))
 
@@ -29,6 +30,10 @@ const Notifications = lazyWithRetry(() => import('../pages/notes/Notifications')
 const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
 const Achievements = lazyWithRetry(() => import('../pages/Achievements'))
 const SessionReplay = lazyWithRetry(() => import('../pages/SessionReplay'))
+const Skills = lazyWithRetry(() => import('../pages/retention/Skills'))
+const Review = lazyWithRetry(() => import('../pages/retention/Review'))
+const Handled = lazyWithRetry(() => import('../pages/retention/Handled'))
+const Shift = lazyWithRetry(() => import('../pages/retention/Shift'))
 const NotFound = lazyWithRetry(() => import('../pages/NotFound'))
 const InterviewHub = lazyWithRetry(() => import('../pages/interviews/InterviewHub'))
 const InterviewSetup = lazyWithRetry(() => import('../pages/interviews/InterviewSetup'))
@@ -100,6 +105,8 @@ export default function AppRouter() {
   const location = useLocation()
   if (isDesktopHiddenPath(location.pathname)) return <Navigate to="/dashboard" replace />
   return (
+    <>
+    <ShiftPager />
     <ErrorBoundary key={location.pathname}>
     <Suspense fallback={<PageLoader />}>
       <Routes>
@@ -142,6 +149,10 @@ export default function AppRouter() {
           <Route path="/notes" element={<Notes />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/lab-history" element={<LabHistory />} />
+          <Route path="/skills" element={<Skills />} />
+          <Route path="/review/:sessionId" element={<Review />} />
+          <Route path="/handled" element={<Handled />} />
+          <Route path="/shift" element={<Shift />} />
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/certificate/:kind/:id" element={<CertificateView />} />
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />
@@ -166,5 +177,6 @@ export default function AppRouter() {
       </Routes>
     </Suspense>
     </ErrorBoundary>
+    </>
   )
 }

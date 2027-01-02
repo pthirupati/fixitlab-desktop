@@ -17,6 +17,7 @@ from django.http import JsonResponse
 
 from apps.itsm import policy
 from apps.labs.provisioner.simulation import company_env, sim_store
+from apps.progress import attempts
 
 from . import company_net, company_roles, fabric_k8s
 
@@ -140,6 +141,8 @@ def guard(view, console: str):
         if down:
             return _refuse(f"Cannot connect to the Docker daemon on {daemon}: {down['reason']}", 503)
         response = view(request, *args, **kwargs)
+        if env_id and response.status_code == 200 and not _READS.match(action):
+            attempts.record_action(env_id, console, action, payload)
         if signing_in and company_env.directory_user(env_id, user):
             # A console with no sign-in of its own still takes a directory account.
             if response.status_code == 400 and (getattr(response, "data", None) or {}).get("error") != "Lab session not running":

@@ -1,5 +1,6 @@
 from django.urls import path
 from apps.hints.views import LabHintFeedbackView
+from apps.progress.practice_views import HandledExportView, HandledView, ReviewView, ShiftView, SkillMapView
 from apps.progress.views import InsightsView, LabHistoryClearView, LearningGoalView, ProgressReportView
 from .views import (
     PlatformConfigView,
@@ -95,6 +96,7 @@ urlpatterns = [
     path("labs/<uuid:session_id>/hints/<int:order>/feedback/", LabHintFeedbackView.as_view()),
     path("labs/<uuid:session_id>/ai-hint/", LabAiHintView.as_view()),
     path("labs/<uuid:session_id>/commands/", CommandHistoryView.as_view()),
+    path("labs/<uuid:session_id>/review/", ReviewView.as_view()),
     path("labs/<uuid:session_id>/replay/", SessionReplayView.as_view()),
     path("labs/<uuid:session_id>/solution/", ExpiredSessionSolutionView.as_view()),
     path("labs/<uuid:session_id>/status/", LabSessionStatusView.as_view()),
@@ -105,6 +107,10 @@ urlpatterns = [
     # User
     path("progress/", UserProgressView.as_view()),
     path("progress/insights/", InsightsView.as_view()),
+    path("progress/skill-map/", SkillMapView.as_view()),
+    path("progress/handled/", HandledView.as_view()),
+    path("progress/shift/", ShiftView.as_view()),
+    path("progress/handled/export/", HandledExportView.as_view()),
     path("progress/goal/", LearningGoalView.as_view()),
     path("progress/report/", ProgressReportView.as_view()),
     path("progress/history/clear/", LabHistoryClearView.as_view()),
