@@ -286,6 +286,7 @@ class NetlabLabPageConsoleTests(TestCase):
         tech = Technology.objects.create(name="Networking", slug="networking", is_active=True)
         scenario = Scenario.objects.create(technology=tech, slug="academy-networking-tls", title="TLS", category="Fix",
                                            difficulty="medium", description="x", consoles=["netlab"])
+        scenario.tags.create(name="terminal-lab", slug="terminal-lab")
         user = User.objects.create_user(username="learner", email="learner@fixitlab.example")
         session = LabSession.objects.create(user=user, scenario=scenario, status="RUNNING")
         client = APIClient()
@@ -293,3 +294,4 @@ class NetlabLabPageConsoleTests(TestCase):
         response = client.get(f"/api/labs/{session.id}/status/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["scenario"]["consoles"], ["netlab"])
+        self.assertEqual(response.json()["scenario"]["tags"], ["terminal-lab"])

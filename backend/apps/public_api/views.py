@@ -2516,6 +2516,9 @@ class LabSessionStatusView(APIView):
                 # A network lab's devices are reached only through the netlab console, and most of these slugs do not
                 # start with "net-", so the lab page has to be told. Other consoles are still chosen by slug.
                 "consoles": [c for c in (session.scenario.consoles or []) if c == "netlab"],
+                # The lab page keeps the terminal for a lab tagged "terminal-lab" (a helm or jenkins slug is not
+                # by itself a CI/CD console lab).
+                "tags": list(session.scenario.tags.filter(slug="terminal-lab").values_list("slug", flat=True)),
                 # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
                 # mount the ITSM ticket panel (open ticket + raise sub-tickets to
                 # other teams) for this scenario.
