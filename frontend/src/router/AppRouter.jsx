@@ -30,6 +30,7 @@ const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
 const Achievements = lazyWithRetry(() => import('../pages/Achievements'))
 const SessionReplay = lazyWithRetry(() => import('../pages/SessionReplay'))
 const Skills = lazyWithRetry(() => import('../pages/retention/Skills'))
+const Review = lazyWithRetry(() => import('../pages/retention/Review'))
 const NotFound = lazyWithRetry(() => import('../pages/NotFound'))
 const InterviewHub = lazyWithRetry(() => import('../pages/interviews/InterviewHub'))
 const InterviewSetup = lazyWithRetry(() => import('../pages/interviews/InterviewSetup'))
@@ -144,6 +145,7 @@ export default function AppRouter() {
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/lab-history" element={<LabHistory />} />
           <Route path="/skills" element={<Skills />} />
+          <Route path="/review/:sessionId" element={<Review />} />
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/certificate/:kind/:id" element={<CertificateView />} />
           <Route path="/session-replay/:sessionId" element={<SessionReplay />} />

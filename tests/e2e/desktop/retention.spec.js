@@ -45,3 +45,32 @@ test('skill map: a failed check shows as evidence and is not yet a judgement', a
   await disk.getByText('Evidence (1 graded)').click();
   await expect(disk).toContainText('not passed, 1 failed check');
 });
+
+// The lab's own reference, typed after its change is approved.
+const ACL_FIX = [
+  'chg raise --wait actions=access',
+  'usermod -aG atlas-dev dana',
+  'setfacl -R -m g:atlas-dev:rwX,u:kim:rX /srv/projects/atlas',
+  'setfacl -R -d -m g:atlas-dev:rwX,u:kim:rX /srv/projects/atlas',
+  'chmod -R o-rwx /srv/projects/atlas',
+];
+
+async function type(page, lines) {
+  await page.locator('.xterm').first().click();
+  for (const line of lines) {
+    await page.keyboard.type(line);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(400);
+  }
+}
+
+test('after-pass review: the reference beside what was typed', async ({ page }) => {
+  await startLab(page, 'lx-acl-shared-dir');
+  await type(page, ['touch /tmp/not-needed', ...ACL_FIX]);
+  const result = await check(page);
+  expect(result.passed, JSON.stringify(result)).toBe(true);
+  await page.getByRole('link', { name: 'Compare with the reference solution' }).click();
+  await expect(page.getByTestId('review-reference')).toContainText('setfacl -R -m');
+  await expect(page.getByTestId('review-yours')).toContainText('usermod -aG atlas-dev dana');
+  await expect(page.getByTestId('review-extra')).toContainText('touch /tmp/not-needed');
+});

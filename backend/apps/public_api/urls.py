@@ -1,6 +1,6 @@
 from django.urls import path
 from apps.hints.views import LabHintFeedbackView
-from apps.progress.practice_views import SkillMapView
+from apps.progress.practice_views import ReviewView, SkillMapView
 from apps.progress.views import InsightsView, LabHistoryClearView, LearningGoalView, ProgressReportView
 from .views import (
     PlatformConfigView,
@@ -96,6 +96,7 @@ urlpatterns = [
     path("labs/<uuid:session_id>/hints/<int:order>/feedback/", LabHintFeedbackView.as_view()),
     path("labs/<uuid:session_id>/ai-hint/", LabAiHintView.as_view()),
     path("labs/<uuid:session_id>/commands/", CommandHistoryView.as_view()),
+    path("labs/<uuid:session_id>/review/", ReviewView.as_view()),
     path("labs/<uuid:session_id>/replay/", SessionReplayView.as_view()),
     path("labs/<uuid:session_id>/solution/", ExpiredSessionSolutionView.as_view()),
     path("labs/<uuid:session_id>/status/", LabSessionStatusView.as_view()),

@@ -6,4 +6,9 @@ export const retentionApi = {
     const { data } = await api.get('/progress/skill-map/', { silentError: true })
     return data // { graded_labs, min_labs, skills, next_step }
   },
+
+  async review(sessionId) {
+    const { data } = await api.get(`/labs/${sessionId}/review/`, { silentError: true })
+    return data
+  },
 }

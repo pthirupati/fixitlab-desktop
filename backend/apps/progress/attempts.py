@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 MAX_CHECKS = 50
 MAX_FAILED_TASKS = 10
+MAX_ACTIONS = 300
+# What names the thing acted on. Values are never kept: a payload can carry a password.
+_TARGETS = ("vm_name", "name", "host", "hostname", "node", "ci", "instance_id", "volume", "service", "path")
+_LINES = ("line", "command", "cmd")
 
 
 def _append(session_id, key: str, entry: dict, limit: int) -> dict | None:
@@ -47,3 +51,20 @@ def record_check(session, passed: bool, results: list | None = None) -> None:
 
 def checks(session) -> list[dict]:
     return list((session.metadata or {}).get("checks") or [])
+
+
+def record_action(env_id, console: str, action: str, payload: dict) -> None:
+    """A console action that changed something (or a command typed into a console's terminal). Labs only."""
+    try:
+        entry = {"at": timezone.now().isoformat(), "console": console or "vmware", "action": str(action)[:80],
+                 "target": next((str(payload[k])[:120] for k in _TARGETS if payload.get(k)), "")}
+        line = next((payload[k] for k in _LINES if isinstance(payload.get(k), str)), "")
+        if line:
+            entry["line"] = line[:500]
+        _append(env_id, "console_actions", entry, MAX_ACTIONS)
+    except Exception:  # noqa: BLE001 - recording must not change what the console does
+        logger.warning("console action not recorded for %s", env_id, exc_info=True)
+
+
+def console_actions(session) -> list[dict]:
+    return list((session.metadata or {}).get("console_actions") or [])

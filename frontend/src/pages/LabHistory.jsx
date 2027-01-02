@@ -179,6 +179,11 @@ export default function LabHistory() {
                       >
                         <Play size={14} />
                       </Link>
+                      {session.passed && (
+                        <Link to={`/review/${session.id}`} className="ml-3 text-xs text-accent-cyan hover:underline">
+                          Review
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 )
