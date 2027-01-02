@@ -40,4 +40,14 @@ describe('SetupWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use recommended settings' }))
     await waitFor(() => expect(api.saveSetup).toHaveBeenLastCalledWith(expect.objectContaining(saved)))
   })
+
+  it('leaves local AI off on a computer short of memory, and lets the learner switch it on', async () => {
+    api.probe.mockResolvedValue({ ...withPlan, recommended: { ...withPlan.recommended, local_ai_by_default: false } })
+    api.saveSetup.mockResolvedValue({})
+    render(<SetupWizard onDone={vi.fn()} />)
+    const box = await screen.findByRole('checkbox', { name: /short of memory/ })
+    expect(box.checked).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Use recommended settings' }))
+    await waitFor(() => expect(api.saveSetup).toHaveBeenLastCalledWith(expect.objectContaining({ interview_llm: 'builtin', ollama_model: '' })))
+  })
 })

@@ -18,13 +18,15 @@ logger = logging.getLogger(__name__)
 
 GB = 1024 ** 3
 
-# (min RAM GB, Ollama model). First match wins; below the last tier no LLM is
-# suggested and interviews use the built-in offline engine.
-# 7.5: an 8 GB machine reports a little less than 8 once firmware has taken its share.
+# (min RAM GB, Ollama model). First match wins; below the last tier no model fits.
+# Measured with tools/measure_local_ai.py: gemma3:4b holds 3 to 4 GB while answering, qwen2.5:1.5b 1 to 2 GB.
 LLM_TIERS = [
-    (7.5, "gemma3:4b"),
+    (12.0, "gemma3:4b"),
     (4.0, "qwen2.5:1.5b"),
 ]
+# Under this the built-in engine is the default and local AI is the learner's choice.
+# 7.5: an 8 GB machine reports a little less than 8 once firmware has taken its share.
+LOCAL_AI_DEFAULT_GB = 7.5
 # Rough minimums for each mode, shown to the user.
 
 
@@ -89,12 +91,16 @@ def recommend(ram_gb: float | None) -> dict:
             if ram_gb >= min_gb:
                 model = name
                 break
+    by_default = bool(model) and ram_gb >= LOCAL_AI_DEFAULT_GB
     if model:
         llm_reason = f"{model} fits in {ram_gb} GB RAM."
         if model.startswith("gemma"):
             llm_reason += " Gemma is provided under Google's Gemma Terms of Use; downloading it means you accept them."
         else:
             llm_reason += " This smaller model is only suitable for English interviews."
+        if not by_default:
+            llm_reason += (" With under 8 GB, interviews use the built-in engine unless you switch local AI on: "
+                           "the model would take memory the labs and your browser need.")
     else:
         llm_reason = "Under 4 GB RAM: interviews use the built-in offline engine (no AI model)."
     return {
@@ -102,6 +108,7 @@ def recommend(ram_gb: float | None) -> dict:
         "lab_runtime_reason": lab_reason,
         "ollama_model": model,
         "ollama_reason": llm_reason,
+        "local_ai_by_default": by_default,
     }
 
 

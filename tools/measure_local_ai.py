@@ -5,8 +5,8 @@
 
 Starts the engine (with build/catalog if present), sets up the app's own Ollama in a temporary folder, asks the
 model for interview turns with the prompts the app sends, and reads the engine's pages meanwhile. Run on a clean CI
-machine, never a learner's. --check fails when a model the app would offer on this much memory is over
-tools/local_ai_budgets.json. The interface (Electron) is not part of the sum.
+machine, never a learner's. --check fails when a model is over its budget in tools/local_ai_budgets.json.
+The interface (Electron) is not part of the sum.
 """
 from __future__ import annotations
 
@@ -121,18 +121,14 @@ def measure_model(model: str, client, engine_process) -> dict:
 
 
 def check(report: dict) -> list[str]:
-    """Budgets apply to the model the app would choose for this much memory; others are only reported."""
-    from desktop import system_probe
-
     budgets = json.loads((ROOT / "tools" / "local_ai_budgets.json").read_text())
-    chosen = system_probe.recommend(report["ram_gb"])["ollama_model"]
     over = [f"idle pages p95 {report['page_p95_ms_idle']} ms"] if report["page_p95_ms_idle"] > budgets["page_p95_ms_idle"] else []
     for row in report["models"]:
-        if row["model"] != chosen:
-            continue
         if "error" in row:
-            return over + [f"{chosen}: {row['error']}"]
-        over += [f"{chosen}: {key} {row[key]} over {limit}" for key, limit in budgets["chosen_model"].items() if row[key] > limit]
+            over.append(f"{row['model']}: {row['error']}")
+            continue
+        over += [f"{row['model']}: {key} {row[key]} over {limit}"
+                 for key, limit in budgets["models"].get(row["model"], {}).items() if row[key] > limit]
     return over
 
 
@@ -165,6 +161,7 @@ def main() -> int:
                 print(log.read_text(errors="replace")[-6000:], file=sys.stderr)
                 return 1
             time.sleep(1)
+        client.failures.clear()  # asked before it was listening
         client.token = (client.call("/api/desktop/session/", body={}) or {}).get("access", "")
         page_times(client, 5)  # the first visit pays for imports
         process = psutil.Process(child.pid)
