@@ -60,7 +60,7 @@ _DMI: dict[str, tuple[str, str]] = {
 }
 
 _HOSTED_AS: dict[str, str] = {
-    "aws": "Hosted as: simulated AWS EC2 instance (same guest as the simulated AWS console)",
+    "aws": "Hosted as: modelled AWS EC2 instance (same guest as the modelled AWS console)",
     "azure": "Hosted as: Azure Virtual Machine (same guest as Azure Portal)",
     "gcp": "Hosted as: Google Compute Engine VM (same guest as GCP Console)",
     "vmware": "Hosted as: VMware Virtual Machine (same guest as vCenter)",
