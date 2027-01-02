@@ -5,6 +5,8 @@ import LabHistory from './LabHistory'
 import { authApi } from '../api/auth'
 
 vi.mock('../api/auth', () => ({ authApi: { getLabHistory: vi.fn() } }))
+// The insights panel loads on its own; left unanswered so it cannot settle after the test environment is gone.
+vi.mock('./progress/LearningInsights', () => ({ default: () => null }))
 
 describe('LabHistory', () => {
   afterEach(cleanup)

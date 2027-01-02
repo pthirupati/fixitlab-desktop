@@ -19,13 +19,14 @@ export const SECTIONS = [
   },
   {
     key: 'company', label: 'Company', to: '/jira', icon: Building2,
-    pages: [{ path: '/jira', label: 'Tickets' }, { path: '/cmdb', label: 'CMDB' }, { path: '/datacenter-estate', label: 'Datacenters' },
+    pages: [{ path: '/jira', label: 'Tickets' }, { path: '/shift', label: 'Shift mode' }, { path: '/cmdb', label: 'CMDB' }, { path: '/datacenter-estate', label: 'Datacenters' },
       { path: '/service-operations', label: 'Service operations' }, { path: '/team-chat', label: 'Team chat' }],
   },
   { key: 'interview', label: 'Interview', to: '/interviews', icon: Mic2, pages: [] },
   {
     key: 'progress', label: 'Progress', to: '/dashboard', icon: TrendingUp,
-    pages: [{ path: '/dashboard', label: 'Overview' }, { path: '/achievements', label: 'Achievements' }, { path: '/lab-history', label: 'History' },
+    pages: [{ path: '/dashboard', label: 'Overview' }, { path: '/skills', label: 'Skill map' }, { path: '/handled', label: 'Incidents handled' },
+      { path: '/achievements', label: 'Achievements' }, { path: '/lab-history', label: 'History' },
       { path: '/notes', label: 'Notes' }, { path: '/bookmarks', label: 'Bookmarks' }, { path: '/notifications', label: 'Notifications' }],
   },
   {
@@ -36,7 +37,7 @@ export const SECTIONS = [
 ]
 
 // Addresses that belong to a group without being one of its tabs or sitting under one.
-const ALSO = { '/certificate': 'progress', '/session-replay': 'progress' }
+const ALSO = { '/certificate': 'progress', '/session-replay': 'progress', '/review': 'progress' }
 
 const under = (pathname, path) => pathname === path || (path !== '/' && pathname.startsWith(`${path}/`))
 

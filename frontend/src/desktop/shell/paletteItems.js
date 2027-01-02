@@ -13,7 +13,7 @@ const PAGES = [
   ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Real Linux', '/real-linux', 'alpine shell vm emulator'], ['Technologies: Kubernetes cluster', '/kubernetes', 'k8s'],
   ['Lab consoles', '/simulators', 'simulator'], ['Certifications', '/certifications', 'exam'], ['Question banks', '/question-bank', 'quiz pack import editor practice'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'], ['Team chat', '/team-chat', 'teams channel storage network backup'],
-  ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Service Operations', '/service-operations', 'incident alert asset release sla drill'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
+  ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Service Operations', '/service-operations', 'incident alert asset release sla drill'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Shift mode', '/shift', 'queue pager handover'], ['Skill map', '/skills', 'progress job ready'], ['Incidents handled', '/handled', 'export summary'], ['Profile and name', '/profile', 'account'],
   ['Settings and updates', '/desktop', 'text size accessibility backup restore erase delete data ai model ollama storage downloads diagnostics'],
   ['Support', '/support', 'help problem'], ['FAQ', '/faq', 'help questions'], ['About', '/about', 'version'],
   ['Terms', '/terms'], ['Privacy', '/privacy'],

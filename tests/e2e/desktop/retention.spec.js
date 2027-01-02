@@ -39,7 +39,7 @@ test('skill map: a failed check shows as evidence and is not yet a judgement', a
   await startLab(page, 'disk-full');
   expect((await check(page)).passed).toBe(false);
   await open(page, '/lab-history');
-  await page.getByRole('navigation', { name: 'Your work' }).getByRole('link', { name: 'Skill map' }).click();
+  await page.getByRole('navigation', { name: 'Progress pages' }).getByRole('link', { name: 'Skill map' }).click();
   const disk = page.getByTestId('skill-disk');
   await expect(disk).toContainText('Not enough data: 1 graded lab');
   await disk.getByText('Evidence (1 graded)').click();
