@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { desktopApi } from './api'
 import SetupWizard from './SetupWizard'
 import VersionReportPrompt from './VersionReportPrompt'
+import { useLocation } from 'react-router-dom'
+import { isWorkScreen } from './quietScreens'
 import { restoreUiState, startUiSync } from './uiState'
 import { Spinner } from './ui'
 
@@ -23,6 +25,11 @@ export function StartedPing() {
  * Gate in front of the whole app: waits for the local backend (it may still be
  * starting), runs the first-run wizard once, then renders the app.
  */
+/** A question that can wait is not asked over a lab or a lesson. */
+function NotOverWork({ children }) {
+  return isWorkScreen(useLocation().pathname) ? null : children
+}
+
 export default function DesktopBoot({ children }) {
   const [phase, setPhase] = useState('loading') // loading | wizard | ready | failed
   const [attempt, setAttempt] = useState(0)
@@ -71,5 +78,5 @@ export default function DesktopBoot({ children }) {
     )
   }
   if (phase === 'wizard') return <><SetupWizard onDone={() => setPhase('ready')} /><StartedPing /></>
-  return <>{children}<VersionReportPrompt /></>
+  return <>{children}<NotOverWork><VersionReportPrompt /></NotOverWork></>
 }
