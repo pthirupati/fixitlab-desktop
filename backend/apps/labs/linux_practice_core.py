@@ -225,6 +225,7 @@ def assemble(slug: str, tech: str, difficulty: str, title: str, specs: list, *, 
                 tasks=tasks, constraint_text=constraint_text, constraint=constraint, fix=fix, limits=limits, partial=partial,
                 hostname=host, damage=damage)
     lab.fault_keys = [f.key for f in faults]
+    lab.task_looks = [f.look for f in faults for _ in f.tasks]  # the observation behind each guided step
     return lab
 
 

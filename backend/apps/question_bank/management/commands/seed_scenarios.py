@@ -303,8 +303,7 @@ class Command(BaseCommand):
                 if not isinstance(lab_servers, list):
                     lab_servers = []
                 # Only authored steps are stored (see Scenario.guided_mode); template steps are ignored.
-                guided = data.get("guided_mode") if isinstance(data.get("guided_mode"), dict) else {}
-                guided_mode = guided if guided.get("authored") is True else {}
+                guided_mode = catalog_rules.guided_mode(data)
                 if merge_only and Scenario.objects.filter(slug=slug).exists():
                     Scenario.objects.filter(slug=slug).update(
                         lab_mode=lab_mode,

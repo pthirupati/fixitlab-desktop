@@ -60,3 +60,33 @@ class DifficultyTest(SimpleTestCase):
             if rules.difficulty(data) == "hard":
                 hard.append(data["slug"])
         self.assertEqual(hard, [])
+
+
+class StepOutcomeTest(SimpleTestCase):
+    def scenarios(self):
+        from pathlib import Path
+
+        import yaml
+
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        for path in (Path(__file__).resolve().parents[2] / "scenarios").glob("*/academy-*/scenario.yaml"):
+            yield yaml.load(path.read_text(encoding="utf-8"), Loader=loader)
+
+    def test_covered_series_steps_no_longer_repeat_their_title(self):
+        covered = ("aws_practice", "azure_practice", "gcp_practice", "openstack_practice", "terraform_practice",
+                   "netlab_practice", "vmware_practice", "windows_practice", "nmap_practice", "practice_dso_labs",
+                   "shell_practice", "practice_java_labs", "peoplesoft_practice")
+        left, seen = [], 0
+        for data in self.scenarios():
+            if data.get("graded_family") in covered:
+                seen += 1
+                steps = rules.guided_mode(data).get("steps") or []
+                if any(map(rules.repeats_title, steps)):
+                    left.append(data["slug"])
+        self.assertGreater(seen, 1000)
+        self.assertLess(len(left), seen // 20, left[:20])
+
+    def test_linux_ticket_steps_name_the_command_that_shows_them(self):
+        data = next(d for d in self.scenarios() if d.get("graded_family") == "linux_practice")
+        steps = rules.guided_mode(data)["steps"]
+        self.assertTrue(all(s["expected_output"].startswith("Look again with ") for s in steps), steps)

@@ -34,3 +34,11 @@ their faults, and a second console over the same files would add screens without
 for the AWX and CI consoles stay there. The workbench offers the reading tools of the trade on the same files: ls, cat,
 grep, head, tail, wc, find, diff, `git status|diff|log|restore` and `yamllint` (syntax only), beside each lab's own
 check command.
+
+## What a guided step lets you observe
+
+A step whose generator only repeated its title as "Done when" gets an observable outcome built from what the lab's own
+files say about that fault: the command or page that shows it and the repaired state (cloud labs: "Target state" and
+"Where to look"; network, VMware, Windows, PeopleSoft, Nmap and Wireshark labs: "What shows each one"; workbench labs:
+the check command and the file; shell labs: the command's contract; Linux tickets: the fault's `look` command).
+Steps these sources do not cover keep no "Done when" line rather than an invented one.
