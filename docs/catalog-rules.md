@@ -25,3 +25,12 @@ A lab is rated by what it asks of the learner, not by its place in a series.
   exercise is. `expert` is always the author's.
 - Hand-written labs outside a series keep their author's rating, judged against the same table: easy is one problem whose
   evidence points at the cause, medium needs the cause traced from a symptom, hard combines several causes or systems.
+
+## Tool surfaces of the workbench labs
+
+Decision: the Ansible, DevOps, GitOps, DevSecOps, SOC and security labs graded on project files keep one workbench
+(editor plus console). Their graders read those files, so moving them to the AWX or CI consoles would mean rewriting
+their faults, and a second console over the same files would add screens without adding anything to learn. Labs written
+for the AWX and CI consoles stay there. The workbench offers the reading tools of the trade on the same files: ls, cat,
+grep, head, tail, wc, find, diff, `git status|diff|log|restore` and `yamllint` (syntax only), beside each lab's own
+check command.
