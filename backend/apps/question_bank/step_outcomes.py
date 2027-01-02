@@ -679,6 +679,16 @@ OUTCOMES = {
         't2': '`esxcli network ip interface get` shows for vmk2: ft-logging true.',
         't3': '`govc vm.ft.status` succeeds and answers "db-prod-01: Fault Tolerance Protected; secondary on esxi-02".',
     },
+    'tf-test-assertions': {
+        'versioning': '`terraform test` passes the assertion that the bucket versioning status is Enabled.',
+        'owner': 'The check reads the owner tag of aws_s3_bucket.this, which must be payments.',
+        'covered': '`terraform test` passes, and fails when the owner tag is changed to another value.',
+    },
+    'vm-host-profile-drift': {
+        'profile': 'The check reads the NTP servers and SSH service stored in prod-profile.',
+        'host': 'The check reads the NTP servers and SSH service of esxi-02, as its Configure tab shows them.',
+        'check': 'Check compliance reports esxi-01 and esxi-02 as compliant with prod-profile.',
+    },
     'vm-lifecycle-manager-image': {
         't1': 'The check reads vendor-addon of prod-cluster, as `vlcm image get` shows it.',
         't3': '`vlcm compliance` succeeds and answers "cluster image compliance: 2/2 hosts compliant".',
