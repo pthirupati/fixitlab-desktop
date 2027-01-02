@@ -219,10 +219,10 @@ export default function MMC({ title, nodes, initial, notice, status }) {
         </div>
       </div>
       <div className="winos-status" style={{ height: 'auto', minHeight: 24, flexDirection: 'column', alignItems: 'stretch', gap: 2, padding: '3px 10px' }}>
-        {result && <div role="status" data-testid="mmc-result" style={{ color: result.ok ? '#107c10' : '#c42b1c', whiteSpace: 'pre-wrap', fontSize: 11.5 }}>{result.text}</div>}
+        {result && <div role="status" data-testid="mmc-result" style={{ color: result.ok ? '#107c10' : '#c42b1c', whiteSpace: 'pre-wrap', fontSize: '0.75rem' }}>{result.text}</div>}
         <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between' }}>
           <span>{status ? status(rows) : `${rows.length} item(s)`}</span>
-          {lastCmd && <span title="The PowerShell command this console ran on the server" style={{ fontFamily: 'Consolas, monospace', fontSize: 11, color: '#334', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '65%' }}><TermIcon size={11} style={{ verticalAlign: -1 }} /> {lastCmd}</span>}
+          {lastCmd && <span title="The PowerShell command this console ran on the server" style={{ fontFamily: 'Consolas, monospace', fontSize: '0.75rem', color: '#334', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '65%' }}><TermIcon size={11} style={{ verticalAlign: -1 }} /> {lastCmd}</span>}
         </div>
       </div>
       {prompt && (

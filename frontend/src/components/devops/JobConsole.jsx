@@ -57,7 +57,7 @@ export default function JobConsole({ job, stepState, jobStatus, nowTick }) {
 
   if (!job) {
     return (
-      <div className="cicd-console p-6 text-center text-[13px] flex flex-col items-center gap-2" style={{ color: 'var(--cicd-muted)' }}>
+      <div className="cicd-console p-6 text-center text-[0.8125rem] flex flex-col items-center gap-2" style={{ color: 'var(--cicd-muted)' }}>
         <Terminal size={20} />
         Select a job in the graph to view its console output.
       </div>
@@ -76,8 +76,8 @@ export default function JobConsole({ job, stepState, jobStatus, nowTick }) {
     <div className="cicd-console flex flex-col min-h-0 overflow-hidden">
       <div className="px-3 py-2 flex items-center gap-2 border-b" style={{ borderColor: 'var(--cicd-border-soft)' }}>
         <Terminal size={13} style={{ color: 'var(--cicd-accent)' }} />
-        <span className="text-[13px] font-semibold" style={{ color: 'var(--cicd-text)' }}>{job.name}</span>
-        <span className="text-[11px]" style={{ color: 'var(--cicd-muted)' }}>
+        <span className="text-[0.8125rem] font-semibold" style={{ color: 'var(--cicd-text)' }}>{job.name}</span>
+        <span className="text-2xs" style={{ color: 'var(--cicd-muted)' }}>
           {steps.length} step{steps.length > 1 ? 's' : ''} · {jobStatus?.replace('_', ' ') || 'queued'}
         </span>
       </div>
@@ -100,17 +100,17 @@ export default function JobConsole({ job, stepState, jobStatus, nowTick }) {
                 <span className={`cicd-dot ${DOT_CLS[status] || DOT_CLS.queued}`} />
                 <span className="font-medium truncate">{i + 1}. {step.name}</span>
                 {cmd && cmd !== step.name ? (
-                  <span className="truncate text-[11px] font-mono" style={{ color: 'var(--cicd-muted)' }}>{cmd}</span>
+                  <span className="truncate text-2xs font-mono" style={{ color: 'var(--cicd-muted)' }}>{cmd}</span>
                 ) : null}
                 <span className="ml-auto flex items-center gap-1.5 shrink-0">
                   {isRunning && <Loader2 size={12} className="animate-spin" style={{ color: 'var(--cicd-accent)' }} />}
-                  <span className="text-[11px] font-mono" style={{ color: 'var(--cicd-muted)' }}>{fmtElapsed(elapsed)}</span>
+                  <span className="text-2xs font-mono" style={{ color: 'var(--cicd-muted)' }}>{fmtElapsed(elapsed)}</span>
                 </span>
               </button>
               {!isCollapsed && (st?.lines?.length ? (
                 <SimTerminalLog lines={st.lines} title={null} className="border-b" />
               ) : (
-                <div className="px-4 py-2 text-[11px] font-mono border-b" style={{ color: 'var(--cicd-muted)', borderColor: 'var(--cicd-border-soft)' }}>
+                <div className="px-4 py-2 text-2xs font-mono border-b" style={{ color: 'var(--cicd-muted)', borderColor: 'var(--cicd-border-soft)' }}>
                   {status === 'queued' ? 'Waiting…' : status === 'skipped' ? 'Skipped (upstream failed).' : '(no output)'}
                 </div>
               ))}

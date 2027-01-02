@@ -46,6 +46,18 @@ class LessonContentTests(TestCase):
                     with self.subTest(lesson=lesson.slug, step=step.id):
                         self.assertFalse(runtime.check_step(env, step)[0])
 
+    def test_a_failed_check_says_whether_the_command_ran_and_what_to_do(self):
+        lesson = next(item for item in LESSONS if any(s.kind == RUN for s in item.steps))
+        step = next(s for s in lesson.steps if s.kind == RUN)
+        env = runtime.LessonEnv(lesson)
+        detail = runtime.check_step(env, step)[1]
+        self.assertIn(f"Not run yet: {step.commands[0]}", detail)
+        self.assertIn("Next:", detail)
+        env.history.append({"cmd": step.commands[0], "code": 99})
+        detail = runtime.check_step(env, step)[1]
+        self.assertIn(f"Ran, but failed (exit status 99): {step.commands[0]}", detail)
+        self.assertIn("Next:", detail)
+
     def test_the_documented_commands_pass_every_step_in_order(self):
         for lesson in LESSONS:
             env = runtime.LessonEnv(lesson)

@@ -68,7 +68,7 @@ function TechIcon({ name }) {
   ]
   const idx = name ? name.charCodeAt(0) % palettes.length : 0
   return (
-    <span className={`w-6 h-6 rounded text-[10px] font-black flex items-center justify-center shrink-0 ${palettes[idx]}`}>
+    <span className={`w-6 h-6 rounded text-2xs font-black flex items-center justify-center shrink-0 ${palettes[idx]}`}>
       {(name || '?').slice(0, 2).toUpperCase()}
     </span>
   )
@@ -106,7 +106,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
     >
       {/* Row index + completion indicator */}
       <div className="w-8 shrink-0 flex flex-col items-center gap-1.5">
-        <span className="text-[10px] text-surface-600 font-mono leading-none tabular-nums">
+        <span className="text-2xs text-surface-600 font-mono leading-none tabular-nums">
           {String(index + 1).padStart(2, '0')}
         </span>
         {solved ? (
@@ -126,12 +126,12 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
           </span>
           {scenario.is_practice && <PracticeBadge />}
           {scenario.set_size > 1 && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-800 text-surface-300 border border-surface-700 shrink-0" title="Labs of one practice set are variants on a topic: faults recur between them.">
+            <span className="px-1.5 py-0.5 rounded text-2xs font-semibold bg-surface-800 text-surface-300 border border-surface-700 shrink-0" title="Labs of one practice set are variants on a topic: faults recur between them.">
               {setLabel(scenario)}
             </span>
           )}
           {scenario.interview_mode && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-purple/10 text-accent-purple border border-accent-purple/20 shrink-0">
+            <span className="px-1.5 py-0.5 rounded text-2xs font-semibold bg-accent-purple/10 text-accent-purple border border-accent-purple/20 shrink-0">
               Interview
             </span>
           )}
@@ -142,7 +142,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
           </p>
         )}
         {scenario.learn?.length > 0 && (
-          <p className="text-[11px] text-surface-400 mt-1 hidden sm:flex items-start gap-1 leading-relaxed">
+          <p className="text-2xs text-surface-400 mt-1 hidden sm:flex items-start gap-1 leading-relaxed">
             <Target size={11} className="mt-[1px] shrink-0 text-accent-cyan/70" />
             <span className="truncate">
               <span className="text-surface-500">You'll learn: </span>{scenario.learn[0]}
@@ -152,7 +152,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
         {scenario.tags?.length > 0 && (
           <div className="flex gap-1 mt-1.5 flex-wrap">
             {scenario.tags.slice(0, 3).map(tag => (
-              <span key={tag.slug} className="inline-flex items-center gap-0.5 text-[10px] text-surface-500 bg-surface-800 px-1.5 py-0.5 rounded">
+              <span key={tag.slug} className="inline-flex items-center gap-0.5 text-2xs text-surface-500 bg-surface-800 px-1.5 py-0.5 rounded">
                 <Hash size={9} />{tag.name}
               </span>
             ))}
@@ -168,7 +168,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
         {/* Difficulty */}
         <div className="hidden sm:flex items-center gap-1.5">
           <DifficultyDots difficulty={scenario.difficulty} />
-          <span className={`text-[11px] font-medium ${diffCfg.textColor} hidden md:inline`}>
+          <span className={`text-2xs font-medium ${diffCfg.textColor} hidden md:inline`}>
             {diffCfg.label}
           </span>
         </div>
@@ -187,7 +187,7 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
 
         {/* Pass rate */}
         {scenario.completion_rate > 0 && (
-          <span className="text-[11px] text-surface-600 w-14 text-right hidden lg:block">
+          <span className="text-2xs text-surface-600 w-14 text-right hidden lg:block">
             {scenario.completion_rate}% pass
           </span>
         )}
@@ -475,7 +475,7 @@ export default function Scenarios() {
               {label}{count != null && <span> ({count})</span>}
             </button>
           ))}
-          <span className="text-[11px] text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
+          <span className="text-2xs text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
         </div>
       )}
 
@@ -489,7 +489,7 @@ export default function Scenarios() {
                 <button
                   key={key}
                   onClick={() => setFilter('difficulty', filters.difficulty === key ? '' : key)}
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-all ${
+                  className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-2xs font-semibold border transition-all ${
                     filters.difficulty === key ? cfg.badge : 'bg-surface-800/60 text-surface-400 border-surface-700/60 hover:text-white'
                   }`}
                 >
@@ -530,7 +530,7 @@ export default function Scenarios() {
             <Filter size={14} />
             <span className="hidden sm:inline">Filters</span>
             {activeFilterCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-accent-cyan text-surface-950 text-[10px] font-bold flex items-center justify-center leading-none">
+              <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-accent-cyan text-surface-950 text-2xs font-bold flex items-center justify-center leading-none">
                 {activeFilterCount}
               </span>
             )}
@@ -551,7 +551,7 @@ export default function Scenarios() {
 
           {/* Technology */}
           <div>
-            <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Technology</p>
+            <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Technology</p>
             <div className="flex gap-2 flex-wrap">
               <button
                 onClick={() => setFilter('technology', '')}
@@ -576,7 +576,7 @@ export default function Scenarios() {
                   <TechIcon name={tech.name} />
                   {tech.name}
                   {tech.scenario_count > 0 && (
-                    <span className="text-surface-600 text-[10px]" title="scored + practice labs">
+                    <span className="text-surface-600 text-2xs" title="scored + practice labs">
                       ({tech.scenario_count}{tech.practice_count > 0 ? ` + ${tech.practice_count} practice` : ''})
                     </span>
                   )}
@@ -588,7 +588,7 @@ export default function Scenarios() {
           {/* Difficulty + Type + Access */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
-              <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Difficulty</p>
+              <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Difficulty</p>
               <div className="flex gap-2 flex-wrap">
                 {Object.entries(difficultyConfig).map(([key, cfg]) => (
                   <button
@@ -606,7 +606,7 @@ export default function Scenarios() {
               </div>
             </div>
             <div>
-              <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Type</p>
+              <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Type</p>
               <div className="flex gap-2 flex-wrap">
                 {Object.entries(typeConfig).map(([key, cfg]) => {
                   const Icon = cfg.icon
@@ -628,7 +628,7 @@ export default function Scenarios() {
           </div>
 
           <div>
-            <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Status</p>
+            <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Status</p>
             <div className="flex gap-2 flex-wrap">
               <button
                 type="button"
@@ -657,7 +657,7 @@ export default function Scenarios() {
 
           {isAuthenticated && (
             <div>
-              <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Progress</p>
+              <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Progress</p>
               <div className="flex gap-2 flex-wrap">
                 <button
                   type="button"
@@ -688,13 +688,13 @@ export default function Scenarios() {
           {/* Tags */}
           {tags.length > 0 && (
             <div>
-              <p className="text-[11px] font-semibold text-surface-500 uppercase tracking-widest mb-3">Tags</p>
+              <p className="text-2xs font-semibold text-surface-500 uppercase tracking-widest mb-3">Tags</p>
               <div className="flex gap-1.5 flex-wrap">
                 {tags.slice(0, 24).map(tag => (
                   <button
                     key={tag.slug}
                     onClick={() => setFilter('tag', filters.tag === tag.slug ? '' : tag.slug)}
-                    className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition-all ${
+                    className={`flex items-center gap-1 px-2 py-1 rounded text-2xs font-medium border transition-all ${
                       filters.tag === tag.slug
                         ? 'bg-accent-purple/10 text-accent-purple border-accent-purple/20'
                         : 'bg-surface-800 text-surface-500 hover:text-surface-300 border-transparent'
@@ -759,10 +759,10 @@ export default function Scenarios() {
                 {/* Section divider header */}
                 <div className="flex items-center gap-3 mb-3 px-1">
                   <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${cfg.dot}`} />
-                  <h2 className={`text-[11px] font-bold uppercase tracking-widest ${cfg.textColor}`}>
+                  <h2 className={`text-2xs font-bold uppercase tracking-widest ${cfg.textColor}`}>
                     {cfg.label}
                   </h2>
-                  <span className="text-[11px] text-surface-600 bg-surface-800 px-2 py-0.5 rounded-full font-medium">
+                  <span className="text-2xs text-surface-600 bg-surface-800 px-2 py-0.5 rounded-full font-medium">
                     {items.length}
                   </span>
                   <div className="flex-1 h-px bg-surface-800/80" />

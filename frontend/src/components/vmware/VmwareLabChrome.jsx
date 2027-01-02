@@ -200,7 +200,7 @@ export default function VmwareLabChrome({
   return (
     <>
       <header className="vm-toolbar">
-        <span className="font-bold text-[15px] tracking-tight text-white whitespace-nowrap shrink-0">
+        <span className="font-bold text-[0.9375rem] tracking-tight text-white whitespace-nowrap shrink-0">
           <span className="vm-logo-vm">vm</span>ware{' '}
           <span className="vm-logo-vsphere">vSphere</span>
         </span>
@@ -232,7 +232,7 @@ export default function VmwareLabChrome({
             <JiraTicketLink
               issueKey={jiraKey}
               issueUrl={labSession?.jira_issue_url || `/jira/${jiraKey}`}
-              className="text-[11.5px] font-bold text-[#5b9bf5] hover:underline"
+              className="text-2xs font-bold text-[#5b9bf5] hover:underline"
             />
           </span>
         )}
@@ -328,10 +328,10 @@ export default function VmwareLabChrome({
               return (
                 <div key={i} className="rounded-[10px] p-3.5 bg-[rgba(245,166,35,.08)] border border-[rgba(245,166,35,.25)]">
                   <div className="flex items-center gap-1.5 mb-1.5">
-                    <span className="text-[10px] font-bold text-[#F5A623] uppercase">Hint {i + 1}</span>
-                    <span className="text-[10px] text-[#8FA5B8]">−{penalty} pts</span>
+                    <span className="text-2xs font-bold text-[#F5A623] uppercase">Hint {i + 1}</span>
+                    <span className="text-2xs text-[#8FA5B8]">−{penalty} pts</span>
                   </div>
-                  <p className="text-[12.5px] leading-relaxed text-[#E8EDF2] m-0">
+                  <p className="text-[0.78125rem] leading-relaxed text-[#E8EDF2] m-0">
                     {typeof revealed === 'string' ? revealed : revealed?.content || revealed?.text || ''}
                   </p>
                 </div>
@@ -422,7 +422,7 @@ export default function VmwareLabChrome({
           <>
             {vms.length > 1 && (
               <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1b2a3b] border border-[#2d3a4a] shadow-xl">
-                <label className="text-[10px] text-[#8fa5b8] uppercase tracking-wide">SSH target</label>
+                <label className="text-2xs text-[#8fa5b8] uppercase tracking-wide">SSH target</label>
                 <select aria-label="SSH target" value={sshVmId || sshVm?.id || ''} onChange={e => setSshVmId(e.target.value)} className="vm-input !pl-2 !py-1 text-xs min-w-[180px]">
                   {vms.map(v => (
                     <option key={v.id} value={v.id}>{v.name} ({v.ip || 'no IP'})</option>

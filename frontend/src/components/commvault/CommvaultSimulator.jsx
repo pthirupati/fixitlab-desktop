@@ -77,15 +77,15 @@ const JOB_ICON = {
 }
 
 function JobProgress({ job }) {
-  if (job.status === 'pending') return <span className="text-[11px] text-amber-600">Queued…</span>
+  if (job.status === 'pending') return <span className="text-2xs text-amber-600">Queued…</span>
   if (job.status === 'waiting') {
-    return <span className="text-[11px] text-orange-600" data-testid={`job-wait-${job.id}`}>{job.wait_reason || 'Waiting for resources'}</span>
+    return <span className="text-2xs text-orange-600" data-testid={`job-wait-${job.id}`}>{job.wait_reason || 'Waiting for resources'}</span>
   }
   if (job.status === 'failed') {
     return (
       <span className="flex flex-col">
         <SimStatusBadge status="failed" />
-        {job.fail_reason && <span className="text-[11px] text-red-600" data-testid={`job-fail-${job.id}`}>{job.fail_reason}</span>}
+        {job.fail_reason && <span className="text-2xs text-red-600" data-testid={`job-fail-${job.id}`}>{job.fail_reason}</span>}
       </span>
     )
   }
@@ -97,7 +97,7 @@ function JobProgress({ job }) {
       <div className="h-1.5 rounded bg-slate-200 overflow-hidden">
         <div className="h-full rounded bg-sky-500 transition-all duration-500" style={{ width: `${job.progress || 0}%` }} />
       </div>
-      <div className="text-[10px] text-slate-500 mt-0.5">{job.progress || 0}%</div>
+      <div className="text-2xs text-slate-500 mt-0.5">{job.progress || 0}%</div>
     </div>
   )
 }
@@ -204,13 +204,13 @@ export default function CommvaultSimulator({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Sign in to the Commvault CommCell training instance.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
                 <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={CV_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#0b3d78]" />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#0b3d78]" />
               </div>
@@ -226,7 +226,7 @@ export default function CommvaultSimulator({
                 className="w-full py-1.5 text-xs text-slate-600 border border-slate-300 rounded hover:bg-slate-50">
                 Use lab credentials (autofill)
               </button>
-              <p className="text-[10px] text-slate-500 text-center pt-2 border-t border-slate-100">
+              <p className="text-2xs text-slate-500 text-center pt-2 border-t border-slate-100">
                 Training credentials: <span className="font-mono text-slate-700">{CV_LAB_USER}</span> / <span className="font-mono text-slate-700">{CV_LAB_PASS}</span>
               </p>
             </form>
@@ -262,8 +262,8 @@ export default function CommvaultSimulator({
             { key: 'ip', label: 'IP' },
             { key: 'status', label: 'Status', render: (r) => (
               <div><SimStatusBadge status={r.status === 'online' ? 'success' : 'error'} label={r.status} />
-                {r.net_reason ? <div className="text-[10px] text-red-600 max-w-[16rem]" data-testid={`net-reason-${r.name}`}>{r.net_reason}</div> : null}
-                {st.cvx?.index?.[r.name] && st.cvx.index[r.name] !== 'ok' ? <div className="text-[10px] text-amber-700">index not available</div> : null}</div>) },
+                {r.net_reason ? <div className="text-2xs text-red-600 max-w-[16rem]" data-testid={`net-reason-${r.name}`}>{r.net_reason}</div> : null}
+                {st.cvx?.index?.[r.name] && st.cvx.index[r.name] !== 'ok' ? <div className="text-2xs text-amber-700">index not available</div> : null}</div>) },
             { key: 'backup_health', label: 'Protection', render: (r) => (
               <SimStatusBadge
                 status={r.backup_health === 'protected' ? 'success' : r.backup_health === 'overdue' ? 'warning' : 'error'}

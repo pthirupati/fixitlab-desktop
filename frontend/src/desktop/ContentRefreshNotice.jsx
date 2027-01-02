@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { isWorkScreen } from './quietScreens'
 import { desktopApi } from './api'
 import { useDataStore } from '../store/dataStore'
 
@@ -10,6 +12,7 @@ const LIST_PAGES = /^\/(dashboard|technologies(\/[^/]+)?|scenarios|certification
 
 export default function ContentRefreshNotice() {
   const [job, setJob] = useState(null)
+  const { pathname } = useLocation()
 
   useEffect(() => {
     let cancelled = false
@@ -45,7 +48,7 @@ export default function ContentRefreshNotice() {
     return () => clearTimeout(t)
   }, [done])
 
-  if (!job) return null
+  if (!job || isWorkScreen(pathname)) return null
   const running = job.state === 'running'
   return (
     <div role="status" className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[96] flex items-center gap-3 max-w-[min(92vw,560px)] rounded-xl border border-surface-700 bg-surface-900 px-4 py-2.5 text-sm text-surface-200 shadow-2xl">

@@ -85,7 +85,7 @@ export default function StartMenu() {
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
           <div className="winos-sm-section" style={{ margin: 0 }}>{allApps ? 'All apps' : 'Pinned'}</div>
-          <span style={{ fontSize: 11, color: '#9ad1ff', cursor: 'default' }} {...pressable(() => { setAllApps(!allApps); setQ('') })}>{allApps ? 'Pinned ›' : 'All apps ›'}</span>
+          <span style={{ fontSize: '0.75rem', color: '#9ad1ff', cursor: 'default' }} {...pressable(() => { setAllApps(!allApps); setQ('') })}>{allApps ? 'Pinned ›' : 'All apps ›'}</span>
         </div>
         <div className="winos-sm-scroll">
           {!allApps ? (
@@ -126,7 +126,7 @@ function UserMenu({ launch }) {
       {open && (
         <div className="winos-ctx" style={{ position: 'absolute', bottom: 0, left: 48, width: 180 }} onMouseLeave={() => setOpen(false)}>
           <div className="winos-ctx-item" style={{ fontWeight: 600, cursor: 'default' }}>{user}</div>
-          <div className="winos-ctx-item" style={{ fontSize: 11, color: '#888', cursor: 'default' }}>{os.computer || 'WIN-SERVER'}</div>
+          <div className="winos-ctx-item" style={{ fontSize: '0.75rem', color: '#888', cursor: 'default' }}>{os.computer || 'WIN-SERVER'}</div>
           <div className="winos-ctx-sep" />
           <div className="winos-ctx-item" {...pressable(() => { launch('FileExplorer', { path: 'C:\\Users\\Administrator' }, 'Administrator'); setOpen(false) })}>
             <User size={14} style={{ marginRight: 6, verticalAlign: -2 }} />Change account settings

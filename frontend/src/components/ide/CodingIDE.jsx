@@ -124,7 +124,7 @@ function TestRow({ name, passed, message, hidden }) {
           <span className={`text-xs font-medium truncate ${passed ? 'text-surface-200' : 'text-accent-red'}`}>{name}</span>
         </div>
         {message && !passed && (
-          <p className="text-[11px] text-surface-500 mt-0.5 font-mono break-words">{message}</p>
+          <p className="text-2xs text-surface-500 mt-0.5 font-mono break-words">{message}</p>
         )}
       </div>
     </div>
@@ -1085,7 +1085,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
   }
 
   const staleNote = (from, action) => from && from !== files ? (
-    <p data-testid="ide-stale-result" role="status" className="mb-1.5 text-[11px] font-sans text-amber-400">
+    <p data-testid="ide-stale-result" role="status" className="mb-1.5 text-2xs font-sans text-amber-400">
       The files changed after this result. {action} again to test the latest code.
     </p>
   ) : null
@@ -1204,19 +1204,19 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             </button>
           )}
           {(savedAt && !solved) && (
-            <span className="text-[10px] text-emerald-400 flex items-center gap-1" title="Drafts are stored in this browser only">
+            <span className="text-2xs text-emerald-400 flex items-center gap-1" title="Drafts are stored in this browser only">
               <Save size={11} /> {dirtyPaths.size ? 'Unsaved' : 'Saved'}
             </span>
           )}
           {runtimeMissing && (
             <span
-              className="text-[10px] text-amber-400 flex items-center gap-1"
+              className="text-2xs text-amber-400 flex items-center gap-1"
               title="The in-browser runtime could not be downloaded. Check Solution still grades on the server."
             >
               <AlertTriangle size={11} /> Offline: Run unavailable
             </span>
           )}
-          <span className="text-[10px] text-[var(--vsc-muted)] hidden lg:inline flex items-center gap-1"><EyeOff size={10} /> {hiddenCount} hidden</span>
+          <span className="text-2xs text-[var(--vsc-muted)] hidden lg:inline flex items-center gap-1"><EyeOff size={10} /> {hiddenCount} hidden</span>
         </>
       )}
       activityBar={(
@@ -1285,7 +1285,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
           )}
         </VscEditorTab>
       )) : (
-        <div className="px-3 py-1.5 text-[11px] text-[var(--vsc-muted)]">No open editors</div>
+        <div className="px-3 py-1.5 text-2xs text-[var(--vsc-muted)]">No open editors</div>
       )}
       editor={activePath && files[activePath] !== undefined ? (
         <div className={`h-full min-h-0 grid ${splitPath ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
@@ -1312,7 +1312,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             const shown = files[splitPath] !== undefined ? splitPath : activePath
             return (
               <div className="min-h-0 min-w-0 flex flex-col border-t md:border-t-0 md:border-l border-[var(--vsc-border)]" data-testid="ide-split">
-                <div className="flex items-center gap-1 px-2 py-1 text-[11px]">
+                <div className="flex items-center gap-1 px-2 py-1 text-2xs">
                   <select aria-label="File in the second editor" value={shown} onChange={(e) => setSplitPath(e.target.value)}
                     className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 py-0.5 font-mono">
                     {Object.keys(files).sort().map((path) => <option key={path} value={path}>{path}</option>)}
@@ -1360,10 +1360,10 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
           <VscPanelTab key={key} active={bottomTab === key} onClick={() => setBottomTab(key)}>
             <Icon size={12} /> {label}
             {key === 'tests' && testResults && (
-              <span className="ml-1 text-[9px] opacity-80">{testResults.passed_count}/{testResults.total_count}</span>
+              <span className="ml-1 text-2xs opacity-80">{testResults.passed_count}/{testResults.total_count}</span>
             )}
             {key === 'problems' && problems.length > 0 && (
-              <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">{problems.length}</span>
+              <span className="ml-1 text-2xs px-1 rounded bg-amber-500/20 text-amber-300">{problems.length}</span>
             )}
           </VscPanelTab>
         )),
@@ -1377,7 +1377,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
                   </p>
                 ) : (
                   <>
-                    <p className="text-[10px] text-[var(--vsc-muted)] mb-1">
+                    <p className="text-2xs text-[var(--vsc-muted)] mb-1">
                       Advisory only — your grade comes from Check Solution on the server.
                     </p>
                     {problems.map((p, i) => (
@@ -1409,7 +1409,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
                     className="flex-1 bg-transparent border border-surface-800 rounded px-2 py-1 text-xs outline-none focus:border-cyan-500/50 text-[var(--vsc-text)]"
                   />
                   {searchHits && (
-                    <span className="text-[10px] text-[var(--vsc-muted)] shrink-0">
+                    <span className="text-2xs text-[var(--vsc-muted)] shrink-0">
                       {searchHits.length} result{searchHits.length === 1 ? '' : 's'}
                     </span>
                   )}
@@ -1450,7 +1450,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             {bottomTab === 'output' && output && staleNote(ranFiles, 'Run')}
             {bottomTab === 'output' && (isSql && sqlRes && (sqlRes.statements || []).length ? (
               <div>
-                <div className="flex gap-2 pb-1 text-[11px] text-[var(--vsc-muted)] items-center">
+                <div className="flex gap-2 pb-1 text-2xs text-[var(--vsc-muted)] items-center">
                   <span>{sqlInfo.tagline}</span>
                   <button type="button" className="vsc-btn ml-auto" onClick={() => setSqlView((v) => (v === 'text' ? 'grid' : 'text'))}>{sqlView === 'text' ? 'Result grid' : 'Client text'}</button>
                 </div>
@@ -1547,7 +1547,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
         ) : (
           <div className="p-4 space-y-4 text-sm">
             <div>
-              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Task</h3>
+              <h3 className="text-2xs font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Task</h3>
               <p className="text-[var(--vsc-text)] leading-relaxed whitespace-pre-wrap">{spec?.instructions || scenario?.description || 'Implement the solution.'}</p>
               {spec?.starter_note ? (
                 <p
@@ -1560,7 +1560,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             </div>
             {objectives.length > 0 && (
               <div>
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Requirements</h3>
+                <h3 className="text-2xs font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Requirements</h3>
                 <ul className="space-y-1.5">{objectives.map((obj, i) => (
                   <li key={i} className="flex items-start gap-2 text-[var(--vsc-text)]"><CheckCircle2 size={12} className="text-cyan-400 mt-0.5 shrink-0" /><span>{typeof obj === 'string' ? obj : JSON.stringify(obj)}</span></li>
                 ))}</ul>
@@ -1568,23 +1568,23 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             )}
             {visibleTests.length > 0 && (
               <div>
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Visible tests</h3>
+                <h3 className="text-2xs font-semibold uppercase tracking-wider text-[var(--vsc-muted)] mb-1.5">Visible tests</h3>
                 <ul className="space-y-1">{visibleTests.map((t, i) => (
                   <li key={i} className="flex items-center gap-2 text-xs text-[var(--vsc-muted)]"><ListChecks size={11} /><span className="truncate">{t.name}</span></li>
                 ))}</ul>
               </div>
             )}
             {showHtmlPreview && (
-              <p className="text-[11px] text-cyan-400 flex gap-1.5"><Eye size={12} className="shrink-0 mt-0.5" /> Open the Preview tab to see your HTML/CSS/JS live.</p>
+              <p className="text-2xs text-cyan-400 flex gap-1.5"><Eye size={12} className="shrink-0 mt-0.5" /> Open the Preview tab to see your HTML/CSS/JS live.</p>
             )}
             {!canRunInBrowser && isSql && (
-              <p className="text-[11px] text-cyan-400 flex gap-1.5"><Lightbulb size={12} className="shrink-0 mt-0.5" /> Run executes your script on a real SQLite database and shows every statement&apos;s result. Check Solution grades it on the server.</p>
+              <p className="text-2xs text-cyan-400 flex gap-1.5"><Lightbulb size={12} className="shrink-0 mt-0.5" /> Run executes your script on a real SQLite database and shows every statement&apos;s result. Check Solution grades it on the server.</p>
             )}
             {!canRunInBrowser && !isSql && (
-              <p className="text-[11px] text-amber-400 flex gap-1.5"><Lightbulb size={12} className="shrink-0 mt-0.5" /> Use Check Solution for {langLabel} — server grades your code.</p>
+              <p className="text-2xs text-amber-400 flex gap-1.5"><Lightbulb size={12} className="shrink-0 mt-0.5" /> Use Check Solution for {langLabel} — server grades your code.</p>
             )}
             {runtimeMissing && (
-              <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-300 flex gap-1.5">
+              <div className="rounded border border-amber-500/30 bg-amber-500/10 p-2 text-2xs text-amber-300 flex gap-1.5">
                 <AlertTriangle size={12} className="shrink-0 mt-0.5" />
                 <span>
                   The in-browser {langLabel} runtime could not be downloaded, so Run is

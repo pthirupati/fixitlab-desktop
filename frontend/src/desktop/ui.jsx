@@ -28,7 +28,7 @@ export function Pill({ ok, children }) {
 export function Stat({ label, value }) {
   return (
     <div className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2.5">
-      <p className="text-[11px] uppercase tracking-wide text-surface-400 m-0">{label}</p>
+      <p className="text-2xs uppercase tracking-wide text-surface-400 m-0">{label}</p>
       <p className="text-sm font-semibold text-white m-0 mt-0.5">{value}</p>
     </div>
   )
@@ -48,7 +48,7 @@ export function ChoiceCard({ selected, disabled, onClick, title, badge, children
     >
       <span className="flex items-center gap-2">
         <span className="text-sm font-semibold text-white">{title}</span>
-        {badge && <span className="text-[10px] uppercase tracking-wide text-accent-cyan border border-accent-cyan/40 rounded px-1.5 py-0.5">{badge}</span>}
+        {badge && <span className="text-2xs uppercase tracking-wide text-accent-cyan border border-accent-cyan/40 rounded px-1.5 py-0.5">{badge}</span>}
       </span>
       <span className="block text-xs text-surface-400 mt-1">{children}</span>
     </button>

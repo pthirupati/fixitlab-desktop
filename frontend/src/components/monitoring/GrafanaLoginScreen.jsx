@@ -133,7 +133,7 @@ export default function GrafanaLoginScreen({
 
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label className="block text-[11px] uppercase tracking-wide mb-1.5" style={{ color: '#8a93b2' }}>
+              <label className="block text-2xs uppercase tracking-wide mb-1.5" style={{ color: '#8a93b2' }}>
                 Username
               </label>
               <div className="relative">
@@ -150,7 +150,7 @@ export default function GrafanaLoginScreen({
             </div>
 
             <div>
-              <label className="block text-[11px] uppercase tracking-wide mb-1.5" style={{ color: '#8a93b2' }}>
+              <label className="block text-2xs uppercase tracking-wide mb-1.5" style={{ color: '#8a93b2' }}>
                 Password
               </label>
               <div className="relative">
@@ -197,7 +197,7 @@ export default function GrafanaLoginScreen({
         </div>
 
         <p
-          className="text-center text-[11px] leading-relaxed mt-5"
+          className="text-center text-2xs leading-relaxed mt-5"
           style={{ color: '#8a93b2' }}
         >
           Training credentials:{' '}

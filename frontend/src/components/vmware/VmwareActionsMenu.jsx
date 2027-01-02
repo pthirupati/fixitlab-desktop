@@ -25,7 +25,7 @@ function Items({ items, onClose }) {
         if (item.children) {
           return (
             <div key={item.label} className="relative" onMouseEnter={() => setOpenSub(i)} onMouseLeave={() => setOpenSub(null)}>
-              <button type="button" onClick={() => setOpenSub(i)} aria-expanded={openSub === i} className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-[#2d4057] rounded" style={{ color: item.color || '#e8edf2' }}>
+              <button type="button" onClick={() => setOpenSub(i)} aria-expanded={openSub === i} className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[0.75rem] hover:bg-[#2d4057] rounded" style={{ color: item.color || '#e8edf2' }}>
                 {Icon && <Icon size={14} />}<span className="flex-1">{item.label}</span><ChevronRight size={13} className="text-[#8FA5B8]" />
               </button>
               {openSub === i && (
@@ -42,7 +42,7 @@ function Items({ items, onClose }) {
             type="button"
             disabled={item.disabled}
             onClick={() => { item.onClick?.(); if (!item.keepOpen && !item.label.includes('…')) onClose() }}
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-[#2d4057] disabled:opacity-40 disabled:cursor-not-allowed rounded"
+            className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[0.75rem] hover:bg-[#2d4057] disabled:opacity-40 disabled:cursor-not-allowed rounded"
             style={{ color: item.color || '#e8edf2' }}
           >
             {Icon && <Icon size={14} />}<span className="flex-1">{item.label}</span>

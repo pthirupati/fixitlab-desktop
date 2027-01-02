@@ -63,12 +63,12 @@ export function ActivityItem({ action, jiraStatus, createdAt, compact = false, l
           <span className="font-medium capitalize">{action.replace(/_/g, ' ')}</span>
           {jiraStatus && (
             <span className="inline-flex items-center gap-1 ml-1">
-              → <StatusLozenge status={jiraStatus} className="!text-[10px] !py-0" />
+              → <StatusLozenge status={jiraStatus} className="!text-2xs !py-0" />
             </span>
           )}
         </p>
         {createdAt && (
-          <p className={`text-[10px] ${metaClass} mt-0.5`}>
+          <p className={`text-2xs ${metaClass} mt-0.5`}>
             {new Date(createdAt).toLocaleString()}
           </p>
         )}

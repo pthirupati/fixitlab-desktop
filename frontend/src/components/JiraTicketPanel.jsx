@@ -47,16 +47,16 @@ export default function JiraTicketPanel({
         <Ticket size={compact ? 16 : 18} className="text-accent-purple mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className={`fx-page-eyebrow m-0 ${compact ? '!text-[10px]' : ''}`}>
+            <p className={`fx-page-eyebrow m-0 ${compact ? '!text-2xs' : ''}`}>
               Incident ticket
             </p>
             {ticket.simulated && !infoMode && (
-              <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-accent-cyan/15 text-accent-cyan font-semibold">
+              <span className="text-2xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-accent-cyan/15 text-accent-cyan font-semibold">
                 AI Lab
               </span>
             )}
             {ticket.run_count > 1 && !infoMode && (
-              <span className="text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold">
+              <span className="text-2xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 font-semibold">
                 Attempt #{ticket.run_count}
               </span>
             )}
@@ -74,8 +74,8 @@ export default function JiraTicketPanel({
             </p>
           )}
           {!hideStatus && !infoMode && (
-            <div className={`flex flex-wrap items-center gap-2 mt-2 ${compact ? 'text-[11px]' : 'text-sm'}`}>
-              {ticket.jira_status && <StatusLozenge status={ticket.jira_status} className="!text-[10px]" />}
+            <div className={`flex flex-wrap items-center gap-2 mt-2 ${compact ? 'text-2xs' : 'text-sm'}`}>
+              {ticket.jira_status && <StatusLozenge status={ticket.jira_status} className="!text-2xs" />}
               {ticket.priority && <PriorityIcon priority={ticket.priority} className="!text-xs" />}
             </div>
           )}
@@ -134,7 +134,7 @@ export default function JiraTicketPanel({
       )}
 
       {pendingReply?.author && !infoMode && (
-        <div className="mt-2 text-[11px] text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded px-2.5 py-1.5">
+        <div className="mt-2 text-2xs text-amber-300/90 bg-amber-500/10 border border-amber-500/25 rounded px-2.5 py-1.5">
           {pendingReply.author} is responding…
           {' '}
           <span className="tabular-nums font-semibold">
@@ -149,7 +149,7 @@ export default function JiraTicketPanel({
         <div className={`mt-3 pt-3 border-t border-white/[0.06] ${compact ? 'space-y-2' : 'space-y-3'}`}>
           {!hideHistory && activity.length > 0 && (
             <div className="space-y-2">
-              <p className="text-[10px] uppercase tracking-wide text-surface-500 flex items-center gap-1">
+              <p className="text-2xs uppercase tracking-wide text-surface-500 flex items-center gap-1">
                 <History size={12} /> Lab history
               </p>
               {activity.slice(0, compact ? 2 : 4).map((a, i) => (
@@ -165,7 +165,7 @@ export default function JiraTicketPanel({
           )}
           {!hideComments && comments.length > 0 && (
             <div className="space-y-2">
-              <p className="text-[10px] uppercase tracking-wide text-surface-500 flex items-center gap-1">
+              <p className="text-2xs uppercase tracking-wide text-surface-500 flex items-center gap-1">
                 <MessageSquare size={12} /> Comments
               </p>
               {comments.slice(0, compact ? 3 : 8).map((c, i) => (
@@ -173,7 +173,7 @@ export default function JiraTicketPanel({
                   <span className="text-surface-300 font-medium">{c.author}</span>
                   <span className="text-surface-600 mx-1">·</span>
                   <span className="text-surface-500">{new Date(c.created_at).toLocaleString()}</span>
-                  <div className="text-surface-400 mt-1 font-mono text-[11px] leading-relaxed">
+                  <div className="text-surface-400 mt-1 font-mono text-2xs leading-relaxed">
                     <JiraRichText text={c.text} variant="dark" className="text-inherit" />
                   </div>
                 </div>

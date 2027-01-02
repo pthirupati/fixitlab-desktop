@@ -11,6 +11,15 @@ The rule is applied at the two places a learner acts: the terminal's line guard 
 console action route (every console). Both call `apps.itsm.change.require`. Faults and the teams that fulfil tickets
 call the engines directly and are not held, except for what a scenario declares.
 
+## Relaxing it (desktop app)
+
+Enforced is the default. Settings has "Change control in labs: Relaxed" (`change_mode` in the app's config): a major action
+in a lab then runs without a change, and the incident records that it did. No approval is created. The lab's change
+button reads "Change control relaxed". Company changes and drills on the Service operations page are not affected.
+
+The first lab under change control explains it once. "Draft it for me" fills a change from the incident for the learner
+to read, edit and submit; nothing is submitted until they do.
+
 ## Catalogue (`apps/itsm/policy.py`)
 
 | Needs an approved change | Pre-approved (runs at once, logged with the policy id) |

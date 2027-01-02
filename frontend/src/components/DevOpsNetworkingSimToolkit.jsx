@@ -14,8 +14,8 @@ export default function DevOpsNetworkingSimToolkit({ scenario, onRunCommand }) {
     const helmStuck = slug.includes('helm')
     return (
       <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-lg p-3 space-y-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">DevOps Toolkit</p>
-        <div className="grid grid-cols-2 gap-2 text-[11px]">
+        <p className="text-2xs font-semibold uppercase tracking-wider text-emerald-400">DevOps Toolkit</p>
+        <div className="grid grid-cols-2 gap-2 text-2xs">
           <div className="bg-surface-900 rounded p-2 border border-surface-800">
             <p className="text-surface-500 mb-1">GitLab Pipeline</p>
             <p className={pipelineFailed ? 'text-accent-red font-medium' : 'text-accent-green'}>
@@ -30,16 +30,16 @@ export default function DevOpsNetworkingSimToolkit({ scenario, onRunCommand }) {
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => run('gitlab-runner status')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+          <button type="button" onClick={() => run('gitlab-runner status')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
             Pipeline status
           </button>
-          <button type="button" onClick={() => run('helm history webapp')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+          <button type="button" onClick={() => run('helm history webapp')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
             Helm history
           </button>
-          <button type="button" onClick={() => run('export KUBECONFIG=/root/.kube/config')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+          <button type="button" onClick={() => run('export KUBECONFIG=/root/.kube/config')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
             Fix KUBECONFIG
           </button>
-          <button type="button" onClick={() => run('helm rollback webapp 3')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+          <button type="button" onClick={() => run('helm rollback webapp 3')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
             Helm rollback
           </button>
         </div>
@@ -51,8 +51,8 @@ export default function DevOpsNetworkingSimToolkit({ scenario, onRunCommand }) {
   const ntpDrift = slug.includes('ntp')
   return (
     <div className="bg-cyan-500/5 border border-cyan-500/20 rounded-lg p-3 space-y-3">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400">Networking Toolkit</p>
-      <div className="grid grid-cols-2 gap-2 text-[11px]">
+      <p className="text-2xs font-semibold uppercase tracking-wider text-cyan-400">Networking Toolkit</p>
+      <div className="grid grid-cols-2 gap-2 text-2xs">
         <div className="bg-surface-900 rounded p-2 border border-surface-800">
           <p className="text-surface-500 mb-1">BGP Peer 10.0.0.2</p>
           <p className={bgpDown ? 'text-accent-red font-medium' : 'text-accent-green'}>
@@ -67,16 +67,16 @@ export default function DevOpsNetworkingSimToolkit({ scenario, onRunCommand }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => run('vtysh -c "show ip bgp summary"')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+        <button type="button" onClick={() => run('vtysh -c "show ip bgp summary"')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
           BGP summary
         </button>
-        <button type="button" onClick={() => run('router bgp 65001\n neighbor 10.0.0.2 remote-as 65001')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+        <button type="button" onClick={() => run('router bgp 65001\n neighbor 10.0.0.2 remote-as 65001')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
           Fix BGP AS
         </button>
-        <button type="button" onClick={() => run('chronyc tracking')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+        <button type="button" onClick={() => run('chronyc tracking')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
           NTP status
         </button>
-        <button type="button" onClick={() => run('chronyc makestep')} className="px-2 py-1 rounded text-[10px] bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
+        <button type="button" onClick={() => run('chronyc makestep')} className="px-2 py-1 rounded text-2xs bg-surface-800 text-surface-300 hover:text-white border border-surface-700">
           Sync NTP
         </button>
       </div>

@@ -2072,7 +2072,7 @@ function InterviewRoom() {
             </div>
           </div>
           {mediaError && (
-            <p className="text-[10px] text-amber-200 bg-amber-500/10 rounded px-2 py-1">{mediaError}</p>
+            <p className="text-2xs text-amber-200 bg-amber-500/10 rounded px-2 py-1">{mediaError}</p>
           )}
           {!observerJoined ? (
             <button
@@ -2085,24 +2085,24 @@ function InterviewRoom() {
             </button>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+              <span className="text-2xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
                 Hosting as {hostState?.display_name || 'Founder'}
               </span>
-              <span className={`text-[10px] px-2 py-0.5 rounded-full ${aiOn ? 'bg-indigo-500/20 text-indigo-300' : 'bg-surface-700 text-surface-400'}`}>
+              <span className={`text-2xs px-2 py-0.5 rounded-full ${aiOn ? 'bg-indigo-500/20 text-indigo-300' : 'bg-surface-700 text-surface-400'}`}>
                 AI {aiOn ? 'on' : 'paused'}
               </span>
               <button
                 type="button"
                 disabled={hostBusy}
                 onClick={() => toggleHostAi(!aiOn)}
-                className="btn-secondary text-[10px] py-1 px-2"
+                className="btn-secondary text-2xs py-1 px-2"
               >
                 {aiOn ? 'Pause AI — I will ask' : 'Hand back to AI'}
               </button>
             </div>
           )}
           {!micOn && (
-            <p className="text-[10px] text-surface-400">
+            <p className="text-2xs text-surface-400">
               Allow microphone access to join and ask questions by voice (same as the candidate flow).
             </p>
           )}
@@ -2135,13 +2135,13 @@ function InterviewRoom() {
               }`}
             >
               {!(m.message_type === 'backchannel' || m.metadata?.backchannel) && (
-              <span className="text-[10px] uppercase opacity-60">
+              <span className="text-2xs uppercase opacity-60">
                 {m.metadata?.admin_host ? (m.metadata?.asked_by || 'host') : m.role}
               </span>
               )}
-              <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-[11px] opacity-70' : ''}`}>{m.content}</p>
+              <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-2xs opacity-70' : ''}`}>{m.content}</p>
               {m.score != null && practiceMode && (
-                <p className="text-[10px] text-surface-500 mt-1">
+                <p className="text-2xs text-surface-500 mt-1">
                   Score: {Math.round(m.score)}
                   {m.metadata?.admin_rated && m.metadata?.admin_rater && (
                     <span className="text-amber-400 ml-1">· rated by {m.metadata.admin_rater}</span>
@@ -2158,7 +2158,7 @@ function InterviewRoom() {
               Rate latest answer — same scoring model as AI
             </div>
             {rateTarget.question_preview && (
-              <p className="text-[10px] text-surface-500 line-clamp-2">
+              <p className="text-2xs text-surface-500 line-clamp-2">
                 Q: {rateTarget.question_preview}
               </p>
             )}
@@ -2166,7 +2166,7 @@ function InterviewRoom() {
               {rateTarget.answer_preview}
             </p>
             {rateTarget.ai_suggestion && (
-              <p className="text-[10px] text-indigo-300">
+              <p className="text-2xs text-indigo-300">
                 AI suggests{' '}
                 <span className="font-semibold">{Math.round(rateTarget.ai_suggestion.score || 0)}/100</span>
                 {' '}({rateTarget.ai_suggestion.quality || 'adequate'})
@@ -2187,7 +2187,7 @@ function InterviewRoom() {
                 type="button"
                 disabled={hostBusy}
                 onClick={() => submitAdminRating({ quality: 'strong', useAi: false })}
-                className="text-[10px] py-1.5 px-2.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                className="text-2xs py-1.5 px-2.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
               >
                 Strong
               </button>
@@ -2195,7 +2195,7 @@ function InterviewRoom() {
                 type="button"
                 disabled={hostBusy}
                 onClick={() => submitAdminRating({ quality: 'adequate', useAi: false })}
-                className="text-[10px] py-1.5 px-2.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
+                className="text-2xs py-1.5 px-2.5 rounded-lg bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
               >
                 Adequate
               </button>
@@ -2203,7 +2203,7 @@ function InterviewRoom() {
                 type="button"
                 disabled={hostBusy}
                 onClick={() => submitAdminRating({ quality: 'brief', useAi: false })}
-                className="text-[10px] py-1.5 px-2.5 rounded-lg bg-surface-700/50 text-surface-300 border border-surface-600"
+                className="text-2xs py-1.5 px-2.5 rounded-lg bg-surface-700/50 text-surface-300 border border-surface-600"
               >
                 Brief
               </button>
@@ -2211,7 +2211,7 @@ function InterviewRoom() {
                 type="button"
                 disabled={hostBusy}
                 onClick={() => submitAdminRating({ quality: 'weak', useAi: false })}
-                className="text-[10px] py-1.5 px-2.5 rounded-lg bg-red-500/15 text-red-300 border border-red-500/25"
+                className="text-2xs py-1.5 px-2.5 rounded-lg bg-red-500/15 text-red-300 border border-red-500/25"
               >
                 Weak
               </button>
@@ -2219,7 +2219,7 @@ function InterviewRoom() {
                 type="button"
                 disabled={hostBusy}
                 onClick={() => submitAdminRating({ useAi: true })}
-                className="text-[10px] py-1.5 px-2.5 rounded-lg btn-primary"
+                className="text-2xs py-1.5 px-2.5 rounded-lg btn-primary"
               >
                 Accept AI score
               </button>
@@ -2229,7 +2229,7 @@ function InterviewRoom() {
         {observerJoined && (
           <div className="p-4 border-t border-surface-800 space-y-2 bg-surface-900/80">
             {isListening && (
-              <p className="text-[10px] text-emerald-400 flex items-center gap-1">
+              <p className="text-2xs text-emerald-400 flex items-center gap-1">
                 <Mic size={11} className="animate-pulse" /> Listening… <InterimLine store={interimStore} />
               </p>
             )}
@@ -2262,7 +2262,7 @@ function InterviewRoom() {
               </button>
             </div>
             {aiOn && (
-              <p className="text-[10px] text-surface-500">Your question pauses the AI until you hand back control.</p>
+              <p className="text-2xs text-surface-500">Your question pauses the AI until you hand back control.</p>
             )}
           </div>
         )}
@@ -2447,7 +2447,7 @@ function InterviewRoom() {
                 {soundVerified ? 'Heard ✓' : 'Test speakers'}
               </button>
             </div>
-            <p className="text-[10px] text-surface-600">
+            <p className="text-2xs text-surface-600">
               {soundVerified
                 ? 'Speakers verified. Join will keep this unlock so the interviewer can speak after Start.'
                 : serverTts || browserVoices.length > 0
@@ -2500,7 +2500,7 @@ function InterviewRoom() {
           <button
             type="button"
             onClick={() => exitToList('/interviews')}
-            className="text-[10px] text-surface-500 hover:text-white inline-flex items-center gap-1 whitespace-nowrap"
+            className="text-2xs text-surface-500 hover:text-white inline-flex items-center gap-1 whitespace-nowrap"
           >
             <ArrowLeft size={12} /> Back to interviews
           </button>
@@ -2508,12 +2508,12 @@ function InterviewRoom() {
           <p className="text-sm font-medium text-white truncate">{round.title}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {!serverTts && !IS_DESKTOP && <label className="flex items-center gap-1 text-[10px] text-surface-400" title="Change interviewer voice anytime">
+          {!serverTts && !IS_DESKTOP && <label className="flex items-center gap-1 text-2xs text-surface-400" title="Change interviewer voice anytime">
             <Volume2 size={12} className="text-indigo-400" />
             <select
               value={selectedVoiceURI}
               onChange={e => changeVoice(e.target.value)}
-              className="bg-surface-800 border border-surface-700 rounded text-[11px] text-surface-200 py-1 px-1.5 max-w-[160px]"
+              className="bg-surface-800 border border-surface-700 rounded text-2xs text-surface-200 py-1 px-1.5 max-w-[160px]"
             >
               <option value="">Recommended voice</option>
               {voiceChoices.map(v => (
@@ -2528,7 +2528,7 @@ function InterviewRoom() {
                 unlockSpeech()
                 speak('Voice check — I will use this voice for the rest of the interview.', round?.persona_voice_id)
               }}
-              className="text-[10px] text-indigo-300 hover:text-white px-1"
+              className="text-2xs text-indigo-300 hover:text-white px-1"
               title="Test voice"
             >
               Test
@@ -2747,13 +2747,13 @@ function InterviewRoom() {
                   {practicalLab ? 'Reopen lab' : 'Launch lab'}
                 </button>
                 {practicalLab?.scenario_title && (
-                  <span className="text-[10px] text-surface-500">{practicalLab.scenario_title}</span>
+                  <span className="text-2xs text-surface-500">{practicalLab.scenario_title}</span>
                 )}
               </div>
             </div>
           )}
           {practicalMode && activePracticalConfig?.kind === 'code' && (
-            <p className="text-[10px] text-surface-500 px-4 py-2 border-t border-surface-800">
+            <p className="text-2xs text-surface-500 px-4 py-2 border-t border-surface-800">
               Live coding — write your solution in the editor below. I&apos;ll run it against the
               tests inline (no separate lab needed).
             </p>
@@ -2786,7 +2786,7 @@ function InterviewRoom() {
             <button
               type="button"
               onClick={() => setMobileTranscriptOpen((v) => !v)}
-              className={`lg:hidden px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 inline-flex items-center gap-1 ${
+              className={`lg:hidden px-2.5 py-1.5 rounded-lg text-2xs font-medium shrink-0 inline-flex items-center gap-1 ${
                 mobileTranscriptOpen ? 'bg-indigo-500/20 text-indigo-200' : 'btn-secondary'
               }`}
             >
@@ -2796,7 +2796,7 @@ function InterviewRoom() {
               type="button"
               onClick={() => setPracticalCoaching(v => !v)}
               title="Practice mode — instant coaching tips after each answer"
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-2xs font-medium shrink-0 transition-colors ${
                 practiceMode
                   ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40'
                   : 'btn-secondary'
@@ -2824,7 +2824,7 @@ function InterviewRoom() {
               type="button"
               onClick={() => askQuestion()}
               disabled={observerMode}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 inline-flex items-center gap-1 transition-colors ${
+              className={`px-2.5 py-1.5 rounded-lg text-2xs font-medium shrink-0 inline-flex items-center gap-1 transition-colors ${
                 askMode
                   ? 'bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/50'
                   : 'btn-secondary'
@@ -2837,7 +2837,7 @@ function InterviewRoom() {
               type="button"
               onClick={() => askQuestion(REPEAT_LINE[languageRef.current] || REPEAT_LINE.en)}
               disabled={observerMode}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium shrink-0 inline-flex items-center gap-1 btn-secondary"
+              className="px-2.5 py-1.5 rounded-lg text-2xs font-medium shrink-0 inline-flex items-center gap-1 btn-secondary"
               title="Ask the interviewer to repeat the question"
             >
               <RotateCcw size={14} /> Repeat
@@ -2864,7 +2864,7 @@ function InterviewRoom() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ${settingsOpen ? 'bg-indigo-500/20 text-indigo-200' : 'btn-secondary'}`}
+                className={`px-2.5 py-1.5 rounded-lg text-2xs font-medium inline-flex items-center gap-1 ${settingsOpen ? 'bg-indigo-500/20 text-indigo-200' : 'btn-secondary'}`}
                 aria-expanded={settingsOpen}
                 aria-haspopup="dialog"
                 title="Microphone, turn-taking and pace"
@@ -2916,7 +2916,7 @@ function InterviewRoom() {
                 {hostState.display_name || 'FixitLab team'} joined live
                 {hostState.ai_enabled === false ? ' — answering your questions now' : ' — AI will continue shortly'}
               </p>
-              <p className="text-[10px] text-indigo-200/80 mt-1">Take your time — jump in anytime if you need to clarify.</p>
+              <p className="text-2xs text-indigo-200/80 mt-1">Take your time — jump in anytime if you need to clarify.</p>
             </div>
           )}
           {joinRequests.length > 0 && (
@@ -2931,7 +2931,7 @@ function InterviewRoom() {
                         toast.success('Admin can now observe')
                         setJoinRequests(j => j.filter(x => x.id !== req.id))
                       })}
-                      className="btn-primary text-[10px] py-1 px-2"
+                      className="btn-primary text-2xs py-1 px-2"
                     >
                       Approve
                     </button>
@@ -2940,7 +2940,7 @@ function InterviewRoom() {
                       onClick={() => interviewsApi.respondJoinRequest(req.id, false).then(() => {
                         setJoinRequests(j => j.filter(x => x.id !== req.id))
                       })}
-                      className="btn-secondary text-[10px] py-1 px-2"
+                      className="btn-secondary text-2xs py-1 px-2"
                     >
                       Decline
                     </button>
@@ -2968,11 +2968,11 @@ function InterviewRoom() {
                 }`}
               >
                 {!(m.message_type === 'backchannel' || m.metadata?.backchannel) && (
-                  <span className="text-[10px] uppercase opacity-60">{m.role}</span>
+                  <span className="text-2xs uppercase opacity-60">{m.role}</span>
                 )}
-                <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-[11px] opacity-70' : ''}`}>{m.content}</p>
+                <p className={`mt-0.5 whitespace-pre-wrap ${m.message_type === 'backchannel' || m.metadata?.backchannel ? 'text-2xs opacity-70' : ''}`}>{m.content}</p>
                 {m.score != null && practiceMode && (
-                  <p className="text-[10px] text-surface-500 mt-1">Score: {m.score}</p>
+                  <p className="text-2xs text-surface-500 mt-1">Score: {m.score}</p>
                 )}
               </div>
             ))}

@@ -11,15 +11,15 @@ export default function LabTopology({ hosts }) {
       <svg viewBox={`0 0 260 ${height}`} className="w-full h-auto" role="img"
         aria-label={`${machines.length} machines on one private network: ${machines.map((h) => `${h.name}${h.ip ? ` at ${h.ip}` : ''}`).join(', ')}`}>
         <circle cx="30" cy={middle} r="22" className="fill-surface-800 stroke-surface-600" />
-        <text x="30" y={middle + 3} textAnchor="middle" className="fill-surface-300 text-[9px]">network</text>
+        <text x="30" y={middle + 3} textAnchor="middle" className="fill-surface-300 text-2xs">network</text>
         {machines.map((h, i) => {
           const y = 8 + i * row
           return (
             <g key={h.name}>
               <line x1="52" y1={middle} x2="100" y2={y + 17} className="stroke-surface-600" />
               <rect x="100" y={y} width="156" height="36" rx="6" className="fill-surface-800 stroke-surface-600" />
-              <text x="108" y={y + 15} className="fill-white text-[11px] font-semibold">{h.name.slice(0, 22)}</text>
-              <text x="108" y={y + 28} className="fill-surface-400 text-[9px]">{[h.role, h.ip].filter(Boolean).join(' · ').slice(0, 32)}</text>
+              <text x="108" y={y + 15} className="fill-white text-2xs font-semibold">{h.name.slice(0, 22)}</text>
+              <text x="108" y={y + 28} className="fill-surface-400 text-2xs">{[h.role, h.ip].filter(Boolean).join(' · ').slice(0, 32)}</text>
             </g>
           )
         })}

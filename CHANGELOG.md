@@ -11,6 +11,17 @@ A desktop app in which the engine, content and interface run on your own compute
 **Already have 1.1.0 to 1.4.0?** The app will not offer this version as an update. Download the installer
 and run it over your copy; your progress is kept. Back it up first from Settings.
 
+### Finding your way
+- The side menu has seven entries: Home, Learn, Practice, Company, Interview, Progress and Settings. The pages of each
+  are tabs at the top; help and legal pages are under Settings.
+- Choose the job you are working toward and get one lab to start with, then the next. Home leads with the paused lab,
+  the next lesson and the open ticket.
+- No page text is smaller than 12px, and small text follows the text size setting.
+- A lesson check no longer moves the buttons, and says whether the command was run and failed, or not run yet.
+- The update card shows only on Home and Settings.
+- Change control is explained the first time, can draft the change for you to submit, and can be relaxed in Settings.
+- A problem with a lab can be saved to a file or emailed, as well as opened as a public GitHub issue.
+
 ### Change control and one company
 - Editing configuration files and running scripts that change a system need an approved change in scored labs.
   Overlapping changes collide, repeated incidents suggest a problem, and drills and asset changes need a company change.

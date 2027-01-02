@@ -101,7 +101,7 @@ function ProcessMonitor({ state, act, busy }) {
               <td className={td}>{r.process_type}</td><td className={td}>{r.server}</td>
               <td className={`${td} font-mono`}>{r.run_control}{r.recurrence ? ` (${r.recurrence})` : ''}{r.scheduled ? ' · scheduled' : ''}</td>
               <td className={`${td} font-medium ${STATUS_TONE[r.status] || ''}`}>{STATUS[r.status] || r.status}
-                {(r.message || r.wait) && <div className="text-[11px] font-normal text-slate-500 max-w-[260px]">{r.message || r.wait}</div>}</td>
+                {(r.message || r.wait) && <div className="text-2xs font-normal text-slate-500 max-w-[260px]">{r.message || r.wait}</div>}</td>
               <td className={td}>{DIST[r.distribution] || 'N/A'}</td><td className={td}>{r.oprid}</td>
               <td className={td}>
                 <div className="flex flex-wrap gap-1">

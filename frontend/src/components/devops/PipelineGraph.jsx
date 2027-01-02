@@ -118,7 +118,7 @@ export default function PipelineGraph({
 
   if (!columns.length) {
     return (
-      <div className="cicd-card p-6 text-center text-[13px]" style={{ color: 'var(--cicd-muted)' }}>
+      <div className="cicd-card p-6 text-center text-[0.8125rem]" style={{ color: 'var(--cicd-muted)' }}>
         No jobs to display. Fix the definition errors in the editor to render the graph.
       </div>
     )

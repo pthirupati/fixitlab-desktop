@@ -69,7 +69,7 @@ const SCOPED_CSS = `
   background: var(--ag-panel); border: 1px solid var(--ag-border); border-radius: 10px;
 }
 .agent-sim .ag-label {
-  font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
   color: var(--ag-muted); display: block; margin-bottom: 0.25rem;
 }
 .agent-sim .ag-banner {
@@ -93,7 +93,7 @@ const SCOPED_CSS = `
 .agent-sim .ag-canvas-inner { position: relative; width: 1280px; height: 560px; }
 .agent-sim .ag-sim-badge {
   position: sticky; top: 8px; left: 8px; z-index: 6; display: inline-flex; margin: 8px 0 -30px 8px;
-  padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em;
+  padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em;
   text-transform: uppercase; background: #241a05; color: var(--ag-amber); border: 1px solid var(--ag-amber);
 }
 .agent-sim .ag-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -116,8 +116,8 @@ const SCOPED_CSS = `
 }
 .agent-sim .ag-node-title { font-size: 0.8rem; font-weight: 700; line-height: 1.1; flex: 1; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agent-sim .ag-node-type { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ag-muted); }
-.agent-sim .ag-node-body { padding: 0.4rem 0.6rem 0.55rem; font-size: 0.7rem; color: var(--ag-muted);
+.agent-sim .ag-node-type { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ag-muted); }
+.agent-sim .ag-node-body { padding: 0.4rem 0.6rem 0.55rem; font-size: 0.75rem; color: var(--ag-muted);
   font-family: 'JetBrains Mono', ui-monospace, monospace; word-break: break-word; }
 .agent-sim .ag-node-icon {
   width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; flex: none;
@@ -146,15 +146,15 @@ const SCOPED_CSS = `
 }
 .agent-sim .ag-step-num {
   width: 22px; height: 22px; border-radius: 50%; flex: none; display: grid; place-items: center;
-  font-size: 0.7rem; font-weight: 700; background: rgba(167,139,250,.18); color: var(--ag-purple);
+  font-size: 0.75rem; font-weight: 700; background: rgba(167,139,250,.18); color: var(--ag-purple);
 }
 .agent-sim .ag-code {
-  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.72rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.75rem;
   background: #07050d; border: 1px solid var(--ag-border); border-radius: 8px;
   padding: 0.6rem 0.75rem; color: #c9bdf0; white-space: pre-wrap; word-break: break-word; line-height: 1.5;
 }
 .agent-sim .ag-badge {
-  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.64rem; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 700;
   padding: 0.12rem 0.45rem; border-radius: 999px;
 }
 .agent-sim .ag-b-ok { background: rgba(74,222,128,.16); color: var(--ag-green); }
@@ -593,13 +593,13 @@ export default function AgentWorkflowSimulator({
             ['Goal', validationPassed ? 'passed' : 'open', validationPassed ? 'var(--ag-green)' : 'var(--ag-amber)'],
           ].map(([label, val, color]) => (
             <div key={label} className="ag-card p-3">
-              <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>{label}</div>
+              <div className="text-2xs" style={{ color: 'var(--ag-muted)' }}>{label}</div>
               <div className="text-lg font-bold mt-0.5" style={{ color }}>{val}</div>
             </div>
           ))}
         </div>
 
-        <p className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-simulated-note">
+        <p className="text-2xs mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-simulated-note">
           Modelled: no AI model or network is used. LLM steps are keyword rules, HTTP, database, notification and MCP calls
           return prepared lab data, and tokens, cost and latency are estimates.
         </p>
@@ -622,7 +622,7 @@ export default function AgentWorkflowSimulator({
                 </button>
               )
             })}
-            <div className="mt-3 pt-3 border-t text-[11px] leading-relaxed" style={{ borderColor: 'var(--ag-border)', color: 'var(--ag-muted)' }}>
+            <div className="mt-3 pt-3 border-t text-2xs leading-relaxed" style={{ borderColor: 'var(--ag-border)', color: 'var(--ag-muted)' }}>
               Drag a node's right dot onto another node to connect them. Click a node to configure it.
             </div>
           </div>
@@ -693,7 +693,7 @@ export default function AgentWorkflowSimulator({
           </div>
 
           {usage && (
-            <div className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-usage">
+            <div className="text-2xs mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-usage">
               Modelled usage of the last run: {usage.total_tokens ?? 0} tokens · ${Number(usage.cost_usd || 0).toFixed(6)} ·{' '}
               {usage.latency_ms ?? 0} ms · {usage.tool_calls ?? 0} tool call(s)
             </div>
@@ -729,9 +729,9 @@ export default function AgentWorkflowSimulator({
                         </span>
                         {t.branch && <span className="ag-badge ag-b-branch"><GitBranch size={10} /> {t.branch}</span>}
                       </div>
-                      <div className="text-[11px] mt-0.5" style={{ color: 'var(--ag-muted)' }}>{t.note}</div>
+                      <div className="text-2xs mt-0.5" style={{ color: 'var(--ag-muted)' }}>{t.note}</div>
                       {t.output && Object.keys(t.output).length > 0 && (
-                        <pre className="ag-code mt-1.5 !text-[11px] !py-1.5">{JSON.stringify(t.output, null, 2)}</pre>
+                        <pre className="ag-code mt-1.5 !text-2xs !py-1.5">{JSON.stringify(t.output, null, 2)}</pre>
                       )}
                     </div>
                   </div>
@@ -868,7 +868,7 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
                 )
               })}
               {c.tools?.length === 0 && (
-                <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>With none selected the agent falls back to all tools.</div>
+                <div className="text-2xs" style={{ color: 'var(--ag-muted)' }}>With none selected the agent falls back to all tools.</div>
               )}
             </div>
           </>
@@ -944,7 +944,7 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
         <div className="pt-2 mt-1 border-t" style={{ borderColor: 'var(--ag-border)' }}>
           <div className="ag-label flex items-center gap-1.5"><Link2 size={12} /> Connections out</div>
           {outgoing.length === 0 ? (
-            <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>
+            <div className="text-2xs" style={{ color: 'var(--ag-muted)' }}>
               {node.type === 'output' ? 'Output is terminal — no outgoing edges.' : 'None yet. Drag this node’s right dot onto another node.'}
             </div>
           ) : (
@@ -1030,7 +1030,7 @@ function TextField({ value, onCommit, placeholder }) {
 function ArgHint({ schema }) {
   const names = Object.keys(schema?.inputSchema?.properties || {})
   return (
-    <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>
+    <div className="text-2xs" style={{ color: 'var(--ag-muted)' }}>
       {names.length ? `Accepted arguments: ${names.join(', ')}` : 'This tool takes no arguments.'}
     </div>
   )
@@ -1053,7 +1053,7 @@ function JsonField({ value, onCommit, rows = 4 }) {
           catch { setErr('Invalid JSON — not saved') }
         }}
       />
-      {err && <div className="text-[11px] mt-1" style={{ color: 'var(--ag-red)' }}>{err}</div>}
+      {err && <div className="text-2xs mt-1" style={{ color: 'var(--ag-red)' }}>{err}</div>}
     </div>
   )
 }

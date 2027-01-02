@@ -10,7 +10,7 @@ export function Field({ label, children, hint }) {
     <label className="block text-sm mb-3">
       <span className="text-slate-700">{label}</span>
       {children}
-      {hint && <span className="block text-[11px] text-slate-500 mt-0.5">{hint}</span>}
+      {hint && <span className="block text-2xs text-slate-500 mt-0.5">{hint}</span>}
     </label>
   )
 }

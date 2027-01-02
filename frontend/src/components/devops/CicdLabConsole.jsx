@@ -86,7 +86,7 @@ export default function CicdLabConsole({
           {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
           {view && Active && <Active view={view} act={act} busy={busy} state={state} />}
           {state?.limitations?.length > 0 && (
-            <details className="mt-6 text-[11px] text-slate-500 max-w-4xl">
+            <details className="mt-6 text-2xs text-slate-500 max-w-4xl">
               <summary className="cursor-pointer">About this lab environment</summary>
               <ul className="list-disc pl-5 mt-1 space-y-0.5">{state.limitations.map((l) => <li key={l}>{l}</li>)}</ul>
             </details>

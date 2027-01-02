@@ -87,7 +87,7 @@ export default function EventViewer() {
                 {tab === 'General' ? (
                   <>
                     <div style={{ whiteSpace: 'pre-wrap', marginBottom: 10 }}>{cur.msg}</div>
-                    <div className="winos-grid2" style={{ fontSize: 11.5 }}>
+                    <div className="winos-grid2" style={{ fontSize: '0.75rem' }}>
                       <span style={{ color: '#666' }}>Log Name:</span><span>{cur.log}</span>
                       <span style={{ color: '#666' }}>Source:</span><span>{cur.src}</span>
                       <span style={{ color: '#666' }}>Event ID:</span><span>{cur.id}</span>
@@ -98,7 +98,7 @@ export default function EventViewer() {
                     </div>
                   </>
                 ) : (
-                  <pre style={{ fontFamily: 'Consolas, monospace', fontSize: 11.5, whiteSpace: 'pre-wrap' }}>{eventXml(cur)}</pre>
+                  <pre style={{ fontFamily: 'Consolas, monospace', fontSize: '0.75rem', whiteSpace: 'pre-wrap' }}>{eventXml(cur)}</pre>
                 )}
               </div>
             </div>

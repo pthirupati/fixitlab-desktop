@@ -51,7 +51,7 @@ export default function VmotionWizard({ vm, hosts, onClose, onAction }) {
         </div>
         <div className="px-4 py-2 border-b border-[#2d3a4a] flex gap-1 flex-wrap">
           {STEPS.map((s, i) => (
-            <span key={s} className={`text-[10px] px-2 py-0.5 rounded ${i <= step ? 'bg-[#2D7CFF] text-white' : 'bg-[#243447] text-[#8fa5b8]'}`}>{i + 1}. {s}</span>
+            <span key={s} className={`text-2xs px-2 py-0.5 rounded ${i <= step ? 'bg-[#2D7CFF] text-white' : 'bg-[#243447] text-[#8fa5b8]'}`}>{i + 1}. {s}</span>
           ))}
         </div>
         <div className="vm-modal-body space-y-3 min-h-[200px]">
@@ -73,7 +73,7 @@ export default function VmotionWizard({ vm, hosts, onClose, onAction }) {
                   <input type="radio" name="host" checked={targetHost === h.name} onChange={() => setTargetHost(h.name)} />
                   <StatusIcon status={h.status} />
                   <span className="flex-1">{h.name}</span>
-                  <span className="text-[10px] text-[#8fa5b8]">CPU {h.cpu_pct}% · Mem {h.mem_pct}%</span>
+                  <span className="text-2xs text-[#8fa5b8]">CPU {h.cpu_pct}% · Mem {h.mem_pct}%</span>
                 </label>
               ))}
             </>

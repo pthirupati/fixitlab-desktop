@@ -158,7 +158,7 @@ function Protection({ view, act, busy }) {
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={staleVal} onChange={(e) => setStale(e.target.checked)} /> Dismiss stale approvals when new commits are pushed</label>
         </div>
       </div>
-      <p className="mt-2 text-[11px] text-slate-500">A check is named after the job's <Mono>name:</Mono> in the workflow, or its id when it has none. A required check that no job reports stays "Expected" forever.</p>
+      <p className="mt-2 text-2xs text-slate-500">A check is named after the job's <Mono>name:</Mono> in the workflow, or its id when it has none. A required check that no job reports stays "Expected" forever.</p>
       <div className="mt-2"><Btn tone="primary" testId="save-protection" disabled={busy} onClick={() => act('set_branch_protection', { branch, required_checks: checksText.split('\n').map((s) => s.trim()).filter(Boolean), required_reviews: Number(reviewsVal) || 0, dismiss_stale_reviews: staleVal }, 'Branch protection saved')}>Save rule</Btn></div>
     </Card>
   )

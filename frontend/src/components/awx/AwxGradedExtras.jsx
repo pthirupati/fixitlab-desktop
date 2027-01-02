@@ -56,7 +56,7 @@ export function SchedulesView({ inv, run, busy, sessionId }) {
       <div className="awx-widget flex items-center gap-3 flex-wrap" data-testid="awx-clock">
         <Clock size={16} />
         <span className="text-sm">Lab clock: <span className="font-mono" data-testid="awx-clock-now">{fmt(inv.clock)}</span></span>
-        <span className="text-[11px] text-slate-500">Schedules fire against this clock, which only moves when you advance it.</span>
+        <span className="text-2xs text-slate-500">Schedules fire against this clock, which only moves when you advance it.</span>
         <span className="ml-auto flex gap-1">
           {[['+1 hour', { hours: 1 }, 'awx-clock-1h'], ['+1 day', { days: 1 }, 'awx-clock-1d'], ['+3 days', { days: 3 }, 'awx-clock-3d'], ['+7 days', { days: 7 }, 'awx-clock-7d']].map(([label, payload, id]) => (
             <button key={id} type="button" className={btnGhost} disabled={busy} data-testid={id} onClick={() => advance(payload)}>{label}</button>
@@ -66,8 +66,8 @@ export function SchedulesView({ inv, run, busy, sessionId }) {
       <SimDataTable columns={[
         { key: 'name', label: 'Schedule', sortable: true },
         { key: 'template', label: 'Template', sortable: true },
-        { key: 'rrule', label: 'Rule', render: (r) => <span className="font-mono text-[11px] break-all" data-testid={`awx-sched-${r.id}-rule`}>{r.rrule}{r.rrule_ok === false && <span className="block text-red-700">{r.rrule_error}</span>}</span> },
-        { key: 'next_runs', label: 'Next runs (UTC)', render: (r) => <span className="text-[11px]" data-testid={`awx-sched-${r.id}-next`}>{(r.next_runs || []).map(fmt).join(' · ') || '—'}</span> },
+        { key: 'rrule', label: 'Rule', render: (r) => <span className="font-mono text-2xs break-all" data-testid={`awx-sched-${r.id}-rule`}>{r.rrule}{r.rrule_ok === false && <span className="block text-red-700">{r.rrule_error}</span>}</span> },
+        { key: 'next_runs', label: 'Next runs (UTC)', render: (r) => <span className="text-2xs" data-testid={`awx-sched-${r.id}-next`}>{(r.next_runs || []).map(fmt).join(' · ') || '—'}</span> },
         { key: 'enabled', label: 'State', render: (r) => <SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'Enabled' : 'Disabled'} /> },
         { key: 'actions', label: '', render: (r) => (
           <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
@@ -149,7 +149,7 @@ export function NotificationsView({ inv, run, busy, sessionId }) {
         { key: 'type', label: 'Type', sortable: true },
         { key: 'dest', label: 'Destination', render: (n) => ((n.config_public?.channels || n.config_public?.recipients || []).join?.(', ') || n.config_public?.url || n.config_public?.host || '—') },
         { key: 'problem', label: 'Delivery', render: (n) => (n.problem ? <span className="text-xs text-red-700" data-testid={`awx-notif-${n.id}-problem`}>Cannot deliver: {n.problem}</span> : <span className="text-xs text-emerald-700" data-testid={`awx-notif-${n.id}-ok`}>Ready</span>) },
-        { key: 'attached', label: 'Used by', render: (n) => <span className="text-[11px]">{attached(n.id).join('; ') || 'no job template'}</span> },
+        { key: 'attached', label: 'Used by', render: (n) => <span className="text-2xs">{attached(n.id).join('; ') || 'no job template'}</span> },
         { key: 'actions', label: '', render: (n) => (
           <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             <button type="button" className={`${btnGhost} flex items-center gap-1`} disabled={busy} data-testid={`awx-notif-${n.id}-test`} onClick={() => run(() => awxApi.action(sessionId, 'notification_test', { notification_id: n.id }), 'Test sent')}><Send size={11} /> Test</button>
@@ -194,7 +194,7 @@ function WorkflowModal({ wf, inv, onClose, run, sessionId, busy }) {
       }} />}>
       <Field label="Name"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} data-testid="awx-wf-name" /></Field>
       <div className="text-sm text-slate-700 mb-1">Nodes and links</div>
-      <p className="text-[11px] text-slate-500 mb-2">A node with no incoming link starts the workflow. When a node finishes, AWX follows its Success links if it worked, its Failure links if it failed, and its Always links either way. A failure with no failure or always link fails the whole workflow.</p>
+      <p className="text-2xs text-slate-500 mb-2">A node with no incoming link starts the workflow. When a node finishes, AWX follows its Success links if it worked, its Failure links if it failed, and its Always links either way. A failure with no failure or always link fails the whole workflow.</p>
       <div className="space-y-2" data-testid="awx-wf-nodes">
         {nodes.map((n, i) => (
           <div key={i} className="border border-slate-200 rounded p-2 grid md:grid-cols-12 gap-2 items-start" data-testid={`awx-wf-node-${i}`}>
@@ -377,7 +377,7 @@ export function AccessView({ inv, run, busy, sessionId, mode, onLaunched }) {
           </div>
           <div className="awx-widget">
             <h3 className="font-semibold text-sm mb-1">Effective access (training view)</h3>
-            <p className="text-[11px] text-slate-500 mb-2">What each user can do with each job template after teams and organisation roles are applied. Launch as lets you try it.</p>
+            <p className="text-2xs text-slate-500 mb-2">What each user can do with each job template after teams and organisation roles are applied. Launch as lets you try it.</p>
             <table className="w-full text-xs" data-testid="awx-access-report">
               <thead><tr className="text-left uppercase text-slate-500"><th>User</th><th>Template</th><th>Role</th><th>Launch</th><th>Edit</th><th /></tr></thead>
               <tbody>
@@ -435,7 +435,7 @@ export function InventorySources({ inv, cur, run, busy, sessionId }) {
         <button type="button" className="awx-btn-launch !text-xs flex items-center gap-1" data-testid="awx-source-create" onClick={() => setEdit({})}><Plus size={12} /> Add source</button>
       </div>
       <table className="w-full text-sm">
-        <thead><tr className="text-left text-[11px] uppercase text-slate-500"><th>Name</th><th>Project / file</th><th>Options</th><th>Status</th><th /></tr></thead>
+        <thead><tr className="text-left text-2xs uppercase text-slate-500"><th>Name</th><th>Project / file</th><th>Options</th><th>Status</th><th /></tr></thead>
         <tbody>
           {sources.map((s) => (
             <tr key={s.id} className="border-t border-slate-100" data-testid={`awx-source-${s.id}`}>
@@ -531,7 +531,7 @@ export function TerminalView({ sessionId, busy, refresh }) {
       <div className="flex flex-wrap gap-1">
         {EXAMPLES.map((x) => <button key={x} type="button" className={`${btnGhost} font-mono`} onClick={() => setCmd(x)} data-testid={`awx-term-example-${x.split(' ')[0]}`}>{x}</button>)}
       </div>
-      <div className="rounded border border-slate-700 bg-[#0d1117] text-[12px] leading-5 font-mono text-slate-200 h-[460px] overflow-auto p-3" data-testid="awx-term-output"
+      <div className="rounded border border-slate-700 bg-[#0d1117] text-[0.75rem] leading-5 font-mono text-slate-200 h-[460px] overflow-auto p-3" data-testid="awx-term-output"
         {...mouseOnly(() => document.getElementById('awx-term-input')?.focus())} role="log" aria-live="polite">
         {lines.map((l, i) => (
           <div key={i} className={l.kind === 'cmd' ? 'text-white font-semibold' : l.kind === 'err' ? 'text-red-400' : l.kind === 'info' ? 'text-slate-400' : ''} style={{ whiteSpace: 'pre-wrap' }}>

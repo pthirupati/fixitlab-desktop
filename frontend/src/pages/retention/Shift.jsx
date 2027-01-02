@@ -4,7 +4,7 @@ import toast from 'react-hot-toast'
 import { PageHeader } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { retentionApi } from '../../api/retention'
-import { RetentionNav, useLoaded } from './shared'
+import { useLoaded } from './shared'
 import { takeTicket } from './takeTicket'
 
 const STATUS = {
@@ -80,7 +80,6 @@ export default function Shift() {
     <div className="space-y-4 animate-fade-in">
       <PageHeader eyebrow="Practice like the job" title="Shift mode"
         subtitle="A queue of tickets from scored labs, a page while you work, and a handover at the end. Each ticket is its own modelled environment." />
-      <RetentionNav here="/shift" />
       {body}
       {data && !data.active && (
         <>

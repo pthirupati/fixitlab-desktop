@@ -18,12 +18,12 @@ export default function HeardPanel({ items = [], personaName = 'The interviewer'
         <Ear size={13} /> What I heard
       </summary>
       <p className="mt-1.5 text-surface-200 leading-snug" aria-live="polite">{latest.summary}</p>
-      <p className="mt-1 text-[10px] text-surface-500">
+      <p className="mt-1 text-2xs text-surface-500">
         {personaName.split(' ')[0]}&apos;s summary of your last answer. If it is wrong, say so and I will correct it.
       </p>
       {earlier.length > 0 && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[11px] text-surface-400">Earlier answers ({earlier.length})</summary>
+          <summary className="cursor-pointer text-2xs text-surface-400">Earlier answers ({earlier.length})</summary>
           <ul className="mt-1 space-y-1 text-surface-300 list-disc pl-4">
             {earlier.map((i) => <li key={i.id}>{i.summary}</li>)}
           </ul>

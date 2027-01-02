@@ -42,7 +42,7 @@ export function FlatChart({ rows, height = 130 }) {
       </svg>
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1">
         {series.map((r, i) => (
-          <span key={i} className="text-[10px] text-[#8a93b2] font-mono"><span style={{ color: PALETTE[i % PALETTE.length] }}>■</span> {legend(r.labels)} <span className="text-[#d8def0]">{r.display}</span></span>
+          <span key={i} className="text-2xs text-[#8a93b2] font-mono"><span style={{ color: PALETTE[i % PALETTE.length] }}>■</span> {legend(r.labels)} <span className="text-[#d8def0]">{r.display}</span></span>
         ))}
       </div>
     </div>
@@ -85,10 +85,10 @@ export function GPanel({ panel, ev, editable, onEdit, onRemove, onDuplicate }) {
         <table className="mon-table"><tbody>{(e.rows || []).map((r, i) => <tr key={i}><td className="font-mono">{legend(r.labels)}</td><td className="text-right" style={{ color: colorOf(r.color) }}>{r.display}</td></tr>)}</tbody></table>
       )}
       {e.status === 'ok' && type === 'bargauge' && (e.rows || []).map((r, i) => (
-        <div key={i} className="mb-1"><div className="text-[10px] text-[#8a93b2] font-mono">{legend(r.labels)} · {r.display}</div><div className="h-2 rounded bg-[#1c2138]"><div className="h-2 rounded" style={{ width: `${Math.min(100, Math.abs(r.value) / (Math.max(...e.rows.map((x) => Math.abs(x.value))) || 1) * 100)}%`, background: colorOf(r.color) }} /></div></div>
+        <div key={i} className="mb-1"><div className="text-2xs text-[#8a93b2] font-mono">{legend(r.labels)} · {r.display}</div><div className="h-2 rounded bg-[#1c2138]"><div className="h-2 rounded" style={{ width: `${Math.min(100, Math.abs(r.value) / (Math.max(...e.rows.map((x) => Math.abs(x.value))) || 1) * 100)}%`, background: colorOf(r.color) }} /></div></div>
       ))}
       {e.status === 'ok' && !['stat', 'gauge', 'table', 'bargauge', 'text'].includes(type) && <FlatChart rows={e.rows} />}
-      {editable && <div className="text-[10px] text-[#8a93b2] font-mono mt-2 break-all" title="Query as sent to the datasource">{e.resolved || panel.expr || (panel.libraryPanel ? `library panel ${panel.libraryPanel.uid}` : '')}</div>}
+      {editable && <div className="text-2xs text-[#8a93b2] font-mono mt-2 break-all" title="Query as sent to the datasource">{e.resolved || panel.expr || (panel.libraryPanel ? `library panel ${panel.libraryPanel.uid}` : '')}</div>}
     </div>
   )
 }
@@ -249,7 +249,7 @@ export function DashboardPage({ g, ev, dash, run, busy, onRefresh, onBack, onPic
           <div className="min-w-0">
             <div className="text-lg font-semibold text-[#d8def0] flex items-center gap-2">{dash.title}
               <button type="button" aria-pressed={star} aria-label="Star dashboard" title="Star dashboard" className={`min-h-[32px] min-w-[32px] inline-flex items-center justify-center ${star ? 'text-[#f7913b]' : 'text-[#8a93b2]'}`} onClick={() => setStar((s) => !s)}><Star size={15} fill={star ? 'currentColor' : 'none'} /></button></div>
-            <div className="text-[11px] text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
+            <div className="text-2xs text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
           </div>
           <span className="flex-1" />
           <span className="mon-panel-sub" title="The time range is fixed in this lab">Last 6 hours</span>
@@ -265,7 +265,7 @@ export function DashboardPage({ g, ev, dash, run, busy, onRefresh, onBack, onPic
       {settings && (
         <div className="mon-card mb-3" data-testid="gdash-json">
           <div className="mon-panel-title mb-1">Dashboard settings — JSON Model</div>
-          <textarea aria-label="Dashboard JSON model" data-testid="gdash-json-editor" rows={18} spellCheck={false} className="mon-input w-full font-mono !text-[12px]" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea aria-label="Dashboard JSON model" data-testid="gdash-json-editor" rows={18} spellCheck={false} className="mon-input w-full font-mono !text-[0.75rem]" value={text} onChange={(e) => setText(e.target.value)} />
           <div className="flex gap-2 mt-2">
             <button type="button" className="mon-btn-primary" disabled={busy || text === serverText} data-testid="gdash-json-save" onClick={() => run('mon_graf_save', { kind: 'dashboard', json: text, original: dash.uid })}><Save size={13} /> Save changes</button>
             <button type="button" className="mon-btn" disabled={busy} data-testid="gdash-delete" onClick={async () => { const r = await run('mon_graf_delete', { kind: 'dashboard', key: dash.uid }); if (r?.ok) onBack() }}><Trash2 size={13} /> Delete dashboard</button>
@@ -386,7 +386,7 @@ export function BrowsePage({ g, ev, run, busy, onOpen }) {
             {rows.map((d) => (
               <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" data-testid={`gdash-row-${d.uid}`} {...pressable(() => onOpen(d.uid), { role: null })}>
                 <td className="py-2 px-2 text-[#f7913b]">{d.title}</td><td className="py-2 text-[#8a93b2]">{d.folder || 'General'}</td>
-                <td className="py-2">{(d.tags || []).map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-[9px]">{t}</span>)}</td>
+                <td className="py-2">{(d.tags || []).map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-2xs">{t}</span>)}</td>
               </tr>
             ))}
             {rows.length === 0 && <tr><td colSpan={3} className="py-6 text-center mon-panel-sub">No dashboards in this lab{folder ? ' folder' : ''}.</td></tr>}
@@ -416,8 +416,8 @@ export function LibraryPanelsPage({ g, ev, run, busy }) {
           return (
             <div key={p.uid} className="mon-card !p-3" data-testid={`glib-${p.uid}`}>
               <div className="font-medium text-sm">{p.name}</div>
-              <div className="text-[10px] text-[#8a93b2] mt-1">{p.type} · {p.datasource || '(default)'} · used in {dashes.length} dashboard{dashes.length === 1 ? '' : 's'}: {dashes.map((d) => d.title).join(', ') || 'none'}</div>
-              <div className="text-[10px] text-[#8a93b2] font-mono mt-1 break-all">{p.expr}</div>
+              <div className="text-2xs text-[#8a93b2] mt-1">{p.type} · {p.datasource || '(default)'} · used in {dashes.length} dashboard{dashes.length === 1 ? '' : 's'}: {dashes.map((d) => d.title).join(', ') || 'none'}</div>
+              <div className="text-2xs text-[#8a93b2] font-mono mt-1 break-all">{p.expr}</div>
               {e && <div className={`text-xs mt-1 ${e.status === 'ok' ? 'text-[#56e0b0]' : 'text-[#ffb4b4]'}`}>{e.status === 'ok' ? `reads ${e.display}` : `${e.status.replace('_', ' ')}${e.error ? `: ${e.error}` : ''}`}</div>}
               <div className="flex gap-2 mt-2"><button type="button" className="mon-btn" data-testid={`glib-edit-${p.uid}`} onClick={() => setEditing(p)}><Pencil size={12} /> Edit</button>
                 <button type="button" className="mon-btn" disabled={busy || dashes.length > 0} title={dashes.length ? 'Still used by dashboards' : 'Delete'} onClick={() => run('mon_graf_delete', { kind: 'library_panel', key: p.uid })}><Trash2 size={12} /> Delete</button></div>

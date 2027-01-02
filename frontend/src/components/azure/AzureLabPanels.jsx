@@ -17,7 +17,7 @@ const EMPTY = Object.freeze([])
 const errRes = (e) => ({ ok: false, error: e?.response?.data?.error || 'Request failed' })
 
 function Field({ label, children, className = '' }) {
-  return <label className={`block text-[11px] text-slate-600 ${className}`}>{label}<div className="mt-0.5">{children}</div></label>
+  return <label className={`block text-2xs text-slate-600 ${className}`}>{label}<div className="mt-0.5">{children}</div></label>
 }
 function Sel({ value, onChange, options, ...rest }) {
   return (
@@ -28,7 +28,7 @@ function Sel({ value, onChange, options, ...rest }) {
 }
 function Out({ text, ok, testid }) {
   if (!text) return null
-  return <pre data-testid={testid} className={`mt-2 text-[11px] whitespace-pre-wrap rounded p-2 border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-900'}`}>{text}</pre>
+  return <pre data-testid={testid} className={`mt-2 text-2xs whitespace-pre-wrap rounded p-2 border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-red-50 border-red-200 text-red-900'}`}>{text}</pre>
 }
 function Panel({ title, children, actions }) {
   return (

@@ -562,7 +562,7 @@ export default function PackerWorkspaceIde({
             </button>
           )}
         </div>
-        <div className="text-[10px] text-[var(--vsc-muted)] shrink-0 flex flex-wrap gap-x-3 gap-y-0.5">
+        <div className="text-2xs text-[var(--vsc-muted)] shrink-0 flex flex-wrap gap-x-3 gap-y-0.5">
           <span>MAAS boot resource: <span className="text-[#02A8EF] font-mono">{bootResourceName}</span></span>
           {buildSucceeded && <span className="text-emerald-400">Build OK — pipeline enabled</span>}
           {artifactReady && <span className="text-emerald-400">Artifact ready to publish</span>}
@@ -578,28 +578,28 @@ export default function PackerWorkspaceIde({
     <div {...workspaceDialog} className="fixed inset-0 z-[80] flex flex-col bg-[var(--vsc-bg,#1e1e1e)]">
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--vsc-border,#333)] shrink-0">
         <span className="text-xs font-semibold text-[#02A8EF]">Packer Image Factory</span>
-        <span className="text-[10px] text-[var(--vsc-muted)] truncate">{scenario?.title || scenario?.slug || 'GPU image build'}</span>
-        <span className="text-[10px] font-mono text-[#02A8EF]/opacity-80 hidden sm:inline">{bootResourceName}</span>
+        <span className="text-2xs text-[var(--vsc-muted)] truncate">{scenario?.title || scenario?.slug || 'GPU image build'}</span>
+        <span className="text-2xs font-mono text-[#02A8EF]/opacity-80 hidden sm:inline">{bootResourceName}</span>
         <div className="ml-auto flex items-center gap-1.5 flex-wrap justify-end">
-          <label className="text-[10px] inline-flex items-center gap-1">
+          <label className="text-2xs inline-flex items-center gap-1">
             Image SKU
-            <select value={sku} onChange={(e) => setSkuChoice(e.target.value)} className="vsc-btn text-[10px]">
+            <select value={sku} onChange={(e) => setSkuChoice(e.target.value)} className="vsc-btn text-2xs">
               {IMAGE_SKUS.map((k) => <option key={k} value={k}>{k}</option>)}
             </select>
           </label>
-          <button type="button" onClick={openMaasImages} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open MAAS">
+          <button type="button" onClick={openMaasImages} className="vsc-btn text-2xs inline-flex items-center gap-1" title="Open MAAS">
             <ExternalLink size={11} /> MAAS
           </button>
-          <button type="button" onClick={() => openCompanion('awx', 'AWX')} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open AWX">
+          <button type="button" onClick={() => openCompanion('awx', 'AWX')} className="vsc-btn text-2xs inline-flex items-center gap-1" title="Open AWX">
             <ExternalLink size={11} /> AWX
           </button>
-          <button type="button" onClick={() => openCompanion('lxd', 'LXD')} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open LXD">
+          <button type="button" onClick={() => openCompanion('lxd', 'LXD')} className="vsc-btn text-2xs inline-flex items-center gap-1" title="Open LXD">
             <ExternalLink size={11} /> LXD
           </button>
-          <button type="button" onClick={() => openCompanion('vyos', 'VyOS')} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open VyOS">
+          <button type="button" onClick={() => openCompanion('vyos', 'VyOS')} className="vsc-btn text-2xs inline-flex items-center gap-1" title="Open VyOS">
             <ExternalLink size={11} /> VyOS
           </button>
-          <button type="button" onClick={() => openCompanion('datacenter', 'Datacenter')} className="vsc-btn text-[10px] inline-flex items-center gap-1" title="Open Datacenter">
+          <button type="button" onClick={() => openCompanion('datacenter', 'Datacenter')} className="vsc-btn text-2xs inline-flex items-center gap-1" title="Open Datacenter">
             <ExternalLink size={11} /> Datacenter
           </button>
           {showLabControls && (onHints || onCheck || onExtend || onStop) && (
@@ -614,7 +614,7 @@ export default function PackerWorkspaceIde({
             />
           )}
           {onExit && (
-            <button type="button" onClick={onExit} className="vsc-btn text-[10px] inline-flex items-center gap-1">
+            <button type="button" onClick={onExit} className="vsc-btn text-2xs inline-flex items-center gap-1">
               <ExternalLink size={11} /> Close
             </button>
           )}

@@ -48,7 +48,7 @@ export default function DockerTerminal({ lines, onRun, busy, banner = BANNER, pr
 
   return (
     <div className="flex flex-col h-full min-h-[360px] bg-[#0d1117] rounded border border-slate-700 overflow-hidden" data-testid={`${testPrefix}-terminal`}>
-      <pre className="flex-1 overflow-auto m-0 p-3 text-[12px] leading-relaxed font-mono text-slate-200 whitespace-pre" data-testid={`${testPrefix}-terminal-output`}>
+      <pre className="flex-1 overflow-auto m-0 p-3 text-[0.75rem] leading-relaxed font-mono text-slate-200 whitespace-pre" data-testid={`${testPrefix}-terminal-output`}>
         {banner.map((b) => <span key={b} className="text-slate-500">{b + '\n'}</span>)}
         {lines.slice(cleared > lines.length ? 0 : cleared).map((l, i) => (
           l.cmd !== undefined
@@ -58,10 +58,10 @@ export default function DockerTerminal({ lines, onRun, busy, banner = BANNER, pr
         <span ref={endRef} />
       </pre>
       <form onSubmit={submit} className="flex items-center gap-2 border-t border-slate-700 px-3 py-2 bg-[#161b22]">
-        <span className="font-mono text-[12px] text-emerald-400 shrink-0">$</span>
+        <span className="font-mono text-[0.75rem] text-emerald-400 shrink-0">$</span>
         <input
           aria-label="Terminal command" data-testid={`${testPrefix}-terminal-input`}
-          className="flex-1 bg-transparent outline-none font-mono text-[12px] text-white placeholder-slate-600"
+          className="flex-1 bg-transparent outline-none font-mono text-[0.75rem] text-white placeholder-slate-600"
           value={value} onChange={(e) => setValue(e.target.value)} {...terminalKeys}
           placeholder={placeholder} autoComplete="off" spellCheck={false} autoFocus
         />

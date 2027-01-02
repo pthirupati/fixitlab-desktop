@@ -41,7 +41,7 @@ export default function HelmPanel({ view, act, busy }) {
         </table>
       </Card>
       <Card title="Values of the current revision">
-        <pre className="rounded bg-slate-50 p-2 text-[11px] font-mono overflow-auto max-h-64" data-testid="helm-values">{JSON.stringify(rel.values, null, 2)}</pre>
+        <pre className="rounded bg-slate-50 p-2 text-2xs font-mono overflow-auto max-h-64" data-testid="helm-values">{JSON.stringify(rel.values, null, 2)}</pre>
       </Card>
     </div>
   )

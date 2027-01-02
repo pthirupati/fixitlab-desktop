@@ -78,7 +78,7 @@ export default function ActivityHeatmap({ recentActivity = [] }) {
           const firstDay = new Date(week[0].date)
           if (firstDay.getDate() <= 7 && wi > 0) {
             return (
-              <div key={wi} className="w-[11px] text-[9px] text-surface-500 text-center">
+              <div key={wi} className="w-[11px] text-2xs text-surface-500 text-center">
                 {months[firstDay.getMonth()]}
               </div>
             )
@@ -90,7 +90,7 @@ export default function ActivityHeatmap({ recentActivity = [] }) {
       {/* Heatmap grid */}
       <div className="flex gap-0">
         {/* Day labels */}
-        <div className="flex flex-col gap-[2px] mr-1 text-[9px] text-surface-500">
+        <div className="flex flex-col gap-[2px] mr-1 text-2xs text-surface-500">
           <span className="h-[11px]"></span>
           <span className="h-[11px] leading-[11px]">Mon</span>
           <span className="h-[11px]"></span>
@@ -118,13 +118,13 @@ export default function ActivityHeatmap({ recentActivity = [] }) {
 
       {/* Legend */}
       <div className="flex items-center justify-end gap-1.5 mt-3">
-        <span className="text-[10px] text-surface-500">Less</span>
+        <span className="text-2xs text-surface-500">Less</span>
         <div className="w-[11px] h-[11px] rounded-sm bg-surface-800/50" />
         <div className="w-[11px] h-[11px] rounded-sm bg-accent-green/20" />
         <div className="w-[11px] h-[11px] rounded-sm bg-accent-green/40" />
         <div className="w-[11px] h-[11px] rounded-sm bg-accent-green/60" />
         <div className="w-[11px] h-[11px] rounded-sm bg-accent-green/80" />
-        <span className="text-[10px] text-surface-500">More</span>
+        <span className="text-2xs text-surface-500">More</span>
       </div>
     </div>
   )

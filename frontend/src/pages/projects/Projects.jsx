@@ -22,11 +22,11 @@ function ProjectCard({ project }) {
         <div className="w-10 h-10 rounded-lg bg-surface-800/70 border border-surface-700 flex items-center justify-center text-accent-cyan group-hover:border-accent-cyan/40 transition-colors">
           <FolderKanban size={20} />
         </div>
-        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border capitalize ${diffCls}`}>
+        <span className={`text-2xs font-medium px-2 py-0.5 rounded-full border capitalize ${diffCls}`}>
           {project.difficulty}
         </span>
       </div>
-      <p className="text-[11px] font-medium uppercase tracking-wider text-surface-500 mb-1">
+      <p className="text-2xs font-medium uppercase tracking-wider text-surface-500 mb-1">
         {project.technology?.name || 'Project'}
       </p>
       <h3 className="font-display font-semibold text-white text-base leading-snug mb-1.5 group-hover:text-accent-cyan transition-colors">

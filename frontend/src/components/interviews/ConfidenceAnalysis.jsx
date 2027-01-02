@@ -15,7 +15,7 @@ function Stat({ label, value, suffix = '' }) {
   return (
     <div className="text-center">
       <p className="text-lg font-bold text-white">{value}{suffix}</p>
-      <p className="text-[10px] text-surface-500 uppercase tracking-wide">{label}</p>
+      <p className="text-2xs text-surface-500 uppercase tracking-wide">{label}</p>
     </div>
   )
 }
@@ -62,16 +62,16 @@ export default function ConfidenceAnalysis({ analysis, language }) {
       )}
       {analysis.round_narrative && (
         <div className={hasScore ? 'pt-2 border-t border-surface-800' : ''}>
-          <p className="text-[10px] uppercase tracking-wide text-surface-500 mb-1">Round narrative</p>
+          <p className="text-2xs uppercase tracking-wide text-surface-500 mb-1">Round narrative</p>
           <p className="text-xs text-surface-300 leading-relaxed">{analysis.round_narrative}</p>
         </div>
       )}
       {phraseCoach?.phrases_referenced?.length > 0 && (
         <div className="pt-2 border-t border-surface-800">
-          <p className="text-[10px] uppercase tracking-wide text-surface-500 mb-2">Phrases from your answers</p>
+          <p className="text-2xs uppercase tracking-wide text-surface-500 mb-2">Phrases from your answers</p>
           <div className="flex flex-wrap gap-1.5">
             {phraseCoach.phrases_referenced.map((p, i) => (
-              <span key={i} className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+              <span key={i} className="text-2xs px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
                 {p}
               </span>
             ))}
@@ -97,7 +97,7 @@ export default function ConfidenceAnalysis({ analysis, language }) {
           </div>
         </div>
       )}
-      <p className="text-[10px] text-surface-600 flex items-start gap-1.5">
+      <p className="text-2xs text-surface-600 flex items-start gap-1.5">
         <Info size={11} className="shrink-0 mt-0.5" />
         {t('Heuristic estimate from your transcript and timing — not a clinical or vision-based measure.')}
       </p>

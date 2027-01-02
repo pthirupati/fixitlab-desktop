@@ -162,13 +162,13 @@ export default function AwxSimulator({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Sign in to the Ansible AWX / Tower training instance.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
                 <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={AWX_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#EE0000]" />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#EE0000]" />
               </div>
@@ -184,7 +184,7 @@ export default function AwxSimulator({
                 className="w-full py-1.5 text-xs text-slate-600 border border-slate-300 rounded hover:bg-slate-50">
                 Use lab credentials (autofill)
               </button>
-              <p className="text-[10px] text-slate-500 text-center pt-2 border-t border-slate-100">
+              <p className="text-2xs text-slate-500 text-center pt-2 border-t border-slate-100">
                 Training credentials: <span className="font-mono text-slate-700">{AWX_LAB_USER}</span> / <span className="font-mono text-slate-700">{AWX_LAB_PASS}</span>
               </p>
             </form>
@@ -214,7 +214,7 @@ export default function AwxSimulator({
               ].map((s) => (
                 <div key={s.label} className="awx-widget text-center">
                   <div className="text-2xl font-bold" style={{ color: s.color }}>{s.value}</div>
-                  <div className="text-[10px] text-slate-500 uppercase mt-1">{s.label}</div>
+                  <div className="text-2xs text-slate-500 uppercase mt-1">{s.label}</div>
                 </div>
               ))}
             </div>
@@ -237,12 +237,12 @@ export default function AwxSimulator({
                 <h3 className="font-semibold">{liveSelectedJob.name} <span className="text-xs text-slate-400 font-mono">#{liveSelectedJob.id}</span></h3>
                 <div className="flex items-center gap-2">
                   <SimStatusBadge status={liveSelectedJob.status} />
-                  <button type="button" className="awx-btn-launch text-[11px] py-1 px-2 flex items-center gap-1" disabled={busy}
+                  <button type="button" className="awx-btn-launch text-2xs py-1 px-2 flex items-center gap-1" disabled={busy}
                     onClick={() => { run(() => awxApi.relaunchJob(sessionId, liveSelectedJob.id), 'Job relaunched').then((r) => { if (r?.job_id) setSelectedJob({ id: r.job_id }) }) }}>
                     <RefreshCw size={12} /> Relaunch
                   </button>
                   {['running', 'pending', 'waiting'].includes(liveSelectedJob.status) && (
-                    <button type="button" className="px-2 py-1 border border-red-300 text-red-600 rounded text-[11px]" disabled={busy}
+                    <button type="button" className="px-2 py-1 border border-red-300 text-red-600 rounded text-2xs" disabled={busy}
                       onClick={() => { run(() => awxApi.cancelJob(sessionId, liveSelectedJob.id), 'Job canceled'); }}>
                       Cancel
                     </button>
@@ -275,7 +275,7 @@ export default function AwxSimulator({
             { key: 'inventory', label: 'Inventory', sortable: true },
             { key: 'actions', label: 'Actions', render: (jt) => (
               <div className="flex gap-1">
-                <button type="button" className="awx-btn-launch text-[10px] py-1 px-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center" onClick={(e) => { e.stopPropagation(); setLaunchModal(jt) }} aria-label={`Launch ${jt.name || 'job template'}`}><Play size={12} /></button>
+                <button type="button" className="awx-btn-launch text-2xs py-1 px-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center" onClick={(e) => { e.stopPropagation(); setLaunchModal(jt) }} aria-label={`Launch ${jt.name || 'job template'}`}><Play size={12} /></button>
               </div>
             )},
           ]} rows={inv.job_templates || []} searchKeys={['name']} />
@@ -336,7 +336,7 @@ export default function AwxSimulator({
             { key: 'source', label: 'Source', sortable: true },
             { key: 'ip', label: 'IP' },
             { key: 'enabled', label: 'Enabled', render: (r) => (
-              <button type="button" className="px-2 py-1 border rounded text-[10px]" disabled={busy}
+              <button type="button" className="px-2 py-1 border rounded text-2xs" disabled={busy}
                 onClick={(e) => { e.stopPropagation(); run(() => awxApi.toggleHost(sessionId, r.id), (r.enabled !== false) ? 'Host disabled' : 'Host enabled') }}>
                 {(r.enabled !== false) ? 'Enabled' : 'Disabled'}
               </button>
@@ -378,11 +378,11 @@ export default function AwxSimulator({
         { key: 'enabled', label: 'State', render: (r) => <SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'Enabled' : 'Disabled'} /> },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
-            <button type="button" className="px-2 py-1 border rounded text-[10px]" disabled={busy}
+            <button type="button" className="px-2 py-1 border rounded text-2xs" disabled={busy}
               onClick={() => run(() => awxApi.toggleSchedule(sessionId, r.id), r.enabled ? 'Schedule disabled' : 'Schedule enabled')}>
               {r.enabled ? 'Disable' : 'Enable'}
             </button>
-            <button type="button" className="px-2 py-1 border border-red-300 text-red-600 rounded text-[10px]" disabled={busy}
+            <button type="button" className="px-2 py-1 border border-red-300 text-red-600 rounded text-2xs" disabled={busy}
               onClick={() => run(() => awxApi.deleteSchedule(sessionId, r.id), 'Schedule deleted')}>
               Delete
             </button>
@@ -638,7 +638,7 @@ export default function AwxSimulator({
               key: 'actions', label: '',
               render: (r) => (
                 <div className="flex gap-1">
-                  <button type="button" className="awx-btn-launch !text-[11px] !py-0.5 !px-2" disabled={busy}
+                  <button type="button" className="awx-btn-launch !text-2xs !py-0.5 !px-2" disabled={busy}
                     onClick={(e) => { e.stopPropagation(); run(() => awxApi.launchMgmtJob(sessionId, r.id), 'Launched') }}>Launch</button>
                   <button type="button" className="text-xs text-slate-500 underline" disabled={busy}
                     onClick={(e) => { e.stopPropagation(); run(() => awxApi.toggleMgmtJob(sessionId, r.id), 'Updated') }}>

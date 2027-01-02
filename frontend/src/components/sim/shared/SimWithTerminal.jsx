@@ -37,7 +37,7 @@ export default function SimWithTerminal({
           <button
             type="button"
             onClick={onToggle}
-            className="inline-flex items-center gap-1 text-[10px] text-surface-500 hover:text-white px-2 py-1 rounded border border-surface-700 hover:border-surface-500"
+            className="inline-flex items-center gap-1 text-2xs text-surface-500 hover:text-white px-2 py-1 rounded border border-surface-700 hover:border-surface-500"
           >
             <X size={12} /> Hide terminal
           </button>

@@ -134,6 +134,37 @@ class GateFlowTests(TestCase):
         self.assertEqual(res.json()["changes"][-1]["change"]["stage"], change.STAGE_IMPLEMENT)
         self.assertIsNone(change.require(self.session.id, ["delete"], "anything"))
 
+    def test_relaxed_lets_the_action_run_and_says_so_without_approving_anything(self):
+        import tempfile
+
+        from desktop import config_store
+
+        with tempfile.TemporaryDirectory() as data, override_settings(DATA_DIR=data):
+            self.assertFalse(change.relaxed())
+            self.assertIn("without an approved change", self.door("reboot"))
+            config_store.save({"change_mode": "relaxed"})
+            self.assertIsNone(self.door("reboot"))
+            incident = change.incident_for(self.session.id)
+            self.assertTrue(incident.notes.filter(body__contains="relaxed in Settings: reboot").exists())
+            self.assertEqual(change.session_changes(self.session.id), [])  # no approval was made up
+            config_store.save({"change_mode": "enforced"})
+            self.assertIn("without an approved change", self.door("reboot"))
+            with self.assertRaises(ValueError):
+                config_store.save({"change_mode": "off"})
+
+    def test_a_draft_is_prefilled_and_submits_nothing(self):
+        from rest_framework.test import APIClient
+
+        api = APIClient()
+        api.force_authenticate(self.user)
+        url = f"/api/itsm/sessions/{self.session.id}/change/"
+        res = api.post(url, {"draft": True, "actions": ["reboot"]}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["draft"]["actions"], ["reboot"])
+        self.assertTrue(res.json()["draft"]["backout_plan"])
+        self.assertEqual(change.session_changes(self.session.id), [])
+        self.assertIsNotNone(change.require(self.session.id, ["reboot"]))
+
     def test_a_change_that_names_a_system_does_not_cover_another(self):
         self.door("chg raise --wait actions=reboot ci=web-prod-01")
         self.assertIsNone(change.require(self.session.id, ["reboot"], "web-prod-01"))

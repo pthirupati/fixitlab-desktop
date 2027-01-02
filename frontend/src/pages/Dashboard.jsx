@@ -124,7 +124,7 @@ function OnboardingChecklist({ progress, jiraTickets, interviewEntitlement }) {
             }`}>
               {step.done
                 ? <CheckCircle2 size={14} />
-                : <span className="text-[10px] font-bold">{idx + 1}</span>
+                : <span className="text-2xs font-bold">{idx + 1}</span>
               }
             </div>
             <div className="min-w-0">
@@ -362,7 +362,7 @@ export default function Dashboard() {
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <div className="w-[7px] h-[7px] rounded-full bg-accent-green shadow-[0_0_10px] shadow-accent-green animate-pulse" />
-                <span className="text-[11px] font-bold text-accent-green uppercase tracking-[0.16em]">Your dashboard</span>
+                <span className="text-2xs font-bold text-accent-green uppercase tracking-[0.16em]">Your dashboard</span>
               </div>
               <h1 className="font-display text-2xl sm:text-[30px] font-extrabold text-white tracking-tight leading-tight">
                 {greetingName(user) ? <>Welcome back,{' '}
@@ -456,7 +456,7 @@ export default function Dashboard() {
                 <Route size={18} className="text-accent-cyan" />
               </div>
               <div className="min-w-0">
-                <p className="text-[11px] font-bold text-accent-cyan uppercase tracking-[0.14em]">
+                <p className="text-2xs font-bold text-accent-cyan uppercase tracking-[0.14em]">
                   Continue your journey
                 </p>
                 <p className="text-sm font-semibold text-white truncate">
@@ -579,7 +579,7 @@ export default function Dashboard() {
                   <div className="h-2 bg-surface-700 rounded-full overflow-hidden">
                     <div className="h-full bg-gradient-to-r from-accent-cyan to-accent-blue" style={{ width: `${pct}%` }} />
                   </div>
-                  <p className="text-[11px] text-surface-500 mt-2">{data.completed}/{data.total} scenarios · avg {data.avg_score || 0}</p>
+                  <p className="text-2xs text-surface-500 mt-2">{data.completed}/{data.total} scenarios · avg {data.avg_score || 0}</p>
                 </Link>
               )
             })}
@@ -674,7 +674,7 @@ export default function Dashboard() {
           </h3>
           {jiraTickets.filter(t => !t.is_closed).length > 0 && (
             <div className="space-y-2 mb-4">
-              <p className="text-[10px] uppercase tracking-wide text-surface-500">Open</p>
+              <p className="text-2xs uppercase tracking-wide text-surface-500">Open</p>
               {jiraTickets.filter(t => !t.is_closed).slice(0, 5).map(t => (
                 // Sibling links, not nested: JiraTicketLink renders its own <a>, and an
                 // <a> inside the scenario <Link> is invalid HTML (React warns, and a
@@ -694,7 +694,7 @@ export default function Dashboard() {
           )}
           {jiraTickets.filter(t => t.is_closed).length > 0 && (
             <div className="space-y-2">
-              <p className="text-[10px] uppercase tracking-wide text-surface-500">Closed</p>
+              <p className="text-2xs uppercase tracking-wide text-surface-500">Closed</p>
               {jiraTickets.filter(t => t.is_closed).slice(0, 3).map(t => (
                 <div
                   key={t.issue_key}
@@ -784,7 +784,7 @@ export default function Dashboard() {
                   return (
                     <div key={ach.key} className="flex flex-col items-center p-2.5 bg-surface-800/40 rounded-xl border border-surface-700/30 hover:border-accent-amber/20 transition-all group" title={meta.label}>
                       <Icon size={20} className={`${meta.color} group-hover:scale-110 transition-transform`} />
-                      <span className="text-[10px] text-surface-400 mt-1 text-center leading-tight">{meta.label}</span>
+                      <span className="text-2xs text-surface-400 mt-1 text-center leading-tight">{meta.label}</span>
                     </div>
                   )
                 })}
@@ -823,12 +823,12 @@ export default function Dashboard() {
               >
                 <span className="text-white text-xs font-medium group-hover:text-accent-cyan transition-colors line-clamp-2">{s.title}</span>
                 <div className="flex items-center gap-1.5 mt-auto pt-1">
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${
+                  <span className={`text-2xs px-1.5 py-0.5 rounded-full font-medium ${
                     s.difficulty === 'easy' ? 'bg-accent-green/10 text-accent-green' :
                     s.difficulty === 'medium' ? 'bg-accent-amber/10 text-accent-amber' :
                     'bg-accent-red/10 text-accent-red'
                   }`}>{s.difficulty}</span>
-                  <span className="text-[10px] text-surface-500 truncate">{s.technology}</span>
+                  <span className="text-2xs text-surface-500 truncate">{s.technology}</span>
                 </div>
               </Link>
             ))}

@@ -131,13 +131,13 @@ export default function SocSimulator({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-400">Sign in to the Security Operations Center console.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Analyst ID</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Analyst ID</label>
                 <input aria-label="Analyst ID" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={SOC_LAB_USER}
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
@@ -153,7 +153,7 @@ export default function SocSimulator({
                 className="w-full py-1.5 text-xs text-slate-400 border border-slate-700 rounded hover:bg-white/5">
                 Use lab credentials (autofill)
               </button>
-              <p className="text-[10px] text-slate-500 text-center pt-2 border-t border-slate-800">
+              <p className="text-2xs text-slate-500 text-center pt-2 border-t border-slate-800">
                 Training credentials: <span className="font-mono text-slate-300">{SOC_LAB_USER}</span> / <span className="font-mono text-slate-300">{SOC_LAB_PASS}</span>
               </p>
             </form>
@@ -195,7 +195,7 @@ export default function SocSimulator({
                 <div><span className="soc-meta-k">Source IP</span> <span className="font-mono">{selectedAlert.source_ip}</span></div>
                 <div><span className="soc-meta-k">Status</span> {selectedAlert.status}</div>
               </div>
-              {selectedAlert.reporter && <div className="text-[11px] text-slate-400 mb-2">Reported by {selectedAlert.reporter}</div>}
+              {selectedAlert.reporter && <div className="text-2xs text-slate-400 mb-2">Reported by {selectedAlert.reporter}</div>}
               <div className="soc-action-row">
                 {!selectedAlert.acknowledged && (
                   <button type="button" disabled={busy} className="soc-btn-outline"

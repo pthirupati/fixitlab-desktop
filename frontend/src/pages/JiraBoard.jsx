@@ -24,7 +24,7 @@ function Card({ item }) {
       <Link to={`/scenarios/${item.scenario.slug}`} className="text-xs text-surface-400 hover:text-accent-cyan block">
         {item.scenario.title}
       </Link>
-      <p className="text-[11px] text-surface-500">Attempt {item.run_count} · {when(item.updated_at)}</p>
+      <p className="text-2xs text-surface-500">Attempt {item.run_count} · {when(item.updated_at)}</p>
     </li>
   )
 }
@@ -47,7 +47,7 @@ function History({ runs }) {
               <span className={`text-xs ${run.solved ? 'text-accent-green' : 'text-surface-500'}`}>
                 {run.solved ? 'Solved' : 'Not solved'}
               </span>
-              <span className="text-[11px] text-surface-500">Attempt {run.run_number} · {when(run.archived_at)}</span>
+              <span className="text-2xs text-surface-500">Attempt {run.run_number} · {when(run.archived_at)}</span>
             </summary>
             <div className="mt-3 space-y-2">
               {run.comments.map((c, i) => (
@@ -78,7 +78,7 @@ function Changes({ changes }) {
           {c.scenario && (
             <Link to={`/scenarios/${c.scenario.slug}`} className="text-xs text-surface-400 hover:text-accent-cyan">{c.scenario.title}</Link>
           )}
-          <span className="text-[11px] text-surface-500 ml-auto">{when(c.updated_at)}</span>
+          <span className="text-2xs text-surface-500 ml-auto">{when(c.updated_at)}</span>
         </li>
       ))}
     </ul>

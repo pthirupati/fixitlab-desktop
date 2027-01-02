@@ -298,7 +298,7 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
                     <code className="text-sm text-accent-green font-mono flex-1 break-all">
                       $ {cmd.command}
                     </code>
-                    <span className="text-[10px] text-surface-600 shrink-0">
+                    <span className="text-2xs text-surface-600 shrink-0">
                       {new Date(cmd.timestamp).toLocaleTimeString()}
                     </span>
                   </div>

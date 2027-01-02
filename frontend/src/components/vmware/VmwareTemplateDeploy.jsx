@@ -8,9 +8,9 @@ export function GrowDisk({ disk, busy, onGrow }) {
   return (
     <span className="flex items-center gap-1">
       <input type="number" min={disk.capacity_gb} value={size} onChange={e => setSize(e.target.value)}
-        aria-label={`New size in GB for ${disk.label || disk.id}`} className="vm-input !pl-2 w-16 text-[10px] py-0.5" />
+        aria-label={`New size in GB for ${disk.label || disk.id}`} className="vm-input !pl-2 w-16 text-2xs py-0.5" />
       <button type="button" disabled={busy || parseInt(size, 10) <= disk.capacity_gb}
-        onClick={() => onGrow(parseInt(size, 10))} className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">Grow</button>
+        onClick={() => onGrow(parseInt(size, 10))} className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">Grow</button>
     </span>
   )
 }
@@ -90,7 +90,7 @@ export function DeployFromTemplateModal({ templates, hosts, datastores = [], net
             </div>
           </div>
           <div>
-            <p className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide m-0 mb-1">Guest customization (optional)</p>
+            <p className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide m-0 mb-1">Guest customization (optional)</p>
             <div className="grid grid-cols-2 gap-3">
               <input value={custHostname} onChange={e => setCustHostname(e.target.value)} placeholder="guest host name" aria-label="Guest host name" className="vm-input !pl-3" />
               <input value={custIp} onChange={e => setCustIp(e.target.value)} placeholder="static IPv4 address" aria-label="Guest IP address" className="vm-input !pl-3" />

@@ -73,9 +73,14 @@ test('lesson: run the command, have the server check it, and keep the result', a
   await expect(page.getByRole('log', { name: 'Terminal output' })).toContainText('chmod 750');
   const step = page.locator('li', { hasText: 'Put in terminal' }).or(page.locator('li', { hasText: 'Show a hint' }));
   const buttons = step.getByRole('button', { name: 'Check my work' });
+  // Where each check button sits relative to the first: a check's answer must not move any of them.
+  const spacing = () => page.getByRole('button', { name: /^(Check my work|Checking…)$/ })
+    .evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top - all[0].getBoundingClientRect().top)));
+  await expect(page.locator('ol button', { hasText: 'Check my work' }).first()).toBeVisible();
+  const before = await spacing();
   // The step this command completes is found by checking; the others answer with what is still missing.
   for (let i = 0; i < await buttons.count(); i += 1) {
-    // Wait for the answer before the next click: a long answer wraps and moves the buttons below it.
+    // Wait for the answer, so that the next check is made on a settled page.
     await Promise.all([
       page.waitForResponse((r) => r.url().includes('/check/') && r.request().method() === 'POST'),
       buttons.nth(i).click(),
@@ -83,6 +88,7 @@ test('lesson: run the command, have the server check it, and keep the result', a
     await expect(page.getByRole('button', { name: 'Checking…' })).toHaveCount(0);
   }
   await expect(page.getByText(/^[1-9]\d* of \d+ steps verified/)).toBeVisible();
+  expect(await spacing()).toEqual(before);
   await page.reload();
   await expect(page.getByText(/^[1-9]\d* of \d+ steps verified/)).toBeVisible();
 });
@@ -173,4 +179,6 @@ test('lab terminal: vi over the terminal, with arrows, Escape and :wq', async ({
   await page.keyboard.type('clear; cat /tmp/journey.txt');
   await page.keyboard.press('Enter');
   for (const line of EDITED) await expect(screen).toContainText(line);
+  // The change button sits above the report button and must not cover it.
+  await page.getByRole('button', { name: 'Report a problem with this lab' }).click({ trial: true, timeout: 5000 });
 });

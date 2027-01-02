@@ -89,7 +89,7 @@ export default function AwsLabsMenu() {
               onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
             >
               <div style={{ fontWeight: 600, color: 'var(--aws-text-link)', fontSize: 12.5 }}>{s.title}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--aws-text-secondary)', display: 'flex', gap: 8, marginTop: 2 }}>
+              <div style={{ fontSize: '0.75rem', color: 'var(--aws-text-secondary)', display: 'flex', gap: 8, marginTop: 2 }}>
                 <span style={{ textTransform: 'capitalize' }}>{s.difficulty || 'lab'}</span>
                 {s.category && <span>· {s.category}</span>}
                 {s.is_free && <span style={{ color: 'var(--aws-success, #1a7f37)' }}>· Free</span>}

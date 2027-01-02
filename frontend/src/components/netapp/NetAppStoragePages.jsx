@@ -102,14 +102,14 @@ function Volumes({ st, busy, run, sessionId }) {
             {r.efficiency_saved_gb ? ` · saved ${r.efficiency_saved_gb} GB` : ''}
           </span>
         ) },
-        { key: 'consumers', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-[11px] text-slate-600">{c}</div>) },
+        { key: 'consumers', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-2xs text-slate-600">{c}</div>) },
         { key: 'qos', label: 'QoS / IOPS', render: (r) => `${r.qos_policy || '—'} / ${perf[r.name]?.iops ?? 0}` },
         { key: 'used', label: 'Used', render: (r) => {
           const pct = Math.round(((r.used_gb || 0) / (r.size_gb || 1)) * 100)
           return (
             <div className="w-28">
               <Bar pct={pct} tone={pct > 85 ? 'error' : 'ok'} />
-              <div className="text-[10px] text-slate-500 mt-0.5">{r.used_gb} / {r.size_gb} GB ({pct}%)</div>
+              <div className="text-2xs text-slate-500 mt-0.5">{r.used_gb} / {r.size_gb} GB ({pct}%)</div>
             </div>
           )
         } },
@@ -182,7 +182,7 @@ function Volumes({ st, busy, run, sessionId }) {
           </select>
         </Field>
         <Field label="As user (optional, for user quotas)"><input aria-label="As user" className={inputCls} placeholder="bob" value={wUser} onChange={(e) => setWUser(e.target.value)} /></Field>
-        {volWriteTarget && <p className="text-[11px] text-slate-500 mt-2">{volWriteTarget.name}: {volWriteTarget.used_gb} / {volWriteTarget.size_gb} GB used. Lab control — stands in for an application writing to the volume.</p>}
+        {volWriteTarget && <p className="text-2xs text-slate-500 mt-2">{volWriteTarget.name}: {volWriteTarget.used_gb} / {volWriteTarget.size_gb} GB used. Lab control — stands in for an application writing to the volume.</p>}
         {(st.write_tests || []).slice(0, 3).map((t, i) => (
           <p key={i} className={`text-xs mt-1 ${t.ok ? 'text-emerald-700' : 'text-red-700'}`}>{t.message}</p>
         ))}
@@ -233,7 +233,7 @@ function Volumes({ st, busy, run, sessionId }) {
             {aggrs.map((a) => <option key={a.name} value={a.name}>{a.name} ({Math.max(0, a.size_gb - a.used_gb)} GB free)</option>)}
           </select>
         </Field>
-        <p className="text-[11px] text-slate-500 mt-2">Non-disruptive: LUN maps, exports and shares are unchanged.</p>
+        <p className="text-2xs text-slate-500 mt-2">Non-disruptive: LUN maps, exports and shares are unchanged.</p>
       </SimModal>
     </div>
   )
@@ -268,7 +268,7 @@ function Aggregates({ st, busy, run, sessionId }) {
         { key: 'disks', label: 'Disks', render: (r) => (st.disks || []).filter((d) => d.container === r.name).length },
         { key: 'used', label: 'Used', render: (r) => {
           const pct = r.size_gb ? Math.round((r.used_gb / r.size_gb) * 100) : 0
-          return <div className="w-36"><Bar pct={pct} tone={pct >= 90 ? 'warning' : 'ok'} /><div className="text-[10px] text-slate-500 mt-0.5">{r.used_gb} / {r.size_gb} GB ({pct}%)</div></div>
+          return <div className="w-36"><Bar pct={pct} tone={pct >= 90 ? 'warning' : 'ok'} /><div className="text-2xs text-slate-500 mt-0.5">{r.used_gb} / {r.size_gb} GB ({pct}%)</div></div>
         } },
         { key: 'state', label: 'State', render: (r) => <SimStatusBadge status={r.state === 'online' ? 'success' : 'error'} label={r.state} /> },
         { key: 'commit', label: 'Provisioned', render: (r) => {
@@ -284,11 +284,11 @@ function Aggregates({ st, busy, run, sessionId }) {
           <button type="button" className="na-btn-sm" disabled={busy} onClick={() => { setAddFor(r.name); setCount(Math.min(2, spares(r.node)) || 1) }}>Add disks</button>
         ) },
       ]} rows={(st.aggregates || []).map((a) => ({ ...a, id: a.name }))} searchKeys={['name', 'node']} />
-      <p className="text-[11px] text-slate-500">Used is what the tier has allocated, including snapshot and metadata space that is not shown per volume; Provisioned is the sum of the volume sizes placed on it, so the two need not match.</p>
+      <p className="text-2xs text-slate-500">Used is what the tier has allocated, including snapshot and metadata space that is not shown per volume; Provisioned is the sum of the volume sizes placed on it, so the two need not match.</p>
       <SimModal shellClass="na-shell" open={!!addFor} onClose={() => setAddFor(null)} title={`Add disks — ${addFor || ''}`}
         footer={<Footer onCancel={() => setAddFor(null)} okLabel="Add" disabled={busy} onOk={() => { run(() => netappApi.action(sessionId, 'add_disks', { aggregate: addFor, count }), 'Disks added'); setAddFor(null) }} />}>
         <Field label="Number of disks"><input aria-label="Number of disks" type="number" className={inputCls} value={count} onChange={(e) => setCount(Number(e.target.value))} /></Field>
-        <p className="text-[11px] text-slate-500 mt-2">Each disk adds 625 GB usable. Uses spare disks on the aggregate&apos;s owning node.</p>
+        <p className="text-2xs text-slate-500 mt-2">Each disk adds 625 GB usable. Uses spare disks on the aggregate&apos;s owning node.</p>
       </SimModal>
       <SimModal shellClass="na-shell" open={create} onClose={() => setCreate(false)} title="Add local tier"
         footer={<Footer onCancel={() => setCreate(false)} okLabel="Create" disabled={busy || !name.trim()} onOk={() => {
@@ -330,7 +330,7 @@ function Snapshots({ st, busy, run, sessionId }) {
           <input aria-label="Advance by (hours)" type="number" className="border rounded px-2 py-1 ml-2 w-24 text-sm" value={hours} onChange={(e) => setHours(Number(e.target.value))} />
         </label>
         <button type="button" className="na-btn-sm" disabled={busy} onClick={() => run(() => netappApi.action(sessionId, 'advance_time', { hours }), 'Time advanced')}>Advance time</button>
-        <span className="text-[11px] text-slate-500">Lab control, not an ONTAP feature.</span>
+        <span className="text-2xs text-slate-500">Lab control, not an ONTAP feature.</span>
       </div>
       <SimDataTable columns={[
         { key: 'name', label: 'Snapshot policy' },
@@ -457,7 +457,7 @@ function Quotas({ st, busy, run, sessionId }) {
           run(() => netappApi.action(sessionId, 'set_quota', { volume: limitFor.volume, qtree: limitFor.name, limit_gb: limit }), 'Quota rule saved'); setLimitFor(null)
         }} />}>
         <Field label="Hard disk limit (GB)"><input aria-label="Hard disk limit (GB)" type="number" className={inputCls} value={limit} onChange={(e) => setLimit(Number(e.target.value))} /></Field>
-        <p className="text-[11px] text-slate-500 mt-2">Enforced only while quotas are on for the volume.</p>
+        <p className="text-2xs text-slate-500 mt-2">Enforced only while quotas are on for the volume.</p>
       </SimModal>
     </div>
   )
@@ -659,7 +659,7 @@ function Cluster({ st, busy, run, sessionId }) {
           </div>
         ) },
       ]} rows={(st.nodes || []).map((n) => ({ ...n, id: n.name }))} searchKeys={['name']} />
-      <p className="text-[11px] text-slate-500">Halt and Boot are lab controls standing in for hardware events. Takeover and Giveback follow ONTAP HA semantics.</p>
+      <p className="text-2xs text-slate-500">Halt and Boot are lab controls standing in for hardware events. Takeover and Giveback follow ONTAP HA semantics.</p>
       <h3 className="font-semibold text-sm">Disks</h3>
       <SimDataTable columns={[
         { key: 'name', label: 'Disk', sortable: true }, { key: 'node', label: 'Node', sortable: true }, { key: 'type', label: 'Type' },

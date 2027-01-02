@@ -135,11 +135,11 @@ function ServiceAccountRow({ acct }) {
       <td><RoleBadge role={acct.role} /></td>
       <td>
         <span className="font-mono text-xs text-[#8a93b2]">{revealed ? (acct.token || '') : masked}</span>
-        <button type="button" className="mon-tab !py-0.5 !px-1.5 ml-2 !text-[11px]"
+        <button type="button" className="mon-tab !py-0.5 !px-1.5 ml-2 !text-2xs"
                 onClick={() => setRevealed(v => !v)}>
           {revealed ? 'Hide' : 'Reveal'}
         </button>
-        <button type="button" className="mon-tab !py-0.5 !px-1.5 ml-1 !text-[11px] inline-flex items-center gap-1"
+        <button type="button" className="mon-tab !py-0.5 !px-1.5 ml-1 !text-2xs inline-flex items-center gap-1"
                 onClick={copy}>
           {copied ? <Check size={11} /> : <Copy size={11} />}{copied ? 'Copied' : 'Copy'}
         </button>

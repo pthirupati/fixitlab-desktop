@@ -84,7 +84,7 @@ export function JsonTreeNode({ name, value, depth = 0 }) {
   if (!isObj) {
     const shown = typeof value === 'string' ? JSON.stringify(value) : String(value)
     return (
-      <div className="font-mono text-[10px] leading-snug" style={{ paddingLeft: depth * 10 }}>
+      <div className="font-mono text-2xs leading-snug" style={{ paddingLeft: depth * 10 }}>
         {name != null && <span className="text-sky-300">{name}: </span>}
         <span className={typeof value === 'string' ? 'text-amber-200' : 'text-emerald-300'}>{shown}</span>
       </div>
@@ -95,7 +95,7 @@ export function JsonTreeNode({ name, value, depth = 0 }) {
     ? `${name}: ${isArr ? `[${keys.length}]` : `{${keys.length}}`}`
     : (isArr ? `Array(${keys.length})` : `Object(${keys.length})`)
   return (
-    <details open={depth < 2} className="font-mono text-[10px]" style={{ paddingLeft: depth ? 10 : 0 }}>
+    <details open={depth < 2} className="font-mono text-2xs" style={{ paddingLeft: depth ? 10 : 0 }}>
       <summary className="cursor-pointer text-violet-300 select-none">{label}</summary>
       {keys.length === 0 ? (
         <div style={{ paddingLeft: 10 }} className="text-[var(--vsc-muted)]">{isArr ? '[]' : '{}'}</div>
@@ -344,7 +344,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="/health or https://{{host}}/api/v1/pods"
-          className="flex-1 min-w-[12rem] bg-surface-900 border border-surface-700 rounded px-2 py-1 font-mono text-[11px]"
+          className="flex-1 min-w-[12rem] bg-surface-900 border border-surface-700 rounded px-2 py-1 font-mono text-2xs"
           disabled={busy || disabled}
         />
         <button type="button" className="vsc-btn vsc-btn-primary" onClick={send} disabled={busy || disabled || !sessionId}>
@@ -375,7 +375,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
               aria-label="Bearer token"
               value={authToken}
               onChange={(e) => setAuthToken(e.target.value)}
-              className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+              className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
               disabled={busy || disabled}
             />
           </label>
@@ -388,7 +388,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
                 aria-label="Basic username"
                 value={authUser}
                 onChange={(e) => setAuthUser(e.target.value)}
-                className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+                className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
                 disabled={busy || disabled}
               />
             </label>
@@ -399,7 +399,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
                 type="password"
                 value={authPass}
                 onChange={(e) => setAuthPass(e.target.value)}
-                className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+                className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
                 disabled={busy || disabled}
               />
             </label>
@@ -413,7 +413,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
                 aria-label="API key header"
                 value={authKey}
                 onChange={(e) => setAuthKey(e.target.value)}
-                className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+                className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
                 disabled={busy || disabled}
               />
             </label>
@@ -423,7 +423,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
                 aria-label="API key value"
                 value={authValue}
                 onChange={(e) => setAuthValue(e.target.value)}
-                className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+                className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
                 disabled={busy || disabled}
               />
             </label>
@@ -437,7 +437,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             value={headersText}
             onChange={(e) => setHeadersText(e.target.value)}
             rows={4}
-            className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+            className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
             disabled={busy || disabled}
           />
         </label>
@@ -447,7 +447,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             value={bodyText}
             onChange={(e) => setBodyText(e.target.value)}
             rows={4}
-            className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+            className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
             disabled={busy || disabled || method === 'GET'}
           />
         </label>
@@ -457,7 +457,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             value={varsText}
             onChange={(e) => setVarsText(e.target.value)}
             rows={4}
-            className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+            className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
             disabled={busy || disabled}
           />
         </label>
@@ -470,7 +470,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             value={preRequest}
             onChange={(e) => setPreRequest(e.target.value)}
             rows={3}
-            className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+            className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
             disabled={busy || disabled}
           />
         </label>
@@ -481,7 +481,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             value={testScript}
             onChange={(e) => setTestScript(e.target.value)}
             rows={3}
-            className="w-full mt-0.5 font-mono text-[10px] bg-surface-900 border border-surface-700 rounded p-1"
+            className="w-full mt-0.5 font-mono text-2xs bg-surface-900 border border-surface-700 rounded p-1"
             disabled={busy || disabled}
           />
         </label>
@@ -492,7 +492,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             <button
               key={`${h.ts}-${i}`}
               type="button"
-              className="vsc-btn py-0 px-1 text-[10px]"
+              className="vsc-btn py-0 px-1 text-2xs"
               onClick={() => { setMethod(h.method); setUrl(h.url) }}
               title="Replay URL"
             >
@@ -503,7 +503,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
       )}
       {error && <p className="text-amber-300">{error}</p>}
       {scriptResults && (
-        <div data-testid="api-script-results" className="text-[10px] space-y-0.5">
+        <div data-testid="api-script-results" className="text-2xs space-y-0.5">
           {(scriptResults.results || []).map((r) => (
             <div key={r.name} className={r.passed ? 'text-emerald-300' : 'text-rose-300'}>
               {r.passed ? '✓' : '✗'} {r.name}{r.message ? ` — ${r.message}` : ''}
@@ -521,12 +521,12 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
             <span className="text-[var(--vsc-muted)]">{response.elapsed_ms} ms · {response.bytes} B · mock</span>
           </div>
           {response.request && (
-            <p className="text-[10px] text-[var(--vsc-muted)] font-mono">
+            <p className="text-2xs text-[var(--vsc-muted)] font-mono">
               Sent {response.request.method} {response.request.url}
             </p>
           )}
           {response.assertions?.results && (
-            <div data-testid="api-assertions" className="text-[10px]">
+            <div data-testid="api-assertions" className="text-2xs">
               Assertions: {response.assertions.passed ? 'pass' : 'fail'}
               {(response.assertions.results || []).filter((a) => !a.hidden).map((a) => (
                 <div key={a.name} className={a.passed ? 'text-emerald-300' : 'text-rose-300'}>
@@ -540,7 +540,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
               <button
                 key={t}
                 type="button"
-                className={`vsc-btn py-0 px-1 text-[10px] ${bodyTab === t ? 'vsc-btn-primary' : ''}`}
+                className={`vsc-btn py-0 px-1 text-2xs ${bodyTab === t ? 'vsc-btn-primary' : ''}`}
                 onClick={() => setBodyTab(t)}
               >
                 {t}
@@ -563,7 +563,7 @@ export function IdeApiClientPanel({ sessionId, disabled = false }) {
               <JsonTreeNode value={response.body} />
             </div>
           ) : (
-            <pre className="max-h-28 overflow-auto font-mono text-[10px] whitespace-pre-wrap">
+            <pre className="max-h-28 overflow-auto font-mono text-2xs whitespace-pre-wrap">
               {bodyTab === 'headers'
                 ? JSON.stringify(response.headers || {}, null, 2)
                 : bodyTab === 'raw'

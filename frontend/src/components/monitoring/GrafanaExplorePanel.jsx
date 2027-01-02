@@ -211,7 +211,7 @@ export default function GrafanaExplorePanel({ sessionId, scenarioSlug, datasourc
           {EXAMPLE_QUERIES.map(s => (
             <button
               key={s}
-              className="mon-tab !text-[11px] font-mono"
+              className="mon-tab !text-2xs font-mono"
               onClick={() => { setExpr(s); runQuery(s) }}
             >
               {s}

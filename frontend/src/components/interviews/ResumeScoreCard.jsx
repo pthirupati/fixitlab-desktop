@@ -46,7 +46,7 @@ function ScoreGauge({ score }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-xl font-bold text-white leading-none">{pct}</span>
-        <span className="text-[10px] text-surface-400">/ 100</span>
+        <span className="text-2xs text-surface-400">/ 100</span>
       </div>
     </div>
   )
@@ -128,7 +128,7 @@ export default function ResumeScoreCard({ score, loading = false }) {
           {matched.slice(0, 10).map(kw => (
             <span
               key={kw}
-              className="px-2 py-0.5 rounded text-[11px] border border-green-500/30 bg-green-500/10 text-green-300"
+              className="px-2 py-0.5 rounded text-2xs border border-green-500/30 bg-green-500/10 text-green-300"
             >
               {kw}
             </span>

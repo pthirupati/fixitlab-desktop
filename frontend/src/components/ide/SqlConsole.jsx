@@ -77,7 +77,7 @@ export default function SqlConsole({ sessionId, dialect = 'sqlite', files, entry
 
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="sql-console">
-      <div className="flex flex-wrap items-center gap-2 pb-1.5 text-[11px] text-[var(--vsc-muted)]">
+      <div className="flex flex-wrap items-center gap-2 pb-1.5 text-2xs text-[var(--vsc-muted)]">
         <span className="inline-flex items-center gap-1" title="Each command runs on a fresh in-memory copy of the lab database; commands that worked are replayed first, so the session continues. Nothing you do here changes your script or the grader.">
           <Info size={11} /> {info.tagline}: session replayed per command
         </span>
@@ -90,16 +90,16 @@ export default function SqlConsole({ sessionId, dialect = 'sqlite', files, entry
       </div>
       <div className="flex-1 min-h-0 overflow-auto rounded border border-white/10 bg-black/20 p-2">
         {transcript.length === 0 && !error && (
-          <p className="m-0 text-[var(--vsc-muted)] font-mono text-[12px]">
+          <p className="m-0 text-[var(--vsc-muted)] font-mono text-[0.75rem]">
             {dialect === 'mysql' ? "Try: SHOW PROCESSLIST;  SHOW VARIABLES LIKE 'max_conn%';  SHOW REPLICA STATUS\\G  (also \\! tail -n 20 /var/log/mysql/error.log)" : dialect === 'postgresql' ? "Try: \\dt   SELECT * FROM pg_stat_activity;   SHOW max_connections;   \\! tail -n 20 /var/log/postgresql/postgresql-16-main.log" : "Try: SELECT name FROM sqlite_master;   PRAGMA journal_mode;"}
           </p>
         )}
         <SqlResults statements={transcript} dialect={dialect} view={view} />
-        {error && <p className="m-0 mt-2 text-red-300 font-mono text-[12px]" role="alert">{error}</p>}
+        {error && <p className="m-0 mt-2 text-red-300 font-mono text-[0.75rem]" role="alert">{error}</p>}
         <div ref={endRef} />
       </div>
       <div className="flex gap-2 pt-1.5 items-start">
-        <span className="font-mono text-[12px] text-cyan-300 pt-1.5 whitespace-nowrap">{info.prompt.trim()}</span>
+        <span className="font-mono text-[0.75rem] text-cyan-300 pt-1.5 whitespace-nowrap">{info.prompt.trim()}</span>
         <textarea
           ref={taRef}
           value={input}
@@ -110,7 +110,7 @@ export default function SqlConsole({ sessionId, dialect = 'sqlite', files, entry
           spellCheck={false}
           aria-label="SQL console input"
           placeholder="Type a statement; Ctrl/Cmd+Enter runs it. Up arrow recalls history."
-          className="flex-1 font-mono text-[12px] rounded border border-white/15 bg-black/30 text-[var(--vsc-text)] px-2 py-1 resize-y min-h-[44px]"
+          className="flex-1 font-mono text-[0.75rem] rounded border border-white/15 bg-black/30 text-[var(--vsc-text)] px-2 py-1 resize-y min-h-[44px]"
         />
         <button type="button" className="vsc-btn vsc-btn-primary min-h-[44px]" onClick={() => run()} disabled={busy || disabled || !input.trim()} aria-label="Run console command">
           {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />} Run

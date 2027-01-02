@@ -15,15 +15,15 @@ function DiskManagement({ vsan, onAction, acting }) {
     <div className="vm-panel" data-testid="vsan-disk-management">
       <div className="vm-panel-header flex items-center justify-between">
         <span>vSAN disk management</span>
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: `${health}22`, color: health }}>{vsan.health}</span>
+        <span className="text-2xs font-bold px-2 py-0.5 rounded" style={{ background: `${health}22`, color: health }}>{vsan.health}</span>
       </div>
       <div className="vm-panel-body space-y-4">
         <div className="grid grid-cols-3 gap-3 text-center text-xs">
-          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-[10px] text-[#8fa5b8] m-0">Cluster status</p><p className="font-bold text-white m-0 mt-1">{vsan.cluster_status}</p></div>
-          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-[10px] text-[#8fa5b8] m-0">Raw capacity</p><p className="font-bold text-white m-0 mt-1" data-testid="vsan-raw">{vsan.capacity_raw_tb ?? 0} TB</p></div>
-          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-[10px] text-[#8fa5b8] m-0">Required</p><p className="font-bold text-white m-0 mt-1">{vsan.min_raw_tb} TB</p></div>
+          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-2xs text-[#8fa5b8] m-0">Cluster status</p><p className="font-bold text-white m-0 mt-1">{vsan.cluster_status}</p></div>
+          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-2xs text-[#8fa5b8] m-0">Raw capacity</p><p className="font-bold text-white m-0 mt-1" data-testid="vsan-raw">{vsan.capacity_raw_tb ?? 0} TB</p></div>
+          <div className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]"><p className="text-2xs text-[#8fa5b8] m-0">Required</p><p className="font-bold text-white m-0 mt-1">{vsan.min_raw_tb} TB</p></div>
         </div>
-        {vsan.policy && <p className="text-[10px] text-[#8fa5b8] m-0">{vsan.policy}</p>}
+        {vsan.policy && <p className="text-2xs text-[#8fa5b8] m-0">{vsan.policy}</p>}
         {hosts.map(host => {
           const hostGroups = groups.filter(g => g.host === host)
           const free = unclaimed.filter(d => d.host === host)
@@ -45,14 +45,14 @@ function DiskManagement({ vsan, onAction, acting }) {
                       const blocked = d.state === 'ineligible'
                       return (
                         <tr key={d.id}>
-                          <td className="font-mono text-[10px]">{d.id}</td>
+                          <td className="font-mono text-2xs">{d.id}</td>
                           <td>{d.type === 'ssd' ? 'Flash' : 'Magnetic'}</td>
                           <td>{d.size_tb} TB</td>
                           <td className={blocked ? 'text-[#D9534F]' : ''}>{blocked ? `Ineligible — ${d.reason}` : 'Eligible'}</td>
                           {hostGroups.length ? (
                             <>
                               <td>
-                                <button type="button" disabled={acting || blocked} className="vm-btn text-[10px] py-0.5 px-2"
+                                <button type="button" disabled={acting || blocked} className="vm-btn text-2xs py-0.5 px-2"
                                   onClick={() => onAction('vsan_add_capacity_disk', { host_name: host, disk_id: d.id })}>Add to disk group</button>
                               </td>
                               <td />
@@ -70,7 +70,7 @@ function DiskManagement({ vsan, onAction, acting }) {
                 </table>
               )}
               {free.length > 0 && !hostGroups.length && (
-                <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-[11px]"
+                <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
                   onClick={() => onAction('vsan_create_disk_group', { host_name: host, cache_disk: cur.cache, capacity_disks: Object.keys(cur.caps).filter(k => cur.caps[k]) })}>
                   Create disk group
                 </button>
@@ -92,7 +92,7 @@ export default function VmwareVsanDashboard({ vsan, clusterVsan, onAction, actin
     <div className="vm-panel">
       <div className="vm-panel-header flex items-center justify-between">
         <span>vSAN health</span>
-        <span className="text-[10px] font-bold px-2 py-0.5 rounded" style={{ background: `${healthColor}22`, color: healthColor }}>
+        <span className="text-2xs font-bold px-2 py-0.5 rounded" style={{ background: `${healthColor}22`, color: healthColor }}>
           {v.health || 'unknown'}
         </span>
       </div>
@@ -104,7 +104,7 @@ export default function VmwareVsanDashboard({ vsan, clusterVsan, onAction, actin
             { label: 'Components', value: v.components_healthy !== false ? 'Healthy' : 'Degraded' },
           ].map(({ label, value }) => (
             <div key={label} className="rounded-lg border border-[#2d3a4a] p-3 bg-[#16222f]">
-              <p className="text-[10px] text-[#8fa5b8] m-0">{label}</p>
+              <p className="text-2xs text-[#8fa5b8] m-0">{label}</p>
               <p className="text-sm font-bold text-white m-0 mt-1">{value}</p>
             </div>
           ))}
@@ -112,17 +112,17 @@ export default function VmwareVsanDashboard({ vsan, clusterVsan, onAction, actin
 
         {(v.unclaimed_disks || []).length > 0 && (
           <div>
-            <p className="text-[11px] font-semibold text-[#F5A623] mb-2">Unclaimed disks ({v.unclaimed_disks.length})</p>
+            <p className="text-2xs font-semibold text-[#F5A623] mb-2">Unclaimed disks ({v.unclaimed_disks.length})</p>
             <table className="vm-table">
               <thead><tr>{['Disk ID', 'Host', 'Size', 'Action'].map(h => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
                 {v.unclaimed_disks.map(d => (
                   <tr key={d.id}>
-                    <td className="font-mono text-[10px]">{d.id}</td>
+                    <td className="font-mono text-2xs">{d.id}</td>
                     <td>{d.host}</td>
                     <td>{d.size_tb} TB</td>
                     <td>
-                      <button type="button" disabled={acting} onClick={() => onAction('claim_vsan_disk', { disk_id: d.id })} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">
+                      <button type="button" disabled={acting} onClick={() => onAction('claim_vsan_disk', { disk_id: d.id })} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">
                         Claim
                       </button>
                     </td>
@@ -135,7 +135,7 @@ export default function VmwareVsanDashboard({ vsan, clusterVsan, onAction, actin
 
         {(v.disk_groups || []).length > 0 && (
           <div>
-            <p className="text-[11px] font-semibold text-white mb-2">Disk groups</p>
+            <p className="text-2xs font-semibold text-white mb-2">Disk groups</p>
             {v.disk_groups.map((dg, i) => (
               <div key={i} className="border border-[#2d3a4a] rounded p-2 mb-2 text-xs">
                 <p className="text-[#5b9bf5] font-semibold m-0 mb-1">{dg.host}</p>

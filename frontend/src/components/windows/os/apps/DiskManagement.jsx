@@ -73,31 +73,31 @@ export default function DiskManagement() {
       <div style={{ flex: 1, overflow: 'auto', padding: 12, background: '#f7f7f7' }}>
         {os.disks.map((d) => (
           <div key={d.id} style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: 11 }} {...pressable(undefined, { menu: true })} onContextMenu={diskCtx(d)}>
+            <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: '0.75rem' }} {...pressable(undefined, { menu: true })} onContextMenu={diskCtx(d)}>
               <strong>Disk {d.id}</strong><br />{d.initialized ? 'Basic' : 'Unknown'}<br />{d.sizeGB} GB<br />
               <span style={{ color: d.status === 'Online' ? '#107c10' : '#c42b1c' }}>{d.status}</span>
             </div>
             <div style={{ flex: 1, display: 'flex', gap: 2 }}>
               {d.partitions.length === 0 ? (
-                <div {...pressable(undefined, { menu: true })} onContextMenu={unallocCtx(d)} style={{ flex: 1, background: 'repeating-linear-gradient(45deg,#e8e8e8,#e8e8e8 8px,#dcdcdc 8px,#dcdcdc 16px)', border: '1px solid #c0c0c0', padding: 8, fontSize: 11 }}>
+                <div {...pressable(undefined, { menu: true })} onContextMenu={unallocCtx(d)} style={{ flex: 1, background: 'repeating-linear-gradient(45deg,#e8e8e8,#e8e8e8 8px,#dcdcdc 8px,#dcdcdc 16px)', border: '1px solid #c0c0c0', padding: 8, fontSize: '0.75rem' }}>
                   {d.sizeGB} GB {d.initialized ? 'Unallocated' : 'Unallocated'}<br /><span style={{ color: '#666' }}>{d.initialized ? 'Unallocated' : 'Not Initialized — right-click disk to Initialize'}</span>
                 </div>
               ) : d.partitions.map((p, i) => (
                 <div key={i} {...pressable(undefined, { menu: !!p.letter })} onContextMenu={p.letter ? volCtx(p) : undefined}
-                  style={{ flex: p.sizeGB, minWidth: 60, background: p.letter === 'C' ? '#cfe6cf' : p.type === 'primary' ? '#d4e6f7' : '#e6e0f0', border: '1px solid #9fb6cc', borderTop: '4px solid #6f9fd8', padding: 8, fontSize: 11 }}>
+                  style={{ flex: p.sizeGB, minWidth: 60, background: p.letter === 'C' ? '#cfe6cf' : p.type === 'primary' ? '#d4e6f7' : '#e6e0f0', border: '1px solid #9fb6cc', borderTop: '4px solid #6f9fd8', padding: 8, fontSize: '0.75rem' }}>
                   <strong>{p.label}{p.letter ? ` (${p.letter}:)` : ''}</strong><br />
                   {p.sizeGB < 1 ? `${Math.round(p.sizeGB * 1024)} MB` : `${p.sizeGB} GB`} {p.fs}<br />
-                  <span style={{ color: '#107c10', fontSize: 10 }}>{p.status}</span>
+                  <span style={{ color: '#107c10', fontSize: '0.75rem' }}>{p.status}</span>
                 </div>
               ))}
             </div>
           </div>
         ))}
         <div style={{ display: 'flex', gap: 8 }}>
-          <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: 11 }}>
+          <div style={{ width: 130, flex: 'none', background: '#dde6ef', border: '1px solid #b9c6d6', padding: 8, fontSize: '0.75rem' }}>
             <strong>CD-ROM 0</strong><br />DVD (E:)<br />No Media
           </div>
-          <div style={{ flex: 1, background: '#eee', border: '1px solid #ccc', padding: 8, fontSize: 11, color: '#888' }}>No Media</div>
+          <div style={{ flex: 1, background: '#eee', border: '1px solid #ccc', padding: 8, fontSize: '0.75rem', color: '#888' }}>No Media</div>
         </div>
       </div>
 
@@ -191,7 +191,7 @@ function NewVolumeWizard({ diskId, onClose }) {
       {page === 5 && <div style={{ fontSize: 12.5 }}>
         <h3 style={{ fontWeight: 600 }}>Completing the New Simple Volume Wizard</h3>
         <p>You selected the following settings:</p>
-        <pre style={{ background: '#f3f3f3', padding: 10, fontSize: 11.5 }}>{`Volume type: Simple Volume
+        <pre style={{ background: '#f3f3f3', padding: 10, fontSize: '0.75rem' }}>{`Volume type: Simple Volume
 Disk selected: Disk ${diskId}
 Volume size: ${sizeMB} MB
 Drive letter or path: ${letter}:

@@ -34,12 +34,12 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
     <div className="vm-panel">
       <div className="vm-panel-header flex items-center justify-between">
         <span>Users &amp; Roles — vsphere.local</span>
-        <button type="button" onClick={() => setShowAdd(v => !v)} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">
+        <button type="button" onClick={() => setShowAdd(v => !v)} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">
           {showAdd ? 'Cancel' : 'Add user…'}
         </button>
       </div>
       <div className="vm-panel-body">
-        <div className="text-[11px] text-[#8FA5B8] mb-3 bg-[#16222f] border border-[#22303f] rounded px-2.5 py-1.5">
+        <div className="text-2xs text-[#8FA5B8] mb-3 bg-[#16222f] border border-[#22303f] rounded px-2.5 py-1.5">
           Default lab operator: <span className="font-mono text-[#E8EDF2]">lab_vmware</span> / <span className="font-mono text-[#E8EDF2]">lab_vmware@123</span>
         </div>
         {showAdd && (
@@ -49,7 +49,7 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
             <select aria-label="Role" value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full text-xs">
               {roles.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
-            {error && <p className="text-[11px] text-[#D9534F]">{error}</p>}
+            {error && <p className="text-2xs text-[#D9534F]">{error}</p>}
             <button type="button" disabled={acting} onClick={create} className="vm-btn vm-btn-green text-xs w-full justify-center">Create user</button>
           </div>
         )}
@@ -60,13 +60,13 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
           <tbody>
             {users.map(u => (
               <tr key={u.id}>
-                <td className="text-[#5b9bf5]">{u.username}{u.builtin && <span className="ml-1 text-[9px] text-[#8FA5B8]">(built-in)</span>}</td>
+                <td className="text-[#5b9bf5]">{u.username}{u.builtin && <span className="ml-1 text-2xs text-[#8FA5B8]">(built-in)</span>}</td>
                 <td>
                   <select aria-label={`Role of ${u.name || u.username}`}
                     value={u.role}
                     disabled={acting}
                     onChange={e => onAction('assign_user_role', { user_id: u.id, username: u.username, role: e.target.value })}
-                    className="bg-[#243447] border border-[#2d3a4a] rounded text-[11px] text-[#E8EDF2] px-1.5 py-0.5"
+                    className="bg-[#243447] border border-[#2d3a4a] rounded text-2xs text-[#E8EDF2] px-1.5 py-0.5"
                   >
                     {roles.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
@@ -77,15 +77,15 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
                   {resetFor === u.id ? (
                     <span className="flex items-center gap-1">
                       <input aria-label="New password" type="password" value={resetPw} onChange={e => setResetPw(e.target.value)} placeholder="New password"
-                        className="bg-[#0f1722] border border-[#2d3a4a] rounded text-[10px] text-[#E8EDF2] px-1.5 py-0.5 w-24" autoComplete="new-password" />
-                      <button type="button" disabled={acting || resetPw.length < 6} onClick={() => doReset(u)} className="text-[10px] text-[#5DB85D] hover:underline disabled:opacity-40">Save</button>
-                      <button type="button" onClick={() => { setResetFor(null); setResetPw('') }} className="text-[10px] text-[#8FA5B8] hover:underline">Cancel</button>
+                        className="bg-[#0f1722] border border-[#2d3a4a] rounded text-2xs text-[#E8EDF2] px-1.5 py-0.5 w-24" autoComplete="new-password" />
+                      <button type="button" disabled={acting || resetPw.length < 6} onClick={() => doReset(u)} className="text-2xs text-[#5DB85D] hover:underline disabled:opacity-40">Save</button>
+                      <button type="button" onClick={() => { setResetFor(null); setResetPw('') }} className="text-2xs text-[#8FA5B8] hover:underline">Cancel</button>
                     </span>
                   ) : (
                     <>
-                      <button type="button" onClick={() => { setResetFor(u.id); setResetPw('') }} className="text-[10px] text-[#5b9bf5] hover:underline mr-2">Reset password</button>
+                      <button type="button" onClick={() => { setResetFor(u.id); setResetPw('') }} className="text-2xs text-[#5b9bf5] hover:underline mr-2">Reset password</button>
                       {!u.builtin && (
-                        <button type="button" disabled={acting} onClick={() => onAction('delete_vcenter_user', { user_id: u.id, username: u.username })} className="text-[10px] text-[#D9534F] hover:underline">Remove</button>
+                        <button type="button" disabled={acting} onClick={() => onAction('delete_vcenter_user', { user_id: u.id, username: u.username })} className="text-2xs text-[#D9534F] hover:underline">Remove</button>
                       )}
                     </>
                   )}

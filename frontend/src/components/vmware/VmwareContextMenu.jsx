@@ -118,7 +118,7 @@ export default function VmwareContextMenu({ x, y, kind = 'vm', vm, node, onClose
     <>
       <div className="fixed inset-0 z-[79]" {...mouseOnly(onClose)} onContextMenu={e => { e.preventDefault(); onClose() }} />
       <div ref={menuRef} role="menu" aria-label={title} className="fixed z-[80] min-w-[224px] max-h-[80vh] overflow-y-auto bg-[#243447] border border-[#2D3A4A] rounded-[7px] shadow-2xl py-1 animate-[vmScale_0.12s_both]" style={{ left: x, top: y }}>
-        <p className="text-[10px] font-bold text-[#8FA5B8] uppercase tracking-wide px-2.5 py-1.5 m-0 truncate">{title}</p>
+        <p className="text-2xs font-bold text-[#8FA5B8] uppercase tracking-wide px-2.5 py-1.5 m-0 truncate">{title}</p>
         <MenuItems items={items} onClose={onClose} />
       </div>
     </>

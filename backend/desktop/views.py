@@ -96,7 +96,7 @@ class DesktopProbeView(_LoopbackOnly):
 # is written only by the updater/seeder, never through this endpoint.
 USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
                            "version_report", "update_channel", "offer_model_removal",
-                           "auto_update", "ai_setup"})
+                           "auto_update", "ai_setup", "change_mode"})
 
 
 class DesktopSetupView(_LoopbackOnly):

@@ -23,7 +23,7 @@ function HostProfiles({ rows = [], onAction, acting }) {
           <button
             type="button"
             disabled={acting}
-            className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2"
+            className="vm-btn vm-btn-blue text-2xs py-0.5 px-2"
             onClick={() => onAction('extract_host_profile', {
               host: 'esxi-01.lab.local',
               profile_name: `Profile-${(rows.length || 0) + 1}`,
@@ -34,7 +34,7 @@ function HostProfiles({ rows = [], onAction, acting }) {
           <button
             type="button"
             disabled={acting}
-            className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2"
+            className="vm-btn vm-btn-blue text-2xs py-0.5 px-2"
             onClick={() => onAction('attach_host_profile', { name: `Profile-${(rows.length || 0) + 1}`, host: 'esxi-new.lab.local' })}
           >
             Attach profile…
@@ -56,7 +56,7 @@ function HostProfiles({ rows = [], onAction, acting }) {
                 <button
                   type="button"
                   disabled={acting}
-                  className="text-[10px] text-[#5b9bf5] hover:underline"
+                  className="text-2xs text-[#5b9bf5] hover:underline"
                   onClick={() => onAction('check_host_profile_compliance', { profile_id: p.id })}
                 >
                   Check compliance
@@ -101,7 +101,7 @@ function StoragePolicies({ rows = [], onAction, acting }) {
           {rows.map((p) => (
             <tr key={p.id}>
               <td className="text-[#5b9bf5]">{p.name}</td>
-              <td className="font-mono text-[11px]">{p.rules}</td>
+              <td className="font-mono text-2xs">{p.rules}</td>
               <td>{p.vms}</td>
             </tr>
           ))}
@@ -151,7 +151,7 @@ function DrsHaPanel({ rules = [], ha = {}, onAction, acting }) {
   return (
     <div className="space-y-3">
       <Panel title="vSphere HA">
-        <div className="grid grid-cols-2 gap-2 text-[11px] mb-3">
+        <div className="grid grid-cols-2 gap-2 text-2xs mb-3">
           <div><span className="text-[#8FA5B8]">Enabled</span><div>{ha.enabled ? 'Yes' : 'No'}</div></div>
           <div><span className="text-[#8FA5B8]">Admission control</span><div>{ha.admission_control || '—'}</div></div>
           <div><span className="text-[#8FA5B8]">Host isolation</span><div>{ha.host_isolation || '—'}</div></div>
@@ -189,7 +189,7 @@ function DrsHaPanel({ rules = [], ha = {}, onAction, acting }) {
             {rules.map((r) => (
               <tr key={r.id}>
                 <td className="text-[#5b9bf5]">{r.name}</td>
-                <td className="font-mono text-[11px]">{r.type}</td>
+                <td className="font-mono text-2xs">{r.type}</td>
                 <td>{r.enabled ? 'Yes' : 'No'}</td>
                 <td className="text-[#8FA5B8]">{(r.vms || []).join(', ')}</td>
               </tr>
@@ -254,7 +254,7 @@ function LifecycleBaselines({ rows = [], onAction, acting }) {
                   <button
                     type="button"
                     disabled={acting}
-                    className="text-[10px] text-[#5b9bf5] hover:underline"
+                    className="text-2xs text-[#5b9bf5] hover:underline"
                     onClick={() => onAction('remediate_baseline', { baseline_id: b.id })}
                   >
                     Remediate

@@ -30,7 +30,7 @@ export default function VmwarePermissionsPanel({ entityName, entityId, entityTyp
     <div className="vm-panel">
       <div className="vm-panel-header flex items-center justify-between">
         <span>Roles & Permissions — {entityName}</span>
-        <button type="button" onClick={() => setShowAdd(v => !v)} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">Add permission…</button>
+        <button type="button" onClick={() => setShowAdd(v => !v)} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">Add permission…</button>
       </div>
       <div className="vm-panel-body">
         {showAdd && (
@@ -59,7 +59,7 @@ export default function VmwarePermissionsPanel({ entityName, entityId, entityTyp
                 <td className="text-[#8FA5B8]" data-testid={`perm-defined-${r.id}`}>{r.entity}{inherited(r) ? ' (inherited)' : ''}</td>
                 <td>
                   {r.id !== 'perm-root' && !inherited(r) && (
-                    <button type="button" disabled={acting} onClick={() => onAction('revoke_permission', { permission_id: r.id, entity: entityName })} className="text-[10px] text-[#D9534F] hover:underline">Remove</button>
+                    <button type="button" disabled={acting} onClick={() => onAction('revoke_permission', { permission_id: r.id, entity: entityName })} className="text-2xs text-[#D9534F] hover:underline">Remove</button>
                   )}
                 </td>
               </tr>

@@ -31,7 +31,7 @@ export function VmwareConnections({ st }) {
         <SimDataTable columns={[
           { key: 'name', label: 'Host', sortable: true },
           { key: 'ip', label: 'VMkernel IP (NFS client)' },
-          { key: 'iqn', label: 'iSCSI initiator name', render: (r) => <span className="font-mono text-[11px]">{r.iqn}</span> },
+          { key: 'iqn', label: 'iSCSI initiator name', render: (r) => <span className="font-mono text-2xs">{r.iqn}</span> },
           { key: 'in_igroup', label: 'In an initiator group', render: (r) => <SimStatusBadge status={r.in_igroup ? 'success' : 'error'} label={r.in_igroup ? 'Yes' : 'No — cannot log in'} /> },
           { key: 'luns', label: 'LUNs mapped to it', render: (r) => (r.luns || []).join(', ') || '—' },
         ]} rows={vm.hosts} searchKeys={['name']} />
@@ -43,14 +43,14 @@ export function VmwareConnections({ st }) {
           { key: 'name', label: 'Datastore', sortable: true },
           { key: 'type', label: 'Type' },
           { key: 'backing', label: 'Backed by', render: (r) => (
-            <span className="font-mono text-[11px]">{r.backing.kind === 'nfs' ? `${r.backing.svm}:/${r.backing.volume}` : r.backing.lun}</span>
+            <span className="font-mono text-2xs">{r.backing.kind === 'nfs' ? `${r.backing.svm}:/${r.backing.volume}` : r.backing.lun}</span>
           ) },
           { key: 'state', label: 'State', render: (r) => {
             const [tone, label] = STATUS[datastoreState(r)]
             return (
               <div>
                 <SimStatusBadge status={tone} label={label} />
-                {r.reason && <div className="text-[10px] text-slate-500 mt-0.5 max-w-[260px]">{r.reason}</div>}
+                {r.reason && <div className="text-2xs text-slate-500 mt-0.5 max-w-[260px]">{r.reason}</div>}
               </div>
             )
           } },

@@ -40,7 +40,7 @@ function ThreatMap({ map }) {
         })}
         {home && <rect x={home.x - 3} y={home.y - 3} width="6" height="6" fill="#22c55e"><title>{map.site.name}</title></rect>}
       </svg>
-      <p className="text-[10px] text-slate-500">{map?.note}</p>
+      <p className="text-2xs text-slate-500">{map?.note}</p>
       <SimDataTable variant="dark" rowKey="ip" rows={map?.points || []} searchKeys={['ip', 'place']} emptyMessage="No outside sources in the logs."
         columns={[
           { key: 'ip', label: 'Source' }, { key: 'place', label: 'Place' }, { key: 'alerts', label: 'Alerts', sortable: true },
@@ -163,7 +163,7 @@ function Pam({ st, act, busy }) {
             <span>{s.id} · {s.user} to {s.target} ({s.protocol}) · flagged {s.suspicious}</span>
             <SimStatusBadge status={s.status === 'Active' ? 'warning' : 'success'} label={s.status} />
           </div>
-          <div className="font-mono text-[11px] text-slate-300">
+          <div className="font-mono text-2xs text-slate-300">
             {(s.recording || []).map((line, i) => <div key={i} className={line.risky ? 'text-red-300' : undefined}>{line.time} {line.text}</div>)}
           </div>
           {s.status === 'Active' && (
@@ -198,7 +198,7 @@ function Firewall({ st, act, busy }) {
           { key: 'action', label: 'Action' },
           { key: 'profiles', label: 'Profiles', render: (r) => Object.entries(r.profiles || {}).map(([k, v]) => `${k}:${v}`).join(' ') || 'none' },
         ]} />
-      <pre className="soc-panel p-3 text-[11px] font-mono whitespace-pre-wrap max-h-72 overflow-auto" data-testid="panos-console">
+      <pre className="soc-panel p-3 text-2xs font-mono whitespace-pre-wrap max-h-72 overflow-auto" data-testid="panos-console">
         {(fw.console.length ? fw.console : [{ prompt: '', line: '', output: 'Type help for the commands that are modelled.' }])
           .map((c, i) => <div key={i}>{c.prompt} {c.line}{'\n'}{c.output}</div>)}
       </pre>
@@ -237,7 +237,7 @@ function Network({ sf, st, act, busy }) {
             <span>{c.id} · {c.iface} · {c.filter || 'no filter'} · {c.status} · {c.packets} packets, {c.bytes} bytes</span>
             {c.status === 'Capturing' && <button type="button" className="soc-btn-outline" disabled={busy} onClick={() => act('stop_pcap', { id: c.id })}>Stop</button>}
           </div>
-          <div className="font-mono text-[11px]">
+          <div className="font-mono text-2xs">
             {(c.rows || []).map((f, i) => <div key={i}>{f.time} {f.proto} {f.src} &gt; {f.dst}:{f.port} {f.bytes}</div>)}
           </div>
         </div>

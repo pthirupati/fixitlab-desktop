@@ -29,7 +29,7 @@ export default function AfterSolveReview({ sessionId }) {
           <p className="text-xs text-surface-400 mt-2">
             {commands.length} command{commands.length === 1 ? '' : 's'}. Which of them moved you forward, and which would you skip next time?
           </p>
-          <pre aria-label="Your commands" className="mt-1 whitespace-pre-wrap break-all rounded bg-surface-950 p-2 text-[11px] text-surface-300">{commands.join('\n')}</pre>
+          <pre aria-label="Your commands" className="mt-1 whitespace-pre-wrap break-all rounded bg-surface-950 p-2 text-2xs text-surface-300">{commands.join('\n')}</pre>
         </>
       ))}
     </details>

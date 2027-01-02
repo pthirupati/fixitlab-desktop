@@ -55,7 +55,7 @@ const SCOPED_CSS = `
 }
 .ws-sim .ws-menu-item {
   display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-  width: 100%; padding: 0.35rem 0.55rem; font-size: 0.74rem; border-radius: 3px; white-space: nowrap;
+  width: 100%; padding: 0.35rem 0.55rem; font-size: 0.75rem; border-radius: 3px; white-space: nowrap;
 }
 .ws-sim .ws-menu-item:hover { background: #e6f0ff; }
 .ws-sim .ws-toolbar {
@@ -91,12 +91,12 @@ const SCOPED_CSS = `
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 .ws-sim .ws-filter-tag {
-  font-size: 0.62rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
   padding: 0 0.6rem; align-self: stretch; display: flex; align-items: center;
   color: var(--ws-muted); border-right: 1px solid var(--ws-border);
 }
 .ws-sim .ws-chip {
-  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.7rem; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600;
   padding: 0.2rem 0.5rem; border-radius: 6px; cursor: pointer; white-space: nowrap;
   border: 1px solid var(--ws-border); background: #131a28; color: var(--ws-muted);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -150,7 +150,7 @@ const SCOPED_CSS = `
 .ws-sim .ws-statusbar {
   display: flex; align-items: center; gap: 0.75rem; padding: 0.35rem 0.85rem;
   border-top: 1px solid var(--ws-border); background: #0f1522; color: var(--ws-muted);
-  font-size: 0.7rem; font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.75rem; font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 `
 
@@ -608,7 +608,7 @@ export default function WiresharkSimulator({
             <Icon size={15} />
           </button>
         ))}
-        <span className="ml-auto text-[10px] ws-mono" style={{ color: 'var(--ws-muted)' }}>
+        <span className="ml-auto text-2xs ws-mono" style={{ color: 'var(--ws-muted)' }}>
           {capturing ? 'Live capture running' : 'Capture stopped'} · zoom {zoom}%
         </span>
       </div>
@@ -636,7 +636,7 @@ export default function WiresharkSimulator({
             ['Stream', summary.followed_stream != null && summary.followed_stream !== '' ? (inv.followed_label || `#${summary.followed_stream}`) : '—', followedStream != null ? 'var(--ws-purple)' : 'var(--ws-muted)'],
           ].map(([label, val, color]) => (
             <div key={label} className="ws-card p-3">
-              <div className="text-[11px]" style={{ color: 'var(--ws-muted)' }}>{label}</div>
+              <div className="text-2xs" style={{ color: 'var(--ws-muted)' }}>{label}</div>
               <div className="text-lg font-bold mt-0.5 ws-mono" style={{ color }}>{val}</div>
             </div>
           ))}
@@ -645,7 +645,7 @@ export default function WiresharkSimulator({
         {/* Capture filter bar (what's recorded on the wire) */}
         <div className="mb-2">
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ws-muted)' }}>
+            <span className="text-2xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ws-muted)' }}>
               Capture filter (BPF) — decides which packets are recorded
             </span>
           </div>
@@ -675,7 +675,7 @@ export default function WiresharkSimulator({
         {/* Display filter bar (narrows the captured view) */}
         <div className="mb-3 mt-3">
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ws-muted)' }}>
+            <span className="text-2xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ws-muted)' }}>
               Display filter — narrows the captured view
             </span>
           </div>
@@ -710,7 +710,7 @@ export default function WiresharkSimulator({
 
         {/* Packet list */}
         <div className="ws-card overflow-hidden">
-          <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b flex items-center justify-between"
+          <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b flex items-center justify-between"
                style={{ color: 'var(--ws-muted)', borderColor: 'var(--ws-border)' }}>
             <span>Packet list ({packets.length} displayed)</span>
             {inv.capture_active === false && <span style={{ color: 'var(--ws-amber)' }}>capture stopped</span>}
@@ -762,7 +762,7 @@ export default function WiresharkSimulator({
                             <button
                               onClick={(e) => follow(p, e)}
                               title="Follow TCP stream"
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold"
+                              className="inline-flex items-center gap-1 text-2xs font-semibold"
                               style={{ color: 'var(--ws-purple)' }}
                             >
                               <GitBranch size={11} /> follow
@@ -783,7 +783,7 @@ export default function WiresharkSimulator({
         {/* Packet detail — Wireshark 3-pane: tree + hex + stream */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">
           <div className="ws-card overflow-hidden lg:col-span-2">
-            <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b flex items-center justify-between"
+            <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b flex items-center justify-between"
                  style={{ color: 'var(--ws-muted)', borderColor: 'var(--ws-border)' }}>
               <span>Packet Bytes {selPkt ? `· #${selPkt.no}` : ''}</span>
               <span className="normal-case font-normal">Protocol tree · Hex dump (illustrative bytes, not the real frame)</span>
@@ -815,7 +815,7 @@ export default function WiresharkSimulator({
 
           {/* follow tcp stream */}
           <div className="ws-card overflow-hidden">
-            <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b flex items-center gap-1.5"
+            <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b flex items-center gap-1.5"
                  style={{ color: 'var(--ws-muted)', borderColor: 'var(--ws-border)' }}>
               <GitBranch size={12} /> Follow TCP stream {followedStream != null ? `· ${inv.followed_label || `#${followedStream}`}` : ''}
             </div>
@@ -843,7 +843,7 @@ export default function WiresharkSimulator({
         </div>
 
         {/* protocol legend + events */}
-        <div className="flex flex-wrap items-center gap-3 mt-3 text-[11px]" style={{ color: 'var(--ws-muted)' }}>
+        <div className="flex flex-wrap items-center gap-3 mt-3 text-2xs" style={{ color: 'var(--ws-muted)' }}>
           <ArrowLeftRight size={12} />
           {['HTTP', 'DNS', 'TLS', 'SSH', 'TCP', 'UDP'].map(p => (
             <span key={p} className="inline-flex items-center gap-1">
@@ -854,7 +854,7 @@ export default function WiresharkSimulator({
 
         {(state?.events || []).length > 0 && (
           <div className="mt-3 ws-card p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--ws-muted)' }}>Events</div>
+            <div className="text-2xs font-semibold uppercase tracking-wider mb-2" style={{ color: 'var(--ws-muted)' }}>Events</div>
             <div className="space-y-1.5">
               {(state.events || []).slice(-6).map((ev, i) => (
                 <div key={i} className="flex items-start gap-2 text-xs">

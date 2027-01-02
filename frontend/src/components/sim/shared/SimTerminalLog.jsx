@@ -34,11 +34,11 @@ export default function SimTerminalLog({ lines = [], className = '', title = 'Ou
   return (
     <div className={`sim-terminal-log flex flex-col min-h-0 ${className}`.trim()}>
       {title && (
-        <div className="px-3 py-1.5 text-[10px] uppercase tracking-wide text-slate-500 border-b border-slate-800 bg-[#0d0d0d] shrink-0">
+        <div className="px-3 py-1.5 text-2xs uppercase tracking-wide text-slate-500 border-b border-slate-800 bg-[#0d0d0d] shrink-0">
           {title}
         </div>
       )}
-      <pre className="flex-1 min-h-[140px] overflow-auto p-3 text-[11px] font-mono leading-relaxed bg-[#0a0a0a] text-slate-300 m-0">
+      <pre className="flex-1 min-h-[140px] overflow-auto p-3 text-2xs font-mono leading-relaxed bg-[#0a0a0a] text-slate-300 m-0">
         {rows.map((line, i) => (
           <div key={i} className="whitespace-pre-wrap break-all">
             {line.includes('\x1b[') ? (

@@ -162,7 +162,7 @@ function Apps({ act, busy, adm, state }) {
         <div className="mb-2"><Btn tone="secondary" testid="wf-view" disabled={busy} onClick={() => act('wf_view', {})}>Refresh worklist</Btn></div>
         <Grid head={['Item', 'Description', 'Routed to', 'Status', 'Actions']}>
           {adm.workflow.items.map((it) => (
-            <tr key={it.id} data-testid={`wf-${it.id}`}><td className={`${td} font-mono`}>{it.id}</td><td className={td}>{it.descr}<div className="text-[11px] text-slate-500">{it.history.join(' → ')}</div></td>
+            <tr key={it.id} data-testid={`wf-${it.id}`}><td className={`${td} font-mono`}>{it.id}</td><td className={td}>{it.descr}<div className="text-2xs text-slate-500">{it.history.join(' → ')}</div></td>
               <td className={td}>{it.approver}</td><td className={td}>{it.status}</td>
               <td className={td}><div className="flex gap-1 items-center flex-wrap">
                 <select className={inputCls} aria-label={`Reassign ${it.id} to`} value={to[it.id] || ''} onChange={(e) => setTo({ ...to, [it.id]: e.target.value })}><option value="">Reassign to…</option>{users.map((u) => <option key={u}>{u}</option>)}</select>

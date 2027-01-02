@@ -36,21 +36,19 @@ describe('desktop navigation', () => {
     )
     const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
-    expect(labels).toEqual([
-      'Home', 'Dashboard', 'Technologies', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Lab consoles', 'Certifications',
-      'Interviews', 'Achievements', 'Bookmarks', 'Notes', 'Notifications', 'Ticket Board', 'Company CMDB', 'Datacenters', 'Service Operations', 'History', 'Profile', 'Settings & Updates',
-    ])
+    expect(labels).toEqual(['Home', 'Learn', 'Practice', 'Company', 'Interview', 'Progress', 'Settings'])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {
       expect(screen.queryByText(banned)).toBeNull()
     }
   })
 
   it.each([
-    ['/technologies/gpu', 'Technologies'],
-    ['/technologies/amd', 'Technologies'],
-    ['/kubernetes', 'Technologies'],
-    ['/technologies/linux', 'Technologies'],
-    ['/journeys/amd-rocm-operations', 'Learning Paths'],
+    ['/technologies/gpu', 'Learn'],
+    ['/technologies/amd', 'Learn'],
+    ['/kubernetes', 'Practice'],
+    ['/technologies/linux', 'Learn'],
+    ['/journeys/amd-rocm-operations', 'Learn'],
+    ['/faq', 'Settings'],
   ])('highlights one entry for %s', (at, label) => {
     render(
       <MemoryRouter initialEntries={[at]}>
@@ -68,6 +66,6 @@ describe('desktop navigation', () => {
       </MemoryRouter>,
     )
     const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
-    expect([...nav.querySelectorAll('[aria-current="page"]')].map((a) => a.textContent.trim())).toEqual(['Scenarios'])
+    expect([...nav.querySelectorAll('[aria-current="page"]')].map((a) => a.textContent.trim())).toEqual(['Practice'])
   })
 })

@@ -51,12 +51,12 @@ export default function CommvaultVmPage({ st, sessionId, busy, run }) {
       )}
       <SimDataTable columns={[
         { key: 'name', label: 'VM', sortable: true, render: (r) => (
-          <span>{r.name}{!r.present && <span className="ml-2 text-[11px] text-red-600">not in vCenter</span>}
-            {r.restored_by && <span className="ml-2 text-[11px] text-emerald-700">restored by job {r.restored_by.job}</span>}</span>
+          <span>{r.name}{!r.present && <span className="ml-2 text-2xs text-red-600">not in vCenter</span>}
+            {r.restored_by && <span className="ml-2 text-2xs text-emerald-700">restored by job {r.restored_by.job}</span>}</span>
         ) },
         { key: 'power', label: 'Power', render: (r) => (r.present ? (POWER[r.power] || r.power) : '—') },
         { key: 'datastore', label: 'Datastore', render: (r) => (r.present
-          ? <span>{r.datastore}{!r.datastore_ok && <span className="ml-1 text-[11px] text-red-600">inaccessible</span>}<span className="block text-[11px] text-slate-500">{Math.round(r.datastore_free_gb)} GB free</span></span>
+          ? <span>{r.datastore}{!r.datastore_ok && <span className="ml-1 text-2xs text-red-600">inaccessible</span>}<span className="block text-2xs text-slate-500">{Math.round(r.datastore_free_gb)} GB free</span></span>
           : '—') },
         { key: 'snapshots', label: 'Snapshots', render: (r) => (r.present ? r.snapshots : '—') },
         ...(hasGroup ? [{ key: 'in_vsa_group', label: group, render: (r) => (r.in_vsa_group ? 'Yes' : 'No') }] : []),
@@ -64,8 +64,8 @@ export default function CommvaultVmPage({ st, sessionId, busy, run }) {
           <SimStatusBadge status={r.protection === 'protected' ? 'success' : r.protection === 'overdue' ? 'warning' : 'error'} label={r.protection} />
         ) },
         { key: 'blocker', label: 'Backup readiness', render: (r) => (r.blocker
-          ? <span className="text-[11px] text-red-600" data-testid={`vm-blocker-${r.name}`}>{r.blocker}</span>
-          : <span className="text-[11px] text-emerald-700">Ready</span>) },
+          ? <span className="text-2xs text-red-600" data-testid={`vm-blocker-${r.name}`}>{r.blocker}</span>
+          : <span className="text-2xs text-emerald-700">Ready</span>) },
         { key: 'actions', label: 'Actions', render: (r) => (
           <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             {hasGroup && !r.in_vsa_group && r.present && (

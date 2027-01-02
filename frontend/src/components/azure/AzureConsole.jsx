@@ -343,13 +343,13 @@ export default function AzureConsole({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Sign in to the FixItLab Enterprise Subscription.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Email, phone, or Skype</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Email, phone, or Skype</label>
                 <input aria-label="Email, phone, or Skype" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={AZ_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
@@ -747,7 +747,7 @@ export default function AzureConsole({
       <SimDataTable columns={[
         { key: 'principal', label: 'Principal', sortable: true },
         { key: 'role', label: 'Role', sortable: true },
-        { key: 'scope', label: 'Scope', render: (r) => <span className="font-mono text-[11px]">{r.scope}</span> },
+        { key: 'scope', label: 'Scope', render: (r) => <span className="font-mono text-2xs">{r.scope}</span> },
         { key: 'actions', label: '', render: (r) => (
           <button type="button" className="az-btn-sm az-btn-outline"
             onClick={() => run(() => azureApi.removeRoleAssignment(sessionId, r.id), 'Role assignment removed')}>

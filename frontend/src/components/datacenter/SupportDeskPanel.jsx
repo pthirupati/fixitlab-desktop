@@ -24,7 +24,7 @@ export const FW_COMPONENTS = { BMC: ['5.10.50.00', '6.00.10.00', '6.10.30.00', '
 
 const OK = { color: '#047857' }
 const BAD = { color: '#b91c1c' }
-const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11 }
+const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.75rem' }
 const BOX = { border: '1px solid #e7d5c8', borderRadius: 8, padding: '8px 10px', marginTop: 8, background: '#fff' }
 
 export function partList(srv) {
@@ -68,7 +68,7 @@ function Timeline({ c }) {
         const cur = c.status === s
         return (
           <li key={s} data-state={s} data-done={done ? 'true' : 'false'} data-current={cur ? 'true' : 'false'}
-            style={{ fontSize: 11, padding: '2px 8px', borderRadius: 999, border: '1px solid ' + (cur ? '#c2410c' : '#d6d3d1'),
+            style={{ fontSize: '0.75rem', padding: '2px 8px', borderRadius: 999, border: '1px solid ' + (cur ? '#c2410c' : '#d6d3d1'),
               background: done ? (cur ? '#ffedd5' : '#ecfdf5') : '#fafaf9', color: done ? '#1c1917' : '#a8a29e', fontWeight: cur ? 700 : 400 }}>
             {CASE_LABELS[s]}
           </li>
@@ -351,7 +351,7 @@ export default function SupportDeskPanel({ sessionId, servers = [], support = nu
       ))}
 
       <div className="dc-drawer-label mt-2">Parts and CMDB</div>
-      <table style={{ width: '100%', fontSize: 11, ...MONO }} data-testid="support-parts">
+      <table style={{ width: '100%', fontSize: '0.75rem', ...MONO }} data-testid="support-parts">
         <thead><tr><th align="left">Part</th><th align="left">iDRAC serial</th><th align="left">CMDB serial</th></tr></thead>
         <tbody>
           {parts.map((p) => {

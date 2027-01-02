@@ -141,13 +141,13 @@ export default function NetAppSimulator({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Sign in to the NetApp ONTAP training cluster.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
                 <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={NA_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none bg-white text-slate-900 placeholder:text-slate-400" style={{ borderColor: undefined }} />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none bg-white text-slate-900" />
               </div>
@@ -163,7 +163,7 @@ export default function NetAppSimulator({
                 className="w-full py-1.5 text-xs text-slate-600 border border-slate-300 rounded hover:bg-slate-50">
                 Use lab credentials (autofill)
               </button>
-              <p className="text-[10px] text-slate-500 text-center pt-2 border-t border-slate-100">
+              <p className="text-2xs text-slate-500 text-center pt-2 border-t border-slate-100">
                 Training credentials: <span className="font-mono text-slate-700">{NA_LAB_USER}</span> / <span className="font-mono text-slate-700">{NA_LAB_PASS}</span>
               </p>
             </form>
@@ -197,7 +197,7 @@ export default function NetAppSimulator({
             { key: 'svm', label: 'SVM', sortable: true },
             { key: 'size_gb', label: 'Size', render: (r) => `${r.size_gb} GB` },
             { key: 'os_type', label: 'OS Type', sortable: true },
-            { key: 'consumers', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-[11px] text-slate-600">{c}</div>) },
+            { key: 'consumers', label: 'Used by', render: (r) => (r.consumers || []).map((c) => <div key={c} className="text-2xs text-slate-600">{c}</div>) },
             { key: 'mapped', label: 'Mapped', render: (r) => <SimStatusBadge status={r.mapped ? 'success' : 'warning'} label={r.mapped ? `Mapped: ${(r.igroups || []).join(', ')}` : 'Unmapped'} /> },
             { key: 'actions', label: 'Actions', render: (r) => (
               <div className="flex gap-1 flex-wrap">
@@ -307,7 +307,7 @@ export default function NetAppSimulator({
         <label className="block text-sm">New size (GB)
           <input aria-label="New LUN size (GB)" type="number" className="w-full mt-1 border rounded px-2 py-1.5" value={lNewSize} onChange={(e) => setLNewSize(Number(e.target.value))} />
         </label>
-        <p className="text-[11px] text-slate-500 mt-2">A LUN cannot be larger than its volume and cannot be shrunk. Hosts must rescan to see the new size.</p>
+        <p className="text-2xs text-slate-500 mt-2">A LUN cannot be larger than its volume and cannot be shrunk. Hosts must rescan to see the new size.</p>
       </SimModal>
 
       <SimModal shellClass="na-shell" open={!!lunTarget} onClose={() => setLunTarget(null)} title={`Map LUN — ${lunTarget || ''}`}
@@ -323,7 +323,7 @@ export default function NetAppSimulator({
             {(st.igroups || []).map((g) => <option key={g.name} value={g.name}>{g.name} ({g.initiators.join(', ') || 'no initiators'})</option>)}
           </select>
         </label>
-        <p className="text-[11px] text-slate-500 mt-2">Create or edit initiator groups under Hosts &gt; SAN initiator groups.</p>
+        <p className="text-2xs text-slate-500 mt-2">Create or edit initiator groups under Hosts &gt; SAN initiator groups.</p>
       </SimModal>
     </div>
   )

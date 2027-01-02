@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { retentionApi } from '../../api/retention'
-import { RetentionNav, useLoaded } from './shared'
+import { useLoaded } from './shared'
 
 const KINDS = { change: 'changed', look: 'looked', change_control: 'change record', other: '' }
 
@@ -111,7 +111,6 @@ export default function Review() {
     <div className="space-y-4 animate-fade-in">
       <PageHeader eyebrow="After the pass" title={data ? data.scenario.title : 'Review'}
         subtitle="The reference solution beside what was recorded from your run." />
-      <RetentionNav here="/review" />
       {body}
       {data && <Body data={data} />}
       {data && <Link to={`/session-replay/${sessionId}`} className="text-xs text-accent-cyan">Replay the session</Link>}

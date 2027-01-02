@@ -96,7 +96,7 @@ function RulesTab({ g, ev, run, busy }) {
                 <tr data-testid={`grule-${r.uid}`}>
                   <td><Badge state={v.state || 'Normal'} /></td><td className="font-mono">{r.title}<div className="mon-panel-sub font-mono">{r.expr} {r.threshold?.type === 'lt' ? '<' : '>'} {r.threshold?.value}</div></td>
                   <td>{r.folder} · {r.group || 'default'}</td><td>{r.for}</td>
-                  <td className={v.health === 'error' ? 'text-[#ffb4b4]' : ''}>{v.health || 'ok'}{v.error ? <div className="text-[11px]">{v.error}</div> : null}</td>
+                  <td className={v.health === 'error' ? 'text-[#ffb4b4]' : ''}>{v.health || 'ok'}{v.error ? <div className="text-2xs">{v.error}</div> : null}</td>
                   <td><button type="button" className="mon-btn" data-testid={`grule-edit-${r.uid}`} onClick={() => setEditing({ rule: r, isNew: false })}>Edit</button></td>
                 </tr>
                 {(v.instances || []).map((i, n) => (
@@ -162,7 +162,7 @@ function ContactsTab({ g, ev, run, busy }) {
           const t = tests[c.name]
           return (
             <tr key={c.name} data-testid={`gcp-${c.name}`}>
-              <td className="font-mono">{c.name}</td><td>{c.type}</td><td className="font-mono text-[11px] break-all">{Object.entries(c.settings || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}</td>
+              <td className="font-mono">{c.name}</td><td>{c.type}</td><td className="font-mono text-2xs break-all">{Object.entries(c.settings || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')}</td>
               <td data-testid={`gcp-result-${c.name}`}>{t ? <span className={t.ok ? 'text-[#56e0b0]' : 'text-[#ffb4b4]'}>{t.message}</span> : <span className="mon-panel-sub">not tested</span>}</td>
               <td className="whitespace-nowrap"><button type="button" className="mon-btn mr-1" disabled={busy} data-testid={`gcp-test-${c.name}`} onClick={() => test(c.name)}>Test</button>
                 <button type="button" className="mon-btn" data-testid={`gcp-edit-${c.name}`} onClick={() => setEditing({ cp: c, isNew: false })}>Edit</button></td>
@@ -210,7 +210,7 @@ function PoliciesTab({ g, run, busy }) {
       </div>
       <div className="mon-card">
         <div className="mon-panel-title mb-1">Edit policy tree (JSON)</div>
-        <textarea aria-label="Notification policy JSON" data-testid="gpolicy-editor" rows={14} spellCheck={false} className="mon-input w-full font-mono !text-[12px]" value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea aria-label="Notification policy JSON" data-testid="gpolicy-editor" rows={14} spellCheck={false} className="mon-input w-full font-mono !text-[0.75rem]" value={text} onChange={(e) => setText(e.target.value)} />
         <button type="button" className="mon-btn-primary mt-2" disabled={busy || text === serverText} data-testid="gpolicy-save" onClick={() => run('mon_graf_save', { kind: 'policy', json: text })}><Save size={13} /> Save policy tree</button>
       </div>
     </div>
@@ -230,7 +230,7 @@ function MuteTimingsTab({ g, run, busy }) {
       <ul className="space-y-1">{timings.map((t) => <li key={t.name}><button type="button" className={`mon-tab w-full text-left ${current?.name === t.name ? 'mon-tab-active' : ''}`} data-testid={`gmute-${t.name}`} onClick={() => setSel(t.name)}>{t.name}</button></li>)}
         {timings.length === 0 && <li className="mon-panel-sub">No mute timings.</li>}</ul>
       <div>
-        <textarea aria-label="Mute timing JSON" data-testid="gmute-editor" rows={12} spellCheck={false} className="mon-input w-full font-mono !text-[12px]" value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea aria-label="Mute timing JSON" data-testid="gmute-editor" rows={12} spellCheck={false} className="mon-input w-full font-mono !text-[0.75rem]" value={text} onChange={(e) => setText(e.target.value)} />
         <div className="flex gap-2 mt-2">
           <button type="button" className="mon-btn-primary" disabled={busy || text === serverText} data-testid="gmute-save" onClick={() => run('mon_graf_save', { kind: 'mute_timing', json: text, original: current?.name })}><Save size={13} /> Save mute timing</button>
           {current && <button type="button" className="mon-btn" disabled={busy} data-testid="gmute-delete" onClick={() => run('mon_graf_delete', { kind: 'mute_timing', key: current.name })}><Trash2 size={13} /> Delete</button>}

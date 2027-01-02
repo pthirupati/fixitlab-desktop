@@ -101,7 +101,7 @@ export function JobDataComponent({ profile, oprid, onSave, busy }) {
       <div className="p-4 grid sm:grid-cols-2 gap-4 text-sm">
         {fields.map(([label, val]) => (
           <label key={label} className="block">
-            <span className="text-[11px] uppercase text-slate-500 tracking-wide">{label}</span>
+            <span className="text-2xs uppercase text-slate-500 tracking-wide">{label}</span>
             <div className="mt-1 flex items-center gap-1">
               <input readOnly value={val} className="flex-1 border border-slate-300 rounded px-2 py-1.5 bg-slate-50 text-slate-800" />
             </div>
@@ -132,7 +132,7 @@ export function BenefitsEnrollment({ profile, plans, steps, onSubmit, busy }) {
           </button>
         ))}
         {submitted && (
-          <div className="mt-3 text-[11px] px-2 py-1 rounded bg-green-50 text-green-700 border border-green-200">
+          <div className="mt-3 text-2xs px-2 py-1 rounded bg-green-50 text-green-700 border border-green-200">
             Submitted{ben.submitted_plan ? ` · ${planList.find((p) => p.id === ben.submitted_plan)?.name || ben.submitted_plan}` : ''}
           </div>
         )}
@@ -300,10 +300,10 @@ export function SecurityUsers({ users = [], roles = [], busy, onAssignRole, onRe
               className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between gap-2 ${u.oprid === selected ? 'bg-slate-50 font-medium' : 'hover:bg-slate-50'}`}>
               <span className="font-mono">{u.oprid}</span>
               {u.locked
-                ? <span className="text-[11px] text-red-600">Locked</span>
+                ? <span className="text-2xs text-red-600">Locked</span>
                 : u.enabled === false
-                  ? <span className="text-[11px] text-amber-600">Disabled</span>
-                  : <span className="text-[11px] text-green-600">Active</span>}
+                  ? <span className="text-2xs text-amber-600">Disabled</span>
+                  : <span className="text-2xs text-green-600">Active</span>}
             </button>
           ))}
         </div>
@@ -349,7 +349,7 @@ export function SecurityUsers({ users = [], roles = [], busy, onAssignRole, onRe
             </div>
 
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5">Roles</div>
+              <div className="text-2xs uppercase tracking-wide text-slate-500 mb-1.5">Roles</div>
               {(active.roles || []).length === 0
                 ? <div className="text-xs text-slate-400 mb-2">No roles assigned.</div>
                 : (
@@ -416,7 +416,7 @@ export function PermissionLists({ permLists = [], busy, onAddPermission }) {
           </div>
           <div className="p-4 space-y-4 text-sm">
             <div>
-              <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5">Pages / Permissions</div>
+              <div className="text-2xs uppercase tracking-wide text-slate-500 mb-1.5">Pages / Permissions</div>
               {(active.permissions || []).length === 0
                 ? <div className="text-xs text-slate-400 mb-2">No permissions granted.</div>
                 : (
@@ -439,7 +439,7 @@ export function PermissionLists({ permLists = [], busy, onAddPermission }) {
             </div>
             {(active.components || []).length > 0 && (
               <div>
-                <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1.5">Components</div>
+                <div className="text-2xs uppercase tracking-wide text-slate-500 mb-1.5">Components</div>
                 <div className="flex flex-wrap gap-1.5">
                   {(active.components || []).map((c) => (
                     <span key={c} className="text-xs px-2 py-1 rounded bg-slate-50 border border-slate-200 font-mono text-slate-600">{c}</span>
@@ -477,7 +477,7 @@ export function ComponentConfig({ modules = [], busy, currentComponent, onNaviga
             <button key={c.id} type="button" onClick={() => { setSelected(c.id); setDraft({}) }}
               className={`w-full text-left px-3 py-2 text-sm ${c.id === selected ? 'bg-slate-50 font-medium' : 'hover:bg-slate-50'}`}>
               <div className="text-slate-800">{c.name}</div>
-              <div className="text-[11px] text-slate-400">{c.module} · {c.menu}</div>
+              <div className="text-2xs text-slate-400">{c.module} · {c.menu}</div>
             </button>
           ))}
         </div>
@@ -503,7 +503,7 @@ export function ComponentConfig({ modules = [], busy, currentComponent, onNaviga
                 <div className="grid sm:grid-cols-2 gap-3">
                   {Object.keys(cfg).map((k) => (
                     <label key={k} className="block">
-                      <span className="text-[11px] uppercase text-slate-500 tracking-wide">{k}</span>
+                      <span className="text-2xs uppercase text-slate-500 tracking-wide">{k}</span>
                       <input value={String(value(k) ?? '')}
                         onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))}
                         className="mt-1 w-full border border-slate-300 rounded px-2 py-1.5 font-mono" />

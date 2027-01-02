@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { FixitLogo } from '../components/design'
 import LearnerFields from './LearnerFields'
+import RolePicker from './RolePicker'
+import { loadRoles } from './nextLab'
 import { loadInterestOptions, loadLearnerPrefs, saveDisplayName, saveLearnerPrefs } from './learnerProfile'
 import { Spinner } from './ui'
 
@@ -9,6 +11,8 @@ function Onboarding({ onDone }) {
   const [name, setName] = useState('')
   const [experience, setExperience] = useState('')
   const [interests, setInterests] = useState([])
+  const [role, setRole] = useState('')
+  const [roles, setRoles] = useState([])
   const [technologies, setTechnologies] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -19,6 +23,9 @@ function Onboarding({ onDone }) {
     loadInterestOptions()
       .then((list) => { if (active) setTechnologies(list) })
       .catch(() => { if (active) setLoadFailed(true) })
+    loadRoles()
+      .then((list) => { if (active) setRoles(list) })
+      .catch(() => {}) // Home asks again
     return () => { active = false }
   }, [])
 
@@ -27,7 +34,7 @@ function Onboarding({ onDone }) {
     setSaving(true); setSaveError('')
     try {
       if (name.trim()) await saveDisplayName(name)
-      await saveLearnerPrefs({ experience, interests })
+      await saveLearnerPrefs({ experience, interests, role })
       onDone()
     } catch {
       setSaveError('Could not save your choices. Try again, or skip for now.')
@@ -62,6 +69,7 @@ function Onboarding({ onDone }) {
             <input id="onboarding-name" type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)}
               className="input-field" placeholder="What should we call you?" autoComplete="off" />
           </div>
+          <RolePicker role={role} onRole={setRole} roles={roles} />
           <LearnerFields experience={experience} onExperience={setExperience}
             interests={interests} onInterests={setInterests}
             technologies={technologies} loadFailed={loadFailed} />

@@ -243,7 +243,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
               if (!items.length) return null
               return (
                 <div key={label}>
-                  <div style={{ padding: '8px 12px 4px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>{label}</div>
+                  <div style={{ padding: '8px 12px 4px', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>{label}</div>
                   {items.map((it) => {
                     const idx = flatResults.indexOf(it)
                     const active = idx === activeIdx
@@ -279,7 +279,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
         <div style={{ position: 'relative' }}>
           <button type="button" className="aws-topnav-btn" title="Notifications" aria-label="Notifications" style={{ position: 'relative' }} onClick={() => setOpenMenu(openMenu === 'notifications' ? null : 'notifications')}>
             <Bell size={16} />
-            {inAlarm > 0 && <span style={{ position: 'absolute', top: 2, right: 2, background: 'var(--aws-error)', color: '#fff', borderRadius: 8, fontSize: 9, padding: '0 4px' }}>{inAlarm}</span>}
+            {inAlarm > 0 && <span style={{ position: 'absolute', top: 2, right: 2, background: 'var(--aws-error)', color: '#fff', borderRadius: 8, fontSize: '0.75rem', padding: '0 4px' }}>{inAlarm}</span>}
           </button>
           {openMenu === 'notifications' && (
             <div className="aws-topnav-dropdown" style={{ position: 'absolute', top: 38, right: 0, width: 340, maxHeight: 420, overflowY: 'auto', background: 'var(--aws-content-bg)', borderRadius: 4, boxShadow: 'var(--aws-shadow-lg)', color: 'var(--aws-text-primary)', zIndex: 300, border: '1px solid var(--aws-border)' }}>
@@ -321,7 +321,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
               </div>
               {!rq && recentRegions.length > 0 && (
                 <div>
-                  <div style={{ padding: '8px 14px 2px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>Recently used</div>
+                  <div style={{ padding: '8px 14px 2px', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>Recently used</div>
                   {recentRegions.map((r) => (
                     <div key={`recent-${r.code}`} {...pressable(() => chooseRegion(r.code))} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
                       <span>{r.flag} {r.name}</span>
@@ -335,7 +335,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                 if (!list.length) return null
                 return (
                   <div key={geo}>
-                    <div style={{ padding: '8px 14px 2px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>{geo}</div>
+                    <div style={{ padding: '8px 14px 2px', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>{geo}</div>
                     {list.map((r) => (
                       <div key={r.code} {...pressable(() => chooseRegion(r.code))} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
                         <span>{r.flag} {r.name}</span>

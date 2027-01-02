@@ -215,20 +215,33 @@ def forget(key: tuple) -> None:
 
 
 # --------------------------------------------------------------------------- grading
-def _ran(env: LessonEnv, pattern: str, ok_codes: tuple) -> bool:
+def _attempts(env: LessonEnv, pattern: str) -> list[int]:
+    """Exit statuses of the typed lines that ran the wanted command, oldest first."""
     rx = re.compile(r"(?:^|&&|\|\||;|\|)\s*(?:sudo\s+)?(?:" + pattern + ")")
-    return any(rx.search(entry["cmd"]) and entry["code"] in ok_codes for entry in env.history)
+    return [entry["code"] for entry in env.history if rx.search(entry["cmd"])]
 
 
 def check_step(env: LessonEnv, step: Step) -> tuple[bool, str]:
     if step.kind == RUN:
-        missing = [cmd for cmd, pattern in zip(step.commands, step.expect) if not _ran(env, pattern, step.ok_codes)]
-        if missing:
-            return False, f"Not seen yet (or it failed): {missing[0]}"
-        return True, "You ran the commands."
+        missing = []
+        for command, pattern in zip(step.commands, step.expect):
+            codes = _attempts(env, pattern)
+            if not any(code in step.ok_codes for code in codes):
+                missing.append((command, codes))
+        if not missing:
+            return True, "You ran the commands."
+        command, codes = missing[0]
+        more = f" Then {len(missing) - 1} more." if len(missing) > 1 else ""
+        if codes:
+            return False, (f"Ran, but failed (exit status {codes[-1]}): {command}\n"
+                           f"Next: read what it printed in the terminal, put that right and run it again.{more}")
+        return False, f"Not run yet: {command}\nNext: press Put in terminal, press Enter, then check again.{more}"
     if step.kind == TASK:
         done, detail = step.check(env)
-        return bool(done), "Verified on your machine." if done else detail
+        if done:
+            return True, "Verified on your machine."
+        hint = " Show a hint if you are stuck." if step.hints else ""
+        return False, f"{detail}\nNext: change that on the machine, then check again.{hint}"
     return False, "This step is not checked on the machine."
 
 
