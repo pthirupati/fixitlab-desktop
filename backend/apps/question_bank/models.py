@@ -273,6 +273,10 @@ class Scenario(models.Model):
             "Empty falls back to on-disk YAML or persona defaults at provision time."
         ),
     )
+    # Series labs on one topic draw on the same faults; they are listed as one numbered set (docs/catalog-rules.md).
+    practice_set = models.CharField(max_length=100, blank=True, default="", db_index=True)
+    set_number = models.PositiveSmallIntegerField(default=0)
+    set_size = models.PositiveSmallIntegerField(default=0)
     certification_only = models.BooleanField(
         default=False,
         help_text="Show only under certification tracks — excluded from normal technology scenario lists",

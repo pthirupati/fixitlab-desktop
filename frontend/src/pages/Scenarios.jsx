@@ -41,6 +41,11 @@ const difficultyConfig = {
 // from the listing (the old `grouped` map dropped unknown difficulties outright).
 const DIFFICULTY_ORDER = Object.keys(difficultyConfig)
 
+export function setLabel(scenario) {
+  const topic = String(scenario.practice_set || '').split(':')[1] || ''
+  return `Practice set: ${topic.replace(/-/g, ' ')} ${scenario.set_number}/${scenario.set_size}`
+}
+
 function DifficultyDots({ difficulty }) {
   // Unknown difficulty keeps the old single grey dot rather than rendering none.
   const count = Math.max(1, DIFFICULTY_ORDER.indexOf(difficulty) + 1)
@@ -120,6 +125,11 @@ function ScenarioCard({ scenario, index, isAuthenticated, onBookmark }) {
             {scenario.title}
           </span>
           {scenario.is_practice && <PracticeBadge />}
+          {scenario.set_size > 1 && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-800 text-surface-300 border border-surface-700 shrink-0" title="Labs of one practice set are variants on a topic: faults recur between them.">
+              {setLabel(scenario)}
+            </span>
+          )}
           {scenario.interview_mode && (
             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-purple/10 text-accent-purple border border-accent-purple/20 shrink-0">
               Interview
@@ -289,6 +299,8 @@ export default function Scenarios() {
     completed:   searchParams.get('completed')   || '',
     gradeable:   searchParams.get('gradeable')   || '',
     scoring:     searchParams.get('scoring')     || '',
+    one_per_set: searchParams.get('one_per_set') || '',
+    practice_set: searchParams.get('practice_set') || '',
   }
 
   // The `technology` URL param can be either a numeric PK (from the filter
@@ -325,7 +337,7 @@ export default function Scenarios() {
 
   const clearFilters = () => setSearchParams({})
   const hasFilters = Object.values(filters).some(Boolean)
-  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.completed, filters.gradeable, filters.scoring].filter(Boolean).length
+  const activeFilterCount = [filters.technology, filters.difficulty, filters.type, filters.category, filters.tag, filters.completed, filters.gradeable, filters.scoring, filters.one_per_set].filter(Boolean).length
 
   // The active technology filter may be stored as an id (chips) or a slug
   // (links from a technology page). Match on either so the chip highlights.
@@ -404,6 +416,24 @@ export default function Scenarios() {
 
       <div className="mb-3 empty:hidden">
         <InterestsStrip to={(slug) => `/scenarios?technology=${slug}`} />
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap mb-2">
+        <button
+          type="button"
+          aria-pressed={filters.one_per_set === '1'}
+          onClick={() => setFilter('one_per_set', filters.one_per_set === '1' ? '' : '1')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+            filters.one_per_set === '1' ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20' : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
+          }`}
+        >
+          One lab per practice set
+        </button>
+        {filters.practice_set && (
+          <button type="button" onClick={() => setFilter('practice_set', '')} className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20 inline-flex items-center gap-1">
+            {filters.practice_set.replace(':', ': ').replace(/-/g, ' ')} <X size={12} />
+          </button>
+        )}
       </div>
 
       {(scoringCounts?.practice > 0 || filters.scoring) && (

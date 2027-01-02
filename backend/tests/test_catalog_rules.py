@@ -1,7 +1,8 @@
 """Rules applied to a scenario when the catalogue is seeded (docs/catalog-rules.md)."""
 from __future__ import annotations
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
 
 from apps.labs.acceptance_checklist import build_acceptance_checklist
 from apps.public_api.views import _checklist_objectives
@@ -90,3 +91,27 @@ class StepOutcomeTest(SimpleTestCase):
         data = next(d for d in self.scenarios() if d.get("graded_family") == "linux_practice")
         steps = rules.guided_mode(data)["steps"]
         self.assertTrue(all(s["expected_output"].startswith("Look again with ") for s in steps), steps)
+
+
+class PracticeSetTest(SimpleTestCase):
+    def test_labs_of_one_topic_are_numbered_in_series_order(self):
+        labs = [("aws", "academy-aws-011-build-ec2-2"), ("aws", "academy-aws-001-learn-ec2"),
+                ("aws", "academy-aws-002-build-s3"), ("aws", "aws-nacl-blocks-https")]
+        self.assertEqual(rules.practice_sets(labs), {"academy-aws-001-learn-ec2": ("aws:ec2", 1, 2),
+                                                     "academy-aws-011-build-ec2-2": ("aws:ec2", 2, 2)})
+
+
+class PracticeSetListTest(TestCase):
+    def test_the_list_can_show_one_lab_of_each_set(self):
+        from apps.question_bank.models import Scenario, Technology
+
+        tech = Technology.objects.create(name="Sets", slug="sets", icon="x")
+        for number in (1, 2):
+            Scenario.objects.create(technology=tech, slug=f"s-{number}", title=f"S{number}", category="Fix", difficulty="easy",
+                                    description="d", practice_set="sets:one", set_number=number, set_size=2)
+        Scenario.objects.create(technology=tech, slug="alone", title="Alone", category="Fix", difficulty="easy", description="d")
+        client = APIClient()
+        url = "/api/scenarios/?technology_slug=sets"
+        self.assertEqual(client.get(url).json()["count"], 3)
+        self.assertEqual(sorted(r["slug"] for r in client.get(url + "&one_per_set=1").json()["results"]), ["alone", "s-1"])
+        self.assertEqual(client.get(url + "&practice_set=sets:one").json()["count"], 2)

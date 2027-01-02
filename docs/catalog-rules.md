@@ -42,3 +42,9 @@ files say about that fault: the command or page that shows it and the repaired s
 "Where to look"; network, VMware, Windows, PeopleSoft, Nmap and Wireshark labs: "What shows each one"; workbench labs:
 the check command and the file; shell labs: the command's contract; Linux tickets: the fault's `look` command).
 Steps these sources do not cover keep no "Done when" line rather than an invented one.
+
+## Practice sets
+
+The series labs of one technology and topic (`academy-aws-001-learn-ec2`, `-011-build-ec2-2`, ...) draw on the same
+faults. They are stored as one numbered practice set, shown as "Practice set n of N"; the catalogue can list one lab per
+set, or one whole set.

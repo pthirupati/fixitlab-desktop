@@ -12,6 +12,24 @@ import re
 OWN_PREFIX = "Close this ticket in full: "
 
 
+def set_of(slug: str) -> tuple[str, int]:
+    """('ec2', 11) for 'academy-aws-011-build-ec2-2'; ('', 0) for a slug outside the academy series."""
+    match = re.match(r"academy-[a-z-]+?-(\d{3})-[a-z]+-(.+?)(?:-\d+)?$", slug)
+    return (match[2], int(match[1])) if match else ("", 0)
+
+
+def practice_sets(labs: list[tuple[str, str]]) -> dict[str, tuple[str, int, int]]:
+    """{slug: (set key, number, size)} for (technology, slug) pairs; a topic with one lab is not a set."""
+    groups: dict[str, list[tuple[int, str]]] = {}
+    for technology, slug in labs:
+        topic, position = set_of(slug)
+        if topic:
+            groups.setdefault(f"{technology}:{topic}", []).append((position, slug))
+    return {slug: (key, number, len(members))
+            for key, members in groups.items() if len(members) > 1
+            for number, (_, slug) in enumerate(sorted(members), 1)}
+
+
 def is_series_lab(data: dict) -> bool:
     slug = str(data.get("slug") or "")
     return slug.startswith("academy-") or slug.startswith("ai-ml-lab-")

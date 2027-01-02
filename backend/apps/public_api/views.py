@@ -17,7 +17,7 @@ from django.shortcuts import get_object_or_404
 from common.identity import public_handle, public_holder_name
 from django.utils import timezone
 from django.db import connection, transaction
-from django.db.models import Q, Count, Avg, Sum, Max, F, Exists, OuterRef, Value, BooleanField, Prefetch
+from django.db.models import Q, Count, Avg, Sum, Max, Min, F, Exists, OuterRef, Value, BooleanField, Prefetch
 
 from common.throttles import LabStartThrottle, StrictAnonRateThrottle
 from common.api_security import require_authentication
@@ -776,7 +776,7 @@ class ScenariosListView(APIView):
         if not request.user.is_authenticated:
             params = request.query_params
             cache_key = (
-                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}"
+                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}_{params.get('practice_set','')}_{params.get('one_per_set','')}"
             )
             cached = cache.get(cache_key)
             if cached is not None:
@@ -879,11 +879,17 @@ class ScenariosListView(APIView):
         elif scoring != "all":
             qs = qs.filter(is_practice=False)
 
+        if practice_set := request.query_params.get("practice_set"):
+            qs = qs.filter(practice_set=practice_set)
         difficulty_counts = dict(
             qs.order_by().values_list("difficulty").annotate(n=Count("id", distinct=True))
         )
         if difficulty:
             qs = qs.filter(difficulty=difficulty)
+        if request.query_params.get("one_per_set") == "1":
+            # The first lab of each set among those the other filters leave, beside every lab that is in no set.
+            firsts = qs.exclude(practice_set="").order_by().values("practice_set").annotate(first=Min("id")).values("first")
+            qs = qs.filter(Q(practice_set="") | Q(id__in=firsts))
 
         if request.user.is_authenticated:
             qs = qs.annotate(

@@ -49,7 +49,7 @@ class ScenarioListSerializer(serializers.ModelSerializer):
             "is_bookmarked", "learn", "is_practice",
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
-            "created_at",
+            "practice_set", "set_number", "set_size", "created_at",
         ]
 
     def get_learn(self, scenario):
@@ -77,7 +77,7 @@ class ScenarioDetailSerializer(serializers.ModelSerializer):
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "consoles", "lab_servers", "linked_tutorial", "guided_mode",
-            "is_practice", "created_at", "updated_at",
+            "is_practice", "practice_set", "set_number", "set_size", "created_at", "updated_at",
         ]
 
     def get_objectives(self, scenario):

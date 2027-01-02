@@ -363,6 +363,11 @@ export default function ScenarioDetail() {
         <div className="relative">
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className={`badge-${scenario.difficulty}`}>{scenario.difficulty}</span>
+          {scenario.set_size > 1 && (
+            <Link to={`/scenarios?practice_set=${encodeURIComponent(scenario.practice_set)}`} className="bg-surface-700/50 px-2 py-0.5 rounded text-xs text-surface-300 hover:text-white" title="Variants on one topic: faults recur between the labs of a set.">
+              Practice set {scenario.set_number} of {scenario.set_size}
+            </Link>
+          )}
           <span className={`px-2 py-0.5 rounded text-xs font-medium border flex items-center gap-1 ${
             scenario.scenario_type === 'hack' ? 'bg-accent-red/10 text-accent-red border-accent-red/20'
             : scenario.scenario_type === 'do' ? 'bg-accent-green/10 text-accent-green border-accent-green/20'

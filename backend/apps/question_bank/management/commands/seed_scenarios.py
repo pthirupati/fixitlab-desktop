@@ -200,6 +200,17 @@ class Command(BaseCommand):
             )
             raise CommandError("\n".join(lines))
 
+    def _number_practice_sets(self) -> None:
+        rows = list(Scenario.objects.filter(Scenario.browsable_q()).values_list("technology__slug", "slug"))
+        sets = catalog_rules.practice_sets(rows)
+        changed = []
+        for lab in Scenario.objects.only("id", "slug", "practice_set", "set_number", "set_size"):
+            wanted = sets.get(lab.slug, ("", 0, 0))
+            if (lab.practice_set, lab.set_number, lab.set_size) != wanted:
+                lab.practice_set, lab.set_number, lab.set_size = wanted
+                changed.append(lab)
+        Scenario.objects.bulk_update(changed, ["practice_set", "set_number", "set_size"], batch_size=500)
+
     def handle(self, *args, **options):
         scenarios_dir = options["dir"]
         tech_filter = {
@@ -396,6 +407,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"  {action}: {data['title']} [{technology.name}] ({lab_mode}/{sim_type})")
                 count += 1
 
+        self._number_practice_sets()
         self.stdout.write(self.style.SUCCESS(f"\nSeeded {count} scenarios successfully."))
         try:
             from apps.question_bank.cache_utils import invalidate_technologies_cache
