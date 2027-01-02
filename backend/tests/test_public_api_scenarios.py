@@ -290,6 +290,6 @@ class NetlabLabPageConsoleTests(TestCase):
         session = LabSession.objects.create(user=user, scenario=scenario, status="RUNNING")
         client = APIClient()
         client.force_authenticate(user)
-        response = client.get(f"/api/v1/labs/{session.id}/status/")
+        response = client.get(f"/api/labs/{session.id}/status/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["scenario"]["consoles"], ["netlab"])
