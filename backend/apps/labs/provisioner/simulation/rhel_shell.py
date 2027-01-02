@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import logging
 import re
@@ -11,7 +12,7 @@ import shlex
 import time
 from typing import Callable
 
-from . import company_env, event_bus, guest_platform, hw_faults, hw_shell
+from . import company_env, event_bus, guest_platform, hw_faults, hw_shell, kmod, pkgcmds, pkgshell, pkgsys
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -37,7 +38,7 @@ OUT_OF_BAND = ("ipmitool ", "aws ", "az ", "gcloud ", "openstack ", "govc ")
 # Real tools a learner may reach for: saying "command not found" would read as "not installed on this server".
 NOT_MODELLED = frozenset((
     "tmux", "screen", "stty", "tput", "sftp", "telnet", "ssh-copy-id", "ssh-agent", "ssh-add", "mktemp", "pushd", "popd",
-    "dirs", "strace", "ltrace", "make", "gcc", "g++", "npm", "node", "irb", "sar", "mpstat", "iostat", "locate", "updatedb",
+    "dirs", "strace", "ltrace", "make", "gcc", "g++", "irb", "sar", "mpstat", "iostat", "locate", "updatedb",
 ))
 
 
@@ -587,6 +588,11 @@ class RHELShell:
                 self.state.last_exit_code = 0
                 return self._apply_redirect(_usage, redirect)
 
+        said = pkgshell.intercept(self, line)
+        if said is not None:
+            self.state.last_exit_code = said.code
+            return self._apply_redirect(str(said), redirect)
+
         for handler in self._extra_handlers:
             try:
                 parts = shlex.split(line)
@@ -691,6 +697,7 @@ class RHELShell:
             "findmnt": self._cmd_findmnt,
             "lscpu": self._cmd_lscpu,
             "lsmod": self._cmd_lsmod,
+            "modprobe": self._cmd_kmod, "rmmod": self._cmd_kmod, "modinfo": self._cmd_kmod,
             "file": self._cmd_file,
             "arp": self._cmd_arp,
             "route": self._cmd_route,
@@ -761,6 +768,9 @@ class RHELShell:
             "apt": self._cmd_apt,
             "apt-get": self._cmd_apt,
             "rpm": self._cmd_rpm,
+            "dpkg": self._cmd_dpkg,
+            "dpkg-query": self._cmd_dpkg,
+            "apt-cache": self._cmd_apt_cache,
             "docker": self._cmd_docker,
             "kubectl": self._cmd_kubectl,
             "aws": self._cmd_aws,
@@ -873,6 +883,10 @@ class RHELShell:
 
         if "/" in cmd:
             return self._apply_redirect(self._exec_path(cmd, parts), redirect)
+        installed = pkgshell.installed_tool(self, parts)
+        if installed is not None:
+            self.state.last_exit_code = installed.code
+            return self._apply_redirect(str(installed), redirect)
         self.state.last_exit_code = 127
         if cmd in NOT_MODELLED:
             return self._apply_redirect(f"bash: {cmd}: this tool is not available in this lab terminal", redirect)
@@ -899,6 +913,8 @@ class RHELShell:
                 return f"bash: {cmd}: Permission denied"
         except Exception:  # noqa: BLE001
             pass
+        if node.get("pkg_bin") and node.get("content") == pkgsys.ELF:  # a program a package shipped
+            return self.run(shlex.join([node["pkg_bin"], *parts[1:]]))
         body = node.get("content", "") or ""
         if not body.startswith("#!"):
             if body.strip():
@@ -1908,6 +1924,8 @@ class RHELShell:
             return "\n\n".join(blocks)
         path = paths[0] if paths else self.state.cwd
         entries = self.state.list_dir(path)
+        if "d" in opt and entries is not None:  # the directory itself, not what is in it
+            return self._ls_long_line(self.state.resolve_path(path), path, numeric) if long_fmt else path
         if entries is None:
             content = self.state.read_file(self.state.resolve_path(path))
             if content is not None:
@@ -2092,7 +2110,7 @@ class RHELShell:
         for gname, gids in self.state.groups.items():
             if gname == u.username:
                 continue
-            if u.uid in gids:
+            if u.uid in gids[1:]:
                 supp.append(gname)
         groups_str = f"{u.gid}({u.username})"
         for gname in supp:
@@ -2117,7 +2135,7 @@ class RHELShell:
             return f"groups: '{target}': no such user"
         names = [u.username]
         for gname, gids in self.state.groups.items():
-            if gname != u.username and u.uid in gids:
+            if gname != u.username and u.uid in gids[1:]:
                 names.append(gname)
         return f"{u.username} : {' '.join(names)}"
 
@@ -2158,9 +2176,13 @@ class RHELShell:
         name = p[-1]
         if name.startswith("-"):
             return "useradd: invalid user name"
+        extra: list[str] = []
         i = 1
         while i < len(p) - 1:
-            if p[i] == "-m":
+            if p[i] in ("-G", "--groups", "-aG"):
+                extra = [g for g in p[i + 1].split(",") if g]
+                i += 1
+            elif p[i] == "-m":
                 home = f"/home/{name}"
             elif p[i] == "-s" and i + 1 < len(p):
                 shell = p[i + 1]
@@ -2171,11 +2193,19 @@ class RHELShell:
             i += 1
         if home is None and "-M" not in p and "-r" not in p:
             home = f"/home/{name}"
+        for group in extra:
+            if group not in self.state.groups:
+                self.state.last_exit_code = 6
+                return f"useradd: group '{group}' does not exist"
         ok, err = self.state.add_user(name, home=home, shell=shell)
         if not ok:
             self.state.last_exit_code = 1
             return err
         user = self.state.users[name]
+        for group in extra:
+            self.state.groups[group].append(user.uid)
+        if extra:
+            self.state.sync_passwd_files()
         if home and "-M" not in p and not self.state.is_dir(user.home):
             self.state._mkdir(user.home)
             self.state.vfs[user.home].update({"owner": name, "group": name, "mode": "700"})
@@ -2226,24 +2256,62 @@ class RHELShell:
                         gname = gname.strip()
                         if not gname:
                             continue
-                        gids = self.state.groups.setdefault(gname, [])
-                        if u.uid not in gids:
+                        gids = self.state.groups.get(gname)
+                        if gids is None:
+                            self.state.last_exit_code = 6
+                            return f"usermod: group '{gname}' does not exist"
+                        if u.uid not in gids[1:]:
                             gids.append(u.uid)
         self.state.sync_passwd_files()
         return ""
 
     def _cmd_passwd(self, p: list[str]) -> str:
+        flags = {a for a in p[1:] if a.startswith("-")}
         names = [a for a in p[1:] if not a.startswith("-")]
         user = names[0] if names else self.state.current_user
+
+        def answer(text: str, code: int) -> str:
+            self.state.last_exit_code = code
+            return text
+
         if user not in self.state.users:
-            return f"passwd: user '{user}' does not exist"
-        self.state.users[user].locked = False
-        return f"Changing password for user {user}.\nNew password: \nRetype new password: \npasswd: all authentication tokens updated successfully."
+            return answer(f"passwd: Unknown user name '{user}'.", 252)
+        if self.state.current_user != "root" and (flags or user != self.state.current_user):
+            return answer("passwd: Only root can do that.", 1)
+        account = self.state.users[user]
+        if flags & {"-S", "--status"}:
+            code, why = ("LK", "Password locked.") if account.locked else ("PS", "Password set, SHA512 crypt.")
+            return answer(f"{user} {code} {time.strftime('%Y-%m-%d')} 0 99999 7 -1 ({why})", 0)
+        if flags & {"-l", "--lock"}:
+            account.locked = True
+            self.state.sync_passwd_files()
+            return answer(f"Locking password for user {user}.\npasswd: Success", 0)
+        if flags & {"-u", "--unlock"}:
+            account.locked = False
+            self.state.sync_passwd_files()
+            return answer(f"Unlocking password for user {user}.\npasswd: Success", 0)
+        account.locked = False
+        return answer(f"Changing password for user {user}.\nNew password: \nRetype new password: \n"
+                      "passwd: all authentication tokens updated successfully.", 0)
+
+    def _next_gid(self) -> int:
+        taken = {g[0] for g in self.state.groups.values() if g} | {u.gid for u in self.state.users.values()}
+        return max([999, *(g for g in taken if 1000 <= g < 60000)]) + 1
 
     def _cmd_groupadd(self, p: list[str]) -> str:
-        if len(p) < 2:
-            return "groupadd: missing group name"
-        self.state.groups[p[-1]] = [self.state.uid_counter]
+        gid = next((p[i + 1] for i, a in enumerate(p[:-1]) if a in ("-g", "--gid")), "")
+        name = p[-1] if len(p) > 1 and not p[-1].startswith("-") else ""
+        if not name:
+            self.state.last_exit_code = 2
+            return "Usage: groupadd [options] GROUP"
+        if name in self.state.groups:
+            self.state.last_exit_code = 9
+            return f"groupadd: group '{name}' already exists"
+        if gid.isdigit() and any(g and g[0] == int(gid) for g in self.state.groups.values()):
+            self.state.last_exit_code = 4
+            return f"groupadd: GID '{gid}' already exists"
+        self.state.groups[name] = [int(gid) if gid.isdigit() else self._next_gid()]
+        self.state.sync_passwd_files()
         return ""
 
     def _publish_workload(self, unit: str) -> None:
@@ -2380,14 +2448,14 @@ class RHELShell:
             tree = ""
             if svc.active == "active" and pid:
                 tree = (
-                    f"   CGroup: /system.slice/{unit}.service\n"
+                    f"     CGroup: /system.slice/{unit}.service\n"
                     f"           └─{pid} /usr/sbin/{unit}\n"
                 )
             self.state.last_exit_code = 0 if svc.active == "active" else 3
             return (
                 f"{dot} {unit}.service - {svc.description}\n"
-                f"   Loaded: {svc.loaded} (/usr/lib/systemd/system/{unit}.service; {svc.enabled}; preset: enabled)\n"
-                f"   Active: {active} since {stamped}\n"
+                f"     Loaded: {svc.loaded} (/usr/lib/systemd/system/{unit}.service; {svc.enabled}; preset: enabled)\n"
+                f"     Active: {active} since {stamped}\n"
                 f"{main}"
                 f"{tree}"
             )
@@ -2611,7 +2679,7 @@ class RHELShell:
         )
 
     def _systemctl_list_units(self, failed_only: bool = False, include_inactive: bool = False) -> str:
-        header = ("UNIT                       LOAD   ACTIVE   SUB     DESCRIPTION")
+        header = ("  UNIT                       LOAD   ACTIVE   SUB     DESCRIPTION")
         rows = []
         count = 0
         for n, s in self.state.services.items():
@@ -2654,13 +2722,24 @@ class RHELShell:
             return self._cmd_systemctl(["systemctl", p[1], p[2]])
         return "Usage: service name action"
 
+    def _memory_kb(self, proc) -> tuple[int, int]:
+        """(VSZ, RSS) in KiB, agreeing with the %MEM column."""
+        rss = max(1024, int(proc.mem * max(256, int(getattr(self.state, "mem_mb", 16384))) * 1024 / 100))
+        return rss * 3 + 20480, rss
+
     def _cmd_ps(self, p: list[str]) -> str:
         svc_runtime.sync(self.state)
+        if any(a.startswith("-") and not a.startswith("--") and "f" in a for a in p[1:]):  # -ef / -f: the System V columns
+            rows = ["UID          PID    PPID  C STIME TTY          TIME CMD"]
+            rows += [f"{pr.user:<8} {pr.pid:>7} {0 if pr.pid == 1 else 1:>7}  {int(pr.cpu)} "
+                     f"{svc_runtime.start_time(self.state, pr.pid):<5} ?        00:00:00 {pr.command}" for pr in self.state.processes]
+            return "\n".join(rows)
         header = "USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND"
         lines = [header]
         for proc in self.state.processes:
+            vsz, rss = self._memory_kb(proc)
             lines.append(
-                f"{proc.user:<10}{proc.pid:>5} {proc.cpu:4.1f} {proc.mem:4.1f}  12345  6789 ?        Ss   {svc_runtime.start_time(self.state, proc.pid)}   0:00 {proc.command}"
+                f"{proc.user:<10}{proc.pid:>5} {proc.cpu:4.1f} {proc.mem:4.1f} {vsz:>6} {rss:>5} ?        Ss   {svc_runtime.start_time(self.state, proc.pid)}   0:00 {proc.command}"
             )
         return "\n".join(lines)
 
@@ -2747,7 +2826,7 @@ class RHELShell:
         for pr in procs:
             cmd = pr.command.split()[0].split("/")[-1]
             rows.append(
-                f"{pr.pid:>7} {pr.user:<9} 20   0   12345   6789   4096 S {pr.cpu:>5.1f} {pr.mem:>5.1f}   0:00.10 {cmd}"
+                f"{pr.pid:>7} {pr.user:<9} 20   0 {self._memory_kb(pr)[0]:>7} {self._memory_kb(pr)[1]:>6}   4096 S {pr.cpu:>5.1f} {pr.mem:>5.1f}   0:00.10 {cmd}"
             )
         return "\n".join(header + rows)
 
@@ -2859,15 +2938,12 @@ class RHELShell:
         )
 
     def _cmd_lsmod(self, p: list[str]) -> str:
-        return (
-            "Module                  Size  Used by\n"
-            "xfs                  2166784  1\n"
-            "vmw_vsock_vmci_transport    32768  1\n"
-            "vmw_vmci               90112  2 vmw_vsock_vmci_transport\n"
-            "ext4                  962560  0\n"
-            "nf_conntrack          188416  1\n"
-            "overlay               172032  0"
-        )
+        return kmod.lsmod(self.state)
+
+    def _cmd_kmod(self, p: list[str]) -> str:
+        out = kmod.run(self.state, p)
+        self.state.last_exit_code = out.code
+        return out
 
     def _cmd_file(self, p: list[str]) -> str:
         args = [a for a in p[1:] if not a.startswith("-")]
@@ -2884,7 +2960,9 @@ class RHELShell:
                 out.append(f"{f}: cannot open `{f}' (No such file or directory)")
                 self.state.last_exit_code = 1
                 continue
-            if content.startswith("#!"):
+            if content.startswith("\x7fELF"):
+                out.append(f"{f}: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, stripped")
+            elif content.startswith("#!"):
                 interp = content.splitlines()[0][2:].strip()
                 out.append(f"{f}: a {interp} script, ASCII text executable")
             elif content == "":
@@ -3014,17 +3092,10 @@ class RHELShell:
         )
 
     def _cmd_timedatectl(self, p: list[str]) -> str:
-        if len(p) > 1 and p[1] not in ("status",):
-            return ""  # set-time / set-timezone acknowledged
-        return (
-            "               Local time: Fri 2026-06-14 10:00:00 UTC\n"
-            "           Universal time: Fri 2026-06-14 10:00:00 UTC\n"
-            "                 RTC time: Fri 2026-06-14 10:00:00\n"
-            "                Time zone: UTC (UTC, +0000)\n"
-            "System clock synchronized: yes\n"
-            "              NTP service: active\n"
-            "          RTC in local TZ: no"
-        )
+        from . import lw_misc
+        out = lw_misc.cmd_timedatectl(self, p[1:])
+        self.state.last_exit_code = getattr(out, "code", 0)
+        return out
 
     def _cmd_chage(self, p: list[str]) -> str:
         if "-l" in p:
@@ -3336,13 +3407,34 @@ class RHELShell:
             used = max(0, min(size, int(cols[2]) + delta))
             percent = -(-used * 100 // size) if size else 0
             rows[i] = f"{cols[0]:<32} {size:>10} {used:>8} {size - used:>10}  {percent}% {cols[5]}"
-        if any(a.startswith("-") and "h" in a for a in p[1:]):
+        short = "".join(a[1:] for a in p[1:] if a.startswith("-") and not a.startswith("--"))
+        if "i" in short or "--inodes" in p:  # inode counts: a separate table, not the block figures
+            table = [f"{'Filesystem':<32} {'Inodes':>10} {'IUsed':>8} {'IFree':>10} IUse% Mounted on"]
+            for row in rows[1:]:
+                cols = row.split()
+                if len(cols) != 6:
+                    continue
+                total = max(1, int(cols[1]) // 2)
+                used = min(total, max(1, int(cols[2]) // 512))
+                table.append(f"{cols[0]:<32} {total:>10} {used:>8} {total - used:>10} {-(-used * 100 // total):>4}% {cols[5]}")
+            rows = table
+        elif "h" in short or "--human-readable" in p:
             rows = [rows[0].replace("1K-blocks", "     Size").replace("Available", "Avail")] + [
                 self._human_df(row) for row in rows[1:]]
         wanted = [a for a in p[1:] if not a.startswith("-")]
         if wanted:
             mount = svc_runtime._mount_of(self.state, self.state.resolve_path(wanted[0]))
             rows = rows[:1] + [r for r in rows[1:] if r.split()[-1:] == [mount]]
+        if "T" in short or "--print-type" in p:
+            def kind(row: str) -> str:
+                cols = row.split()
+                if cols[0] in ("tmpfs", "devtmpfs"):
+                    return cols[0]
+                found = self.state.mounts.get(cols[-1], {}).get("fstype")
+                return found or "xfs"
+
+            rows = [rows[0].replace("Filesystem", "Filesystem     Type    ", 1)] + [
+                f"{r.split()[0]:<32} {kind(r):<8} {r.split(None, 1)[1]}" for r in rows[1:]]
         return "\n".join(rows)
 
     @staticmethod
@@ -3832,8 +3924,10 @@ class RHELShell:
                 ip, _, prefix = addr.partition("/")
                 if name == "lo":
                     lines.append(f"    inet {ip}/{prefix or '8'} scope host {name}")
+                    lines.append("       valid_lft forever preferred_lft forever")
                 else:
                     lines.append(f"    inet {ip}/{prefix or '24'} brd {ip.rsplit('.', 1)[0]}.255 scope global {name}")
+                    lines.append("       valid_lft forever preferred_lft forever")
         return "\n".join(lines)
 
     def _render_ip_link(self, brief: bool = False) -> str:
@@ -3860,6 +3954,14 @@ class RHELShell:
     # running on the box, exactly as a real system does.
     _SERVICE_PORTS: dict[str, list[tuple[str, int]]] = {
         "sshd": [("tcp", 22)],
+        "ssh": [("tcp", 22)],
+        "apache2": [("tcp", 80)],
+        "redis-server": [("tcp", 6379)],
+        "postfix": [("tcp", 25)],
+        "squid": [("tcp", 3128)],
+        "smb": [("tcp", 445), ("tcp", 139)],
+        "dnsmasq": [("tcp", 53), ("udp", 53)],
+        "php-fpm": [],
         "nginx": [("tcp", 80)],
         "httpd": [("tcp", 80)],
         "haproxy": [("tcp", 80)],
@@ -3898,7 +4000,7 @@ class RHELShell:
             for proto, port in self._SERVICE_PORTS.get(name, []):
                 if (proto, port) not in seen:
                     seen.add((proto, port))
-                    socks.append((proto, port, name))
+                    socks.append((proto, port, "dockerd" if name == "docker" else name))
         socks.sort(key=lambda s: (s[0], s[1]))
         return socks
 
@@ -4296,74 +4398,130 @@ class RHELShell:
         return any(a in ("-y", "--assumeyes") for a in p)
 
     def _cmd_dnf(self, p: list[str]) -> str:
-        line = " ".join(p)
-        if any(x in line for x in ("update", "upgrade")):
-            if getattr(self.state, "patching_done", False):
-                return "Nothing to do. Complete!"
-            self.state.patching_done = True
-            engine = getattr(self, "_engine", None)
-            if engine and engine.boot:
-                engine.boot.patching_done = True
-            from .boot_sequence import PATCHING_OUTPUT, NEW_KERNEL, OLD_KERNEL
-            return PATCHING_OUTPUT.format(old_kernel=OLD_KERNEL, new_kernel=NEW_KERNEL)
-        if "list" in line and "installed" in line:
-            return "Installed Packages\n" + "\n".join(
-                f"{n}.x86_64    {self._pkg_ver(n)}    @System"
-                for n in sorted(self.state.installed_packages))
-        if "install" in p:
-            names = [a for a in p[p.index("install") + 1:] if not a.startswith("-")]
+        words = [a for a in p[1:] if not a.startswith("-")]
+        sub = words[0] if words else ""
+        names = words[1:]
+        state = self.state
+        if "--version" in p:
+            return (f"{pkgsys.split(state, 'dnf')[0]}\n  Installed: {pkgsys.nevra(state, 'dnf')}\n"
+                    f"  Installed: {pkgsys.nevra(state, 'rpm')}")
+        if sub in ("update", "upgrade", "update-minimal"):
+            return self._dnf_upgrade(p, names)
+        if sub == "check-update":
+            if getattr(state, "patching_done", False):
+                return ""
+            from .boot_sequence import NEW_KERNEL
+            pending = [("kernel.x86_64", NEW_KERNEL.rsplit(".", 1)[0]), ("glibc.x86_64", "2.34-125.el9"),
+                       ("systemd.x86_64", "252-46.el9")]
+            state.last_exit_code = 100
+            return "\n".join(f"{n:<39} {v:<32} rhel-9-baseos" for n, v in pending)
+        if sub == "list":
+            return self._dnf_list(p, names)
+        if sub in ("install", "localinstall", "groupinstall"):
+            if state.current_user != "root":
+                state.last_exit_code = 1
+                return "Error: This command has to be run with superuser privileges (under the root user on most systems)."
             if not names:
+                state.last_exit_code = 1
                 return "Error: Need to pass a list of pkgs to install"
             from .catalogs import unknown_packages
             missing = unknown_packages(self, names)
             if missing:
-                self.state.last_exit_code = 1
+                state.last_exit_code = 1
                 return ("Updating Subscription Management repositories.\n" +
                         "\n".join(f"No match for argument: {n}" for n in missing) +
                         "\nError: Unable to find a match: " + " ".join(missing))
             return self._dnf_install(names, assume_yes=self._assume_yes(p))
-        if "remove" in line or "erase" in line:
-            verb = "remove" if "remove" in p else "erase"
-            names = [a for a in p[p.index(verb) + 1:] if not a.startswith("-")] if verb in p else []
-            return self._dnf_remove(names)
-        if "repolist" in line:
+        if sub in ("remove", "erase", "autoremove"):
+            if sub != "autoremove" and not names:
+                state.last_exit_code = 1
+                return "Error: Need to pass a list of pkgs to remove"
+            return pkgcmds.dnf_remove(self, p, names, auto_only=sub == "autoremove")
+        if sub in ("reinstall", "downgrade"):
+            return self._dnf_reinstall(p, sub, names)
+        if sub == "repolist":
             return ("repo id                         status\n"
                     "rhel-9-for-x86_64-baseos-rpms   enabled\n"
                     "rhel-9-for-x86_64-appstream-rpms enabled")
-        if "info" in p:
-            names = [a for a in p[p.index("info") + 1:] if not a.startswith("-")]
+        if sub == "info":
             return self._dnf_info(names)
-        if "search" in p:
-            terms = [a for a in p[p.index("search") + 1:] if not a.startswith("-")]
-            return self._dnf_search(terms)
-        if "provides" in p or "whatprovides" in p:
-            verb = "provides" if "provides" in p else "whatprovides"
-            args = [a for a in p[p.index(verb) + 1:] if not a.startswith("-")]
-            return self._dnf_provides(args)
-        if "list" in p and ("available" in line or "all" in line):
-            from .rhel_os import PACKAGE_CATALOG
-            avail = [n for n in sorted(PACKAGE_CATALOG) if n not in self.state.installed_packages]
-            lines = ["Available Packages"]
-            lines += [f"{n}.{PACKAGE_CATALOG[n].arch:<12} {self._pkg_ver(n):<20} rhel-9-appstream" for n in avail]
-            return "\n".join(lines)
-        if "clean" in p:
+        if sub == "search":
+            return self._dnf_search(names)
+        if sub in ("provides", "whatprovides"):
+            return self._dnf_provides(names)
+        if sub == "repoquery":
+            key = names and pkgsys.canon(state, names[0])
+            if "-l" in p and key:
+                return "\n".join(path for path, _k in pkgsys.files_of(state, key))
+            state.last_exit_code = 1
+            return "dnf repoquery: this lab terminal models `repoquery -l NAME` for installed packages"
+        if sub == "clean":
             return "0 files removed"
-        if "check-update" in p:
-            return ""
-        if "makecache" in p:
+        if sub == "makecache":
             return "Metadata cache created."
-        if p[1:2] == ["module"]:
-            return self._dnf_module([a for a in p[2:] if not a.startswith("-")])
-        if "history" in p:
-            rows = ["ID     | Command line             | Date and time    | Action(s)      | Altered",
-                    "-" * 80]
-            if getattr(self.state, "patching_done", False):
-                rows.append("     2 | update                   | 2026-12-24 09:12 | Upgrade        |    4")
-            rows.append("     1 |                          | 2026-11-02 08:00 | Install        |  412 EE")
-            return "\n".join(rows)
-        verb = next((a for a in p[1:] if not a.startswith("-")), "")
-        self.state.last_exit_code = 1
-        return f"No such command: {verb}. Please use /usr/bin/dnf --help"
+        if sub == "module":
+            return self._dnf_module(words[1:])
+        if sub == "history":
+            return pkgcmds.dnf_history(state, names)
+        state.last_exit_code = 1
+        return f"No such command: {sub}. Please use /usr/bin/dnf --help"
+
+    def _dnf_list(self, p: list[str], names: list[str]) -> str:
+        from .rhel_os import PACKAGE_CATALOG
+        mode = next((m for m in ("installed", "available", "updates", "all") if m in names or f"--{m}" in p), "")
+        patterns = [n for n in names if n != mode]
+        state = self.state
+        if mode == "installed" or (not mode and patterns and any(pkgsys.canon(state, n) for n in patterns)):
+            return pkgcmds.dnf_list_installed(state, patterns)
+        if mode == "updates":
+            return ""
+        avail = [n for n in sorted(PACKAGE_CATALOG) if n not in state.installed_packages
+                 and (not patterns or any(fnmatch.fnmatchcase(n, x) for x in patterns))]
+        if not avail:
+            state.last_exit_code = 1
+            return "Error: No matching Packages to list"
+        return "\n".join(["Available Packages"] + [
+            f"{n + '.' + PACKAGE_CATALOG[n].arch:<39} {self._pkg_ver(n):<32} rhel-9-appstream" for n in avail])
+
+    def _dnf_upgrade(self, p: list[str], names: list[str]) -> str:
+        state = self.state
+        if state.current_user != "root":
+            state.last_exit_code = 1
+            return "Error: This command has to be run with superuser privileges (under the root user on most systems)."
+        patched = ("kernel", "glibc", "systemd")
+        if getattr(state, "patching_done", False) or (names and not any(n.startswith(patched) for n in names)):
+            return "Dependencies resolved.\nNothing to do.\nComplete!"
+        state.patching_done = True
+        engine = getattr(self, "_engine", None)
+        if engine and engine.boot:
+            engine.boot.patching_done = True
+        from .boot_sequence import PATCHING_OUTPUT, NEW_KERNEL, OLD_KERNEL
+        kept = svc_runtime.rt(state)
+        old = state.installed_packages.get("kernel", f"kernel-{OLD_KERNEL}")[len("kernel-"):]
+        kept.setdefault("old_kernels", []).append(old)
+        kept["kernel_pending"] = NEW_KERNEL
+        state.installed_packages.update({"kernel": f"kernel-{NEW_KERNEL}", "glibc": "glibc-2.34-125.el9.x86_64",
+                                         "systemd": "systemd-252-46.el9.x86_64"})
+        pkgsys.record(state, " ".join(p[1:]), [("Installed", "kernel", state.installed_packages["kernel"]),
+                                               ("Upgraded", "glibc", state.installed_packages["glibc"]),
+                                               ("Upgraded", "systemd", state.installed_packages["systemd"])])
+        return PATCHING_OUTPUT.format(old_kernel=OLD_KERNEL, new_kernel=NEW_KERNEL)
+
+    def _dnf_reinstall(self, p: list[str], sub: str, names: list[str]) -> str:
+        state = self.state
+        keys = [pkgsys.canon(state, n) for n in names]
+        if not names or None in keys:
+            state.last_exit_code = 1
+            return ("Error: Need to pass a list of pkgs" if not names else
+                    f"No match for argument: {names[keys.index(None)]}\nError: No packages marked for {sub}.")
+        if sub == "downgrade":
+            state.last_exit_code = 1
+            return f"Error: No older version of {names[0]} is in the repositories of this lab."
+        for key in keys:
+            state.register_package_service(key)
+            pkgsys.materialize(state, key)
+        pkgsys.record(state, " ".join(p[1:]), [("Reinstall", k, pkgsys.nevra(state, k)) for k in keys])
+        return "Dependencies resolved.\nReinstalled:\n" + "\n".join(f"  {pkgsys.nevra(state, k)}" for k in keys) + "\nComplete!"
 
     def _dnf_module(self, args: list[str]) -> str:
         """`dnf module`: AppStream streams, with the enabled one remembered for this lab."""
@@ -4528,7 +4686,8 @@ class RHELShell:
             newly = state.install_package(names[0])
             for extra in names[1:]:
                 newly += [x for x in state.install_package(extra) if x not in newly]
-            svc_runtime.note(state, "dnf", "dnf", "Installed: " + " ".join(names))
+            pkgsys.record(state, "install " + " ".join(["-y", *names] if assume_yes else names),
+                          [("Installed", n, pkgsys.nevra(state, n)) for n in newly])
             # newly may differ from plan if two names shared a dep; render `plan`.
             return self._render_transaction(plan)
 
@@ -4580,31 +4739,6 @@ class RHELShell:
         lines.append("Complete!")
         return "\n".join(lines)
 
-    def _dnf_remove(self, names: list[str]) -> str:
-        from .rhel_os import resolve_package_name, PACKAGE_CATALOG
-        db = self.state.installed_packages
-        removed = []
-        for n in names:
-            canon = resolve_package_name(n)
-            key = canon if canon in db else (n if n in db else None)
-            if key is None:
-                continue
-            db.pop(key, None)
-            # Drop binaries and unit(s) the package shipped.
-            spec = PACKAGE_CATALOG.get(canon)
-            if spec:
-                for bname, _ in spec.binaries:
-                    self.state.installed_binaries.pop(bname, None)
-                for unit, _ in spec.units:
-                    self.state.services.pop(unit, None)
-            removed.append(key)
-        if not removed:
-            return "No match for argument: " + " ".join(names) + "\nNo packages marked for removal."
-        svc_runtime.note(self.state, "dnf", "dnf", "Removed: " + " ".join(removed))
-        return ("Dependencies resolved.\nRemoving:\n" + "\n".join(f" {n}" for n in removed)
-                + f"\nRemove  {len(removed)} Package(s)\nRemoved:\n  "
-                + "\n  ".join(removed) + "\nComplete!")
-
     @staticmethod
     def _fmt_size(kb: int) -> str:
         """Render a size the way dnf does: k for < 1 MB, M otherwise."""
@@ -4628,155 +4762,17 @@ class RHELShell:
         return self._pkg_nvra(name)
 
     def _cmd_rpm(self, p: list[str]) -> str:
-        db = self.state.installed_packages
-        if "-i" in p or "--install" in p or "-U" in p or "--upgrade" in p:
-            target = p[-1] if p[-1] not in ("-i", "-U", "--install", "--upgrade") else "package"
-            name = target.split("/")[-1]
-            if name.endswith(".rpm"):
-                name = name[:-4]
-            name = name.split("-")[0] or "package"
-            # A real rpm -i installs just that package (no dep resolution), but
-            # we route through install_package so its config/binaries/units are
-            # materialised too — matching the honest post-state contract.
-            self.state.install_package(name)
-            db.setdefault(name, self._pkg_nvra(name))
-            return f"Preparing...\n   1:{name}\nComplete!"
-        if "-e" in p or "--erase" in p:
-            names = [a for a in p[1:] if not a.startswith("-")]
-            removed = [n for n in names if db.pop(n, None) is not None]
-            if not removed and names:
-                return f"error: package {names[0]} is not installed"
-            return ""
-        # Query mode. rpm bundles query sub-selectors into one -q token
-        # (-qa, -qi, -ql, -qf, -qc, -qd, -qR) or a bare -q with a following
-        # letter flag. Collapse all leading dash-letters into one flag set.
-        qflags = ""
-        for a in p[1:]:
-            if a.startswith("-") and not a.startswith("--"):
-                qflags += a[1:]
-            elif a == "--query":
-                qflags += "q"
-        names = [a for a in p[1:] if not a.startswith("-")]
-        if "q" in qflags or "--query" in p:
-            # -qa : list every installed NVRA.
-            if "a" in qflags:
-                return "\n".join(sorted(db.values()))
-            if not names:
-                return "no arguments given for query"
-            # -qf FILE : which package owns this path.
-            if "f" in qflags:
-                out = []
-                for path in names:
-                    owner = self._rpm_owner(path)
-                    if owner:
-                        out.append(db.get(owner, self._pkg_nvra(owner)))
-                    else:
-                        out.append(f"file {path} is not owned by any package")
-                        self.state.last_exit_code = 1
-                return "\n".join(out)
-            out = []
-            for n in names:
-                if n not in db and self.state.resolve_binary(n) is None:
-                    out.append(f"package {n} is not installed")
-                    self.state.last_exit_code = 1
-                    continue
-                nvra = db.get(n, self._pkg_nvra(n))
-                if "i" in qflags:      # -qi : detailed info
-                    out.append(self._rpm_info(n, nvra))
-                elif "l" in qflags:    # -ql : file list
-                    out.append("\n".join(self._rpm_filelist(n)))
-                elif "R" in qflags:    # -qR : requires
-                    out.append(self._rpm_requires(n))
-                elif "c" in qflags:    # -qc : config files
-                    out.append("\n".join(self._rpm_config_files(n)) or "(contains no files)")
-                else:                  # -q : just the NVRA
-                    out.append(nvra)
-            return "\n".join(out)
-        # -V / --verify : no discrepancies in the sim.
-        if "V" in qflags or "--verify" in p:
-            return ""
-        self.state.last_exit_code = 1
-        return "rpm: no arguments given"
+        return self._answer(pkgcmds.rpm(self, p))
 
-    def _rpm_owner(self, path: str) -> str | None:
-        """Which installed catalog package owns a binary/config path (or None)."""
-        from .rhel_os import PACKAGE_CATALOG, BASE_BINARIES
-        bname = path.rstrip("/").split("/")[-1]
-        for pkg in self.state.installed_packages:
-            spec = PACKAGE_CATALOG.get(pkg)
-            if not spec:
-                continue
-            if any(bp == path or bn == bname for bn, bp in spec.binaries):
-                return pkg
-            if path in spec.config_files:
-                return pkg
-        # Base coreutils binaries are owned by their obvious package.
-        if bname in BASE_BINARIES:
-            for owner, members in {"coreutils": ("ls", "cat", "cp", "mv", "rm", "head",
-                                                 "tail", "wc", "sort", "cut", "tr", "tee",
-                                                 "du", "df", "chmod", "chown", "whoami"),
-                                   "bash": ("bash", "sh")}.items():
-                if bname in members and owner in self.state.installed_packages:
-                    return owner
-        return None
+    def _cmd_dpkg(self, p: list[str]) -> str:
+        return self._answer(pkgcmds.dpkg(self, p))
 
-    def _rpm_filelist(self, name: str) -> list[str]:
-        from .rhel_os import PACKAGE_CATALOG
-        spec = PACKAGE_CATALOG.get(name)
-        files = []
-        if spec:
-            files += [bp for _, bp in spec.binaries]
-            files += list(spec.config_files.keys())
-            files += list(spec.log_files)
-        files.append(f"/usr/share/doc/{name}")
-        files.append(f"/usr/share/licenses/{name}/LICENSE")
-        return sorted(set(files))
+    def _cmd_apt_cache(self, p: list[str]) -> str:
+        return self._answer(pkgcmds.apt_cache(self, p))
 
-    def _rpm_config_files(self, name: str) -> list[str]:
-        from .rhel_os import PACKAGE_CATALOG
-        spec = PACKAGE_CATALOG.get(name)
-        return sorted(spec.config_files.keys()) if spec else []
-
-    def _rpm_requires(self, name: str) -> str:
-        from .rhel_os import PACKAGE_CATALOG
-        spec = PACKAGE_CATALOG.get(name)
-        deps = spec.deps if spec else []
-        base = ["/bin/sh", "rpmlib(CompressedFileNames) <= 3.0.4-1"]
-        return "\n".join(deps + base)
-
-    def _rpm_info(self, name: str, nvra: str) -> str:
-        from .rhel_os import PACKAGE_CATALOG
-        spec = PACKAGE_CATALOG.get(name)
-        # Prefer the real installed NVRA (name-version-release.arch) so base
-        # packages like bash report their true version rather than a stub.
-        ver, rel, arch = "1.0.0", "1.el9", "x86_64"
-        body = nvra[len(name) + 1:] if nvra.startswith(name + "-") else nvra
-        if "." in body:
-            vr, arch = body.rsplit(".", 1)
-        else:
-            vr = body
-        if "-" in vr:
-            ver, rel = vr.rsplit("-", 1)
-        if spec:
-            ver, rel, arch = spec.version, spec.release, spec.arch
-        summary = spec.summary if spec and spec.summary else f"{name} package"
-        size = (spec.size_kb if spec else 512) * 1024
-        return (
-            f"Name        : {name}\n"
-            f"Version     : {ver}\n"
-            f"Release     : {rel}\n"
-            f"Architecture: {arch}\n"
-            f"Install Date: Fri 14 Jun 2026 10:00:00 AM UTC\n"
-            f"Group       : Unspecified\n"
-            f"Size        : {size}\n"
-            f"License     : GPLv2+\n"
-            f"Signature   : RSA/SHA256, Red Hat, Inc.\n"
-            f"Source RPM  : {name}-{ver}-{rel}.src.rpm\n"
-            f"Vendor      : Red Hat, Inc.\n"
-            f"URL         : https://www.redhat.com\n"
-            f"Summary     : {summary}\n"
-            f"Description :\n{summary}"
-        )
+    def _answer(self, out) -> str:
+        self.state.last_exit_code = getattr(out, "code", 0)
+        return str(out)
 
     # ── Debian/Ubuntu apt parity (shares the same package catalog) ──
     @staticmethod
@@ -4796,6 +4792,12 @@ class RHELShell:
                     "Reading state information... Done\n"
                     "Calculating upgrade... Done\n"
                     "0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.")
+        if sub == "list":
+            return self._answer(pkgcmds.apt_list(self.state, args))
+        if sub == "show":
+            return self._answer(pkgcmds.apt_show(self, [a for a in args[args.index("show") + 1:] if not a.startswith("-")]))
+        if sub in ("search", "policy"):
+            return self._answer(pkgcmds.apt_cache(self, ["apt-cache", *args]))
         if sub == "install":
             idx = args.index("install")
             names = [a for a in args[idx + 1:] if not a.startswith("-")]
@@ -4805,8 +4807,9 @@ class RHELShell:
         if sub in ("remove", "purge", "autoremove"):
             idx = args.index(sub)
             names = [a for a in args[idx + 1:] if not a.startswith("-")]
-            return self._apt_remove(names, verb=sub)
-        return "Reading package lists... Done"
+            return self._answer(pkgcmds.apt_remove(self, names, sub, self._apt_assume_yes(p)))
+        self.state.last_exit_code = 100
+        return f"E: Invalid operation {sub}"
 
     def _apt_install(self, names: list[str], assume_yes: bool) -> str:
         from .catalogs import unknown_packages
@@ -4817,6 +4820,10 @@ class RHELShell:
                     "\n".join(f"E: Unable to locate package {n}" for n in missing))
         from .rhel_os import PACKAGE_CATALOG, resolve_package_name
         state = self.state
+        if state.current_user != "root":
+            state.last_exit_code = 100
+            return ("E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\n"
+                    "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?")
         plan: list[str] = []
         requested_canon = [resolve_package_name(n) for n in names]
         seen: set[str] = set()
@@ -4837,9 +4844,9 @@ class RHELShell:
         lines = [head]
         if additional:
             lines.append("The following additional packages will be installed:")
-            lines.append("  " + " ".join(additional))
+            lines.append("  " + " ".join(pkgsys.display_name(state, n) for n in additional))
         lines.append("The following NEW packages will be installed:")
-        lines.append("  " + " ".join(newpkgs))
+        lines.append("  " + " ".join(pkgsys.display_name(state, n) for n in newpkgs))
 
         def _size_kb(n: str) -> int:
             spec = PACKAGE_CATALOG.get(n)
@@ -4857,8 +4864,11 @@ class RHELShell:
         body = "\n".join(lines)
 
         def _commit() -> str:
+            newly: list[str] = []
             for name in names:
-                state.install_package(name)
+                newly += state.install_package(name)
+            pkgsys.record(state, "install " + " ".join(["-y", *names] if assume_yes else names),
+                          [("Installed", n, pkgsys.nevra(state, n)) for n in newly])
             return self._render_apt_transaction(plan)
 
         if not assume_yes:
@@ -4875,54 +4885,23 @@ class RHELShell:
         from .rhel_os import PACKAGE_CATALOG
         lines = []
         n_total = len(plan)
-        for idx, name in enumerate(plan, 1):
-            spec = PACKAGE_CATALOG.get(name)
-            ver = spec.version if spec else "1.0.0"
+        for idx, key in enumerate(plan, 1):
+            spec = PACKAGE_CATALOG.get(key)
+            name, ver = pkgsys.display_name(self.state, key), pkgsys.deb_version(self.state, key)
             lines.append(
                 f"Get:{idx} http://archive.ubuntu.com/ubuntu jammy/main amd64 "
                 f"{name} amd64 {ver} [{self._apt_size((spec.size_kb if spec else 512))}]"
             )
         lines.append("Fetched archives in 1s")
-        for name in plan:
-            spec = PACKAGE_CATALOG.get(name)
-            ver = spec.version if spec else "1.0.0"
+        shown = [(pkgsys.display_name(self.state, k), pkgsys.deb_version(self.state, k)) for k in plan]
+        for name, ver in shown:
             lines.append(f"Selecting previously unselected package {name}.")
             lines.append(f"Unpacking {name} ({ver}) ...")
-        for name in plan:
-            spec = PACKAGE_CATALOG.get(name)
-            ver = spec.version if spec else "1.0.0"
+        for name, ver in shown:
             lines.append(f"Setting up {name} ({ver}) ...")
         lines.append("Processing triggers for man-db (2.10.2-1) ...")
         lines.append("Processing triggers for libc-bin (2.35-0ubuntu3) ...")
         return "\n".join(lines)
-
-    def _apt_remove(self, names: list[str], verb: str) -> str:
-        from .rhel_os import resolve_package_name, PACKAGE_CATALOG
-        db = self.state.installed_packages
-        removed = []
-        for n in names:
-            canon = resolve_package_name(n)
-            key = canon if canon in db else (n if n in db else None)
-            if key is None:
-                continue
-            db.pop(key, None)
-            spec = PACKAGE_CATALOG.get(canon)
-            if spec:
-                for bname, _ in spec.binaries:
-                    self.state.installed_binaries.pop(bname, None)
-                for unit, _ in spec.units:
-                    self.state.services.pop(unit, None)
-            removed.append(key)
-        head = ("Reading package lists... Done\n"
-                "Building dependency tree... Done\n"
-                "Reading state information... Done")
-        if not removed:
-            return f"{head}\nE: Unable to locate package {' '.join(names)}"
-        word = "purged" if verb == "purge" else "removed"
-        return (f"{head}\nThe following packages will be REMOVED:\n"
-                f"  {' '.join(removed)}\n"
-                f"0 upgraded, 0 newly installed, {len(removed)} to remove and 0 not upgraded.\n"
-                + "\n".join(f"Removing {n} ...\n({word})" for n in removed))
 
     @staticmethod
     def _apt_size(kb: int) -> str:
@@ -5108,9 +5087,9 @@ class RHELShell:
     def _cmd_python3(self, p: list[str]) -> str:
         args = p[1:]
         if not args:
-            return "Python 3.11.6 (main, Oct 2023) [GCC 11.4.1] on linux"
+            return "Python 3.9.18 (main, Jan 24 2024, 00:00:00) [GCC 11.4.1] on linux"
         if args[0] in ("-V", "--version"):
-            return "Python 3.11.6"
+            return "Python 3.9.18"
         if args[0] == "-c":
             if len(args) < 2:
                 self.state.last_exit_code = 2
@@ -5412,6 +5391,8 @@ class RHELShell:
         members: list[str] = []
         verbose = False
         i = 1
+        if len(p) > 1 and re.fullmatch(r"[cxtrzjJvfpP]+", p[1]):  # `tar czf`: the first word is the options
+            p = [p[0], "-" + p[1].replace("f", "") + ("f" if "f" in p[1] else ""), *p[2:]]
         while i < len(p):
             tok = p[i]
             if tok.startswith("-") and tok != "-":
@@ -5790,7 +5771,8 @@ class RHELShell:
         return visudo(self, target)
 
     def _cmd_pvs(self, p: list[str]) -> str:
-        return self.state.lvm.format_pvs()
+        shown = {dev for dev, pv in self.state.lvm.pvs.items() if pv.vg or self.state.find_block_device(dev) is not None}
+        return self.state.lvm.format_pvs(shown)
 
     def _cmd_vgs(self, p: list[str]) -> str:
         return self.state.lvm.format_vgs()
@@ -6018,7 +6000,8 @@ class RHELShell:
         if dev and dev.mountpoint:
             dev.mountpoint = ""
             return ""
-        return f"umount: {target}: not mounted"
+        self.state.last_exit_code = 32
+        return f"umount: {target}: not mounted."
 
     def _cmd_fdisk(self, p: list[str]) -> str:
         if len(p) > 1 and p[1] == "-l":

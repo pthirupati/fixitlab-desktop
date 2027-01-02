@@ -40,7 +40,7 @@ class LVMState:
             "rhel": SimVG("rhel", "48.00g", "8.00g", ["/dev/sda2"]),
         }
         self.lvs: dict[str, SimLV] = {
-            "rhel/root": SimLV("root", "rhel", "40.00g", "/", "/dev/mapper/rhel-root"),
+            "rhel/root": SimLV("root", "rhel", "32.00g", "/", "/dev/mapper/rhel-root"),
             "rhel/swap": SimLV("swap", "rhel", "8.00g", "[SWAP]", "/dev/mapper/rhel-swap"),
         }
         # Override root filesystem Use% for disk-pressure scenarios (default healthy).
@@ -127,9 +127,11 @@ class LVMState:
             lv.size = size.replace("+", "").replace("L", "g")
         return True, f"  Logical volume {lv.lv_path} successfully resized."
 
-    def format_pvs(self) -> str:
+    def format_pvs(self, shown: set[str] | None = None) -> str:
         lines = ["  PV         VG   Fmt  Attr PSize   PFree"]
         for pv in self.pvs.values():
+            if shown is not None and pv.device not in shown:
+                continue
             lines.append(f"  {pv.device:<10} {pv.vg or '---':<4} lvm2 --- {pv.size:>6} {pv.free:>6}")
         return "\n".join(lines)
 
@@ -168,6 +170,8 @@ class LVMState:
             lines.append(
                 f"/dev/mapper/rhel-root              {size_k:>10} {used:>8} {avail:>10}  {int(pct)}% /"
             )
+        if "/boot" not in seen:
+            lines.append(f"{'/dev/sda1':<32} {1038336:>10} {251904:>8} {786432:>10}  25% /boot")
         lines.append("tmpfs                              4026532       0   4026532   0% /dev/shm")
         return "\n".join(lines)
 
@@ -185,8 +189,9 @@ class LVMState:
     def format_fdisk(self) -> str:
         lines = [
             "Disk /dev/sda: 50 GiB",
-            "Device     Boot   Start      End  Sectors  Size Id Type",
-            "/dev/sda1  *       2048 104857566 104855519   50G 83 Linux",
+            "Device     Boot   Start       End   Sectors Size Id Type",
+            "/dev/sda1  *       2048   2099199   2097152   1G 83 Linux",
+            "/dev/sda2       2099200 104857599 102758400  49G 8e Linux LVM",
         ]
         for dev, pv in self.pvs.items():
             if dev.startswith("/dev/sd") and dev not in ("/dev/sda1", "/dev/sda2"):

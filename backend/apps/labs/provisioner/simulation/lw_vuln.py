@@ -142,6 +142,8 @@ def _update(state, names: list[str], flags: list[str], picked: dict) -> CmdOut:
         unit = a.get("restart")
         if unit and chosen.get(a["pkg"]) == a["fixed"]:
             lx(state).setdefault("stale", {})[unit] = list(lw_sys.sd(state)["pids"].get(unit, []))
+    from . import pkgsys
+    pkgsys.record(state, "upgrade", [("Upgraded", p, v) for p, v in sorted(chosen.items())])
     for pkg, nevra in chosen.items():
         state.installed_packages[pkg] = nevra
         if pkg == "kernel":
@@ -190,10 +192,6 @@ def cmd_dnf(shell, args: list[str]):
     if verb == "list":
         if "installed" not in rest and "--installed" not in flags:
             return None
-        names = [w for w in rest if w != "installed"]
-        rows = [f"{p + '.x86_64':<26} {version_of(v, p)}" for p, v in sorted(state.installed_packages.items())
-                if not names or p in names]
-        if names and not rows:
-            return fail("Error: No matching Packages to list", 1)
-        return ok("\n".join(["Installed Packages"] + rows))
+        from .pkgcmds import dnf_list_installed
+        return dnf_list_installed(state, [w for w in rest if w != "installed"])
     return _update(state, rest, flags, picked)
