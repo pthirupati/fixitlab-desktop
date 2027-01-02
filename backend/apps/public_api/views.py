@@ -2513,6 +2513,9 @@ class LabSessionStatusView(APIView):
                 "vmware_link": has_vcenter(session.scenario),
                 # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
                 "crosstech_consoles": consoles_for(session.scenario),
+                # A network lab's devices are reached only through the netlab console, and most of these slugs do not
+                # start with "net-", so the lab page has to be told. Other consoles are still chosen by slug.
+                "consoles": [c for c in (session.scenario.consoles or []) if c == "netlab"],
                 # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
                 # mount the ITSM ticket panel (open ticket + raise sub-tickets to
                 # other teams) for this scenario.

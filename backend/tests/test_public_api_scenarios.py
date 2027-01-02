@@ -276,3 +276,20 @@ class ScenarioDetailAccessTests(TestCase):
     def test_detail_unknown_slug_404s(self):
         resp = self.client.get("/api/scenarios/nope/")
         self.assertEqual(resp.status_code, 404)
+
+
+class NetlabLabPageConsoleTests(TestCase):
+    def test_the_lab_status_names_the_network_console(self):
+        from apps.accounts.models import User
+        from apps.labs.models import LabSession
+
+        tech = Technology.objects.create(name="Networking", slug="networking", is_active=True)
+        scenario = Scenario.objects.create(technology=tech, slug="academy-networking-tls", title="TLS", category="Fix",
+                                           difficulty="medium", description="x", consoles=["netlab"])
+        user = User.objects.create_user(username="learner", email="learner@fixitlab.example")
+        session = LabSession.objects.create(user=user, scenario=scenario, status="RUNNING")
+        client = APIClient()
+        client.force_authenticate(user)
+        response = client.get(f"/api/v1/labs/{session.id}/status/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["scenario"]["consoles"], ["netlab"])
