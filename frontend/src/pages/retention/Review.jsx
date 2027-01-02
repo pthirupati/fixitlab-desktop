@@ -67,7 +67,7 @@ function Body({ data }) {
           <Card title="Changes the reference does not make" testid="review-extra">
             <p className="text-xs text-surface-400">Some may be a valid other way. Ask of each whether you needed it. Looking around is not counted.</p>
             <List empty={reference.commands.length ? 'None.' : 'Not compared: there is no command-line reference.'}
-              items={data.extra_changes.map((c) => <Code>{c}</Code>)} />
+              items={data.extra_changes.map((c, i) => <Code key={i}>{c}</Code>)} />
             {data.repeats.length > 0 && (
               <p className="text-xs text-surface-400">
                 Repeated: {data.repeats.map((r) => `${r.command} (${r.times} times)`).join(', ')}
@@ -76,13 +76,13 @@ function Body({ data }) {
           </Card>
           <Card title="What you put at risk" testid="review-risk">
             <List empty="Nothing in the recorded commands matched the risky patterns checked for."
-              items={data.risky.map((r) => (
-                <span><Code>{r.command}</Code> : {r.why} <span className="text-surface-400">{r.put_back ? 'You put it back later.' : 'No later command put it back.'}</span></span>
+              items={data.risky.map((r, i) => (
+                <span key={i}><Code>{r.command}</Code> : {r.why} <span className="text-surface-400">{r.put_back ? 'You put it back later.' : 'No later command put it back.'}</span></span>
               ))} />
           </Card>
           {data.unused_reference.length > 0 && (
             <Card title="Reference steps you did not use">
-              <List items={data.unused_reference.map((c) => <Code>{c}</Code>)} />
+              <List empty="None." items={data.unused_reference.map((c, i) => <Code key={i}>{c}</Code>)} />
             </Card>
           )}
         </>
