@@ -4,17 +4,21 @@ Manifests are signed with the throwaway key in helpers.py.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import shutil
+import sqlite3
 import tempfile
+import unittest
 from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.labs.scenario_files import pack_lab
-from apps.question_bank.models import Scenario
+from apps.question_bank.models import Scenario, Technology
 from desktop import config_store, content_packs, jobs, seed, updater
 
 from .helpers import TEST_PUB_B64, Server, sign
@@ -123,3 +127,37 @@ class ContentPackTests(TestCase):
 
         self.assertEqual(sorted(zipfile.ZipFile(out).namelist()),
                          ["linux/changed/scenario.yaml", "linux/technology.yaml"])
+
+
+@unittest.skipUnless(connection.vendor == "sqlite", "the desktop database is SQLite")
+class RemoveWithShippedCatalogueTests(TransactionTestCase):
+    """What an installed app does: the built-in content comes back from the shipped database."""
+
+    def test_built_in_labs_come_back_and_pack_only_labs_are_switched_off(self):
+        tmp = Path(tempfile.mkdtemp(prefix="fxl-shipped-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        linux = Technology.objects.create(slug="linux", name="Linux")
+        built_in = Scenario.objects.create(slug="disk-full", title="Disk full", technology=linux, description="d")
+        connection.ensure_connection()
+        copy = sqlite3.connect(tmp / "plain.sqlite3")
+        connection.connection.backup(copy)
+        copy.close()
+        shipped = tmp / "catalog.sqlite3.gz"
+        shipped.write_bytes(gzip.compress((tmp / "plain.sqlite3").read_bytes()))
+
+        packs = tmp / "packs"
+        for slug, title in (("disk-full", "Changed by a pack"), ("new-lab", "New lab")):
+            (packs / "fixes" / "1" / "linux" / slug).mkdir(parents=True)
+            (packs / "fixes" / "1" / "linux" / slug / "scenario.yaml").write_bytes(lab(slug, title))
+        Scenario.objects.filter(pk=built_in.pk).update(title="Changed by a pack", completions_count=3)
+        Scenario.objects.create(slug="new-lab", title="New lab", technology=linux, description="d")
+
+        with override_settings(DATA_DIR=tmp, SCENARIO_PACKS_DIR=packs), \
+                mock.patch.object(seed, "bundled_catalog", return_value=shipped):
+            config_store.save({"packs": {"fixes": "1"}})
+            content_packs.remove(jobs.Job(id="r", kind="pack-install"), "fixes")
+            self.assertEqual(config_store.load()["packs"], {})
+        back = Scenario.objects.get(slug="disk-full")
+        self.assertEqual((back.pk, back.title, back.completions_count), (built_in.pk, "Disk full", 3))
+        self.assertFalse(Scenario.objects.get(slug="new-lab").is_active)
+        self.assertFalse((packs / "fixes").exists())
