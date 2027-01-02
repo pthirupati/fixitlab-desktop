@@ -115,3 +115,19 @@ class PracticeSetListTest(TestCase):
         self.assertEqual(client.get(url).json()["count"], 3)
         self.assertEqual(sorted(r["slug"] for r in client.get(url + "&one_per_set=1").json()["results"]), ["alone", "s-1"])
         self.assertEqual(client.get(url + "&practice_set=sets:one").json()["count"], 2)
+
+
+class ExamObjectiveMappingTest(SimpleTestCase):
+    def test_every_mapped_practice_set_has_labs(self):
+        from pathlib import Path
+
+        import yaml
+
+        root = Path(__file__).resolve().parents[2]
+        slugs = [(p.parent.parent.name, p.parent.name) for p in (root / "scenarios").glob("*/academy-*/scenario.yaml")]
+        have = {key for key, _, _ in rules.practice_sets(slugs).values()}
+        mapped = [key for path in (root / "backend/apps/certifications/management/commands/data").glob("*.yaml")
+                  for objective in yaml.safe_load(path.read_text(encoding="utf-8"))["objectives"]
+                  for key in objective.get("practice_sets") or []]
+        self.assertGreater(len(mapped), 150)
+        self.assertEqual([key for key in mapped if key not in have], [])

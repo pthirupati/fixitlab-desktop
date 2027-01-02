@@ -127,6 +127,7 @@ class Command(BaseCommand):
                     "description": (obj_spec.get("description") or "").strip(),
                     "weight": obj_spec.get("weight", 1),
                     "order": obj_spec.get("order", 0),
+                    "practice_sets": obj_spec.get("practice_sets") or [],
                 },
             )
             for order, scen_slug in enumerate(obj_spec.get("scenarios") or []):

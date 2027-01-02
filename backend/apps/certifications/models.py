@@ -116,6 +116,9 @@ class CertObjective(models.Model):
     weight = models.PositiveIntegerField(
         default=1, help_text="Relative weight used for the overall track/exam score"
     )
+    # Practice sets (question_bank.Scenario.practice_set) that work on this area. Further study only: they are not
+    # part of the track's progress, its mock exam or its certificate.
+    practice_sets = models.JSONField(default=list, blank=True)
     order = models.PositiveIntegerField(default=0)
 
     class Meta:

@@ -371,6 +371,10 @@ export default function CertificationDetail() {
           </h2>
           <span className="text-xs text-surface-500">· grouped by exam objective</span>
         </div>
+        <p className="text-xs text-surface-500 mb-3 leading-relaxed">
+          The areas are FixItLab's own reading of a published exam outline, and the labs are its own. FixItLab is not affiliated with or
+          endorsed by {detail.vendor || 'any exam provider'}; finishing these labs does not certify you and does not predict an exam result.
+        </p>
         <div className="space-y-4">
           {detail.objectives.map((o) => (
             <FixitPanel key={o.code} padding="p-5">
@@ -398,6 +402,19 @@ export default function CertificationDetail() {
                   </li>
                 ))}
               </ul>
+              {o.practice_sets?.length > 0 && (
+                <p className="mt-3 text-xs text-surface-400 leading-relaxed">
+                  Further practice, not counted in progress or the mock exam:{' '}
+                  {o.practice_sets.map((set, i) => (
+                    <span key={set.key}>
+                      {i > 0 && ', '}
+                      <Link to={`/scenarios?practice_set=${encodeURIComponent(set.key)}`} className="text-accent-cyan hover:underline">
+                        {set.key.split(':')[1].replace(/-/g, ' ')} ({set.labs})
+                      </Link>
+                    </span>
+                  ))}
+                </p>
+              )}
             </FixitPanel>
           ))}
         </div>
