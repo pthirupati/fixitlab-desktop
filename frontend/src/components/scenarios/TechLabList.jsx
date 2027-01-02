@@ -11,6 +11,7 @@ const SEARCH_DELAY_MS = 250
 /** Every lab of one technology, scored first, then practice: filtered and paged by the server, nothing cut off. */
 export default function TechLabList({ slug, track = '', category, onCategoryChange }) {
   const [scoring, setScoring] = useState('all')
+  const [more, setMore] = useState(false)
   const [difficulty, setDifficulty] = useState('')
   const [search, setSearch] = useState('')
   const [needle, setNeedle] = useState('')
@@ -35,11 +36,12 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
     setFailed(false)
     scenarioApi.getTechnologyLabs(slug, {
       page, page_size: PAGE_SIZE, q: needle, difficulty, category, track, scoring: scoring === 'all' ? '' : scoring,
+      core: more || track || scoring !== 'all' ? '' : '1',
     }, { signal: request.signal })
       .then((next) => { if (!request.signal.aborted) setData(next) })
       .catch(() => { if (!request.signal.aborted) setFailed(true) })
     return () => request.abort()
-  }, [slug, page, needle, difficulty, category, track, scoring, attempt])
+  }, [slug, page, needle, difficulty, category, track, scoring, more, attempt])
 
   const rows = data?.results || []
   const totals = data?.totals || { all: 0, scored: 0, practice: 0 }
@@ -97,6 +99,12 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
         {!data ? (failed ? '' : 'Loading labs…')
           : count === 0 ? 'No labs match these filters.' : `Showing ${first + 1}–${first + rows.length} of ${count} labs`}
       </p>
+      {(more || data?.more_count > 0) && (
+        <button type="button" aria-pressed={more} onClick={() => reset(setMore)(!more)}
+          className={`text-xs px-3 py-1.5 rounded-full border mb-2 ${more ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-white/10 text-surface-400 hover:text-white'}`}>
+          More practice{!more && ` (+${data.more_count})`}
+        </button>
+      )}
       {failed && (
         <p role="alert" className="text-xs text-amber-300 m-0 mb-2">
           The labs could not be loaded.{' '}

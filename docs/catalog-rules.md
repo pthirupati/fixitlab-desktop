@@ -55,3 +55,9 @@ A title that strings several faults together ("A / B", "Topic: a, b and c") is r
 symptoms its ticket reports, cut before the explanation of the cause, with "(+n more)". Among the reports the one fewest
 earlier labs of the technology are named after is chosen. The ticket text still lists every report, the authored title
 stays in `authored_title` (and in search), and slugs never change. Single-piece titles are left as written.
+
+## The recommended core
+
+The catalogue lists about 500 labs (`is_core`) until "More practice" is asked for; a search always covers every lab.
+Technologies take turns, each offering its single-fault labs first, then one lab of each practice set, then other
+combined tickets; no two recommended labs share a title. Nothing is removed (`apps/question_bank/catalog_curation.py`).

@@ -7,6 +7,7 @@ Usage: python manage.py seed_scenarios
 import os
 import yaml
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import F
 from django.utils.text import Truncator
 from apps.question_bank import catalog_curation, catalog_rules
 from apps.question_bank.models import Technology, Scenario
@@ -211,8 +212,8 @@ class Command(BaseCommand):
                 changed.append(lab)
         Scenario.objects.bulk_update(changed, ["practice_set", "set_number", "set_size"], batch_size=500)
 
-    def _ticket_titles(self, labs: list[dict]) -> None:
-        """Ticket titles for the labs just seeded, derived from what each ticket reports."""
+    def _title_and_recommend(self, labs: list[dict]) -> None:
+        """Ticket titles for the labs just seeded, then the recommended core of the whole catalogue."""
         titles = catalog_curation.ticket_titles(labs)
         renamed = []
         for lab in Scenario.objects.filter(slug__in=[item["slug"] for item in labs]).only("id", "slug", "title", "authored_title"):
@@ -221,6 +222,18 @@ class Command(BaseCommand):
                 lab.title = wanted
                 renamed.append(lab)
         Scenario.objects.bulk_update(renamed, ["title"], batch_size=500)
+
+        open_to_all = Scenario.objects.filter(is_active=True, is_practice=False, certification_only=False,
+                                              technology__coming_soon=False)
+        core = catalog_curation.core_set(list(open_to_all.values(
+            "slug", "title", "authored_title", "difficulty", "category", "practice_set", "set_number",
+            technology_slug=F("technology__slug"))))
+        changed = []
+        for lab in Scenario.objects.only("id", "slug", "is_core"):
+            if lab.is_core != (lab.slug in core):
+                lab.is_core = lab.slug in core
+                changed.append(lab)
+        Scenario.objects.bulk_update(changed, ["is_core"], batch_size=500)
 
     def handle(self, *args, **options):
         scenarios_dir = options["dir"]
@@ -424,7 +437,7 @@ class Command(BaseCommand):
                 count += 1
 
         self._number_practice_sets()
-        self._ticket_titles(seeded)
+        self._title_and_recommend(seeded)
         self.stdout.write(self.style.SUCCESS(f"\nSeeded {count} scenarios successfully."))
         try:
             from apps.question_bank.cache_utils import invalidate_technologies_cache

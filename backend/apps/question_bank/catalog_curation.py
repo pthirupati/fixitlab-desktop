@@ -1,17 +1,19 @@
-"""Ticket titles of the catalogue (docs/catalog-rules.md).
+"""Ticket titles and the recommended core of the catalogue (docs/catalog-rules.md).
 
-They are derived when the catalogue is seeded, so scenario.yaml keeps what its author wrote and no slug changes.
+Both are derived when the catalogue is seeded, so scenario.yaml keeps what its author wrote and no slug changes.
 """
 from __future__ import annotations
 
 import collections
 import re
 
+CORE_SIZE = 500
 TITLE_MAX = 90
 
 # Families whose graded title is the name of one piece of work, not a list of faults.
 SINGLE_FAMILIES = frozenset({"crosstech", "fleet", "dcim", "practice_java_labs"})
 _WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+_LEVELS = ("easy", "medium", "hard", "expert")
 
 
 def is_glued(title: str) -> bool:
@@ -114,3 +116,54 @@ def ticket_titles(labs: list[dict]) -> dict[str, str]:
         more = max(count, len(found)) - 1
         titles[lab["slug"]] = f"{head} (+{more} more)" if more > 0 else head
     return titles
+
+
+def _spread(labs: list[dict]) -> list[dict]:
+    """Easy before hard, taking the topics in turn within each level."""
+    seen: collections.Counter = collections.Counter()
+    keyed = []
+    for lab in sorted(labs, key=lambda item: item["slug"]):
+        level = _LEVELS.index(lab["difficulty"]) if lab.get("difficulty") in _LEVELS else len(_LEVELS)
+        turn = seen[lab.get("category"), level]
+        seen[lab.get("category"), level] += 1
+        keyed.append(((turn, level, lab["slug"]), lab))
+    return [lab for _, lab in sorted(keyed, key=lambda pair: pair[0])]
+
+
+def _ranked(labs: list[dict]) -> list[dict]:
+    """A technology's candidates, best first: single-fault labs, then one lab per practice set, then other composites."""
+    sets: dict[str, list[dict]] = {}
+    singles, glued = [], []
+    for lab in labs:
+        if lab.get("practice_set"):
+            sets.setdefault(lab["practice_set"], []).append(lab)
+        elif is_glued(lab.get("authored_title")):
+            glued.append(lab)
+        else:
+            singles.append(lab)
+    representatives = [min(members, key=lambda item: (is_glued(item.get("authored_title")), item.get("set_number") or 0,
+                                                     item["slug"]))
+                       for members in sets.values()]
+    return _spread(singles) + _spread(representatives) + _spread(glued)
+
+
+def core_set(labs: list[dict], size: int = CORE_SIZE) -> set[str]:
+    """Slugs of the recommended core: technologies take turns until ``size`` labs are chosen.
+
+    At most one lab of a practice set is ever in it. ``labs`` are the scored labs open to everyone.
+    """
+    by_technology: dict[str, list[dict]] = {}
+    for lab in labs:
+        by_technology.setdefault(lab.get("technology_slug") or lab.get("technology") or "", []).append(lab)
+    queues = [_ranked(by_technology[name]) for name in sorted(by_technology)]
+    chosen: set[str] = set()
+    titles: set[str] = set()
+    turn = 0
+    while len(chosen) < size and any(turn < len(queue) for queue in queues):
+        for queue in queues:
+            # Two labs that would read the same in the list are not both recommended.
+            if turn < len(queue) and len(chosen) < size and queue[turn].get("title") not in titles:
+                chosen.add(queue[turn]["slug"])
+                titles.add(queue[turn].get("title"))
+        turn += 1
+    return chosen
