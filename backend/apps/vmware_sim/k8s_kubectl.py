@@ -14,6 +14,7 @@ import re
 import shlex
 from typing import Any
 
+from . import container_pkgs
 from . import k8s_api as A
 from . import k8s_ctl as C
 from . import k8s_describe as D
@@ -1593,7 +1594,17 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
         if rc and "command terminated with exit code" not in text:
             text += f"\ncommand terminated with exit code {rc}"
         return text, rc
-    have = C._binary_exists(defn, prog)
+    # What was installed into this container lives in its writable layer: a new pod, or a restart, starts without it.
+    layer = pod["metadata"].setdefault("_layers", {}).setdefault(f"{cname}:{cs.get('restartCount', 0)}", {"lists": False, "bins": []})
+    if layer["bins"]:
+        defn = {**defn, "binaries": [*(defn.get("binaries") or []), *layer["bins"]]}
+    have = C._binary_exists(defn, prog) or (prog in ("apt", "dpkg") and C._binary_exists(defn, "apt-get"))
+    if have and prog in container_pkgs.PROGRAMS:
+        security = {**(pod["spec"].get("securityContext") or {}), **(c.get("securityContext") or {})}
+        root = not security.get("runAsUser") and not security.get("runAsNonRoot")
+        rc, text, new, gone = container_pkgs.run(layer, prog, argv[1:], root=root, readonly=bool(security.get("readOnlyRootFilesystem")))
+        layer["bins"] = [b for b in [*layer["bins"], *new] if b not in gone]
+        return (f"{text}\ncommand terminated with exit code {rc}" if rc else text), rc
     if not have:
         return (f'OCI runtime exec failed: exec failed: unable to start container process: exec: "{prog}": executable file not found in $PATH: unknown\n'
                 "command terminated with exit code 126"), 126

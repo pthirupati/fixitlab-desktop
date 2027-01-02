@@ -576,8 +576,15 @@ def cmd_resize2fs(shell, args: list[str]):
 
 
 def cmd_lsblk(shell, args: list[str]):
-    from . import block_view
-    return block_view.lsblk(shell.state, args)
+    import math
+
+    from . import block_view, lw_fs
+
+    usage = {}
+    for mp in lw_fs.fs_table(shell.state) or {}:  # the same figures df prints
+        size, used, avail, _inodes, _used_inodes = lw_fs.fs_usage(shell.state, mp)
+        usage[mp] = (avail, f"{math.ceil(used * 100 / size) if size else 0}%")
+    return block_view.lsblk(shell.state, args, usage)
 
 
 def cmd_mkfs(shell, args: list[str], fstype: str = ""):

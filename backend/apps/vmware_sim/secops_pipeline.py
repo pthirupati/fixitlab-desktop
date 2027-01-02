@@ -18,6 +18,8 @@ from types import SimpleNamespace
 
 import yaml
 
+from . import container_pkgs
+
 TOP_KEYS = {"name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"}
 JOB_KEYS = {"name", "needs", "if", "runs-on", "permissions", "env", "steps", "environment", "outputs", "timeout-minutes",
             "continue-on-error", "strategy", "defaults", "concurrency", "services", "container"}
@@ -393,9 +395,15 @@ def _simple(ctx: Ctx, argv: list[str], env: dict) -> int:
     argv = [re.sub(r"\$\{?(\w+)\}?", lambda m: str(env.get(m.group(1), "")), a) for a in argv]
     if not argv:
         return 0
+    sudo = argv[0] == "sudo" and len(argv) > 1
+    if sudo:
+        argv = [a for i, a in enumerate(argv) if i and not (i == 1 and a.startswith("-"))] or ["true"]
     name = argv[0]
     out, rc = "", 0
-    if name == "echo":
+    if name in ("apt", "apt-get", "dpkg"):  # the hosted Ubuntu runner: root only through sudo, gone with the job
+        layer = ctx.__dict__.setdefault("packages", {"lists": True})
+        rc, out, _new, _gone = container_pkgs.run(layer, name, argv[1:], root=sudo)
+    elif name == "echo":
         out = " ".join(a for a in argv[1:] if not a.startswith("-n"))
     elif name == "true" or name == ":":
         rc = 0

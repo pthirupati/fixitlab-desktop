@@ -6,10 +6,12 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import time
 
 from apps.vmware_sim import datacenter_ai_hall as hw
 from apps.vmware_sim import datacenter_gpu_tools as gpu_tools
 from apps.vmware_sim import datacenter_host_os as host_os
+from apps.vmware_sim import host_pkgs
 
 _NET = ("switch", "router")
 _LINUX = ("gpu", "compute")
@@ -594,61 +596,90 @@ PACKAGES = {
     "nvidia": {"nvidia-driver-550": "550.90.07", "nvidia-fabricmanager-550": "550.90.07", "datacenter-gpu-manager": "3.3.6",
                "cuda-toolkit-12-4": "12.4.1"},
     "amd": {"amdgpu-dkms": "6.7.0", "rocm": "6.1.2", "amd-smi-lib": "24.5.1"},
-    "": {"openssh-server": "8.9p1", "chrony": "4.2"},
 }
-EXTRA_PACKAGES = {"curl": "7.81.0", "git": "2.34.1", "htop": "3.0.5", "jq": "1.6", "nano": "6.2", "net-tools": "1.60",
-                  "nginx": "1.18.0", "tmux": "3.2a", "tree": "2.0.2", "vim": "8.2.3995"}
-PACKAGE_SERVICES = {"nginx": "nginx"}
 DRIVER_PACKAGE = {"nvidia": "nvidia-driver-550", "amd": "amdgpu-dkms"}
 MODULE = {"nvidia": "nvidia", "amd": "amdgpu"}
+# Packages behind the hardware commands every hall server answers.
+HALL_BASE = host_pkgs.BASE + ("ipmitool", "nvme-cli", "ethtool", "pciutils", "numactl", "vim", "nano")
 
 
-def _installed(dev: dict) -> dict[str, str]:
-    base = {**PACKAGES[""], **PACKAGES.get(dev.get("gpu_vendor") or "", {})}
-    base.update({k: EXTRA_PACKAGES[k] for k in dev.get("added_packages", [])})
-    return {k: v for k, v in base.items() if k not in dev.get("removed_packages", [])}
+def _vendor_packages(dev: dict) -> dict[str, str]:
+    return {k: v for k, v in PACKAGES.get(dev.get("gpu_vendor") or "", {}).items() if k not in dev.get("removed_packages", [])}
 
 
 def _driver_loaded(dev: dict) -> bool:
     vendor = dev.get("gpu_vendor")
-    return not vendor or (DRIVER_PACKAGE[vendor] in _installed(dev) and not dev.get("module_unloaded"))
+    return not vendor or (DRIVER_PACKAGE[vendor] in _vendor_packages(dev) and not dev.get("module_unloaded"))
 
 
-def _software(dev: dict, cmd: str, args: list[str]) -> str | None:
+class _HallHost(host_pkgs.Host):
+    def __init__(self, dev: dict):
+        self.dev = dev
+
+    def put(self, path, content, mode):
+        host_os.put_package_file(self.dev, path, content, mode)
+
+    def drop(self, path):
+        host_os.fs_of(self.dev)["files"].pop(path, None)
+
+    def append(self, path, text):
+        host_os.put_package_file(self.dev, path, text, "644", append=True)
+
+    def unit(self, name, desc, installed):
+        if installed:
+            self.dev["services"][name] = True  # Ubuntu starts a service as it installs it
+        else:
+            self.dev["services"].pop(name, None)
+
+
+def _vendor_change(dev: dict, verb: str, names: list[str]) -> str:
+    vendor = dev.get("gpu_vendor")
+    catalog = PACKAGES.get(vendor or "", {})
+    unknown = next((n for n in names if n not in catalog), None)
+    if unknown:
+        return f"E: Unable to locate package {unknown}"
+    removed = set(dev.get("removed_packages", []))
+    dev["removed_packages"] = sorted(removed - set(names) if verb == "install" else removed | set(names))
+    if vendor and DRIVER_PACKAGE[vendor] in names:
+        dev["module_unloaded"] = verb != "install"
+    hw.log(dev, "info", f"Package {verb}: {' '.join(names)}")
+    for name in names:
+        host_os.put_package_file(dev, "/var/log/dpkg.log", f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(hw.now()))} "
+                                 f"{'install' if verb == 'install' else 'remove'} {name}:amd64 {catalog[name]}\n", "644", append=True)
+    return ("Reading package lists... Done\nBuilding dependency tree... Done\n" +
+            "\n".join(f"{'Setting up' if verb == 'install' else 'Removing'} {n} ({catalog[n]}) ..." for n in names))
+
+
+def _software(dev: dict, cmd: str, args: list[str], user: str = "root") -> str | None:
     """Packages and kernel modules; None when the command is something else."""
     vendor = dev.get("gpu_vendor")
-    catalog = {**EXTRA_PACKAGES, **PACKAGES[""], **PACKAGES.get(vendor or "", {})}
-    if cmd in ("apt", "apt-get") and args[:1]:
-        names = [a for a in args[1:] if not a.startswith("-")]
-        if args[0] == "list":
-            return "\n".join(f"{k}/jammy,now {v} amd64 [installed]" for k, v in sorted(_installed(dev).items()))
-        if args[0] in ("install", "remove", "purge") and names:
-            unknown = next((n for n in names if n not in catalog), None)
-            if unknown:
-                return f"E: Unable to locate package {unknown}"
-            removed = set(dev.get("removed_packages", []))
-            removed = removed - set(names) if args[0] == "install" else removed | set(names)
-            dev["removed_packages"] = sorted(removed)
-            added = set(dev.get("added_packages", []))
-            extras = set(names) & set(EXTRA_PACKAGES)
-            dev["added_packages"] = sorted(added | extras if args[0] == "install" else added - extras)
-            for package in extras & set(PACKAGE_SERVICES):
-                if args[0] == "install":
-                    dev["services"][PACKAGE_SERVICES[package]] = True
-                else:
-                    dev["services"].pop(PACKAGE_SERVICES[package], None)
-            if vendor and DRIVER_PACKAGE[vendor] in names:
-                dev["module_unloaded"] = args[0] != "install"
-            hw.log(dev, "info", f"Package {args[0]}: {' '.join(names)}")
-            return f"Reading package lists... Done\n{'Setting up' if args[0] == 'install' else 'Removing'} {', '.join(names)} ... done"
-        if args[0] == "update":
-            return "Hit:1 http://archive.ubuntu.com/ubuntu jammy InRelease\nReading package lists... Done"
-        return "Usage: apt list --installed | apt-get update|install|remove <package>"
-    if cmd == "dpkg" and args[:1] == ["-l"]:
-        return "\n".join(f"ii  {k:<28} {v:<14} amd64" for k, v in sorted(_installed(dev).items()))
+    for name in dev.pop("added_packages", []):  # a hall saved before the hosts had a package database
+        host_pkgs.record_of(dev)["added"].setdefault(name, f"{name}-1.0-1.el9.x86_64")
+    if cmd in host_pkgs.TOOLS:
+        words = [a for a in args if not a.startswith("-")]
+        sub, names = (words[0], words[1:]) if words else ("", [])
+        changing = cmd in ("apt", "apt-get") and sub in ("install", "remove", "purge")
+        mine = [n for n in names if changing and not host_pkgs.is_ordinary(n)]
+        if mine and user != "root":
+            return ("E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\n"
+                    "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?")
+        out = []
+        if mine:
+            out.append(_vendor_change(dev, "install" if sub == "install" else "remove", mine))
+            if out[0].startswith("E:"):
+                return out[0]
+            args = [a for a in args if a not in mine]
+            names = [n for n in names if n not in mine]
+        if not (changing and mine and not names):
+            text, code = host_pkgs.run(dev, _HallHost(dev), [cmd, *args], user=user, base=HALL_BASE,
+                                       vendor=_vendor_packages(dev), hostname=dev["hostname"])
+            if changing and code == 0:
+                hw.log(dev, "info", f"Package {sub}: {' '.join(names)}")
+            out.append(text)
+        return "\n".join(out)
     if cmd == "modprobe" and args and vendor:
         unload = args[0] == "-r"
-        if args[-1] != MODULE[vendor] or (not unload and DRIVER_PACKAGE[vendor] not in _installed(dev)):
+        if args[-1] != MODULE[vendor] or (not unload and DRIVER_PACKAGE[vendor] not in _vendor_packages(dev)):
             return f"modprobe: FATAL: Module {args[-1]} not found in directory /lib/modules/5.15.0-112-generic"
         dev["module_unloaded"] = unload
         return ""
@@ -698,7 +729,13 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
         return dev["hostname"], here
     if cmd == "mokutil" and args == ["--sb-state"]:
         return f"SecureBoot {'enabled' if hw.secure_boot_on(dev) else 'disabled'}", here
-    soft = _software(dev, cmd, args)
+    gone = host_pkgs.binaries(dev, HALL_BASE)[1] if "pkgdb" in dev else []
+    if cmd in gone:
+        return f"bash: {cmd}: command not found", here
+    if cmd in ("which", "command", "type"):
+        have = host_pkgs.binaries(dev, HALL_BASE)[0]
+        return "\n".join(have[n] for n in args if n in have), here
+    soft = _software(dev, cmd, args, dev.get("_user", "root"))
     if soft is not None:
         return soft, here
     out = _host_info(hall, dev, cmd, args)
@@ -871,6 +908,9 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
                  for p in dev["parts"] if p["kind"] == "cpu" and p["present"] and p["health"] != "ok"]
         rows += [f"[  913.000000] mlx5_core {n}: Link down" for n in _ifaces(dev) if not hw.link_up(hall, dev, n)]
         return "\n".join(rows), here
+    said = host_pkgs.answer(dev, argv, base=HALL_BASE) if "pkgdb" in dev else None
+    if said:
+        return said[0] if said[1] == 0 else f"bash: {said[0]}", here
     return f"bash: {cmd}: command not found (type help)", here
 
 

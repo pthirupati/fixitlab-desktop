@@ -114,7 +114,10 @@ def _walk(table: dict, name: str, prefix: str = "", indent: str = "") -> list:
     return rows
 
 
-def lsblk(state, args: list) -> CmdOut:
+_FSVER = {"ext2": "1.0", "ext3": "1.0", "ext4": "1.0", "swap": "1", "vfat": "FAT32", "LVM2_member": "LVM2 001"}
+
+
+def lsblk(state, args: list, usage=None) -> CmdOut:
     flags, columns, targets = set(), None, []
     i = 0
     while i < len(args):
@@ -144,7 +147,7 @@ def lsblk(state, args: list) -> CmdOut:
         if columns.startswith("+"):
             names = [*default, *names]
     elif "f" in flags:
-        names = ["NAME", "FSTYPE", "LABEL", "UUID", "MOUNTPOINTS"]
+        names = ["NAME", "FSTYPE", "FSVER", "LABEL", "UUID", "FSAVAIL", "FSUSE%", "MOUNTPOINTS"]
     else:
         names = default
 
@@ -174,7 +177,10 @@ def lsblk(state, args: list) -> CmdOut:
         if column == "NAME":
             shown = name if "p" in flags else name.rsplit("/", 1)[-1]
             return shown if "l" in flags else prefix + shown
+        used = (usage or {}).get(node["mp"]) if node["fstype"] else None
         return {
+            "FSVER": _FSVER.get(node["fstype"], ""),
+            "FSAVAIL": _human(used[0] * 1024) if used else "", "FSUSE%": used[1] if used else "",
             "MAJ:MIN": majmin(name), "RM": "0", "RO": "0", "SIZE": node["size"], "TYPE": node["type"],
             "FSTYPE": node["fstype"], "UUID": node["uuid"] if node["fstype"] else "", "LABEL": node["label"],
             "MOUNTPOINT": node["mp"], "MOUNTPOINTS": node["mp"], "PATH": name,
@@ -186,7 +192,7 @@ def lsblk(state, args: list) -> CmdOut:
     if not grid:
         return CmdOut("", 0)
     widths = [max(len(r[i]) for r in grid) for i in range(len(names))]
-    lines = [" ".join(v.rjust(widths[i]) if names[i] == "SIZE" else v.ljust(widths[i]) for i, v in enumerate(r)).rstrip()
+    lines = [" ".join(v.rjust(widths[i]) if names[i] in ("SIZE", "FSAVAIL", "FSUSE%") else v.ljust(widths[i]) for i, v in enumerate(r)).rstrip()
              for r in grid]
     return CmdOut("\n".join(lines), 0)
 

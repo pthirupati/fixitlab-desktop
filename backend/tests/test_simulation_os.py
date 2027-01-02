@@ -483,7 +483,7 @@ class AwkTarCommandTests(SimpleTestCase):
         shell.state._mkdir("/opt/proj")
         shell.state.write_file("/opt/proj/main.py", "print(1)")
         shell.state.write_file("/opt/proj/lib/util.py", "x = 2")
-        self.assertEqual(shell.run("tar -czf /tmp/proj.tar.gz /opt/proj"), "")
+        self.assertEqual(shell.run("tar -czf /tmp/proj.tar.gz /opt/proj"), "tar: Removing leading `/' from member names")
         self.assertIsNotNone(shell.state.read_file("/tmp/proj.tar.gz"))
         shell.run("rm -rf /opt/proj")
         self.assertIsNone(shell.state.read_file("/opt/proj/main.py"))

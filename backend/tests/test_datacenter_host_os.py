@@ -68,7 +68,7 @@ class HostOsTests(SimpleTestCase):
         self.assertEqual(self.run_on("exit", host)[1], "dgx-02")
 
     def test_packages_and_hostname(self):
-        self.assertIn("done", self.out("apt-get install -y nginx vim"))
+        self.assertIn("Setting up nginx", self.out("apt-get install -y nginx vim"))
         self.assertIn("active (running)", self.out("systemctl status nginx"))
         self.out("apt-get remove nginx")
         self.assertIn("could not be found", self.out("systemctl status nginx"))

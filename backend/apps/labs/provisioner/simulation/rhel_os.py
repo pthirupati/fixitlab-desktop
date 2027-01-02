@@ -5,10 +5,13 @@ from __future__ import annotations
 import copy
 import random
 import time
+import zlib
 from dataclasses import dataclass, field
 
 from .shell_limits import MAX_FILE_CHARS, bounded
 from . import pkgdata, pkgsys
+
+IMAGE_BUILT = 1_774_000_000  # when the guest image was built: files untouched since then carry dates from these weeks
 
 
 @dataclass
@@ -711,6 +714,7 @@ class RHELOSState:
         self.pending_confirm = None
         self._init_base_system()
         self._init_block_devices()
+        self._booted = True
 
     @property
     def gpu_healthy(self) -> bool:
@@ -1305,9 +1309,22 @@ class RHELOSState:
 
     def _mkdir(self, path: str) -> None:
         self.vfs[path] = {"type": "dir", "entries": {}}
+        self._stamp(path)
+
+    def _stamp(self, path: str) -> None:
+        """A file written after the image was built carries the time it was written."""
+        if self.__dict__.get("_booted"):
+            self.vfs[path]["mtime"] = time.time()
+
+    def file_mtime(self, path: str) -> float:
+        """Modification time: when the file was last written, else the date it came with on the image."""
+        node = self.vfs.get(path)
+        stamp = node.get("mtime") if isinstance(node, dict) else None
+        return float(stamp) if stamp else IMAGE_BUILT + zlib.crc32(path.encode()) % (20 * 86400)
 
     def _write_file(self, path: str, content: str, mode: str = "644") -> None:
         self.vfs[path] = {"type": "file", "content": content, "mode": mode, "owner": "root", "group": "root"}
+        self._stamp(path)
 
     def _write_large_file(self, path: str, size_bytes: int, mode: str = "644") -> None:
         """Plant a file that ``du``/`ls -l` treat as large without storing the payload."""
@@ -1320,6 +1337,7 @@ class RHELOSState:
             "group": "root",
             "reported_bytes": max(len(marker), int(size_bytes)),
         }
+        self._stamp(path)
 
     def resolve_path(self, path: str) -> str:
         if not path:
@@ -1339,15 +1357,33 @@ class RHELOSState:
                 parts.append(p)
         return "/" + "/".join(parts) if parts else "/"
 
-    def read_file(self, path: str) -> str | None:
+    def follow(self, path: str) -> str:
+        """The path a name leads to: symbolic links along the way are replaced by what they point at."""
         ap = self.resolve_path(path)
+        for _hop in range(16):  # a link that leads back to itself ends here and reads as missing
+            parts = ap.split("/")
+            for end in range(2, len(parts) + 1):
+                here = "/".join(parts[:end])
+                node = self.vfs.get(here)
+                if isinstance(node, dict) and node.get("type") == "symlink":
+                    target = node["target"]
+                    if not target.startswith("/"):
+                        target = here.rsplit("/", 1)[0] + "/" + target
+                    ap = self.resolve_path("/".join([target, *parts[end:]]))
+                    break
+            else:
+                return ap
+        return ap
+
+    def read_file(self, path: str) -> str | None:
+        ap = self.follow(path)
         node = self.vfs.get(ap)
         if isinstance(node, dict) and node.get("type") == "file":
             return node.get("content", "")
         return None
 
     def write_file(self, path: str, content: str, append: bool = False) -> None:
-        ap = self.resolve_path(path)
+        ap = self.follow(path)
         parent = "/".join(ap.split("/")[:-1]) or "/"
         name = ap.split("/")[-1]
         if parent not in self.vfs:
@@ -1380,7 +1416,7 @@ class RHELOSState:
         return "\n".join(t for _p, t in self.nginx_site_files())
 
     def list_dir(self, path: str) -> list[str] | None:
-        ap = self.resolve_path(path)
+        ap = self.follow(path)
         node = self.vfs.get(ap)
         if isinstance(node, dict) and node.get("type") == "file":
             return None
@@ -1398,7 +1434,7 @@ class RHELOSState:
         return ap in self.vfs
 
     def is_dir(self, path: str) -> bool:
-        ap = self.resolve_path(path)
+        ap = self.follow(path)
         node = self.vfs.get(ap)
         if isinstance(node, dict):
             return node.get("type") == "dir"

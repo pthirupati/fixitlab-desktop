@@ -6,6 +6,7 @@ where that was not true, what was done, and what remains. The probes are permane
 - `backend/tests/test_realism_linux.py` (base Linux terminal)
 - `backend/tests/test_realism_linux_graded.py` (graded Linux, RHEL and shell-script terminal)
 - `backend/tests/test_realism_packages.py` (one package database, and the state and column checks of the base terminal)
+- `backend/tests/test_realism_package_hosts.py` (the package model on the GPU node, AI hall hosts, containers and pods; Linux command formats and exit codes)
 - `backend/tests/test_realism_playgrounds.py` (Docker and Kubernetes playgrounds)
 - `backend/tests/test_realism_iac_cloud.py` (Terraform terminal, OpenStack and AWS consoles)
 - `backend/tests/test_realism_shell_text.py` (checksum verification, grep -f, quoting)
@@ -70,6 +71,18 @@ where that was not true, what was done, and what remains. The probes are permane
 | Linux (base) | ls -ld, ps -ef, df -T and -i and /boot, umount status, tar czf, systemctl status, ip addr, ps VSZ and RSS | wrong columns, values or exit codes |
 | Linux (base) | vgs, lvs, pvs, fdisk -l | 40G + 8G in a 48G group with 8G free; a disk listed that lsblk did not show; wrong partition sizes |
 | Linux (base) | /etc/fstab, /etc/selinux/config | missing |
+| GPU node, AI hall hosts | apt, apt-get, apt-cache, dpkg, dpkg-query | their own package lists; on the hall hosts no root needed, no history, no command added |
+| Containers, pods, CI and security runners | apt-get, dpkg, apk, pip | installs were not tracked; now they need root (apt, apk), a package list (`apt-get update`) and `-y`, and stay in that container, pod or job |
+| Linux terminals | lsblk -f, ls -l, stat, mount | columns missing, one fixed file date, no pseudo file systems |
+| Linux (base) | rpm -q and dpkg -s for git and vim | the commands answered but the database did not list them |
+| Linux (base) | grep, find, mkdir, rm, useradd, df PATH, ps -p, uname with a bad option, tar, free -h, ss, w | exit status, message or columns differed from the manual |
+
+## Command formats checked
+
+Compared with the public manual pages (man7.org and the GNU tar manual): grep(1), find(1), free(1), ss(8), tar, useradd(8),
+rm(1), mkdir(1), w(1), lsblk(8), systemctl(1) (exit codes 0, 3 and 4), ls(1) (exit status), ps(1) (columns), findmnt(8)
+(exit status), df(1). Also run and read, with no manual text to compare against (their pages do not state the output
+format): du, top, uptime, ip addr, netstat, journalctl, chmod, stat, id, uname.
 
 ## Remaining
 
@@ -86,8 +99,7 @@ where that was not true, what was done, and what remains. The probes are permane
 | Windows graded labs, networking lab, data center facility, VMware | only the probes listed above; otherwise their lab tests | |
 | Linux terminals | an installed program the terminal has no model for says it is installed and that running it is not modelled | each tool needs its own behaviour |
 | Linux terminals | man pages of installed packages carry a summary only | no manual text is shipped |
-| Linux (base) | git and vim answer on a guest whose rpm database does not list them | labs install them and expect the transaction |
-| Linux (base) | lsblk -f lacks FSVER, FSAVAIL and FSUSE%; ls -l shows one fixed file date; mount lists no pseudo file systems | not changed |
-| GPU terminal | its own apt and dpkg model: installed tools may not answer a version flag, and removal does not cover every file | not unified with the Linux package database |
-| Data center AI hall | apt does not require root, keeps no history, and installed packages add no command | not unified with the Linux package database |
-| Container, Kubernetes, CI, security and mesh terminals | package installs inside them were not probed | not audited |
+| Mesh, Nmap, CI workstation, SecOps workbench, AWX and networking-lab terminals | apt and dpkg are refused | they are restricted tool consoles, not general hosts |
+| Kubernetes node shell (`ssh` to a node) | apt handles kubeadm, kubelet and kubectl only | the node models only the cluster packages |
+| GPU node and AI hall hosts | dependency names of some packages follow the Red Hat family (nginx brings openssl-libs and pcre2) | the shared catalog has one dependency list |
+| Containers, pods and CI runners | apt, apk and pip print a shorter transcript than the real tools; a program they install may not answer a version flag | each tool needs its own behaviour |

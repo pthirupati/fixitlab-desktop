@@ -253,6 +253,9 @@ def cmd_ls(shell, args: list[str]) -> CmdOut:
         if hum and size < 1024:
             size_s = str(size)
         perm = mode_string(mode, d, acl=acl)
+        n = state.vfs.get(p) or n  # the name itself, not what a link points at
+        if n and n.get("type") == "symlink" and long_f:
+            perm, size_s, name = "lrwxrwxrwx", str(len(n["target"])), f"{name} -> {n['target']}"
         if ctxf and not long_f:
             return f"{_label_of(state, p)} {name}"
         shown = _ls_name(name, not piped)
@@ -1218,7 +1221,8 @@ def _find_match(state, p: str, disp: str, preds: list[tuple[str, str]]) -> bool:
         elif t == "-regex":
             r = bool(re.fullmatch(val, disp))
         elif t == "-type":
-            r = {"f": not d, "d": d, "l": False}.get(val, False)
+            link = (state.vfs.get(p) or {}).get("type") == "symlink"
+            r = {"f": not d and not link, "d": d and not link, "l": link}.get(val, False)
         elif t == "-mtime":
             r = _num_match(val, _age(n))
         elif t == "-atime" or t == "-ctime":

@@ -1,7 +1,7 @@
 """Faults: firewalld, network, SELinux, SSH, packages and repositories, dnf modules, subscription."""
 from __future__ import annotations
 
-from apps.labs.provisioner.simulation import linux_labs_rhel, lw_rhel
+from apps.labs.provisioner.simulation import linux_labs_rhel, lw_rhel, pkgsys
 from apps.labs.provisioner.simulation.rhel_os import PACKAGE_CATALOG, PackageSpec
 
 from .linux_practice_core import *  # noqa: F401,F403
@@ -435,7 +435,9 @@ def k_install(n):
     def setup(st):
         for p in (a, b):
             _pkg(p)
-            st.installed_packages.pop(p, None)
+            have = pkgsys.canon(st, p)  # a base image may carry it: take it off with its files and commands
+            if have:
+                pkgsys.remove(st, have)
 
     return F(name=f"install {a} and {b}", setup=setup, tasks=[(f"Package {a} is installed", lambda st: yes(st.is_package_installed(a), f"{a} is not installed")),
              (f"Package {b} is installed", lambda st: yes(st.is_package_installed(b), f"{b} is not installed"))],

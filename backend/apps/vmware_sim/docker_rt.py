@@ -22,6 +22,8 @@ import re
 import shlex
 from typing import Any
 
+from apps.vmware_sim import container_pkgs
+
 BASE_EPOCH = 1_760_000_000  # logical clock origin (2025-10-09)
 DEFAULT_NETS = ("bridge", "host", "none")
 ROOT_PATHS = ("/",)
@@ -639,7 +641,8 @@ def argv_for(state: dict, c: dict) -> list[str]:
 
 
 def _which(img: dict, c: dict, name: str) -> bool:
-    return name in (img.get("bins") or []) or name in c["cfg"].get("extra_bins", [])
+    bins = [*(img.get("bins") or []), *c["cfg"].get("extra_bins", [])]
+    return name in bins or (name in ("apt", "dpkg") and "apt-get" in bins)  # they come as one on Debian images
 
 
 def _script_program(state: dict, c: dict, node: dict, cwd: str) -> list[str] | None:
@@ -1009,7 +1012,14 @@ def exec_command(state: dict, c: dict, argv: list[str], uid: int, gid: int, cwd:
         if spec is None:
             return 1, f"PING {names[0]} ({res[1]}): 56 data bytes\n\n--- {names[0]} ping statistics ---\n1 packets transmitted, 0 packets received, 100% packet loss"
         return 0, f"PING {names[0]} ({res[1]}): 56 data bytes\n64 bytes from {res[1]}: seq=0 ttl=63 time=1.2 ms"
-    if prog in ("redis-cli", "pg_isready", "psql", "apk", "apt-get", "pip", "pip3", "npm", "python", "python3", "node",
+    if prog in container_pkgs.PROGRAMS:
+        layer = c["cfg"].setdefault("pkgs", {"lists": bool(img.get("apt_lists"))})  # this container's writable layer
+        code, text, new, gone = container_pkgs.run(layer, prog, args, root=uid == 0, readonly=_ro_rootfs(c, None))
+        bins = c["cfg"].setdefault("extra_bins", [])
+        bins += [b for b in new if b not in bins]
+        bins[:] = [b for b in bins if b not in gone]
+        return code, text
+    if prog in ("redis-cli", "pg_isready", "psql", "npm", "python", "python3", "node",
                 "nginx", "postgres", "redis-server"):
         if prog == "redis-cli":
             ok = c["state"] == "running" and 6379 in listen_ports(state, c)
@@ -1017,12 +1027,6 @@ def exec_command(state: dict, c: dict, argv: list[str], uid: int, gid: int, cwd:
         if prog == "pg_isready":
             ok = c["state"] == "running" and 5432 in listen_ports(state, c) and is_ready(state, c)
             return (0, "/var/run/postgresql:5432 - accepting connections") if ok else (2, "/var/run/postgresql:5432 - no response")
-        if prog == "apk" and args[:1] == ["add"]:
-            if _ro_rootfs(c, None):
-                return 1, "ERROR: Unable to lock database: Read-only file system"
-            for p in [a for a in args[1:] if not a.startswith("-")]:
-                c["cfg"].setdefault("extra_bins", []).extend(_PKG_BINS.get(p, [p]))
-            return 0, "OK"
         return 1, f"{prog}: this lab environment does not run {prog} inside containers"
     return 1, f"{prog}: command is not modelled in this lab environment"
 

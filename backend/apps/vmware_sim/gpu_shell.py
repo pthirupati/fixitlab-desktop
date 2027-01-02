@@ -32,6 +32,7 @@ def fail(text: str, code: int = 1) -> R:
 
 
 COMMANDS: dict = {}
+INSTALLED: list = []  # fn(S, argv) -> R or None: what installed and removed packages change about a command
 MAX_OUT = 60000
 
 
@@ -259,6 +260,10 @@ def run_stage(S: dict, words: list[str], stdin: str, env: dict, final: bool) -> 
     fn = COMMANDS.get(name.split("/")[-1]) if "/" not in name or name.startswith(("/usr/", "/bin/", "/sbin/", "/usr/local/")) else None
     if fn is None and "/" in name:
         fn = COMMANDS.get("__script__")
+    for check in INSTALLED:
+        taken = check(S, argv)
+        if taken is not None:
+            fn = lambda *_a, _r=taken: _r  # noqa: E731
     if fn is None:
         res = fail(f"bash: {name}: command not found", 127)
     else:

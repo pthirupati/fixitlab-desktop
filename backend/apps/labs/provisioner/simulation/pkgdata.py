@@ -72,7 +72,7 @@ EXTRA = {
 # Packages a server image has before anyone installs anything (in addition to the ones rhel_os seeds).
 BASE_PACKAGES = (
     "bind-utils", "lsof", "tar", "procps-ng", "util-linux", "iproute", "iputils", "which", "grep", "sed", "gawk",
-    "findutils", "shadow-utils", "passwd", "kmod", "cronie", "rsyslog", "python3-pip", "curl",
+    "findutils", "shadow-utils", "passwd", "kmod", "cronie", "rsyslog", "python3-pip", "curl", "git", "vim",
 )
 CORE_BINARIES = {
     "coreutils": ["/usr/bin/" + n for n in ("ls cat cp mv rm mkdir touch chmod chown head tail wc sort cut tr tee du df id "
@@ -116,9 +116,15 @@ DEB = {
     "cronie": ("cron", "3.0pl1-137ubuntu3"), "nodejs": ("nodejs", "12.22.9~dfsg-1ubuntu3"), "npm": ("npm", "8.5.1~ds-1"),
     "procps-ng": ("procps", "2:3.3.17-6ubuntu2"), "iproute": ("iproute2", "5.15.0-1ubuntu2"), "iputils": ("iputils-ping", "3:20211215-1"),
     "nmap-ncat": ("netcat-openbsd", "1.218-4ubuntu1"), "postfix": ("postfix", "3.6.4-1ubuntu1.2"), "haproxy": ("haproxy", "2.4.24-0ubuntu0.22.04.1"),
+    "tmux": ("tmux", "3.2a-4ubuntu0.2"), "nvme-cli": ("nvme-cli", "1.16-3ubuntu0.3"), "pciutils": ("pciutils", "1:3.7.0-6"),
+    "ipmitool": ("ipmitool", "1.8.18-11ubuntu2.2"), "iperf3": ("iperf3", "3.9-1+deb11u1ubuntu0.1"), "numactl": ("numactl", "2.0.14-3ubuntu2"),
+    "ethtool": ("ethtool", "1:5.16-1ubuntu0.1"), "nano": ("nano", "6.2-1"), "net-tools": ("net-tools", "1.60+git20181103.0eebece-1ubuntu5"),
+    "shadow-utils": ("login", "1:4.8.1-2ubuntu2.2"), "which": ("debianutils", "5.5-1ubuntu2"),
     "htop": ("htop", "3.0.5-7build2"), "jq": ("jq", "1.6-2.1ubuntu3"), "sysstat": ("sysstat", "12.5.2-2ubuntu0.2"),
     "kernel": ("linux-image-generic", "5.15.0.112.112"), "python3": ("python3", "3.10.6-1~22.04"),
     "python3-pip": ("python3-pip", "22.0.2+dfsg-1ubuntu0.4"), "glibc": ("libc6", "2.35-0ubuntu3.6"),
+    "bash": ("bash", "5.1-6ubuntu1.1"), "coreutils": ("coreutils", "8.32-4.1ubuntu1.2"), "sudo": ("sudo", "1.9.9-1ubuntu2.4"),
+    "systemd": ("systemd", "249.11-0ubuntu3.12"),
 }
 DEB_UNITS = {"httpd": "apache2", "sshd": "ssh", "crond": "cron", "redis": "redis-server", "mariadb": "mariadb",
              "chronyd": "chrony", "nfs-server": "nfs-kernel-server", "smb": "smbd"}

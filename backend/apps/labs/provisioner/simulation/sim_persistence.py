@@ -254,6 +254,7 @@ def _cluster_to_dict(cluster) -> dict | None:
                 "status": p.status,
                 "namespace": getattr(p, "namespace", "default"),
                 "node": getattr(p, "node", ""),
+                "pkgs": getattr(p, "pkgs", {}),
             }
             for p in (getattr(cluster, "pods", None) or [])
         ],
@@ -486,6 +487,8 @@ def _apply_cluster_overlay(cluster, data: dict) -> None:
             pod.status = row["status"]
         if row.get("node") is not None:
             pod.node = row["node"]
+        if row.get("pkgs"):
+            pod.pkgs = row["pkgs"]
     by_node = {n.name: n for n in (cluster.nodes or [])}
     for row in data.get("nodes") or []:
         if not isinstance(row, dict):

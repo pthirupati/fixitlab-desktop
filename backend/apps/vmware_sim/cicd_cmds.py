@@ -551,7 +551,7 @@ def cmd_which(ctx, a, stdin):
         names = a[1:]
     rc, out = 0, ""
     for n in names:
-        if n in A.COMMANDS and n not in ("[", ":"):
+        if (n in A.COMMANDS and n not in ("[", ":")) or n in ctx.__dict__.get("package_bins", ()):
             out += f"/usr/bin/{n}\n"
         else:
             rc = 1

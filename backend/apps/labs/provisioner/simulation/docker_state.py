@@ -463,6 +463,15 @@ class DockerState:
             return ("Error response from daemon: Container "
                     f"{c['id']} is not running")
         cl = command.strip().lower()
+        words = command.split()
+        from apps.vmware_sim import container_pkgs
+
+        if words and words[0] in container_pkgs.PROGRAMS:
+            alpine = "alpine" in c.get("image", "")
+            if (words[0] == "apk") != alpine and words[0] not in ("pip", "pip3"):
+                return (f'OCI runtime exec failed: exec failed: unable to start container process: exec: "{words[0]}": '
+                        "executable file not found in $PATH: unknown")
+            return container_pkgs.run(c.setdefault("pkgs", {}), words[0], words[1:], root=True)[1]
         if not cl or cl in ("sh", "bash", "/bin/sh", "/bin/bash"):
             return f"/ # (interactive shell in {c['name']}; type 'exit' to leave)"
         if cl.startswith("ls"):

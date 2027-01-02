@@ -94,6 +94,8 @@ class K8sPod:
     # What READY showed before the node's hardware took it away, to put back when it returns.
     ready_before_node: str = ""
     ready_before_gpu: str = ""
+    # What apt-get, apk or pip installed into this pod's writable layer.
+    pkgs: dict = field(default_factory=dict)
 
     def gpu_resource_name(self) -> str:
         return self.gpu_resource or "nvidia.com/gpu"
@@ -1292,6 +1294,17 @@ class K8sCluster:
                 "error: unable to upgrade connection: container not found "
                 f"(\"{pod.containers[0] if pod.containers else 'app'}\")"
             )
+        from apps.vmware_sim import container_pkgs
+
+        words = cmd.split()
+        while words and words[0] in ("-it", "-ti", "-i", "-t", "--"):
+            words = words[1:]
+        if words and words[0] in container_pkgs.PROGRAMS:
+            alpine = "alpine" in pod.image
+            if (words[0] == "apk") != alpine and words[0] not in ("pip", "pip3"):
+                return (f'OCI runtime exec failed: exec failed: unable to start container process: exec: "{words[0]}": '
+                        "executable file not found in $PATH: unknown")
+            return container_pkgs.run(pod.pkgs, words[0], words[1:], root=True)[1]
         cmd_low = cmd.strip().lower()
         if not cmd_low or cmd_low in ("sh", "bash", "/bin/sh", "/bin/bash", "-it", "-ti", "-i", "-t"):
             return f"/ # (interactive shell on {pod.name}; type 'exit' to return)"

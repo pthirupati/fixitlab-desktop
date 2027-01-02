@@ -5,6 +5,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import logging
+import posixpath
 import re
 import traceback
 import sys
@@ -1911,6 +1912,16 @@ class RHELShell:
         show_all = "a" in opt
         one_per_line = "1" in opt
         paths = [a for a in p[1:] if not a.startswith("-")]
+        if "d" in opt:  # the names themselves, never what is in them
+            shown = []
+            for one in paths or ["."]:
+                at = self.state.resolve_path(one)
+                if at not in self.state.vfs and not self.state.is_dir(at):
+                    self.state.last_exit_code = 2
+                    shown.append(f"ls: cannot access '{one}': No such file or directory")
+                else:
+                    shown.append(self._ls_long_line(at, one, numeric) if long_fmt else one)
+            return ("\n" if long_fmt or one_per_line else "  ").join(shown)
         if len(paths) > 1:
             blocks = []
             failed = 0
@@ -1925,8 +1936,9 @@ class RHELShell:
             return "\n\n".join(blocks)
         path = paths[0] if paths else self.state.cwd
         entries = self.state.list_dir(path)
-        if "d" in opt and entries is not None:  # the directory itself, not what is in it
-            return self._ls_long_line(self.state.resolve_path(path), path, numeric) if long_fmt else path
+        named = self.state.vfs.get(self.state.resolve_path(path))
+        if long_fmt and isinstance(named, dict) and named.get("type") == "symlink" and not path.endswith("/"):
+            return self._ls_long_line(self.state.resolve_path(path), path, numeric)
         if entries is None:
             content = self.state.read_file(self.state.resolve_path(path))
             if content is not None:
@@ -1939,6 +1951,10 @@ class RHELShell:
             return f"ls: cannot access '{path}': No such file or directory"
         if not show_all and "A" not in opt:
             entries = [e for e in entries if not e.startswith(".")]
+        if "t" in opt:  # newest first
+            entries.sort(key=lambda e: -self.state.file_mtime(self.state.resolve_path(path.rstrip("/") + "/" + e)))
+        if "r" in opt:
+            entries.reverse()
         # -a/-A prepends the . and .. dot entries as real ls does.
         if show_all:
             entries = [".", ".."] + entries
@@ -1950,11 +1966,19 @@ class RHELShell:
         for name in entries:
             if name in (".", ".."):
                 who = "0    0   " if numeric else "root root"
-                lines.append(f"drwxr-xr-x 2 {who} 4096 Jun 14 10:00 {name}")
+                here = self.state.resolve_path(path.rstrip("/") + "/" + name)
+                lines.append(f"drwxr-xr-x 2 {who} 4096 {self._ls_date(here)} {name}")
                 continue
             fp = self.state.resolve_path(path.rstrip("/") + "/" + name)
             lines.append(self._ls_long_line(fp, name, numeric))
         return "\n".join(lines)
+
+    def _ls_date(self, path: str) -> str:
+        """GNU ls: month, day and time for the last six months, month, day and year before that."""
+        when, now = self.state.file_mtime(path), time.time()
+        t = time.gmtime(when)
+        recent = now - 182 * 86400 < when <= now + 3600
+        return time.strftime("%b ", t) + f"{t.tm_mday:>2} " + (time.strftime("%H:%M", t) if recent else f" {t.tm_year}")
 
     def _id_number(self, table: str, name: str) -> str:
         for line in (self.state.read_file(table) or "").splitlines():
@@ -1974,7 +1998,14 @@ class RHELShell:
         content = node.get("content", "") if isinstance(node, dict) else ""
         size = 4096 if is_dir else len(content)
         ftype = "d" if is_dir else "-"
-        return f"{ftype}{self._mode_symbolic(mode)} 1 {owner} {group} {size:>6} Jun 14 10:00 {name}"
+        links = 1
+        if isinstance(node, dict) and node.get("type") == "symlink":
+            return (f"lrwxrwxrwx 1 {owner} {group} {len(node['target']):>6} {self._ls_date(fp)} "
+                    f"{name} -> {node['target']}")
+        if is_dir:  # itself, its entry in the parent, and one ".." per subdirectory
+            below = self.state.list_dir(fp) or []
+            links = 2 + sum(self.state.is_dir(fp.rstrip("/") + "/" + entry) for entry in below)
+        return f"{ftype}{self._mode_symbolic(mode)} {links} {owner} {group} {size:>6} {self._ls_date(fp)} {name}"
 
     def _cmd_cat(self, p: list[str]) -> str:
         files = [f for f in p[1:] if f != "-" and not f.startswith("-")]
@@ -1998,13 +2029,22 @@ class RHELShell:
         return text.strip('"').strip("'")
 
     def _cmd_mkdir(self, p: list[str]) -> str:
-        if len(p) < 2:
+        names = [d for d in p[1:] if not d.startswith("-")]
+        if not names:
+            self.state.last_exit_code = 1
             return "mkdir: missing operand"
-        for d in p[1:]:
-            if d.startswith("-"):
+        parents = any(a == "--parents" or (a.startswith("-") and not a.startswith("--") and "p" in a) for a in p[1:])
+        errors = []
+        for d in names:
+            path = self.state.resolve_path(d)
+            if self.state.is_dir(path) or self.state.read_file(path) is not None:
+                if not (parents and self.state.is_dir(path)):
+                    errors.append(f"mkdir: cannot create directory '{d}': File exists")
                 continue
-            self.state._mkdir(self.state.resolve_path(d))
-        return ""
+            self.state._mkdir(path)
+        if errors:
+            self.state.last_exit_code = 1
+        return "\n".join(errors)
 
     def _cmd_rm(self, p: list[str]) -> str:
         p = self._short_form(p, {"recursive": "-r", "force": "-f"})
@@ -2014,19 +2054,35 @@ class RHELShell:
         targets = [f for f in p[1:] if not f.startswith("-")]
         if not targets:
             return "rm: missing operand"
+        force = any(a == "--force" or (a.startswith("-") and not a.startswith("--") and "f" in a) for a in p[1:])
+        errors = []
         for f in targets:
             ap = self.state.resolve_path(f)
+            if (self.state.vfs.get(ap) or {}).get("type") == "symlink" and not f.endswith("/"):
+                del self.state.vfs[ap]
+                continue
             if self.state.is_dir(ap) and not recursive:
-                return f"rm: cannot remove '{f}': Is a directory"
+                errors.append(f"rm: cannot remove '{f}': Is a directory")
+                continue
+            if not force and ap not in self.state.vfs and not self.state.is_dir(ap) and self.state.read_file(ap) is None:
+                errors.append(f"rm: cannot remove '{f}': No such file or directory")
+                continue
             self._remove_path(ap)
-        return ""
+        if errors:
+            self.state.last_exit_code = 1
+        return "\n".join(errors)
 
     def _cmd_touch(self, p: list[str]) -> str:
         if len(p) < 2:
             return "touch: missing file operand"
         for f in p[1:]:
-            if not self.state.read_file(f):
+            if f.startswith("-"):
+                continue
+            if self.state.read_file(f) is None and not self.state.is_dir(self.state.resolve_path(f)):
                 self.state.write_file(f, "")
+            node = self.state.vfs.get(self.state.resolve_path(f))
+            if isinstance(node, dict):
+                node["mtime"] = time.time()
         return ""
 
     def _cmd_cp(self, p: list[str]) -> str:
@@ -2167,6 +2223,10 @@ class RHELShell:
     def _cmd_uname(self, p: list[str]) -> str:
         p = self._short_form(p, {"all": "-a", "kernel-name": "-s", "nodename": "-n", "kernel-release": "-r", "kernel-version": "-v", "machine": "-m", "processor": "-p", "hardware-platform": "-i", "operating-system": "-o"})
         flags = "".join(a.lstrip("-") for a in p[1:])
+        unknown = next((c for c in flags if c not in "asnrvmpio"), None)
+        if unknown:
+            self.state.last_exit_code = 1
+            return f"uname: invalid option -- '{unknown}'\nTry 'uname --help' for more information."
         parts = {"s": "Linux", "n": self.state.hostname, "r": self.state.kernel, "v": "#1 SMP PREEMPT_DYNAMIC Tue Nov 14 10:21:09 EST 2023",
                  "m": "x86_64", "p": "x86_64", "i": "x86_64", "o": "GNU/Linux"}
         if "a" in flags:
@@ -2175,6 +2235,13 @@ class RHELShell:
         return " ".join(picked) if picked else "Linux"
 
     def _cmd_useradd(self, p: list[str]) -> str:
+        if len(p) < 2:
+            self.state.last_exit_code = 2
+            return ("Usage: useradd [options] LOGIN\n       useradd -D\n       useradd -D [options]\n\n"
+                    "Options:\n  -d, --home-dir HOME_DIR       home directory of the new account\n"
+                    "  -G, --groups GROUPS           list of supplementary groups of the new account\n"
+                    "  -m, --create-home             create the user's home directory\n"
+                    "  -s, --shell SHELL             login shell of the new account")
         home = None
         shell = "/bin/bash"
         name = p[-1]
@@ -2733,14 +2800,20 @@ class RHELShell:
 
     def _cmd_ps(self, p: list[str]) -> str:
         svc_runtime.sync(self.state)
+        processes = self.state.processes
+        if "-p" in p[1:-1]:
+            wanted = {int(x) for x in p[p.index("-p") + 1].split(",") if x.isdigit()}
+            processes = [pr for pr in processes if pr.pid in wanted]
+            if not processes:
+                self.state.last_exit_code = 1
         if any(a.startswith("-") and not a.startswith("--") and "f" in a for a in p[1:]):  # -ef / -f: the System V columns
             rows = ["UID          PID    PPID  C STIME TTY          TIME CMD"]
             rows += [f"{pr.user:<8} {pr.pid:>7} {0 if pr.pid == 1 else 1:>7}  {int(pr.cpu)} "
-                     f"{svc_runtime.start_time(self.state, pr.pid):<5} ?        00:00:00 {pr.command}" for pr in self.state.processes]
+                     f"{svc_runtime.start_time(self.state, pr.pid):<5} ?        00:00:00 {pr.command}" for pr in processes]
             return "\n".join(rows)
         header = "USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND"
         lines = [header]
-        for proc in self.state.processes:
+        for proc in processes:
             vsz, rss = self._memory_kb(proc)
             lines.append(
                 f"{proc.user:<10}{proc.pid:>5} {proc.cpu:4.1f} {proc.mem:4.1f} {vsz:>6} {rss:>5} ?        Ss   {svc_runtime.start_time(self.state, proc.pid)}   0:00 {proc.command}"
@@ -3059,10 +3132,11 @@ class RHELShell:
 
     def _cmd_w(self, p: list[str]) -> str:
         clock = time.strftime("%H:%M:%S", time.gmtime())
+        login = time.strftime("%H:%M", time.gmtime(max(getattr(self.state, "boot_time", time.time()) + 60, time.time() - 300)))
         return (
             f" {clock} up  1:00,  1 user,  load average: 0.08, 0.04, 0.01\n"
             "USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n"
-            f"{self.state.current_user:<8} pts/0    10.0.0.5         10:00    0.00s  0.05s  0.00s w"
+            f"{self.state.current_user:<8} pts/0    10.0.0.5         {login}    0.00s  0.05s  0.00s w"
         )
 
     def _cmd_last(self, p: list[str]) -> str:
@@ -3219,9 +3293,12 @@ class RHELShell:
             if quiet:
                 return ""
             return "\n".join(matches)
+        missing: list[str] = []
         for f in files:
             content = self.state.read_file(f)
             if content is None:
+                if not self.state.is_dir(self.state.resolve_path(f)):
+                    missing.append(f)
                 continue
             per_file_count.setdefault(f, 0)
             for i, line in enumerate(content.splitlines(), 1):
@@ -3236,14 +3313,15 @@ class RHELShell:
                     if show_num:
                         prefix += f"{i}:"
                     matches.append(f"{prefix}{line}")
-        if count_only:
-            if multi:
-                return "\n".join(f"{f}:{c}" for f, c in per_file_count.items())
-            return str(sum(per_file_count.values()))
-        self.state.last_exit_code = 0 if matches else 1
+        # 0: a line was selected; 1: none; 2: a file could not be read (grep -q still reports 0 on a match).
+        self.state.last_exit_code = 2 if missing and not (quiet and matches) else 0 if matches else 1
         if quiet:
             return ""
-        return "\n".join(matches) if matches else ""
+        errors = [] if "s" in flags else [f"grep: {f}: No such file or directory" for f in missing]
+        if count_only:
+            counts = [f"{f}:{c}" for f, c in per_file_count.items()] if multi else [str(c) for c in per_file_count.values()]
+            return "\n".join(errors + counts)
+        return "\n".join(errors + matches)
 
     def _cmd_sed(self, p: list[str]) -> str:
         """Full sed (regex, flags, addresses, -i): a literal-only substitute silently ignored ``s/^bind .*/.../``."""
@@ -3373,16 +3451,33 @@ class RHELShell:
         return "\n".join(errors)
 
     def _cmd_chown(self, p: list[str]) -> str:
-        if len(p) < 3:
+        recursive = any(a == "--recursive" or (a.startswith("-") and not a.startswith("--") and "R" in a) for a in p[1:])
+        words = [a for a in p[1:] if not a.startswith("-")]
+        if len(words) < 2:
+            self.state.last_exit_code = 1
             return "chown: missing operand"
-        owner, path = p[1], p[2]
-        ap = self.state.resolve_path(path)
-        node = self.state.vfs.get(ap)
-        if isinstance(node, dict):
-            node["owner"] = owner.split(":")[0]
-            if ":" in owner:
-                node["group"] = owner.split(":")[1]
-        return ""
+        owner, _, group = words[0].replace(".", ":", 1).partition(":") if ":" in words[0] else (words[0], "", "")
+        errors = []
+        for path in words[1:]:
+            ap = self.state.resolve_path(path)
+            if not recursive:
+                ap = self.state.follow(ap)
+            if ap not in self.state.vfs:
+                if not self.state.is_dir(ap):
+                    self.state.last_exit_code = 1
+                    errors.append(f"chown: cannot access '{path}': No such file or directory")
+                    continue
+                self.state._mkdir(ap)  # noqa: SLF001 - a directory known only by what is in it
+            prefix = ap.rstrip("/") + "/"
+            below = [k for k in self.state.vfs if k.startswith(prefix)] if recursive else []
+            for one in [ap, *below]:
+                node = self.state.vfs.get(one)
+                if isinstance(node, dict):
+                    if owner:
+                        node["owner"] = owner
+                    if group:
+                        node["group"] = group
+        return "\n".join(errors)
 
     def _cmd_chattr(self, p: list[str]) -> str:
         return ""
@@ -3430,7 +3525,11 @@ class RHELShell:
                 self._human_df(row) for row in rows[1:]]
         wanted = [a for a in p[1:] if not a.startswith("-")]
         if wanted:
-            mount = svc_runtime._mount_of(self.state, self.state.resolve_path(wanted[0]))
+            path = self.state.resolve_path(wanted[0])
+            if path != "/" and self.state.vfs.get(path) is None and not any(r.split()[-1:] == [path] for r in rows[1:]):
+                self.state.last_exit_code = 1
+                return f"df: {wanted[0]}: No such file or directory"
+            mount = svc_runtime._mount_of(self.state, path)
             rows = rows[:1] + [r for r in rows[1:] if r.split()[-1:] == [mount]]
         if "T" in short or "--print-type" in p:
             def kind(row: str) -> str:
@@ -3523,7 +3622,7 @@ class RHELShell:
                     return f"{kb / 1024 / 1024:.1f}Gi"
                 if kb >= 1024:
                     return f"{kb / 1024:.0f}Mi"
-                return f"{kb}Ki"
+                return f"{kb}Ki" if kb else "0B"
             return str(int(kb / div))
 
         header = "               total        used        free      shared  buff/cache   available"
@@ -4023,8 +4122,9 @@ class RHELShell:
         show_proc = "p" in flags
         numeric = "n" in flags  # accepted; ports are already numeric here
         socks = self._listening_sockets()
+        netid = want_tcp and want_udp  # with one socket type ss leaves the column out
         header = "Netid  State   Recv-Q  Send-Q      Local Address:Port      Peer Address:Port  Process"
-        lines = [header]
+        lines = [header if netid else header[7:]]
         for proto, port, proc in socks:
             if proto == "tcp" and not want_tcp:
                 continue
@@ -4037,7 +4137,7 @@ class RHELShell:
                 (pr.pid for pr in self.state.processes if proc in pr.command), 891)
             proc_col = f'users:(("{proc}",pid={pid},fd=3))' if show_proc else ""
             lines.append(
-                f"{proto:<6} {state:<7} {'0':<7} {'0':<11} {local:>19}      {peer:<15}  {proc_col}".rstrip()
+                (f"{proto:<6} " if netid else "") + f"{state:<7} {'0':<7} {'0':<11} {local:>19}      {peer:<15}  {proc_col}".rstrip()
             )
         # A listening UDP socket for chrony's client side is UNCONN, handled above.
         _ = (listen_only, numeric)
@@ -5211,9 +5311,14 @@ class RHELShell:
             paths = ["."]
 
         results: list[str] = []
+        errors: list[str] = []
         for path in paths:
             base = self.state.resolve_path(path)
             base_norm = base.rstrip("/") or "/"
+            if not (base_norm == "/" or self.state.file_exists(base_norm) or self.state.is_dir(base_norm)
+                    or any(fp.startswith(base_norm + "/") for fp in self.state.vfs)):
+                errors.append(f"find: '{path}': No such file or directory")
+                continue
             # Collect every dir and file under (and including) base.
             candidates: set[str] = set()
             if self.state.file_exists(base_norm) or self.state.is_dir(base_norm):
@@ -5245,8 +5350,10 @@ class RHELShell:
                     continue
                 results.append(cand if base_norm != "." else cand)
         results = sorted(set(results))
-        # Real find prints nothing (exit 0) when there are no matches.
-        return "\n".join(results)
+        # Real find prints nothing (exit 0) when there are no matches, and exits 1 after an error.
+        if errors:
+            self.state.last_exit_code = 1
+        return "\n".join(errors + results)
 
     def _cmd_awk(self, p: list[str]) -> str:
         """Support the common awk forms: `{print $N}`, `-F sep`, and `/pat/`.
@@ -5468,50 +5575,66 @@ class RHELShell:
 
         if create:
             manifest: dict[str, str] = {}
+            mtimes: dict[str, float] = {}
             for member in members:
                 ap = self.state.resolve_path(member if not change_dir or member.startswith("/")
                                              else change_dir.rstrip("/") + "/" + member)
                 if excluded(member):
                     continue
+                name = posixpath.normpath(member).lstrip("/") or "."
                 if self.state.is_dir(ap):
                     prefix = ap.rstrip("/") + "/"
-                    manifest[ap] = "\0DIR\0"
+                    manifest[name] = "\0DIR\0"
+                    mtimes[name] = self.state.file_mtime(ap)
                     for path in sorted(self.state.vfs):
                         if path.startswith(prefix) and not excluded(member.rstrip("/") + "/" + path[len(prefix):]):
                             node = self.state.vfs.get(path)
+                            kept = name + "/" + path[len(prefix):]
+                            mtimes[kept] = self.state.file_mtime(path)
                             if isinstance(node, dict) and node.get("type") == "dir":
-                                manifest[path] = "\0DIR\0"
+                                manifest[kept] = "\0DIR\0"
                             else:
-                                manifest[path] = self.state.read_file(path) or ""
+                                manifest[kept] = self.state.read_file(path) or ""
                 else:
                     content = self.state.read_file(ap)
                     if content is None:
-                        return f"tar: {member}: Cannot stat: No such file or directory"
-                    manifest[ap] = content
-            self.state.write_file(archive, "TARSIM1\n" + json.dumps(manifest))
-            return "\n".join(members) if verbose else ""
+                        self.state.last_exit_code = 2
+                        return (f"tar: {member}: Cannot stat: No such file or directory\n"
+                                "tar: Exiting with failure status due to previous errors")
+                    manifest[name] = content
+                    mtimes[name] = self.state.file_mtime(ap)
+            self.state.write_file(archive, "TARSIM1\n" + json.dumps({**manifest, "\0mtimes": mtimes}))
+            stripped = ["tar: Removing leading `/' from member names"] if any(m.startswith("/") for m in members) else []
+            return "\n".join(stripped + (members if verbose else []))
 
         if extract or listing:
             raw = self.state.read_file(archive)
             if raw is None:
-                return f"tar: {archive}: Cannot open: No such file or directory"
+                self.state.last_exit_code = 2
+                return f"tar: {archive}: Cannot open: No such file or directory\ntar: Error is not recoverable: exiting now"
             if not raw.startswith("TARSIM1\n"):
                 return f"tar: {archive}: not a recognized archive (lab)"
             try:
                 manifest = json.loads(raw[len("TARSIM1\n"):])
             except json.JSONDecodeError:
                 return f"tar: {archive}: corrupt archive"
-            base = self.state.resolve_path(change_dir) if change_dir else None
+            mtimes = manifest.pop("\0mtimes", {})
+            base = self.state.resolve_path(change_dir) if change_dir else self.state.cwd
             names = []
             for path, content in manifest.items():
                 if excluded(path):
                     continue
-                target = path
-                if base:
-                    target = base.rstrip("/") + "/" + path.lstrip("/")
-                names.append(path)
+                target = self.state.resolve_path(base.rstrip("/") + "/" + path.lstrip("/"))
                 if listing:
+                    folder = content == "\0DIR\0"
+                    shown = path.lstrip("/") + ("/" if folder else "")
+                    if verbose:
+                        when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(mtimes.get(path) or self.state.file_mtime(path)))
+                        shown = (f"{'drwxr-xr-x' if folder else '-rw-r--r--'} root/root "
+                                 f"{0 if folder else len(content):>9} {when} {shown}")
+                    names.append(shown)
                     continue
+                names.append(path.lstrip("/") + ("/" if content == "\0DIR\0" else ""))
                 if content == "\0DIR\0":
                     self.state._mkdir(target)
                 else:
@@ -5521,8 +5644,45 @@ class RHELShell:
         return "tar: you must specify one of the -c, -x, or -t options"
 
     def _cmd_ln(self, p: list[str]) -> str:
-        if len(p) >= 3:
-            self.state.write_file(p[-1], self.state.read_file(p[-2]) or "")
+        p = self._short_form(p, {"symbolic": "-s", "force": "-f", "no-dereference": "-n"})
+        flags = "".join(a[1:] for a in p[1:] if a.startswith("-") and len(a) > 1)
+        words = [a for a in p[1:] if not a.startswith("-")]
+        if not words:
+            self.state.last_exit_code = 1
+            return "ln: missing file operand\nTry 'ln --help' for more information."
+        target, name = words[0], words[-1] if len(words) > 1 else words[0].rstrip("/").split("/")[-1]
+        kind = "symbolic link" if "s" in flags else "hard link"
+        at = self.state.resolve_path(name)
+        here = self.state.vfs.get(at)
+        link_itself = "n" in flags and (here or {}).get("type") == "symlink"
+        if self.state.is_dir(at) and not link_itself:
+            name = name.rstrip("/") + "/" + target.rstrip("/").split("/")[-1]
+            at = self.state.resolve_path(name)
+        parent, _, leaf = at.rpartition("/")
+        at = self.state.follow(parent or "/").rstrip("/") + "/" + leaf
+        source = self.state.vfs.get(self.state.resolve_path(target))
+        failed = f"ln: failed to create {kind} '{name}': "
+        if "s" not in flags:
+            if self.state.is_dir(target):
+                self.state.last_exit_code = 1
+                return f"ln: {target}: hard link not allowed for directory"
+            if source is None:
+                self.state.last_exit_code = 1
+                return f"ln: failed to access '{target}': No such file or directory"
+        if at in self.state.vfs:
+            if "f" not in flags:
+                self.state.last_exit_code = 1
+                return failed + "File exists"
+            del self.state.vfs[at]
+        if not self.state.is_dir(at.rpartition("/")[0] or "/"):
+            self.state.last_exit_code = 1
+            return failed + "No such file or directory"
+        if "s" in flags:
+            self.state.vfs[at] = {"type": "symlink", "symlink": True, "target": target, "mode": "777",
+                                  "owner": self.state.current_user, "group": self.state.current_user}
+            self.state._stamp(at)  # noqa: SLF001
+        else:
+            self.state.vfs[at] = source  # two names for one file
         return ""
 
     def _cmd_crontab(self, p: list[str]) -> str:
@@ -5979,7 +6139,11 @@ class RHELShell:
             if ti + 1 < len(p) and p[ti + 1] in args:
                 args.remove(p[ti + 1])
         if len(args) < 2:
-            return self._format_mount_table()
+            table = self._format_mount_table()
+            if "-t" in p[:-1]:
+                kinds = p[p.index("-t") + 1].split(",")
+                table = "\n".join(r for r in table.split("\n") if any(f" type {k} " in r for k in kinds))
+            return table
         device, mountpoint = args[0], args[1]
         dev = self.state.find_block_device(device)
         if dev is None:
@@ -6204,7 +6368,12 @@ class RHELShell:
 
     def _cmd_lsblk(self, p: list[str]) -> str:
         from .block_view import lsblk
-        return lsblk(self.state, p[1:])
+        usage = {}
+        for row in str(self._cmd_df(["df"])).split("\n")[1:]:  # the same figures df prints
+            cols = row.split()
+            if len(cols) == 6 and cols[3].isdigit():
+                usage[cols[5]] = (int(cols[3]), cols[4])
+        return lsblk(self.state, p[1:], usage)
 
     def _cmd_mkswap(self, p: list[str]) -> str:
         device = next((a for a in p[1:] if not a.startswith("-")), None)
@@ -7262,10 +7431,14 @@ class RHELShell:
             content = node.get("content", "") if isinstance(node, dict) else ""
             size = 4096 if is_dir else len(content)
             ftype = "directory" if is_dir else "regular file"
+            shown = f
+            if isinstance(node, dict) and node.get("type") == "symlink":
+                is_dir, ftype, size, shown = False, "symbolic link", len(node["target"]), f"{f} -> {node['target']}"
             if fmt:
                 mapping = {
                     "%n": f, "%s": str(size), "%a": mode, "%U": owner, "%G": group,
-                    "%F": ftype, "%i": "131074", "%h": "1",
+                    "%F": ftype, "%i": "131074", "%h": "1", "%Y": str(int(self.state.file_mtime(ap))),
+                    "%y": time.strftime("%Y-%m-%d %H:%M:%S.000000000 +0000", time.gmtime(self.state.file_mtime(ap))),
                 }
                 rendered = fmt
                 for k, v in mapping.items():
@@ -7273,13 +7446,14 @@ class RHELShell:
                 out.append(rendered)
             else:
                 sym = self._mode_symbolic(mode)
+                when = time.strftime("%Y-%m-%d %H:%M:%S.000000000 +0000", time.gmtime(self.state.file_mtime(ap)))
                 out.append(
-                    f"  File: {f}\n"
+                    f"  File: {shown}\n"
                     f"  Size: {size:<15} Blocks: 8          IO Block: 4096   {ftype}\n"
-                    f"Access: (0{mode.lstrip('0').rjust(3, '0')}/{'d' if is_dir else '-'}{sym})  Uid: (    0/{owner:>6})   Gid: (    0/{group:>6})\n"
-                    f"Access: 2026-06-14 10:00:00.000000000 +0000\n"
-                    f"Modify: 2026-06-14 10:00:00.000000000 +0000\n"
-                    f"Change: 2026-06-14 10:00:00.000000000 +0000"
+                    f"Access: (0{mode.lstrip('0').rjust(3, '0')}/{'d' if is_dir else 'l' if ftype == 'symbolic link' else '-'}{sym})  Uid: (    0/{owner:>6})   Gid: (    0/{group:>6})\n"
+                    f"Access: {when}\n"
+                    f"Modify: {when}\n"
+                    f"Change: {when}"
                 )
         return "\n".join(out)
 
@@ -7350,8 +7524,13 @@ class RHELShell:
         args = [a for a in p[1:] if not a.startswith("-")]
         if not args:
             return ""
-        # No symlink graph in the VFS — resolve to the canonical absolute path.
-        return self.state.resolve_path(args[0])
+        if p[0].endswith("realpath") or any(a in ("-f", "-e", "-m", "--canonicalize") for a in p[1:]):
+            return self.state.follow(args[0])
+        node = self.state.vfs.get(self.state.resolve_path(args[0]))
+        if isinstance(node, dict) and node.get("type") == "symlink":
+            return node["target"]
+        self.state.last_exit_code = 1
+        return ""
 
     def _cmd_seq(self, p: list[str]) -> str:
         nums = [a for a in p[1:] if not a.startswith("-") or a.lstrip("-").isdigit()]

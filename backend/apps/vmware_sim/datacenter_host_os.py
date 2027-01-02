@@ -19,7 +19,7 @@ MAX_DIRS = 60
 MAX_USERS = 20
 MAX_OUTPUT = 40000
 EDITORS = ("vi", "vim", "view", "nano")
-FAILED = ("bash:", "E:", "Usage", "modprobe: FATAL", "Cannot", "RTNETLINK", "Error", "Unit ", "Job for", "Smartctl open")
+FAILED = ("bash:", "E:", "dpkg-query:", "Usage", "modprobe: FATAL", "Cannot", "RTNETLINK", "Error", "Unit ", "Job for", "Smartctl open")
 _NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 _PART = re.compile(r"[\w.\-+@]{1,64}")
 _GENERATED = ("/etc/passwd", "/etc/group", "/etc/shadow", "/etc/os-release", "/proc/meminfo")
@@ -83,6 +83,20 @@ def _generated(dev: dict, path: str) -> str | None:
     if path == "/etc/hostname":
         return dev["hostname"] + "\n"
     return None
+
+
+def put_package_file(dev: dict, path: str, content: str, mode: str, append: bool = False) -> None:
+    """A file a package ships (or a package log), with the directories above it."""
+    fs = fs_of(dev)
+    above = ""
+    for part in path.split("/")[1:-1]:
+        above += "/" + part
+        fs["dirs"].setdefault(above, {"m": "0755", "o": "root:root", "pkg": True})
+    node = fs["files"].get(path)
+    if node is None:
+        fs["files"][path] = {**_file(content[-MAX_FILE:], "0" + mode[-3:]), "pkg": True}
+    elif append:
+        node["c"] = (node["c"] + content)[-MAX_FILE:]
 
 
 # ── paths and permissions ────────────────────────────────────────────────────
@@ -188,7 +202,8 @@ def write(S: dict, name: str, text: str, append: bool = False) -> None:
         return
     node = fs["files"].get(path)
     content = (node["c"] if append and node else "") + text
-    if len(content) > MAX_FILE or (node is None and len(fs["files"]) >= MAX_FILES):
+    own = sum(not f.get("pkg") for f in fs["files"].values())  # what packages ship does not use the learner's room
+    if len(content) > MAX_FILE or (node is None and own >= MAX_FILES):
         raise Refused("bash: write error: No space left on device")
     if node is None:
         fs["files"][path] = _file(content, "0644", f"{S['user']}:{S['user']}")
@@ -198,7 +213,7 @@ def write(S: dict, name: str, text: str, append: bool = False) -> None:
 
 def _mkdir(S: dict, path: str, owner: str) -> None:
     fs = fs_of(S["dev"])
-    if len(fs["dirs"]) >= MAX_DIRS:
+    if sum(not d.get("pkg") for d in fs["dirs"].values()) >= MAX_DIRS:
         raise Refused("mkdir: cannot create directory: No space left on device")
     fs["dirs"][path] = {"m": "0755", "o": f"{owner}:{owner}"}
 
@@ -852,8 +867,6 @@ def _needs_root(argv: list[str]) -> bool:
                "groupdel", "gpasswd", "chpasswd", "ipmitool", "diagbundle", "sosreport", "nvidia-bug-report.sh",
                "dmidecode", "smartctl", "dmesg"):
         return True
-    if cmd in ("apt", "apt-get"):
-        return args[:1] != ["list"]
     if cmd == "systemctl":
         return args[:1] in (["start"], ["stop"], ["restart"])
     if cmd == "ip":
@@ -948,7 +961,11 @@ def _one(hall: dict, S: dict, argv: list[str], stdin: str, hardware) -> tuple[st
             return f"{cmd}: opened {path}{' (read-only)' if readonly else ''}", "", 0, None
         if cmd in COMMANDS:
             return COMMANDS[cmd](S, argv[1:], stdin), "", 0, None
-        out, new_host = hardware(argv)
+        dev["_user"] = S["user"]
+        try:
+            out, new_host = hardware(argv)
+        finally:
+            dev.pop("_user", None)
         failed = out.startswith(FAILED)
         if cmd == "help":
             out = f"{out}\n{HELP}"

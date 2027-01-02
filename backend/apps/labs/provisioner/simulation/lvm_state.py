@@ -5,6 +5,26 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
+# What the kernel and systemd mount on a RHEL 9 guest before any disk file system.
+PSEUDO_MOUNTS = (
+    "sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime,seclabel)",
+    "proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)",
+    "devtmpfs on /dev type devtmpfs (rw,nosuid,seclabel,size=4096k,nr_inodes=203101,mode=755,inode64)",
+    "securityfs on /sys/kernel/security type securityfs (rw,nosuid,nodev,noexec,relatime)",
+    "tmpfs on /dev/shm type tmpfs (rw,nosuid,nodev,seclabel,inode64)",
+    "devpts on /dev/pts type devpts (rw,nosuid,noexec,relatime,seclabel,gid=5,mode=620,ptmxmode=000)",
+    "tmpfs on /run type tmpfs (rw,nosuid,nodev,seclabel,size=1631176k,nr_inodes=819200,mode=755,inode64)",
+    "cgroup2 on /sys/fs/cgroup type cgroup2 (rw,nosuid,nodev,noexec,relatime,seclabel,nsdelegate,memory_recursiveprot)",
+    "pstore on /sys/fs/pstore type pstore (rw,nosuid,nodev,noexec,relatime,seclabel)",
+    "bpf on /sys/fs/bpf type bpf (rw,nosuid,nodev,noexec,relatime,mode=700)",
+    "selinuxfs on /sys/fs/selinux type selinuxfs (rw,nosuid,noexec,relatime)",
+    "configfs on /sys/kernel/config type configfs (rw,nosuid,nodev,noexec,relatime)",
+    "debugfs on /sys/kernel/debug type debugfs (rw,nosuid,nodev,noexec,relatime,seclabel)",
+    "mqueue on /dev/mqueue type mqueue (rw,nosuid,nodev,noexec,relatime,seclabel)",
+    "hugetlbfs on /dev/hugepages type hugetlbfs (rw,relatime,seclabel,pagesize=2M)",
+)
+
+
 @dataclass
 class SimPV:
     device: str
@@ -176,12 +196,12 @@ class LVMState:
         return "\n".join(lines)
 
     def format_mount(self) -> str:
-        lines = []
+        lines = list(PSEUDO_MOUNTS)
         for lv in self.lvs.values():
             if lv.mount and lv.mount != "[SWAP]":
                 path = lv.lv_path or f"/dev/mapper/{lv.vg}-{lv.name}"
                 lines.append(f"{path} on {lv.mount} type xfs (rw,relatime)")
-        if not lines:
+        if len(lines) == len(PSEUDO_MOUNTS):
             lines.append("/dev/mapper/rhel-root on / type xfs (rw,relatime)")
         lines.append("/dev/sda2 on /boot type xfs (rw,relatime)")
         return "\n".join(lines)

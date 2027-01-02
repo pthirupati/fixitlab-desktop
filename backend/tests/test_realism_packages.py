@@ -189,7 +189,7 @@ class StateAndColumns(Probe):
 
     def test_tar_old_style_options(self):
         self.run_("tar czf /tmp/etc.tgz /etc/ssh")
-        self.assertIn("/etc/ssh/sshd_config", self.run_("tar tzf /tmp/etc.tgz"))
+        self.assertIn("etc/ssh/sshd_config", self.run_("tar tzf /tmp/etc.tgz"))
 
     def test_timezone_changes_the_clock(self):
         self.run_("timedatectl set-timezone Asia/Kolkata")
@@ -234,9 +234,9 @@ class LongOptions(Probe):
             self.run_(line)
         for name in ("a", "b", "c"):
             listed = self.run_(f"tar -tzf /tmp/{name}.tgz")
-            self.assertIn("/srv/app/main.py", listed, name)
+            self.assertIn("srv/app/main.py", listed, name)
             self.assertNotIn("a.log", listed, name)
-        self.assertIn("/srv/app/main.py", self.run_("tar --list --file /tmp/a.tgz"))
+        self.assertIn("srv/app/main.py", self.run_("tar --list --file /tmp/a.tgz"))
         self.run_("tar --extract --file=/tmp/a.tgz --directory=/opt/restore")
         self.assertEqual(self.run_("cat /opt/restore/srv/app/main.py"), "code")
 

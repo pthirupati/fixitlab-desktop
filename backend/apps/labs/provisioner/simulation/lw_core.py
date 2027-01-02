@@ -127,7 +127,7 @@ def ap(state, path: str) -> str:
 
 
 def node(state, path: str) -> Optional[dict]:
-    n = state.vfs.get(state.resolve_path(path))
+    n = state.vfs.get(state.follow(path))
     return n if isinstance(n, dict) else None
 
 
@@ -141,7 +141,7 @@ def exists(state, path: str) -> bool:
 
 
 def is_dir(state, path: str) -> bool:
-    p = state.resolve_path(path)
+    p = state.follow(path)
     n = state.vfs.get(p)
     if isinstance(n, dict):
         return n.get("type") == "dir"

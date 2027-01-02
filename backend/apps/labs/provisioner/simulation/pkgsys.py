@@ -60,6 +60,9 @@ def display_name(state, name: str) -> str:
 
 
 def deb_version(state, name: str) -> str:
+    given = state.__dict__.get("deb_versions", {}).get(name)  # a vendor package the host's hardware model owns
+    if given:
+        return given
     if name in pkgdata.DEB:
         return pkgdata.DEB[name][1]
     version, release, _ = split(state, name)

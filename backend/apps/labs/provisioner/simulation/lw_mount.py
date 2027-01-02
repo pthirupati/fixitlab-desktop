@@ -14,6 +14,7 @@ import re
 from typing import Optional
 
 from . import lw_boot, lw_fs, lw_pkg
+from .lvm_state import PSEUDO_MOUNTS
 from .lw_core import CmdOut, UsageErr, ap, fail, is_dir, lx, ok, parse_opts
 
 BASELINE = ("/", "/boot", "/dev/shm")
@@ -248,7 +249,7 @@ def cmd_mount(shell, args: list[str]):
         return fail("mount: only root can do that", 1)
     if not ops and not (o.get("a") or o.get("all")):
         t = lw_fs.fs_table(state)
-        lines = ["sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime,seclabel)", "proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)"]
+        lines = [row for row in PSEUDO_MOUNTS if " on /run " not in row]
         for mp in sorted(t, key=lambda m: (m != "/", m)):
             e = t[mp]
             if e.get("dev") == "tmpfs":

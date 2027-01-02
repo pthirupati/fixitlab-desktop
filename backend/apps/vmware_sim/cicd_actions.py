@@ -21,6 +21,7 @@ import json
 import re
 from typing import Any
 
+from . import container_pkgs
 from . import cicd_cmds, cicd_shell
 from . import cicd_kube as kube
 from . import cicd_repo as repo
@@ -368,6 +369,9 @@ def _command(ctx: Ctx, w: list[str], stdin: str, depth: int) -> tuple[int, str]:
             ctx.emit(f"bash: {script}: No such file or directory")
             return 127, ""
         return _script(ctx, text, depth, args[1:] if name in ("bash", "sh") else args)
+    if name in ctx.__dict__.get("package_bins", ()):
+        ctx.emit(f"{name}: installed on this runner; running it is not modelled by the lab runner")
+        return 1, ""
     ctx.emit(f"bash: line 1: {name}: command not found")
     return 127, ""
 
@@ -1016,8 +1020,30 @@ def _cmd_aws(ctx, a, stdin):
     return 1, ""
 
 
+def _packages(ctx: Ctx, prog: str, args: list[str], root: bool) -> tuple[int, str]:
+    """apt-get, apt, dpkg and pip on the job's runner: what they install is gone with the job."""
+    layer = ctx.__dict__.setdefault("packages", {"lists": True})
+    rc, text, new, gone = container_pkgs.run(layer, prog, args, root=root)
+    bins = ctx.__dict__.setdefault("package_bins", [])
+    bins[:] = [b for b in [*bins, *new] if b not in gone]
+    return rc, text + "\n"
+
+
+def _cmd_sudo(ctx, a, stdin):
+    words = list(a)
+    while words and words[0].startswith("-"):
+        words.pop(0)
+    if not words:
+        return 1, "usage: sudo command\n"
+    if words[0] in container_pkgs.PROGRAMS:  # a hosted runner's account has passwordless sudo
+        return _packages(ctx, words[0], words[1:], True)
+    return _command(ctx, words, stdin, 0)
+
+
 COMMANDS = {
     **cicd_cmds.COMMANDS,
+    **{name: (lambda c, a, s, _n=name: _packages(c, _n, a, False)) for name in ("apt", "apt-get", "dpkg", "pip", "pip3")},
+    "sudo": _cmd_sudo,
     "cd": _cmd_cd, "base64": _cmd_base64, "set": _cmd_set, "env": _cmd_env, "printenv": _cmd_printenv, "true": cicd_cmds.cmd_noop,
     ":": cicd_cmds.cmd_noop, "false": _cmd_false, "sleep": cicd_cmds.cmd_noop,
     "npm": _cmd_npm, "dbmate": _cmd_dbmate, "docker": _cmd_docker, "kubectl": _cmd_kubectl, "helm": _cmd_helm, "make": _cmd_make, "curl": _cmd_curl, "aws": _cmd_aws,
