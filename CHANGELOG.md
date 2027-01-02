@@ -18,6 +18,16 @@ and run it over your copy; your progress is kept. Back it up first from Settings
   consoles run on company machines, CI/CD deployments run as containers, and CloudWatch charts and billing follow the
   resources you have.
 
+### Hardware and clusters behave as one system
+- Console and terminal read one Kubernetes cluster, including kustomize overlays and volume snapshots. The GPU node is
+  part of the company cluster: overheating or a lost GPU shows on the datacenter floor, in kubectl and in the node's shell.
+- Powering a server off from its management controller makes its shell unreachable, and powering it on is a new boot.
+  Reboot and shutdown of hosts need an approved change.
+- Infrastructure, developer and security topic labs have graded terminals, and product and developer labs appear in the
+  CMDB, monitoring, incidents and change control.
+- New practice: Helm and MongoDB labs, and practice sets mapped to exam objective areas (not affiliated with any exam
+  provider).
+
 ### Local AI without an account
 - Setup installs Ollama's standalone server instead of the Ollama application, which asks people to sign in. No
   account, key or extra window. It is offered by default with its download size, can be skipped, downloads in the
@@ -49,6 +59,13 @@ and run it over your copy; your progress is kept. Back it up first from Settings
   labels (not reviewed by a native speaker).
 - A Teams-style channel per open ticket with the same operations team bots (simulated).
 - Settings shows what takes disk space and can clear history.
+
+### Known limits
+- Hardware, clusters and cloud services are modelled, not real. Nothing here was compared against real equipment.
+- Installers are not code-signed. Intel Mac and arm64 builds other than Apple silicon have had little testing.
+- The microphone and camera paths of interviews have only been tested with generated input.
+- Many labs do not yet show a per-step "Done when" outcome.
+- Lesson sample outputs marked illustrative were not executed, and vendor output layouts are not all fact-checked.
 
 ### Terminals and editors
 - vi and vim open a real modal editor, with nano keys as well, in the lab terminals and most consoles.
