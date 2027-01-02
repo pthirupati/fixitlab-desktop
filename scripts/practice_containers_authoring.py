@@ -23,7 +23,7 @@ APP = ROOT / "backend" / "apps" / "vmware_sim"
 # A series whose name the console cannot fully model says so, instead of letting the lab's identifier imply it.
 NOT_MODELLED = {
     ("grafana", "loki"): "Loki is modelled as a datasource connection only: LogQL queries and log panels are not modelled.",
-    ("grafana", "provisioning"): "File provisioning is not modelled: the objects are edited in the Grafana stack itself.",
+    ("grafana", "provisioning"): "Only data source provisioning files are modelled: dashboard and alerting provisioning files are not.",
 }
 
 

@@ -102,7 +102,7 @@ def view(entry: dict) -> dict:
         "head_series": head, "high_cardinality": False, "fix_applied": False, "fault_summary": "",
         "silences_active": sum(1 for s in sils if s["state"] == "active"),
     }
-    files = [{"path": p, "text": t, "kind": "alertmanager" if p == "/etc/alertmanager/alertmanager.yml" else ("prometheus" if p.endswith("prometheus.yml") else "rules")}
+    files = [{"path": p, "text": t, "kind": "grafana" if p.startswith(G.PROVISIONING_DIR) else "alertmanager" if p == "/etc/alertmanager/alertmanager.yml" else ("prometheus" if p.endswith("prometheus.yml") else "rules")}
              for p, t in sorted(mon["files"].items(), key=lambda kv: (0 if kv[0].endswith("prometheus.yml") else 1 if "rules" in kv[0] else 2, kv[0]))]
     wb = {
         "clock": W.clock_str(now), "clock_epoch": now, "files": files, "reload": mon["reload"],
