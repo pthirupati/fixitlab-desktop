@@ -194,9 +194,11 @@ with open("sales.csv", newline="") as f:
     for row in csv.DictReader(f):
         region = row["region"].strip().lower()
         try:
-            totals[region] += float(row["amount"])
+            amount = float(row["amount"])
         except ValueError:
             skipped += 1
+            continue
+        totals[region] += amount
 print(dict(totals), "skipped:", skipped)
 $ python3 total.py
 {'north': 150.5} skipped: 1
