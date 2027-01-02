@@ -66,7 +66,7 @@ def command(name: str, key: str):
     return wrap
 
 
-GROUPS = {"messaging": "platform-ops", "ci": "platform-ops", "cluster-addons": "k8s-platform", "openshift": "k8s-platform", "cilium": "k8s-platform", "web-tls": "web-identity", "identity": "web-identity", "detection": "sec-engineering", "policy": "sec-engineering", "hpc": "hpc-storage", "storage-open": "hpc-storage"}  # a lab family -> the technology it is listed under
+GROUPS = {"messaging": "platform-ops", "ci": "platform-ops", "cluster-addons": "k8s-platform", "openshift": "k8s-platform", "cilium": "k8s-platform", "web-tls": "web-identity", "identity": "web-identity", "detection": "sec-engineering", "policy": "sec-engineering", "hpc": "hpc-storage", "storage-open": "hpc-storage", "documents": "platform-ops", "helm": "k8s-platform"}  # a lab family -> the technology it is listed under
 
 
 def mk(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symptom: str, hints: list, setup, tasks: list,

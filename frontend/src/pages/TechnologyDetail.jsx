@@ -53,7 +53,7 @@ const TECH_TUTORIAL_TOPICS = {
   html: ['HTML', 'CSS'],
   git: ['Git', 'GitHub', 'GitLab', 'Bitbucket'],
   redis: ['Redis'],
-  'platform-ops': ['Messaging & CI (Kafka, RabbitMQ, Pipelines)'],
+  'platform-ops': ['Messaging, CI & Document Stores (Kafka, RabbitMQ, MongoDB, Pipelines)'],
   'k8s-platform': ['Kubernetes Platform (Add-ons, Cilium, OpenShift)'],
   'web-identity': ['Web, TLS, Vault & Identity'],
   'sec-engineering': ['Detection & Policy as Code'],

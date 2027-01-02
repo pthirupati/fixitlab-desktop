@@ -69,7 +69,7 @@ TECH_META = {
     "gcp": {"slug": "gcp", "name": "Google Cloud Platform", "icon": "cloud", "color": "yellow", "order": 45},
     "fde": {"slug": "fde", "name": "Forward Deployed Engineering", "icon": "briefcase", "color": "teal", "order": 46},
     "cybersecurity": {"slug": "cybersecurity", "name": "Cybersecurity", "icon": "shield", "color": "red", "order": 47},
-    "platform-ops": {"slug": "platform-ops", "name": "Messaging & CI (Kafka, RabbitMQ, Pipelines)", "icon": "layers", "color": "orange", "order": 50},
+    "platform-ops": {"slug": "platform-ops", "name": "Messaging, CI & Document Stores (Kafka, RabbitMQ, MongoDB, Pipelines)", "icon": "layers", "color": "orange", "order": 50},
     "k8s-platform": {"slug": "k8s-platform", "name": "Kubernetes Platform (Add-ons, Cilium, OpenShift)", "icon": "box", "color": "indigo", "order": 51},
     "web-identity": {"slug": "web-identity", "name": "Web, TLS, Vault & Identity", "icon": "key", "color": "green", "order": 52},
     "sec-engineering": {"slug": "sec-engineering", "name": "Detection & Policy as Code", "icon": "shield", "color": "red", "order": 53},
