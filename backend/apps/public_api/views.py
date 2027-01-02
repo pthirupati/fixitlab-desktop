@@ -42,6 +42,7 @@ from apps.question_bank.scenario_copy import public_objectives
 from apps.hints.models import Hint, HintFeedback
 from apps.labs.completion import hint_cost
 from apps.progress.models import UserScenarioProgress, UserAchievement
+from apps.progress.attempts import record_check
 from apps.progress.services import record_attempt_started
 from apps.billing.services import can_start_lab
 from apps.billing.models import TechnologySubscription
@@ -1660,6 +1661,7 @@ class ValidateLabView(APIView):
                 # Read the per-task results BEFORE finalizing: finalizing releases the simulator session, and a
                 # later read would re-seed a fresh broken world and report every task as not done.
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
+                record_check(session, True, _results)
                 payload = finalize_validated_session(session, request.user, provisioner)
                 payload["output"] = output
                 lines, _results = _checklist_objectives(session.scenario.objectives, _results)
@@ -1675,6 +1677,7 @@ class ValidateLabView(APIView):
                     check_guard.record_failure(session.id)
                 from apps.labs.acceptance_checklist import build_acceptance_checklist
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
+                record_check(session, False, _results)
                 lines, _results = _checklist_objectives(session.scenario.objectives, _results)
                 return Response({
                     "passed": False,
@@ -2187,6 +2190,7 @@ class CodeValidateView(APIView):
             )
             return Response(payload)
 
+        record_check(session, result.all_passed)  # test names stay hidden, so only the verdict is kept
         if result.all_passed:
             provisioner = None
             try:
@@ -2413,6 +2417,7 @@ class PromptValidateView(APIView):
             return Response({"error": f"The model gateway on app-prod-01 cannot be reached: {unreachable}"}, status=503)
 
         verdict = evaluate_course(spec.get("prompt_config", {}) or {}, submissions)
+        record_check(session, verdict["all_passed"])
 
         if verdict["all_passed"]:
             provisioner = None

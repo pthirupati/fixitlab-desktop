@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 import Pagination from '../components/Pagination'
 import { PageHeader } from '../components/design'
 import LearningInsights from './progress/LearningInsights'
+import { RetentionNav } from './retention/shared'
 
 const PAGE_SIZE = 20
 
@@ -77,6 +78,7 @@ export default function LabHistory() {
         title="Lab History"
         subtitle={`${total} session${total !== 1 ? 's' : ''} · ${passed} passed`}
       />
+      <RetentionNav here="/lab-history" />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
