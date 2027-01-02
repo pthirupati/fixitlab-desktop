@@ -2,21 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { desktopApi } from '../../../desktop/api'
 import OllamaPanel from '../../../desktop/OllamaPanel'
-
-const MODELS = [
-  {
-    id: 'gemma3:4b',
-    label: 'Gemma 3, 4B (3.3 GB). English, Hindi and Telugu; suits 12 GB of memory or more and a graphics processor. Downloading it means you accept the Gemma Terms of Use.',
-  },
-  { id: 'qwen2.5:1.5b', label: 'Qwen 2.5, 1.5B (1 GB). Smaller computers; English interviews only.' },
-]
+import { MODELS } from '../../../desktop/localModels'
 
 /** Says who writes the interviewer's replies, and turns the free local model on or off right here. */
 export default function SmartInterviewerCard({ language }) {
   const [status, setStatus] = useState(null)
   const [mode, setMode] = useState('auto')
   const [open, setOpen] = useState(false)
-  const [choice, setChoice] = useState(MODELS[0].id)
+  const [picked, setChoice] = useState('')
   const [error, setError] = useState('')
   const [starting, setStarting] = useState(false)
   const autoStarted = useRef(false)
@@ -76,6 +69,8 @@ export default function SmartInterviewerCard({ language }) {
   }
 
   if (!status) return null
+  // Until the learner picks, the model suggested for this computer.
+  const choice = picked || status.recommended_model || MODELS[1].id
   const installed = !!status.running && !!present
   const model = present
   const on = installed && mode !== 'builtin' && (present === chosen || present === `${chosen}:latest`)
@@ -104,7 +99,7 @@ export default function SmartInterviewerCard({ language }) {
       )}
       {weak && (
         <p className="text-amber-300">
-          This small model is weak in Hindi and Telugu. Gemma 3 does better.{' '}
+          This small model is weak in Hindi and Telugu. Gemma 3 does better{status.gpu === '' ? ', but is slow without a graphics processor' : ''}.{' '}
           {!open && (
             <button type="button" className="underline" onClick={() => { setChoice(MODELS[0].id); setOpen(true) }}>
               Get Gemma 3

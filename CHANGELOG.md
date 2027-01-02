@@ -19,7 +19,8 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - No page text is smaller than 12px, and small text follows the text size setting.
 - A lesson check no longer moves the buttons, and says whether the command was run and failed, or not run yet.
 - The update card shows only on Home and Settings.
-- Change control is explained the first time, can draft the change for you to submit, and can be relaxed in Settings.
+- Change control is explained the first time in the lab panel, can draft the change for you to submit, and can be relaxed
+  in Settings.
 - A problem with a lab can be saved to a file or emailed, as well as opened as a public GitHub issue.
 
 ### Change control and one company
@@ -45,6 +46,8 @@ and run it over your copy; your progress is kept. Back it up first from Settings
   background and carries on after a restart. A smaller model is used when the disk is short.
 - An Ollama you installed yourself is used as before. If an earlier version of FixItLab installed the Ollama
   application, Settings offers to replace it; it is not removed without you.
+- Gemma 3 is the suggested model only where there is a usable graphics processor (Apple silicon, or a large enough
+  NVIDIA or AMD card) and 12 GB of memory. Otherwise it is Qwen 2.5; Gemma 3 can still be chosen, and is slow there.
 - On macOS, local AI needs macOS 14 or newer.
 
 ### Labs and learning

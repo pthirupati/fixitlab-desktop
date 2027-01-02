@@ -183,6 +183,7 @@ def status() -> dict:
         "installed_as": {w: n for w in SUPPORTED_MODELS if (n := resolve_model(w, models))},
         "selected_model": model,
         "recommended_model": recommended,
+        "gpu": system_probe.gpu(),
         "selected_model_ready": is_running and bool(resolve_model(model, models)),
         "can_auto_install": not ollama_server.unsupported(),
         "platform": sys.platform,

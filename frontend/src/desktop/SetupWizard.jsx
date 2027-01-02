@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
 import { gigabytes } from './OllamaPanel'
+import { SLOW_GEMMA } from './localModels'
 import RestoreOnFirstRun from './RestoreOnFirstRun'
 import { FixitLogo } from '../components/design'
 
@@ -67,10 +68,13 @@ export default function SetupWizard({ onDone }) {
   const plan = probe?.ai_plan
   const suggestLocal = plan?.possible && rec?.local_ai_by_default !== false
   const gemmaNote = model.startsWith('gemma') && (
-    <p className="text-xs text-surface-400 mt-1 mb-0">
-      {model} is provided under Google&apos;s Gemma Terms of Use; downloading it means you accept them.{' '}
-      <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>Read the terms</button>
-    </p>
+    <>
+      <p className="text-xs text-surface-400 mt-1 mb-0">
+        {model} is provided under Google&apos;s Gemma Terms of Use; downloading it means you accept them.{' '}
+        <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>Read the terms</button>
+      </p>
+      {probe?.gpu === '' && <p className="text-xs text-amber-300 mt-1 mb-0">{SLOW_GEMMA}</p>}
+    </>
   )
 
   return (

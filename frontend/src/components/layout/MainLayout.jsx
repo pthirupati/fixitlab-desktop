@@ -15,6 +15,7 @@ import { useSearchExtras } from '../../desktop/searchExtras'
 import { mouseOnly } from '../../utils/a11y'
 import { SECTIONS, locate } from './sections'
 import SectionTabs from './SectionTabs'
+import ShiftPager from '../../pages/retention/ShiftPager'
 
 function SidebarContent({ location, user, theme, toggleTheme, onNavClick, collapsed = false, onToggleCollapsed }) {
   const current = locate(location.pathname).section?.key
@@ -378,6 +379,8 @@ export default function MainLayout() {
           )}
           </div>
         </header>
+
+        <ShiftPager />
 
         <main id="main-content" className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${isFullscreenRoute ? 'p-0' : 'p-3 sm:p-6 min-[1100px]:p-8'}`} role="main">
           <div className={isFullscreenRoute ? 'h-full min-h-0' : 'max-w-[1480px] w-full mx-auto'}>
