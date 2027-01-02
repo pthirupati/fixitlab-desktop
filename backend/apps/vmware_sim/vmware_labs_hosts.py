@@ -23,6 +23,7 @@ Modelled simplifications (also in each scenario's `limitations`; not compared wi
 from __future__ import annotations
 
 from . import vmware_labs as vl
+from . import vmware_profiles
 from .vmware_ops import operation
 
 MGMT_VLAN = 10
@@ -946,6 +947,66 @@ def _c_new_cluster(s):
     return True, ""
 
 
+# vm-host-profile-drift ──────────────────────────────────────────────────────
+
+PROFILE = "prod-profile"
+STANDARD_NTP = "ntp.fixitlab.local"
+
+
+def _s_profile(state: dict) -> None:
+    _seed(state)
+    for host in _hosts(state):
+        host.update(ntp_server=STANDARD_NTP, ntp_servers=[STANDARD_NTP], ssh_enabled=False, host_profile=PROFILE)
+        host.pop("services", None)
+        ensure_services(host)
+    esxi2 = vl._host(state, "host-02")
+    esxi2.update(ntp_server="pool.ntp.org", ntp_servers=["pool.ntp.org"], ssh_enabled=True)
+    esxi2["services"]["TSM-SSH"]["running"] = True
+    # Extracted while someone had SSH open for troubleshooting, so the profile enforces it.
+    bad = {**vmware_profiles.host_settings(vl._host(state, "host-01")), "ssh_running": True}
+    state["host_profiles"] = [{"id": "hp-prod", "name": PROFILE, "compliance": "Unknown", "reference_host": _hosts(state)[0]["name"],
+                               "hosts": [h["name"] for h in _hosts(state)], "settings": bad}]
+    vl._event(state, "Audit AUD-70: SSH is on and the NTP server differs on esxi-02; prod-profile permits SSH", "warning", "Cluster-01")
+
+
+def _prod_profile(s) -> dict:
+    return next((p for p in s.get("host_profiles") or [] if p.get("name") == PROFILE), {})
+
+
+def _standard(settings: dict) -> bool:
+    return settings.get("ntp_servers") == [STANDARD_NTP] and settings.get("ssh_running") is False
+
+
+def _t_profile_standard(s):
+    return vl._yes(_standard(_prod_profile(s).get("settings") or {}),
+                   f"{PROFILE} does not hold the company standard (NTP {STANDARD_NTP}, SSH stopped)")
+
+
+def _t_esxi2_standard(s):
+    return vl._yes(_standard(vmware_profiles.host_settings(vl._host(s, "host-02"))), "esxi-02 still differs from the company standard")
+
+
+def _t_checked(s):
+    profile = _prod_profile(s)
+    drifted = [h["name"] for h in _hosts(s) if vmware_profiles.differences(profile.get("settings") or {}, h)]
+    return vl._yes(profile.get("compliance") == "Compliant" and not drifted and len(profile.get("hosts") or []) == len(_hosts(s)),
+                   "the last compliance check of prod-profile does not show every host as compliant")
+
+
+def _c_profile(s):
+    ok, why = _prod_exist(s)
+    if not ok:
+        return ok, why
+    if not _standard(vmware_profiles.host_settings(vl._host(s, "host-01"))):
+        return False, "esxi-01 met the standard and was changed"
+    if any(h.get("maintenance") for h in _hosts(s)):
+        return False, "a host was left in maintenance mode"
+    for name in vl.PROD:
+        if vl._vm(s, name).get("power") != "poweredOn":
+            return False, f"{name} was powered off"
+    return True, ""
+
+
 def _register(slug: str, setup, ticket: dict, tasks: list, constraints: list) -> None:
     vl.LABS[slug] = {"setup": setup, "ticket": ticket, "tasks": tasks, "constraints": constraints}
 
@@ -1015,3 +1076,11 @@ _register("vmware-enable-ha-drs", _s_new_cluster,
            ("heartbeat", "At least two heartbeat datastores are selected", "Pick datastores that both hosts can see.", _t_heartbeat),
            ("drs", "DRS is enabled and fully automated", "Open the cluster's DRS settings.", _t_drs_on)],
           [_c_new_cluster])
+
+_register("vm-host-profile-drift", _s_profile,
+          {"title": "Hosts drift from the baseline profile",
+           "objective": "Audit AUD-70: esxi-02 has a different NTP server and SSH left on, and prod-profile itself was extracted while SSH was on. Make the profile hold the standard (NTP ntp.fixitlab.local, SSH stopped), bring esxi-02 into line and show every host compliant, without leaving a host in maintenance mode."},
+          [("profile", "prod-profile holds the standard: NTP ntp.fixitlab.local and SSH stopped", "Check compliance, then compare the profile with a host that meets the standard. Copy that host's settings into the profile from its Configure tab.", _t_profile_standard),
+           ("host", "esxi-02 uses ntp.fixitlab.local and its SSH service is stopped", "Remediate esxi-02 against the corrected profile; a host must be in maintenance mode for that.", _t_esxi2_standard),
+           ("check", "The compliance check of prod-profile shows every host compliant", "Run the compliance check again once both hosts are back in service.", _t_checked)],
+          [_c_profile])

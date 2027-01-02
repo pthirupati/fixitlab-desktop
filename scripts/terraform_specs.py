@@ -329,6 +329,29 @@ SPECS = {
         "tags": _TAGS + ["modules", "inputs", "outputs"],
         "learn": ["Module inputs and outputs", "Reading validate errors", "Changing the caller instead of a shared module"],
     },
+    "tf-test-assertions": {
+        "title": "Module Release Blocked by Its Own Tests",
+        "difficulty": "medium", "minutes": 20, "xp": 140, "priority": "Medium",
+        "summary": "Make the reports bucket module meet its tests and add the missing test for the owner tag.",
+        "symptom": "terraform test fails: the module suspends bucket versioning. The platform team also requires a test that the owner tag is payments, and the module tags it 'unknown'.",
+        "objectives": [
+            "Run terraform test and read the failing assertion",
+            "Fix the module so that versioning is enabled",
+            "Tag the bucket with owner = payments",
+            "Add an assertion that would catch a wrong owner tag",
+        ],
+        "hints": [
+            (0, "Run terraform test. The failing run block names the assertion and its message."),
+            (10, "The test is right and the module is wrong: look at the versioning resource."),
+            (25, "A run block may hold several assert blocks, each with a condition and an error_message."),
+            (40, "The condition for the tag reads the bucket resource's tags map by key."),
+            (60, "Set status = \"Enabled\" and owner = \"payments\", then add an assert with condition aws_s3_bucket.this.tags[\"owner\"] == \"payments\"."),
+        ],
+        "solution": "Set the versioning status to Enabled and the owner tag to payments; add an assert block for aws_s3_bucket.this.tags[\"owner\"] to tests/bucket.tftest.hcl; terraform test.",
+        "fail": "terraform test does not pass, or it would not notice a wrong owner tag or suspended versioning.",
+        "tags": _TAGS + ["test", "assertions"],
+        "learn": ["terraform test run blocks", "Asserting what matters", "Fix the code, not the test"],
+    },
 }
 
 

@@ -165,6 +165,23 @@ def _check(state: dict, payload: dict) -> dict:
     return {"ok": True, "message": message, "profile": profile}
 
 
+def _update(state: dict, payload: dict) -> dict:
+    """"Copy settings from host": the profile takes the settings that host has now."""
+    ref = payload.get("host_id") or payload.get("host_name") or payload.get("host")
+    host = _find_host(state, ref)
+    profile = _find_profile(state, payload) or (host and _find_profile(state, {"name": host.get("host_profile")}))
+    if not host or not profile:
+        return {"ok": False, "error": "Choose a host and a host profile"}
+    profile["settings"] = host_settings(host)
+    profile["reference_host"] = host["name"]
+    profile["compliance"] = "Unknown"
+    profile.pop("results", None)
+    for other in state.get("hosts", []):
+        if other.get("host_profile") == profile["name"]:
+            other.pop("host_profile_compliance", None)
+    return {"ok": True, "message": f"{profile['name']} now holds the settings of {host['name']}", "profile": profile}
+
+
 def _remediate(state: dict, payload: dict) -> dict:
     ref = payload.get("host_id") or payload.get("host_name") or payload.get("host")
     host = _find_host(state, ref)
@@ -184,4 +201,5 @@ def _remediate(state: dict, payload: dict) -> dict:
 
 
 ACTIONS = {"extract_host_profile": _extract, "attach_host_profile": _attach, "check_host_profile_compliance": _check,
-           "remediate_host_profile": _remediate}
+           "remediate_host_profile": _remediate,
+           "update_host_profile": _update}

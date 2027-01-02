@@ -58,6 +58,11 @@ def _login(state: dict, name: str) -> dict:
 # ── tasks per lab ────────────────────────────────────────────────────────────
 
 TASKS: dict[str, list[Task]] = {
+    "na-flexclone-test-copy": [
+        ("clone", "Create vol_db_test from vol_db_data without copying the data: aggr1 cannot hold a second copy",
+         lambda s: _yes(_volume(s, "vol_db_test").get("clone_of") == "vol_db_data", "vol_db_test is not a clone of vol_db_data")),
+        ("proof", f"Prove it: {HOST} mounts vol_db_test", lambda s: _mounted(s, "vol_db_test")),
+    ],
     "na-svm-stopped-nfs": [
         ("diagnose", f"Run a mount test of vol_db_data from {HOST} and read which blocker it reports first", lambda s: _tried(s, "vol_db_data")),
         ("start", "Start the storage VM svm-prod", lambda s: _yes(_svm(s, "svm-prod").get("state") == "running", "svm-prod is not running")),
@@ -339,6 +344,8 @@ OUTCOMES: dict[str, dict[str, str]] = {
                                "write": "The 15 GB nightly write has been attempted",
                                "auto": "The write succeeded because autodelete freed space, with no snapshots deleted by hand"},
     "na-thin-overcommit-guard": {"shrink": "tv_sales, tv_hr and tv_eng are each smaller than 4000 GB", "commit": "aggr2 is at most 120% committed"},
+    "na-flexclone-test-copy": {"clone": "vol_db_test is a thin clone that shares the blocks of vol_db_data",
+                               "proof": "app01 can mount vol_db_test"},
     "ontap-volume-offline": {"grow": "vol_web_data has been given a larger provisioned size",
                              "write": "A 20 GB write to vol_web_data succeeds"},
 }

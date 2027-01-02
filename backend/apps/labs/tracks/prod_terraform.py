@@ -1,4 +1,4 @@
-"""Terraform gaps: Terragrunt, `terraform test`, check blocks, Sentinel, OPA and depends_on.  The configuration files are
+"""Terraform gaps: Terragrunt, check blocks, Sentinel, OPA and depends_on.  The configuration files are
 real files on the host; each command reads them and answers from what they say."""
 from __future__ import annotations
 
@@ -80,48 +80,6 @@ _lab("tf-terragrunt-state-and-dependency", "hard", "Terragrunt Units Overwrite E
      damage=[[f"sed -i 's|fixitlab-tfstate|other-bucket|' {ROOT}/live/terragrunt.hcl"]],
      hints=["Run `terragrunt run-all plan` and read the error.", "`path_relative_to_include()` differs per unit.", "Add `dependency \"vpc\"` and use `dependency.vpc.outputs.subnet_id`."],
      learn=["Terragrunt remote_state", "Unit dependencies"], bins=("terragrunt",))
-
-
-# --------------------------------------------------------------------------- terraform test
-def _tt_results(s):
-    versioned = _has(s, "module/main.tf", r"versioning_configuration\s*\{[^}]*status\s*=\s*\"Enabled\"")
-    tagged = _has(s, "module/main.tf", r"owner\s*=\s*\"payments\"")
-    asserts = _has(s, "module/tests/bucket.tftest.hcl", r"assert\s*\{[^}]*status\s*==\s*\"Enabled\"")
-    owner_assert = _has(s, "module/tests/bucket.tftest.hcl", r"assert\s*\{[^}]*tags\[\"owner\"\]\s*==\s*\"payments\"")
-    return versioned, tagged, asserts, owner_assert
-
-
-@_on("terraform", "tf-test-assertions")
-def _tftest(state, args):
-    if args[:1] != ["test"]:
-        return fail("usage: terraform test")
-    versioned, tagged, asserts, owner_assert = _tt_results(state)
-    failures = []
-    if asserts and not versioned:
-        failures.append("Error: Test assertion failed: versioning must be Enabled")
-    if owner_assert and not tagged:
-        failures.append("Error: Test assertion failed: owner tag must be payments")
-    if failures:
-        return fail("tests/bucket.tftest.hcl... fail\n" + "\n".join(failures) + "\nFailure! 0 passed, 1 failed.")
-    return ok("tests/bucket.tftest.hcl... pass\nSuccess! 1 passed, 0 failed.")
-
-
-_lab("tf-test-assertions", "medium", "Module Release Blocked by Its Own Tests",
-     ticket="CHG-9908: `terraform test` fails for the bucket module. The platform team also requires a test that the owner tag is payments.",
-     symptom="One assertion fails.", goal="The module meets its tests and the tests cover the owner tag.",
-     files={"module/main.tf": 'resource "aws_s3_bucket" "this" {\n  bucket = "fixitlab-reports"\n  tags = {\n    owner = "unknown"\n  }\n}\n\nresource "aws_s3_bucket_versioning" "this" {\n  bucket = aws_s3_bucket.this.id\n  versioning_configuration {\n    status = "Suspended"\n  }\n}\n',
-            "module/tests/bucket.tftest.hcl": 'run "defaults" {\n  command = plan\n\n  assert {\n    condition     = aws_s3_bucket_versioning.this.versioning_configuration[0].status == "Enabled"\n    error_message = "versioning must be Enabled"\n  }\n}\n'},
-     tasks=[("The module enables versioning", lambda s: _tt_results(s)[0]), ("The test asserts the owner tag and the module satisfies it", lambda s: _tt_results(s)[1] and _tt_results(s)[3]),
-            ("terraform test passes with both assertions", lambda s: all(_tt_results(s)))],
-     keep=("The versioning assertion is not removed or weakened", lambda s: _tt_results(s)[2]),
-     fix=[f"sed -i 's|Suspended|Enabled|' {ROOT}/module/main.tf", f"sed -i 's|owner = \"unknown\"|owner = \"payments\"|' {ROOT}/module/main.tf",
-          f"sed -i '$d' {ROOT}/module/tests/bucket.tftest.hcl",
-          _append("module/tests/bucket.tftest.hcl", "  assert {", '    condition     = aws_s3_bucket.this.tags["owner"] == "payments"', '    error_message = "owner tag must be payments"', "  }", "}"),
-          "terraform test"],
-     partial=[[f"sed -i 's|Suspended|Enabled|' {ROOT}/module/main.tf"]],
-     damage=[[f"sed -i 's|== \"Enabled\"|== \"Suspended\"|' {ROOT}/module/tests/bucket.tftest.hcl"]],
-     hints=["`cd /opt/tf/module` is not needed: read the test file and run `terraform test`.", "Fix the module, not the test.", "Add a second assert inside the run block for `tags[\"owner\"]`."],
-     learn=["terraform test", "Assertions"], bins=("terraform",))
 
 
 # --------------------------------------------------------------------------- check blocks
