@@ -37,7 +37,7 @@ export function HomeHero({ name, counts, resume }) {
           {/* A returning learner's next step, without scrolling past the hero. */}
           {resume && (
             <Link to={resume.to} className="fx-btn-secondary" data-testid="home-resume">
-              <Play size={16} aria-hidden="true" /> Continue where you left off
+              <Play size={16} aria-hidden="true" /> Continue where you were
             </Link>
           )}
           <Link to="/scenarios" className="fx-btn-primary">Browse labs <ArrowRight size={17} aria-hidden="true" /></Link>

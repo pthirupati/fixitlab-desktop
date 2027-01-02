@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import NextLabCard from '../desktop/NextLabCard'
 import AfterSolveReview from '../components/lab/AfterSolveReview'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import api from '../api/client'
@@ -2620,6 +2621,8 @@ export default function LabRunner() {
                           </div>
                         )}
                       </div>
+
+                      <NextLabCard compact />
 
                       <AfterSolveReview sessionId={sessionId} />
 
