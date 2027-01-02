@@ -364,7 +364,7 @@ def apply_storage_action(state: dict, action: str, p: dict) -> dict | None:
             refresh_uptime(state, nd)
         from .netapp_ops import tick_time
         tick_time(state, old_hours, state[SIM_HOURS_KEY])
-        return {"ok": True, "message": f"Advanced {hours}h of simulated time ({made} snapshot(s) created by policy)"}
+        return {"ok": True, "message": f"Advanced {hours}h of modelled time ({made} snapshot(s) created by policy)"}
 
     # quotas
     if action in ("set_quota", "delete_quota"):

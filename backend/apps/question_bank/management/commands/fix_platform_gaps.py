@@ -115,7 +115,7 @@ class Command(BaseCommand):
             ]
             data["initial_state"] = (
                 "A guided AI practice console opens in your browser. "
-                "It is a rule-based simulator (no real model, no API cost) that scores your prompt live."
+                "It is a rule-based model (no real model, no API cost) that scores your prompt live."
             )
             data["hints"] = [
                 {"order": 1, "cost": 0, "content": "Include WHO the AI should act as (role), WHAT to do (task), and HOW to format the answer."},

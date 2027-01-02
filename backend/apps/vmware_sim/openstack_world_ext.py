@@ -45,7 +45,7 @@ def a_create_keypair(state: dict, p: dict, ctx: dict) -> dict:
     if any(k["name"] == name for k in state["keypairs"]):
         return W.err(f"Key pair '{name}' already exists. (HTTP 409)")
     state["keypairs"].append({"name": name, "fingerprint": "SHA256:" + W._hex(22), "type": "ssh", "owner": ctx["user"]})
-    return W.ok(f"Key pair {name} registered (the simulator keeps only the name and fingerprint, no key material)")
+    return W.ok(f"Key pair {name} registered (the model keeps only the name and fingerprint, no key material)")
 
 
 def a_delete_keypair(state: dict, p: dict, ctx: dict) -> dict:

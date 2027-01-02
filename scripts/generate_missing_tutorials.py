@@ -115,7 +115,7 @@ SPECS = [
         ("CSS layout", "Flexbox for components; Grid for page layout.", "", "text", ""),
         ("Responsive design", "Mobile-first media queries; rem units.", "", "text", ""),
         ("React bridge", "Components, props, state, hooks — see React tutorial for SPA depth.", "", "text", ""),
-        ("Lab scenarios", "Fix broken pages in simulation labs using curl and browser devtools.", "", "text", ""),
+        ("Lab scenarios", "Fix broken pages in hands-on labs using curl and browser devtools.", "", "text", ""),
     ]),
     ("peoplesoft-zero-to-hero", "PeopleSoft Administration: Zero to Hero", "PeopleSoft", "advanced", 55, "peoplesoft", 322, [
         ("PIA and app server", "Web profile, Jolt pool, domain connection. Open PeopleSoft from lab toolbar.", "", "text", ""),
@@ -141,7 +141,7 @@ SPECS = [
         ("Backups", "pg_dump, PITR, restore drills.", "", "text", ""),
         ("Lab paths", "Dedicated mysql, postgresql, sqlite technology labs with Docker sim.", "", "text", ""),
     ]),
-    ("simulation-engine-zero-to-hero", "FixitLab Simulation Engine: Zero to Hero", "Simulation", "beginner", 35, "simulation", 325, [
+    ("simulation-engine-zero-to-hero", "FixitLab Lab Engine: Zero to Hero", "Simulation", "beginner", 35, "simulation", 325, [
         ("What is simulated", "RHEL personas, file markers, and GUI overlays replace real cloud for training.", "", "text", ""),
         ("Terminal vs GUI", "Some labs use terminal only; others open VMware, Grafana, AWX, or Terraform UIs.", "", "text", ""),
         ("Validation", "check.sh greps FIXED-OK markers — fixes must match scenario recipe.", "", "text", ""),

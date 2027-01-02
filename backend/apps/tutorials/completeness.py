@@ -42,7 +42,7 @@ REQUIRED_SECTION_HINTS = {
 # Legacy 20-section headings — if two or more of these still appear, the lesson
 # is the old bloated structure and must fail the gate.
 LEGACY_SECTION_HEADINGS = (
-    "interactive simulations", "projects", "scenario questions",
+    "interactive models", "projects", "scenario questions",
     "certification exam prep", "enterprise production examples",
     "performance tuning", "real incidents", "root cause analysis",
     "interview questions", "use cases",

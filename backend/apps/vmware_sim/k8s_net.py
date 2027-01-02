@@ -310,7 +310,7 @@ def _built_response(state: dict, pod: dict, defn: dict, path: str, method: str) 
         from . import k8s_apprun
         return k8s_apprun.respond(state, pod, content, int(defn.get("listen", 0)), path, method)
     if content.get("kind") == "code":
-        return _result(True, status=501, body="Not simulated: this simulator does not execute application code, so there is no "
+        return _result(True, status=501, body="Not modelled: this model does not execute application code, so there is no "
                                               "response from your program. The image was built and the pod is scheduled from it.")
     if content.get("kind") != "static":
         return None

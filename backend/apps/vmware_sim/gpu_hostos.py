@@ -229,7 +229,7 @@ def _follow_free(name: str) -> None:
         if "-f" not in args and "-F" not in args:
             return _orig(S, args, stdin, env)
         res = _orig(S, [a for a in args if a not in ("-f", "-F")], stdin, env)
-        return sh.R(res.out, res.err + "tail: following is not simulated; the current end of the file is shown\n", res.code)
+        return sh.R(res.out, res.err + "tail: following is not modelled; the current end of the file is shown\n", res.code)
 
     sh.COMMANDS[name] = run
 

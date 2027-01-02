@@ -236,7 +236,7 @@ def _description_for(data: dict, path: Path) -> str:
     return (
         f"CONTEXT: TODO: A realistic operations team is handling a {tech} incident for `{title}`. "
         f"The learner must reason from symptoms to a minimal, verifiable fix.\n\n"
-        f"ENVIRONMENT: TODO: The lab runs in FixitLab's local simulation environment with the tools required for {tech}. "
+        f"ENVIRONMENT: TODO: The lab runs in FixitLab's local model environment with the tools required for {tech}. "
         "No external services or paid APIs are required.\n\n"
         f"SYMPTOM / STARTING STATE: {initial or existing or 'TODO: describe the starting failure the learner observes.'}\n\n"
         f"OBJECTIVE: {objective}. The solution must be validated by the scenario checker, not by a manual marker.\n\n"
@@ -272,7 +272,7 @@ def _environment_for(data: dict, path: Path) -> dict:
         "nodes": [
             {
                 "role": "primary",
-                "os": "FixitLab local simulation",
+                "os": "FixitLab offline lab model",
                 "hostname": "lab",
                 "ip": "127.0.0.1",
                 "specs": "local/offline",

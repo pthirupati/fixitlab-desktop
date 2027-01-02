@@ -29,7 +29,7 @@ AMD_LABEL = "feature.node.kubernetes.io/amd-gpu"
 AMD_REPO = "https://rocm.github.io/gpu-operator"
 AMD_OPERATOR_VERSION = "v1.4.0"
 TOOLS = ("nvidia-smi", "amd-smi", "rocm-smi", "rocminfo")
-NOTE = "[simulated] This lab has no GPU hardware: the values above are modelled, not measured."
+NOTE = "[modelled] This lab has no GPU hardware: the values above are modelled, not measured."
 
 _OPERATOR = ("nvcr.io", "nvidia/gpu-operator")
 _DRIVER = ("nvcr.io", "nvidia/driver")
@@ -242,7 +242,7 @@ def nvml_mock_ctl(record: dict, args: list[str]) -> tuple[str, int]:
         return "Usage: nvml-mock-ctl fail --gpu <idx|all|uuid> --mode <mode> [--xid CODE] | status [--gpu <t>] | reset --gpu <t>", 0 if args else 1
     sub_, rest, flags = args[0], list(args[1:]), {}
     if sub_ not in ("fail", "status", "reset"):
-        return f'nvml-mock-ctl: "{sub_}" is not modelled in this simulator (only fail, status and reset)', 1
+        return f'nvml-mock-ctl: "{sub_}" is not modelled here (only fail, status and reset)', 1
     while rest:
         word = rest.pop(0)
         name, eq, value = word.partition("=")
@@ -388,7 +388,7 @@ def _workload_procs(state: dict, record: dict, view: dict, devices: list[int]) -
     for pod in _live(state, node_name):
         for held, use in zip(pod["metadata"].get("_devices") or [], pod.get("_gpu_procs") or []):
             if held in devices:
-                GM.add_proc(view, "root", "python3 (simulated)", "python3", devices.index(held), use["mem"], use["util"])
+                GM.add_proc(view, "root", "python3 (modelled)", "python3", devices.index(held), use["mem"], use["util"])
 
 
 def _run_tool(state: dict, record: dict, vendor: str, devices: list[int], cmd: list[str]) -> tuple[str, int]:
@@ -531,7 +531,7 @@ spec:
 
 OPERATOR_CHART = {
     "name": "gpu-operator", "version": OPERATOR_VERSION, "appVersion": OPERATOR_VERSION, "repo": NVIDIA_REPO,
-    "description": "NVIDIA GPU Operator (simulated: driver, container toolkit and device plugin only)",
+    "description": "NVIDIA GPU Operator (modelled: driver, container toolkit and device plugin only)",
     "values": {"driver": {"enabled": True}, "toolkit": {"enabled": True}, "devicePlugin": {"enabled": True}, "gfd": {"enabled": True}},
     "templates": {
         "operator.yaml": _OPERATOR_TPL,
@@ -563,12 +563,12 @@ spec:
 
 AMD_OPERATOR_CHART = {
     "name": "gpu-operator-charts", "version": AMD_OPERATOR_VERSION, "appVersion": AMD_OPERATOR_VERSION, "repo": AMD_REPO,
-    "description": "AMD GPU Operator (simulated: controller, DeviceConfig, device plugin and node labeller)",
+    "description": "AMD GPU Operator (modelled: controller, DeviceConfig, device plugin and node labeller)",
     "values": {},
     "templates": {"operator.yaml": _AMD_OPERATOR_TPL},
 }
 
-_NVIDIA_README = f"""# NVIDIA GPUs (simulated)
+_NVIDIA_README = f"""# NVIDIA GPUs (modelled)
 
 The GPU nodes have no driver. Install the GPU Operator, then run the sample pod.
 
@@ -582,7 +582,7 @@ The GPU nodes have no driver. Install the GPU Operator, then run the sample pod.
 nvidia-smi works inside a pod that was given a GPU, and inside the driver pod. Telemetry is modelled.
 """
 
-_AMD_README = """# AMD GPUs (simulated)
+_AMD_README = """# AMD GPUs (modelled)
 
 The amdgpu driver is installed on the GPU nodes (`ssh gpu-worker-1 amd-smi`). Kubernetes does not offer the GPUs until
 the ROCm device plugin runs.

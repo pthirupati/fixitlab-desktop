@@ -451,13 +451,13 @@ def _aws(state: dict, words: list[str], f: dict) -> str:
     if verb == "create-addon":
         addon = _need(f, "addon-name")
         if addon != EBS_DRIVER:
-            raise CloudError(f"only the {EBS_DRIVER} add-on is simulated here")
+            raise CloudError(f"only the {EBS_DRIVER} add-on is modelled here")
         if addon not in cloud["addons"]:
             cloud["addons"].append(addon)
         return json.dumps({"addon": {"addonName": addon, "status": "ACTIVE"}}, indent=2)
     if verb == "list-addons":
         return json.dumps({"addons": cloud["addons"]}, indent=2)
-    raise CloudError(f"aws eks {verb} is not simulated in this lab")
+    raise CloudError(f"aws eks {verb} is not modelled in this lab")
 
 
 # --------------------------------------------------------------------------- az
@@ -552,7 +552,7 @@ def _az(state: dict, words: list[str], f: dict) -> str:
             for pool in list(cloud["pools"]):
                 _upgrade_pool(state, pool, target)
         return json.dumps({"name": name, "provisioningState": "Succeeded", "kubernetesVersion": target}, indent=2)
-    raise CloudError(f"az aks {verb} is not simulated in this lab")
+    raise CloudError(f"az aks {verb} is not modelled in this lab")
 
 
 # --------------------------------------------------------------------------- gcloud
@@ -582,7 +582,7 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
                   **({"autoscale": _limits(f, "min-nodes", "max-nodes")} if "enable-autoscaling" in f else {}))
         return f"Created node pool [{rest[0]}]."
     if group != "clusters":
-        raise CloudError(f"gcloud container {group} is not simulated in this lab")
+        raise CloudError(f"gcloud container {group} is not modelled in this lab")
     if verb == "list":
         c = cloud["cluster"]
         return "NAME  LOCATION  MASTER_VERSION  STATUS\n" + (f"{c['name']}  {c['region']}  {PATCH[c['version']]}  RUNNING" if c else "")
@@ -634,7 +634,7 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
         pool = _need(f, "node-pool")
         _upgrade_pool(state, pool, _version(f.get("cluster-version", c["version"])))
         return f"Node pool [{pool}] of cluster [{name}] has been upgraded."
-    raise CloudError(f"gcloud container clusters {verb} is not simulated in this lab")
+    raise CloudError(f"gcloud container clusters {verb} is not modelled in this lab")
 
 
 RUNNERS = {"aws": _aws, "az": _az, "gcloud": _gcloud}

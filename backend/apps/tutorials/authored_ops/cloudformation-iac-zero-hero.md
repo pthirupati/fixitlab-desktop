@@ -593,7 +593,7 @@ Two questions come before any risky deployment: what will this update do, and do
 
 A change set answers the first: a computed list of additions, modifications, removals and replacements that you review and then execute. Drift detection answers the second: it compares live resource properties with the stack's template.
 
-Neither is a full simulation. A change set cannot promise that every API call will succeed, and drift detection covers only supported resource types and properties you set explicitly. Both reduce surprises; neither removes the need to test in a non-production stack.
+Neither is a full model. A change set cannot promise that every API call will succeed, and drift detection covers only supported resource types and properties you set explicitly. Both reduce surprises; neither removes the need to test in a non-production stack.
 
 Used together they let you approve a deployment knowing what will happen to each resource and which manual changes are already sitting in the environment.
 == how

@@ -539,7 +539,7 @@ LABS.register(
     ],
     constraints=[_h_kept],
     limitations=["The health command is evaluated for curl, wget, pg_isready, redis-cli, test and shell builtins; other programs report as not modelled.",
-                 "Timeouts are not simulated; a probe either answers or is refused. Intervals use the lab's logical clock (sleep advances it)."],
+                 "Timeouts are not modelled; a probe either answers or is refused. Intervals use the lab's logical clock (sleep advances it)."],
 )
 
 

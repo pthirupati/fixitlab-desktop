@@ -333,7 +333,7 @@ def _schedule_problems(info: dict) -> list[str]:
 
 # ── lifecycle ─────────────────────────────────────────────────────────────────
 
-def _note(ticket, body: str, *, author: str = "Change management (simulated)", kind: str = ItsmWorkNote.KIND_SYSTEM) -> None:
+def _note(ticket, body: str, *, author: str = "Change management (modelled)", kind: str = ItsmWorkNote.KIND_SYSTEM) -> None:
     if ticket is not None:  # a company change may belong to no incident
         ItsmWorkNote.objects.create(ticket=ticket, kind=kind, author=author, body=body)
 
@@ -383,7 +383,7 @@ def _decide(parent: ItsmTicket, change: ItsmTicket, info: dict, wait: bool) -> N
         info["change_type"] = "normal"  # not in the pre-approved catalogue
     clashes, info["warnings"] = collisions(change, info, parent)
     for warning in info["warnings"]:
-        _note(change, warning, author="Change calendar (simulated)")
+        _note(change, warning, author="Change calendar (modelled)")
     cis = info.get("cis") or _lab_systems(parent)
     assessment = approvals.assess(actions, cis, emergency=emergency)
     info.update(risk=assessment["risk"], risk_score=assessment["score"], affected=assessment["affected"],
@@ -394,14 +394,14 @@ def _decide(parent: ItsmTicket, change: ItsmTicket, info: dict, wait: bool) -> N
     if refused:
         info["cab_reasons"] = problems or [a["comment"] for a in refused]
         _set_stage(change, info, STAGE_REJECTED)
-        _note(change, "Rejected:\n" + "\n".join(f"- {a['role']} {a['name']} (simulated) {a['decision']}: {a['comment']}"
-                                               for a in refused), author="Approvals (simulated)")
+        _note(change, "Rejected:\n" + "\n".join(f"- {a['role']} {a['name']} (modelled) {a['decision']}: {a['comment']}"
+                                               for a in refused), author="Approvals (modelled)")
         _note(parent, f"{change.number} was not approved. Fix the points on the change and resubmit.")
         return
     info["ready_at"] = (timezone.now() + timezone.timedelta(seconds=0 if wait else approvals.DELAY_SECONDS)).isoformat()
     _set_stage(change, info, STAGE_AUTHORIZE)
     _note(change, f"Risk {assessment['risk']}. {assessment['impact']} Waiting for: "
-          + ", ".join(f"{a['role']} {a['name']}" for a in answers) + " (simulated).", author="Approvals (simulated)")
+          + ", ".join(f"{a['role']} {a['name']}" for a in answers) + " (modelled).", author="Approvals (modelled)")
     if wait:
         refresh(change)
 
@@ -414,9 +414,9 @@ def refresh(change: ItsmTicket) -> ItsmTicket:
         return change
     _set_stage(change, info, STAGE_SCHEDULED)
     for a in info.get("approvals") or []:
-        _note(change, f"{a['role']} {a['name']} (simulated) approved: {a['comment']}", author=f"{a['name']} (simulated)")
+        _note(change, f"{a['role']} {a['name']} (modelled) approved: {a['comment']}", author=f"{a['name']} (modelled)")
     _note(change, f"Approved. Risk assessed as {info.get('risk')}. Press Start implementation when you are ready "
-          "to make the change.", author="Approvals (simulated)")
+          "to make the change.", author="Approvals (modelled)")
     if change.parent_id:
         _note(change.parent, f"CAB approved {change.number}.")
     return change

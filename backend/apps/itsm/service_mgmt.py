@@ -203,7 +203,7 @@ def step_release(release: ItsmTicket, payload: dict, *, user) -> ItsmTicket:
     if state == C.STATE_CLOSED:
         release.closed_at = release.resolved_at = timezone.now()
     release.save()
-    verb = {"test": "Tested", "deploy": "Deployed (simulated)", "rollback": "Rolled back", "close": "Closed",
+    verb = {"test": "Tested", "deploy": "Deployed (modelled)", "rollback": "Rolled back", "close": "Closed",
             "cancel": "Cancelled"}[op]
     add_note(release, f"{verb}. {notes}".strip(), kind=ItsmWorkNote.KIND_STATE, author=user.get_username(),
              author_user=user)

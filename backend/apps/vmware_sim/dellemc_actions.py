@@ -613,7 +613,7 @@ def _srdf_other(state: dict, action: str, p: dict) -> dict | None:
             g["state"] = "Partitioned"
         if p["status"] == "online" and g["state"] == "Partitioned":
             g["state"] = "Suspended"
-        return _ok(f"Simulator: RDF link of {g['name']} is {p['status']}")
+        return _ok(f"Model: RDF link of {g['name']} is {p['status']}")
     return None
 
 
@@ -644,7 +644,7 @@ def apply_controls(state: dict, action: str, p: dict) -> dict | None:
         expired = [s for s in state["snapshots"] if s.get("expires_h") is not None and s["expires_h"] <= state["clock_h"] and not s["links"] and not s["restored"]]
         for s in expired:
             state["snapshots"].remove(s)
-        return _ok(f"Simulator: {hours} h passed; {drained:g} GB synchronized, {len(expired)} snapshot(s) expired")
+        return _ok(f"Model: {hours} h passed; {drained:g} GB synchronized, {len(expired)} snapshot(s) expired")
 
     if action == "simulate_write":
         s = m.sg(state, p.get("storage_group") or "")
@@ -674,7 +674,7 @@ def apply_controls(state: dict, action: str, p: dict) -> dict | None:
                         pr["invalids_gb"] = round(pr["invalids_gb"] + take, 3)
             if remaining <= 0:
                 break
-        return _ok(f"Simulator: {gb:g} GB written to {s['name']}")
+        return _ok(f"Model: {gb:g} GB written to {s['name']}")
 
     if action == "rescan_host":
         h = m.host(state, p.get("host") or "")
@@ -682,7 +682,7 @@ def apply_controls(state: dict, action: str, p: dict) -> dict | None:
             return _err(f"Host {p.get('host')} not found")
         seen = [x["volume"] for x in m.host_view(state, h["name"])["luns"]]
         state.setdefault("host_scans", {})[h["name"]] = seen
-        return _ok(f"Simulator: {h['name']} rescanned its SCSI bus and found {len(seen)} LUN(s)")
+        return _ok(f"Model: {h['name']} rescanned its SCSI bus and found {len(seen)} LUN(s)")
 
     if action == "set_subscription_limit":
         pct = _num(p.get("pct"), "limit")
@@ -699,7 +699,7 @@ def apply_controls(state: dict, action: str, p: dict) -> dict | None:
         for v in m.sg_volumes(state, s["name"]):
             v["data_state"] = "corrupted"
         state["clock_h"] += 1
-        return _ok(f"Simulator: the data on {s['name']} is now corrupted")
+        return _ok(f"Model: the data on {s['name']} is now corrupted")
     return None
 
 
@@ -741,7 +741,7 @@ def apply_security(state: dict, action: str, p: dict) -> dict | None:
     if u["locked"]:
         return _err(f"User {u['name']} is locked")
     state["session"].update(user=u["name"], role=u["role"])
-    return _ok(f"Simulator: now signed in as {u['name']} ({u['role']})")
+    return _ok(f"Model: now signed in as {u['name']} ({u['role']})")
 
 
 READ_ONLY_ACTIONS = {"login", "switch_user"}

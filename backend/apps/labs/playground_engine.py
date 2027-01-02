@@ -105,7 +105,7 @@ _register(
 _register(
     "kubernetes", kind="terminal", sim_type="kubernetes",
     name="Kubernetes Playground",
-    tagline="Explore kubectl against a simulated cluster — pods, deployments, services.",
+    tagline="Explore kubectl against a modelled cluster — pods, deployments, services.",
     category="Containers",
     icon="ship-wheel",
     starter=["kubectl get nodes", "kubectl get pods -A", "kubectl get deployments"],
@@ -620,7 +620,7 @@ def run_terminal(session_id: str, definition: dict, command: str) -> dict:
         # A simulator bug must never 500 the public page.
         return {
             "ok": True,
-            "output": "fixitlab: command could not be simulated",
+            "output": "fixitlab: that command is not modelled",
             "prompt": _safe_prompt(engine),
             "commands": sess.commands,
         }

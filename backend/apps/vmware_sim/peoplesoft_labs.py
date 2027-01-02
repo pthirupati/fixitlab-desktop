@@ -620,7 +620,7 @@ LABS.register(
          "The recurrence queues the next occurrence after each run; the old weekly request would double-run the job.", _rec_clean),
     ],
     constraints=[_rec_guard],
-    limitations=LIMITS + ["Recurrence timing is not simulated: the next occurrence is queued as a scheduled request that does not run."])
+    limitations=LIMITS + ["Recurrence timing is not modelled: the next occurrence is queued as a scheduled request that does not run."])
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -121,5 +121,5 @@ register(
         ("serve", "shop.fixitlab.local answers through the gateway", "curl or the Lab Browser should return 200.", _serves),
     ],
     constraints=[_not_open],
-    limitations=["Gateway API models HTTP routing, attachment and status; filters, weights and ReferenceGrant are not simulated."],
+    limitations=["Gateway API models HTTP routing, attachment and status; filters, weights and ReferenceGrant are not modelled."],
 )

@@ -603,7 +603,7 @@ LABS.register(
         ("converged", "The group allows exactly 443, 22 and 8443, still uses dynamic, was not replaced, plan is clean",
          "Apply and plan again. A security group's rules change in place; if plan shows a replacement, something else changed.", pred(_dyn_t3)),
     ],
-    limitations=LIMITATIONS + ["`dynamic` blocks support for_each, iterator and a single content block; nested dynamic blocks and `labels` are not simulated."],
+    limitations=LIMITATIONS + ["`dynamic` blocks support for_each, iterator and a single content block; nested dynamic blocks and `labels` are not modelled."],
 )
 
 
@@ -794,7 +794,7 @@ LABS.register(
          "The precondition and the prod environment name must both still be in place.", pred(_pre_t3)),
     ],
     constraints=[pred(_pre_keep)],
-    limitations=LIMITATIONS + ["`precondition` and `postcondition` blocks on resources are evaluated; `check` blocks and output preconditions are not simulated."],
+    limitations=LIMITATIONS + ["`precondition` and `postcondition` blocks on resources are evaluated; `check` blocks and output preconditions are not modelled."],
 )
 
 

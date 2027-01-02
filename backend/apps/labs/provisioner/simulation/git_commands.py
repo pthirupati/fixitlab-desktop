@@ -239,7 +239,7 @@ def _git_clone(git: GitSimState, state, rest: list[str]) -> str:
         return f"fatal: destination path '{name}' already exists and is not an empty directory."
     repo = git.init_repo(root)
     repo.remotes["origin"] = url
-    readme = f"# {name}\n\nCloned from {url} in the FixitLab simulation.\n"
+    readme = f"# {name}\n\nCloned from {url} in this FixitLab lab.\n"
     files = {"README.md": readme, ".gitlab-ci.yml": "stages:\n  - build\n  - test\n  - deploy\n"}
     commit = repo.make_commit("Initial commit", files, author=("FixitLab Bot", "bot@fixitlab.local"))
     commit["ts"] = time.time() - 86400

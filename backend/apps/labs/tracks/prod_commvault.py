@@ -29,7 +29,7 @@ plab("commvault", "cv-intellisnap-array-snapshot", "hard", "Finance VM Backup Ov
 def _synth(w):
     p, sc = w["plan"]["gold"], w["schedule"]["files"]
     good = sc["synthetic-full"] == "weekly" and sc["incremental"] == "daily" and sc["traditional-full"] == "never" and p["retention-cycles"] >= 2
-    return verdict(good, "week simulated: client read only changed files; restore chain = 1 synthetic full + at most 6 incrementals", "restore chain 74 incrementals long, or the weekly full rereads 12 TB from the client")
+    return verdict(good, "week modelled: client read only changed files; restore chain = 1 synthetic full + at most 6 incrementals", "restore chain 74 incrementals long, or the weekly full rereads 12 TB from the client")
 
 
 plab("commvault", "cv-synthetic-full-schedule", "medium", "Restores Need 74 Incrementals",

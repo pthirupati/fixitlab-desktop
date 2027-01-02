@@ -247,7 +247,7 @@ register(
          "After the maintenance step: kubectl uncordon worker-2", _dr_back),
     ],
     constraints=[_dr_constraints],
-    limitations=["Eviction honours PodDisruptionBudgets and drain's safety flags; the 'maintenance' itself is not simulated and there is no real kernel to patch. Drain reports a timeout instead of retrying for minutes."],
+    limitations=["Eviction honours PodDisruptionBudgets and drain's safety flags; the 'maintenance' itself is not modelled and there is no real kernel to patch. Drain reports a timeout instead of retrying for minutes."],
 )
 
 

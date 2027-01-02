@@ -3233,7 +3233,7 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                     "Default Gateway IP      : 10.64.90.1"
                 )
             shell.state.last_exit_code = 1
-            return CmdOut(f'fixitlab: "ipmitool {" ".join(parts[1:])}" is not supported in this simulator', 1)
+            return CmdOut(f'fixitlab: "ipmitool {" ".join(parts[1:])}" is not supported in this model', 1)
         if "dmidecode" in low:
             # Persona-aware DMI with -t TYPE support (bios/system/baseboard).
             mfr = getattr(shell.state, "dmi_manufacturer", None) or "Dell Inc."
@@ -4137,7 +4137,7 @@ def _save_docker_auth(shell: RHELShell, logins: dict) -> None:
     """~/.docker/config.json as the CLI leaves it, without keeping the password."""
     import base64
 
-    auths = {registry: {"auth": base64.b64encode(f"{user}:(simulated)".encode()).decode()}
+    auths = {registry: {"auth": base64.b64encode(f"{user}:(modelled)".encode()).decode()}
              for registry, user in logins.items()}
     user = shell.state.users.get(shell.state.current_user)
     shell.state.write_file(f"{user.home if user else '/root'}/.docker/config.json", json.dumps({"auths": auths}, indent=2) + "\n")
@@ -4758,7 +4758,7 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                 return usage
             if verb in ("fmt", "import", "state", "workspace", "taint", "untaint", "refresh", "providers", "graph", "console", "test",
                         "login", "logout", "get", "version", "force-unlock", "metadata"):
-                return CmdOut(f'fixitlab: "terraform {" ".join(parts[1:3])}" is not supported in this simulator.\n\n{usage}', 1)
+                return CmdOut(f'fixitlab: "terraform {" ".join(parts[1:3])}" is not supported in this model.\n\n{usage}', 1)
             return CmdOut(f'Terraform has no command named "{verb}".\n\n{usage}', 1)
 
         if not res.get("ok"):

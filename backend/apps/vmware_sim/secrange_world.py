@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 
 DOMAIN = "fixitlab.local"
-SIMULATED = "Simulated range: every host, packet, log line and account is invented and nothing leaves the app."
+SIMULATED = "Modelled range: every host, packet, log line and account is invented and nothing leaves the app."
 
 
 def _svc(port: int, name: str, product: str) -> dict:

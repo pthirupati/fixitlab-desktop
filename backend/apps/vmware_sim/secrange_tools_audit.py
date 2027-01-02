@@ -11,7 +11,7 @@ FORMATS = {"raw-md5": ("Raw-MD5", "MD5", hashlib.md5), "raw-sha1": ("Raw-SHA1", 
            "raw-sha256": ("Raw-SHA256", "SHA256", hashlib.sha256)}
 JOHN_USAGE = ("usage: john --format=raw-md5|raw-sha1|raw-sha256 --wordlist=<file> [--rules] <hash-file>\n"
               "       john --show --format=<format> <hash-file>\n"
-              "Simulated: modelled after John the Ripper wordlist mode; incremental and mask modes are not modelled.")
+              "Modelled after John the Ripper wordlist mode; incremental and mask modes are not modelled.")
 RULE_SUFFIXES = ("", "1", "123", "!", "2025", "2026", "2025!", "2026!")
 
 

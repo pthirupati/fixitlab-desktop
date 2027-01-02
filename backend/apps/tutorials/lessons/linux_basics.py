@@ -68,7 +68,7 @@ FIND_YOUR_WAY = Lesson(
     setup=_files_setup,
     steps=(
         read("intro", "Where you are",
-             "The terminal on the right is a simulated RHEL server that only you use. You start as root in /root. "
+             "The terminal on the right is a modelled RHEL server that only you use. You start as root in /root. "
              "Nothing you do here can break anything; Reset lesson rebuilds it."),
         run("look", "Look before you touch", "Ask where you are, then list the handover folder including hidden files.",
             ["pwd", "ls -la /srv/handover"], [r"pwd\b", r"ls\s+-\w*a\w*"],

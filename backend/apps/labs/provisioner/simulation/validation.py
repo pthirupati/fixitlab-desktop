@@ -353,7 +353,7 @@ def validate_simulation_state(
             continue
 
     if checks_run == 0:
-        return False, "No validation checks matched this simulation script"
+        return False, "No validation checks matched this lab's check script"
     if failures:
         return False, failures[0]
 
@@ -443,7 +443,7 @@ def _run_line_check(
             state.services["nginx"].active = "active"
             state.services["nginx"].sub_state = "running"
         if getattr(state, "server_hung", False):
-            failures.append("guest is hung — reset web-prod-01 from the VMware simulator (Power → Reset)")
+            failures.append("guest is hung — reset web-prod-01 from the VMware console (Power → Reset)")
         else:
             nginx = state.services.get("nginx")
             if not nginx or nginx.active != "active":
@@ -482,9 +482,9 @@ def _run_line_check(
         if "kubectl get nodes" in stripped and "Ready" in stripped:
             if any(n.status != "Ready" for n in cluster.nodes):
                 if kind == "reset":
-                    failures.append(f"{node} still NotReady — reset its VM in the VMware simulator")
+                    failures.append(f"{node} still NotReady — reset its VM in the VMware console")
                 else:
-                    failures.append(f"{node} not joined — power on its worker VM in the VMware simulator")
+                    failures.append(f"{node} not joined — power on its worker VM in the VMware console")
             return True
         if "kubectl get hpa" in stripped:
             unsatisfied = [h for h in cluster.hpas if h.current_replicas < h.desired_replicas]
@@ -500,7 +500,7 @@ def _run_line_check(
             return True
         # kubectl get pods | grep Running
         if any(p.status != "Running" for p in cluster.pods):
-            failures.append("pods still Pending — add/recover the worker node VM in the VMware simulator")
+            failures.append("pods still Pending — add/recover the worker node VM in the VMware console")
         elif not cluster.is_healthy():
             failures.append("cluster not healthy yet — complete the node + scheduling fix")
         return True

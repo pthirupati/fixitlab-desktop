@@ -58,7 +58,7 @@ def c_bmc_fwupdate(S, node, args, stdin, env):
         return sh.fail("bmc-fwupdate: GPU processes are running; stop them before updating GPU firmware", 1)
     fw["staged"] = bundle["version"]
     M.note(S, "bmc-fwupdate", bundle["version"])
-    return sh.ok(f"bmc-fwupdate (lab stand-in for a Redfish update, not a vendor command; SIMULATED): bundle {bundle['version']} staged.\n"
+    return sh.ok(f"bmc-fwupdate (lab stand-in for a Redfish update, not a vendor command; MODELLED): bundle {bundle['version']} staged.\n"
                  "It activates after an AC power cycle (ipmitool chassis power cycle); a warm reboot is not enough.")
 
 
@@ -114,7 +114,7 @@ def c_hipcc(S, node, args, stdin, env):
     if not re.fullmatch(r"gfx[0-9a-f]{3,4}", arch):
         return sh.fail(f"clang: error: invalid target ID '{arch}'", 1)
     full = sh.norm(S, out)
-    M.put_file(S, full, f"(simulated HIP binary holding one code object: {arch})", "0755")
+    M.put_file(S, full, f"(modelled HIP binary holding one code object: {arch})", "0755")
     S.setdefault("programs", {})[full] = {"kind": "hip", "arch": arch}
     M.note(S, "hipcc", arch)
     return sh.ok("")
@@ -137,7 +137,7 @@ def run_hip(S: dict, prog: dict, argv: list[str]) -> sh.R:
         M.note(S, "hip-run", "fail")
         return sh.fail("\"hipErrorNoBinaryForGpu: Unable to find code object for all current devices!\"\nAborted (core dumped)", 134)
     M.note(S, "hip-run", "ok")
-    return sh.ok("saxpy: 1048576 elements verified on GPU 0 (SIMULATED run)")
+    return sh.ok("saxpy: 1048576 elements verified on GPU 0 (MODELLED run)")
 
 
 net.PROGRAMS["hip"] = run_hip
@@ -223,7 +223,7 @@ def run_bench(S: dict, prog: dict, argv: list[str]) -> sh.R:
     ms, serial = step_ms(S, sh.env_of(S))
     S["bench_amd"] = {"ms": ms, "t": S["clock"]}
     M.note(S, "train-step", "ok" if ms <= 190 else "slow")
-    return sh.ok(f"train_step (SIMULATED timing, computed from the node state): mean step time {ms} ms over 50 steps")
+    return sh.ok(f"train_step (MODELLED timing, computed from the node state): mean step time {ms} ms over 50 steps")
 
 
 net.PROGRAMS["train_step"] = run_bench
@@ -243,7 +243,7 @@ def c_rocprof(S, node, args, stdin, env):
     kernels = round(150.0 * ms / 182.0 / (1.9 if serial else 1.0), 1)
     wait = round(ms - kernels, 1)
     M.note(S, "rocprofv3")
-    return sh.ok("rocprofv3 statistics per step (SIMULATED; nothing is traced)\n"
+    return sh.ok("rocprofv3 statistics per step (MODELLED; nothing is traced)\n"
                  f"DOMAIN           NAME                     TIME(ms)\nKERNEL_DISPATCH  (all kernels)           {kernels:>8}\n"
                  f"HIP_API          hipStreamSynchronize    {wait:>8}\n"
                  f"Kernels in flight per queue: {'1 (each dispatch waits for the previous one to finish)' if serial else 'many (overlapped)'}\n"
@@ -292,7 +292,7 @@ def c_mpirun(S, node, args, stdin, env):
         out += [f"{host}:5120:5120 [0] NCCL INFO NET/{r['net']} : Using {r['rails']} InfiniBand/RoCE device(s)" if r["net"] == "IB" else
                 f"{host}:5120:5120 [0] NCCL INFO NET/Socket : Using [0]{e.get('NCCL_SOCKET_IFNAME') or 'enp1s0f0'}",
                 f"{host}:5120:5120 [0] NCCL INFO Using network {r['net']}"]
-    out += ["# rccl-tests on 2 nodes, 16 GPUs (SIMULATED OUTPUT: computed from the configuration, not measured)",
+    out += ["# rccl-tests on 2 nodes, 16 GPUs (MODELLED OUTPUT: computed from the configuration, not measured)",
             "#      size  algbw(GB/s)  busbw(GB/s)"]
     for size, scale in ((1048576, 0.07), (268435456, 0.95), (1073741824, 1.0)):
         bw = r["bus"] * scale

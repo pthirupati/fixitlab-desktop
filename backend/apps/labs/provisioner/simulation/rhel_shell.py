@@ -6586,7 +6586,7 @@ class RHELShell:
     def _cmd_scp(self, p: list[str]) -> str:
         if len(p) < 3:
             return "usage: scp source dest"
-        return f"{p[-1]}: simulated copy complete"
+        return f"{p[-1]}: modelled copy complete"
 
     def _cmd_ping(self, p: list[str]) -> str:
         # Parse flags the way iputils does, accepting both `-c 3` and glued `-c3`,
@@ -7812,7 +7812,7 @@ class RHELShell:
                     set_power(sid, primary["id"], "off", source="terminal")
         except Exception:
             pass
-        return "System shutdown simulated. The system is going down NOW!"
+        return "System shutdown modelled. The system is going down NOW!"
 
     def _cmd_poweroff(self, p: list[str]) -> str:
         if refusal := self._change_block("poweroff"):

@@ -366,11 +366,11 @@ def _approve_request(sub: ItsmTicket) -> str:
         except (ValueError, TypeError):
             return "More information needed: give the disk size in GiB as a number."
         if size > 500:
-            return "Not approved (simulated): more than 500 GiB needs a capacity review. Ask for 500 GiB or less."
+            return "Not approved (modelled): more than 500 GiB needs a capacity review. Ask for 500 GiB or less."
     approver = _REQUEST_APPROVER[sub.action_kind]
-    add_note(sub, f"Approved by {approver} (simulated)." if approver else
+    add_note(sub, f"Approved by {approver} (modelled)." if approver else
              "Pre-approved by the service request catalogue (policy REQ-001).", kind=ItsmWorkNote.KIND_STATE,
-             author="Approvals (simulated)")
+             author="Approvals (modelled)")
     return ""
 
 

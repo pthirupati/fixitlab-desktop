@@ -36,7 +36,7 @@ import urllib.error, urllib.request
 
 _OUT = sys.stdout
 _SPEC = json.loads(__SPEC__)
-exec(compile(__MODEL__, "<simulated model>", "exec"), globals())
+exec(compile(__MODEL__, "<modelled model>", "exec"), globals())
 for _path, _text in _SPEC["files"].items():
     os.makedirs(os.path.dirname(_path) or ".", exist_ok=True)
     with open(_path, "w", encoding="utf-8") as _fh:

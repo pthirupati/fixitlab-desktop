@@ -471,7 +471,7 @@ dl.register(
          "Once the air paths are sealed, the next monitoring scrape in the NOC clears the sensor.", _ho_alarm),
     ],
     constraints=[_ho_intact],
-    limitations=[NOTE, "Air leaks are graded on their cause (door, curtain, panel flags); there is no airflow simulation, and the "
+    limitations=[NOTE, "Air leaks are graded on their cause (door, curtain, panel flags); there is no airflow model, and the "
                        "blanking-compliance percentage is a display value that is deliberately not trusted."],
 )
 

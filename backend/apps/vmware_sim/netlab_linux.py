@@ -31,7 +31,7 @@ NOT_MODELLED = {
     "apt": "package management is not modelled",
     "yum": "package management is not modelled",
     "mtr": "use traceroute or tracepath",
-    "nmap": "scanning is covered by the Nmap simulator",
+    "nmap": "scanning is covered by the Nmap labs",
 }
 
 READONLY_OK = ("ip", "ifconfig", "route", "arp", "ping", "traceroute", "tracepath", "curl", "nc", "dig", "nslookup", "host", "getent", "cat",

@@ -120,7 +120,7 @@ def _eks(cloud: dict, op: str, p: dict) -> list[list[str]]:
         if p.get("public_cidrs"):
             vpc += f",publicAccessCidrs={_value(p, 'public_cidrs')}"
         return [base + ["update-cluster-config", "--name", cluster, "--resources-vpc-config", vpc]]
-    raise _Bad(f"{op} is not simulated for EKS")
+    raise _Bad(f"{op} is not modelled for EKS")
 
 
 def _aks(cloud: dict, op: str, p: dict) -> list[list[str]]:
@@ -164,7 +164,7 @@ def _aks(cloud: dict, op: str, p: dict) -> list[list[str]]:
     if op == "network":
         ranges = _value(p, "authorized_cidrs", "")
         return [["az", "aks", "update", *whole, "--api-server-authorized-ip-ranges", ranges]]
-    raise _Bad(f"{op} is not simulated for AKS")
+    raise _Bad(f"{op} is not modelled for AKS")
 
 
 def _gke(cloud: dict, op: str, p: dict) -> list[list[str]]:
@@ -209,7 +209,7 @@ def _gke(cloud: dict, op: str, p: dict) -> list[list[str]]:
         if not p.get("authorized_cidrs"):
             return [line + ["--no-enable-master-authorized-networks"]]
         return [line + ["--enable-master-authorized-networks", "--master-authorized-networks", _value(p, "authorized_cidrs")]]
-    raise _Bad(f"{op} is not simulated for GKE")
+    raise _Bad(f"{op} is not modelled for GKE")
 
 
 BUILDERS = {"eks": _eks, "aks": _aks, "gke": _gke}

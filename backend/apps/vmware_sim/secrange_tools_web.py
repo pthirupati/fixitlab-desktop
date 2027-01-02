@@ -14,7 +14,7 @@ USAGE = ('usage: web history | web show <n>\n'
          '       web send GET|POST <url> [-H "Name: value"] [-d "a=1&b=2"]\n'
          '       web repeat <n> [--url <url>] [--set name=value] [-H "Name: value"] [--drop-header <Name>]\n'
          '       web intruder <n> <parameter> <payload-file>     (parameter `path` replaces the last part of the path)\n'
-         'Simulated: modelled after an intercepting proxy (history, repeater, intruder); other options are refused.')
+         'Modelled after an intercepting proxy (history, repeater, intruder); other options are refused.')
 MAX_PAYLOADS = 50
 MAX_HISTORY = 200
 

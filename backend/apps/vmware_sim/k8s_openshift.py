@@ -120,7 +120,7 @@ def route(state: dict, name: str, ns: str, service: str, host: str = "", path: s
 
 def validate(o: dict, inv) -> None:
     if o["kind"] == "SecurityContextConstraints":
-        raise K8sError("error: creating or changing SecurityContextConstraints is not modelled by this simulator; grant one of "
+        raise K8sError("error: creating or changing SecurityContextConstraints is not modelled here; grant one of "
                        "the built-in ones with `oc adm policy add-scc-to-user`")
     spec = o.get("spec") or {}
     if not (spec.get("to") or {}).get("name"):
@@ -257,7 +257,7 @@ def run(ctx, tokens: list[str]) -> None:
                 subjects.remove(f"{ns}/{sa}")
             ctx.out.say(f'clusterrole.rbac.authorization.k8s.io/system:openshift:scc:{pos[0]} {"added" if add else "removed"}: "{sa}"')
         elif cmd in _OC_ONLY or cmd == "adm" and args[1:2] != ["cordon"] and args[1:2] != ["drain"] and args[1:2] != ["uncordon"] and args[1:2] != ["taint"] and args[1:2] != ["top"]:
-            raise K8sError(f"error: `oc {' '.join(args[:2])}` is not modelled in this simulator")
+            raise K8sError(f"error: `oc {' '.join(args[:2])}` is not modelled here")
         else:
             K.run_kubectl(ctx, ["kubectl"] + (args[1:] if cmd == "adm" else args))
     except K8sError as exc:

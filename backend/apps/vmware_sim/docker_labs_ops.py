@@ -495,7 +495,7 @@ LABS.register(
     ],
     constraints=[],
     limitations=["tar inside the helper container is modelled for create/extract/list with -C and ownership preserved when run as root; compression is notional.",
-                 "The database is a scripted model: consistency of a hot copy is not simulated, so stopping db first is a practice point, not a graded one."],
+                 "The database is a scripted model: consistency of a hot copy is not modelled, so stopping db first is a practice point, not a graded one."],
 )
 
 
@@ -672,7 +672,7 @@ LABS.register(
     ],
     constraints=[],
     limitations=["Signal delivery is modelled for PID 1: a /bin/sh -c wrapper (or an application marked as ignoring SIGTERM) does not forward it, so `docker stop` waits the stop timeout and ends with 137; exec form (or --init) stops cleanly.",
-                 "Application-level graceful shutdown (draining connections) is not simulated."],
+                 "Application-level graceful shutdown (draining connections) is not modelled."],
 )
 
 

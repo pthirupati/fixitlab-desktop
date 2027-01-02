@@ -431,8 +431,8 @@ def advance_time(state: dict, hours: int) -> dict:
         clock["offset_s"] = float(clock.get("offset_s") or 0) + HOUR
         _run_due_schedules(state, clock["hour"])
         _grow_sql_logs(state)
-    add_event(state, f"Simulated time advanced {hours} h: it is now {clock['hour']:02d}:00 on the CommServe", "info")
-    return {"ok": True, "message": f"Simulated clock advanced {hours} h (now {clock['hour']:02d}:00)"}
+    add_event(state, f"Modelled time advanced {hours} h: it is now {clock['hour']:02d}:00 on the CommServe", "info")
+    return {"ok": True, "message": f"Modelled clock advanced {hours} h (now {clock['hour']:02d}:00)"}
 
 
 def _cron_matches(cron: str, hour: int) -> bool:

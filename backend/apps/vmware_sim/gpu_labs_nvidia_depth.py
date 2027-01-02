@@ -60,10 +60,10 @@ def setup_firmware(S):
     other = {f"GPU_SXM_{i}": "lab-92.00.45" for i in range(1, 9)}
     S["sysfw"] = {"platform": "HGX H100 8-GPU", "installed": installed, "packages": {
         BASE_PKG: {"platform": "HGX H100 8-GPU", "versions": baseline}, OTHER_PKG: {"platform": "HGX A100 8-GPU", "versions": other}}}
-    M.put_file(S, BASE_PKG, "(simulated firmware package: HGX H100 8-GPU, baseline)")
-    M.put_file(S, OTHER_PKG, "(simulated firmware package: HGX A100 8-GPU)")
+    M.put_file(S, BASE_PKG, "(modelled firmware package: HGX H100 8-GPU, baseline)")
+    M.put_file(S, OTHER_PKG, "(modelled firmware package: HGX A100 8-GPU)")
     M.put_file(S, FIRMWARE_DIR + "/baseline.txt", "# platform HGX H100 8-GPU (lab version strings)\n" + "\n".join(f"{k} {v}" for k, v in baseline.items()))
-    M.put_file(S, "/root/bmc.txt", f"BMC {D.BMC_IP}\nuser {D.BMC_USER}\npassword {D.BMC_PASSWORD}\n(lab credentials of a simulated BMC)", "0600")
+    M.put_file(S, "/root/bmc.txt", f"BMC {D.BMC_IP}\nuser {D.BMC_USER}\npassword {D.BMC_PASSWORD}\n(lab credentials of a modelled BMC)", "0600")
 
 
 def current(S):

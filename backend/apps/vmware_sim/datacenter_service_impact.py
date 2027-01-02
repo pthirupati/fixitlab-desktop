@@ -123,4 +123,4 @@ def view(state: dict) -> dict:
     healthy = sum(1 for s in services if s["status"] == "up")
     return {"services": services, "healthy": healthy, "total": len(services),
             "sim_minutes": round(float(acct.get("sim_minutes") or 0.0), 1),
-            "note": "Modelled services; time is accelerated (1 s = 1 simulated minute); budget is a 30-day downtime allowance."}
+            "note": "Modelled services; time is accelerated (1 s = 1 modelled minute); budget is a 30-day downtime allowance."}

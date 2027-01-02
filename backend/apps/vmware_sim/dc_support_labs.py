@@ -40,7 +40,7 @@ def _dellify(srv: dict, idx: int) -> None:
     bmc["sel"] = []
     srv["bmc"] = bmc
     raid = srv.setdefault("raid", {})
-    raid["controller"], raid["firmware"] = "Dell PERC H755 (simulated)", "51.16.0-4076"
+    raid["controller"], raid["firmware"] = "Dell PERC H755 (modelled)", "51.16.0-4076"
     for vd in raid.get("virtual_disks") or []:  # the stock twin ships a volume waiting for a spare: start from a healthy array
         vd["status"], vd["rebuild_pct"] = "optimal", None
     srv.setdefault("bios", {}).update(version="2.12.0", post_state="os", flash_in_progress=False, post_log=[])
@@ -256,7 +256,7 @@ dl.register(
                       extra=[("post", "Close the chassis, power on and reach the OS (POST) with the new module",
                               "Service mode: close the cover and retract the rails; BMC: power on; BIOS tab: run POST.", _dimm_posted)]),
     constraints=[_others_up(DB), _only_part_changed(DB, "C2"), _only_case_for(DB, "memory_ecc")],
-    limitations=LIMITS_COMMON + ["Memory is a per-slot error counter: channels, ranks, mirroring and page retirement are not simulated."],
+    limitations=LIMITS_COMMON + ["Memory is a per-slot error counter: channels, ranks, mirroring and page retirement are not modelled."],
 )
 
 
@@ -359,7 +359,7 @@ dl.register(
                       extra=[("cool", "Confirm the thermals recover: CPUs under 60 C and exhaust under 42 C",
                               "After the swap, re-read the BMC sensors on the next live scrape.", _fan_cool)]),
     constraints=[_keep_up(APP), _others_up(APP), _only_part_changed(APP, "FAN3"), _only_case_for(APP, "fan_failure")],
-    limitations=LIMITS_COMMON + ["Thermals are a fixed-offset model (each dead fan adds a rise); airflow, fan curves and throttling are not simulated."],
+    limitations=LIMITS_COMMON + ["Thermals are a fixed-offset model (each dead fan adds a rise); airflow, fan curves and throttling are not modelled."],
 )
 
 
@@ -807,5 +807,5 @@ dl.register(
          "esxi-02 PSU1, app-prod-01 DIMM A2 and edge-cache-01 PSU2: the sync records any swap that nobody logged.", _cm_history),
     ],
     constraints=[_cm_clean, _others_up()],
-    limitations=LIMITS_COMMON + ["Inventory collection is modelled as reading the twin's part registry through a reachable iDRAC; discovery agents and CMDB integrations are not simulated."],
+    limitations=LIMITS_COMMON + ["Inventory collection is modelled as reading the twin's part registry through a reachable iDRAC; discovery agents and CMDB integrations are not modelled."],
 )

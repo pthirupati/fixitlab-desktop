@@ -102,7 +102,7 @@ RHEL_BEG = lesson(
      "systemd | runs the service | it dies and stays dead"],
     ["No match for package | dnf repolist | enable the repository or check the subscription", "Service fails to start | systemctl status and journalctl -u | fix what the log says",
      "Gone after reboot | systemctl is-enabled | enable it"],
-    "Build scripts run exactly these commands; the simulated machine models RHEL 9.3.",
+    "Build scripts run exactly these commands; the modelled machine models RHEL 9.3.",
     (see("release", "Which system?", "Read the release and kernel.", ["cat /etc/redhat-release", "uname -r"],
          how="The el9 tag in the kernel version matches the major release."),
      see("repos", "Where does software come from?", "List the repositories.", ["dnf repolist"], how="BaseOS is the core system, AppStream the applications."),

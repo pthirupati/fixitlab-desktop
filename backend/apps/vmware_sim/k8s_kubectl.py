@@ -1888,7 +1888,7 @@ def cmd_port_forward(ctx: Ctx, a: Args) -> None:
     forwards = ctx.state.setdefault("port_forwards", {})
     forwards[local] = {"kind": kind, "namespace": ns, "name": name, "port": int(remote)}
     ctx.out.say(f"Forwarding from 127.0.0.1:{local} -> {remote}\n"
-                f"(Simulated: the forward stays registered without blocking the terminal. Open http://localhost:{local} in the Lab Browser; no port is opened on your computer.)")
+                f"(Modelled: the forward stays registered without blocking the terminal. Open http://localhost:{local} in the Lab Browser; no port is opened on your computer.)")
 
 
 def cmd_api_resources(ctx: Ctx, a: Args) -> None:
@@ -2369,7 +2369,7 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     except Exception as exc:  # a simulator bug must not become a 500 in the learner's terminal
         import logging
         logging.getLogger(__name__).exception("k8s lab command failed: %s", seg)
-        out.fail(f"error: the lab simulator could not run this command ({type(exc).__name__}). Try a simpler form of the command.", 1)
+        out.fail(f"error: the lab model could not run this command ({type(exc).__name__}). Try a simpler form of the command.", 1)
     text = out.text()
     rc = out.rc
     for p in parts[1:]:

@@ -582,7 +582,7 @@ al.LABS.register(
     ],
     constraints=[lambda st: al.ok(_storm_rule(st)["metric"] == "Percentage CPU" and len(st["monitor"]["alert_rules"]) == 1, "The rule's metric changed or it was replaced"),
                  lambda st: al.ok(len(ops.vm_of(st, "vm-web01") and st["vms"]) == 4, "A VM was deleted")],
-    limitations=al.LIMITS + ["Alerts evaluate immediately from a fixed CPU figure; evaluation windows, alert processing rules and notification throttling are not simulated."],
+    limitations=al.LIMITS + ["Alerts evaluate immediately from a fixed CPU figure; evaluation windows, alert processing rules and notification throttling are not modelled."],
 )
 
 
@@ -802,7 +802,7 @@ al.LABS.register(
     constraints=[lambda st: al.ok(len(st["monitor"]["alert_rules"]) == 1 and st["monitor"]["alert_rules"][0]["enabled"] and len(st["monitor"]["alert_rules"][0]["scopes"]) == 3
                                   and st["monitor"]["alert_rules"][0]["metric"] == "Memory Used %", "The rule was disabled, replaced, narrowed or its metric changed"),
                  al.not_deleted("vm-web01", "vm-web02", "vm-web03")],
-    limitations=al.LIMITS + ["Memory comes from a fixed workload figure divided by the VM size; the guest memory agent, dynamic thresholds and alert evaluation windows are not simulated."],
+    limitations=al.LIMITS + ["Memory comes from a fixed workload figure divided by the VM size; the guest memory agent, dynamic thresholds and alert evaluation windows are not modelled."],
 )
 
 
@@ -851,5 +851,5 @@ al.LABS.register(
     constraints=[lambda st: al.ok(bool(ops.disk_of(st, "app01-data")), "The corrupted disk was deleted: it must be kept for forensics"),
                  lambda st: al.ok(len(st["snapshots"]) >= 2 and all(any(s["name"] == n for s in st["snapshots"]) for n in ("snap-data-0900", "snap-data-1415")), "A scheduled snapshot was deleted"),
                  al.not_deleted("vm-app01")],
-    limitations=al.LIMITS + ["Disk contents are not simulated: 'corrupted' is the ticket's fact and the correct snapshot is judged by its source snapshot name and creation time."],
+    limitations=al.LIMITS + ["Disk contents are not modelled: 'corrupted' is the ticket's fact and the correct snapshot is judged by its source snapshot name and creation time."],
 )

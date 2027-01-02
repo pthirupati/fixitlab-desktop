@@ -697,7 +697,7 @@ Cause: State from the earlier route was reused and not cleared when the paramete
 Fix: Give the component `key={id}` so it remounts, or track which id the data belongs to.
 
 == practice
-Build a list and detail view where the search term and page number live in the query string. It is right when a copied URL reproduces the screen, back and forward restore previous searches, an empty search result says so, and a simulated failure offers a retry that works.
+Build a list and detail view where the search term and page number live in the query string. It is right when a copied URL reproduces the screen, back and forward restore previous searches, an empty search result says so, and a modelled failure offers a retry that works.
 
 == real
 Teams rarely write fetch effects by hand. Loaders or TanStack Query provide caching, deduplication, cancellation and refetching. Routes are split into separate bundles with `lazy`. Errors are caught by route level error boundaries so that one broken panel does not blank the page. Server rendering frameworks fetch on the server and stream HTML to reduce waiting. Analytics and page titles are updated on navigation, and focus is moved to the new heading for screen reader users.

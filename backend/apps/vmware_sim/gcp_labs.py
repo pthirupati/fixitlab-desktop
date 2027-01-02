@@ -229,7 +229,7 @@ LABS.register(
         ("verify", "SSH works from the office, is still closed to the internet, and the test says REACHABLE", "Re-run the Connectivity Test; check no rule uses 0.0.0.0/0 for tcp:22.", _f_final),
     ],
     constraints=[_f_constraints],
-    limitations=["Firewall evaluation follows the documented model (priority, deny wins ties, tags, ranges); there is no packet-level simulation and rules apply instantly."],
+    limitations=["Firewall evaluation follows the documented model (priority, deny wins ties, tags, ranges); there is no packet-level model and rules apply instantly."],
 )
 
 

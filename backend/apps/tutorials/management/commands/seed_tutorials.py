@@ -365,7 +365,7 @@ TUTORIALS: list[dict] = [
         "playground_slug": "kubernetes",
         "scenario_slug": "",
         "seo_title": "Kubernetes Core Concepts — Pods, Deployments, and Services",
-        "seo_description": "Understand the building blocks of Kubernetes and the essential kubectl commands. Explore a simulated cluster in a free playground.",
+        "seo_description": "Understand the building blocks of Kubernetes and the essential kubectl commands. Explore a modelled cluster in a free playground.",
         "seo_keywords": "kubernetes, k8s, pods, deployments, services, kubectl, orchestration",
         "sections": [
             (
@@ -436,7 +436,7 @@ TUTORIALS: list[dict] = [
             ),
             (
                 "Explore a live cluster",
-                "Open the Kubernetes playground to run kubectl against a simulated cluster. List the nodes, inspect Pods "
+                "Open the Kubernetes playground to run kubectl against a modelled cluster. List the nodes, inspect Pods "
                 "and Deployments, and watch how the objects relate to one another.",
                 "",
                 "",

@@ -155,7 +155,7 @@ def _open(user, root: dict, affected: list[dict], items: dict[str, dict], episod
         opened_at__gte=timezone.now() - timedelta(days=30)).exclude(state=C.STATE_CANCELLED)]
     if earlier:
         lines.append(f"Repeated: {', '.join(earlier[:5])} also hit {root['name']}. Raise a problem to find the root cause.")
-    lines.append("Raised automatically by event correlation (simulation).")
+    lines.append("Raised automatically by event correlation (modelled).")
     return open_ticket(
         user=user, short_description=f"{root['name']} is {root['status']}", description="\n".join(lines),
         priority=priority_for(root, affected), assignment_group=team_for(root),
@@ -314,7 +314,7 @@ def drill(user, ci_id: str, status: str) -> None:
                 event_bus.emit(env, f["name"], "up", source="injected", user=user)
     for target in [] if status == "up" else [env, *reached]:
         event_bus.emit(target, name, status, source="injected", kind="power" if status == "down" else "state",
-                       ci=ci_id, reason=f"Failure drill (simulated): {item['name']} {status}", user=user)
+                       ci=ci_id, reason=f"Failure drill (modelled): {item['name']} {status}", user=user)
     reconcile(user)  # the drill environment may have no saved owner yet when the bus calls back
 
 

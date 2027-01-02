@@ -149,7 +149,7 @@ class K8sAiLabTests(SimpleTestCase):
         sid = self.start(SERVE)
         self.assertIn("CUDA out of memory", self.output(sid, "kubectl logs deploy/llm"))
         self.run_cmds(sid, FIX[SERVE])
-        self.assertIn("python3 (simulated)", self.output(sid, "kubectl exec deploy/llm -- nvidia-smi"))
+        self.assertIn("python3 (modelled)", self.output(sid, "kubectl exec deploy/llm -- nvidia-smi"))
 
     def test_a_smaller_model_does_not_count(self):
         sid = self.start(SERVE)

@@ -1048,8 +1048,8 @@ _ONTAP_HELP = """Supported commands:
   volume create -snaplock-type compliance|enterprise | volume snaplock show|modify -privileged-delete | volume file privileged-delete
   system node autosupport show|modify|invoke|history | volume snapshot autodelete show|modify | mount-test -cluster remote
   worm-commit -volume V -path P -days N | worm-delete | worm-show | sim remote-down|remote-up
-  login-as -user U   (simulator helpers, not ONTAP commands)
-  mount-test -host <client> -volume <volume> [-mode rw|ro]   (simulator helper: runs the client mount, not an ONTAP command)
+  login-as -user U   (lab helpers, not ONTAP commands)
+  mount-test -host <client> -volume <volume> [-mode rw|ro]   (lab helper: runs the client mount, not an ONTAP command)
 """
 
 
@@ -1431,7 +1431,7 @@ def _ontap_ops_cli(state: dict, session_id: str, obj: str, args: list[str], opts
             return _ontap_run(session_id, "fail_disk", {"disk": opts.get("disk", "")})
         if verb == "ransomware":
             return _ontap_run(session_id, "inject_ransomware", {"volume": opts.get("volume", "")})
-        return _ontap_error(f'"{verb}" is not a recognized simulator helper (fail-disk, ransomware). {_ONTAP_HINT}')
+        return _ontap_error(f'"{verb}" is not a recognized lab helper (fail-disk, ransomware). {_ONTAP_HINT}')
 
     return None
 
@@ -1616,7 +1616,7 @@ def _ontap_extended(state: dict, session_id: str, obj: str, args: list[str], opt
         return _ontap_run(session_id, "assign_export_policy", {"volume": vol, "policy": opts["policy"]})
 
     if obj == "version":
-        return _ontap_ok("NetApp Release 9.14.1 (simulated): FixitLab ONTAP practice cluster")
+        return _ontap_ok("NetApp Release 9.14.1 (modelled): FixitLab ONTAP practice cluster")
 
     if obj == "cluster" and verb == "show":
         rows = [[n["name"], "true" if n.get("state") == "up" else "false", "true"] for n in state.get("nodes", [])]

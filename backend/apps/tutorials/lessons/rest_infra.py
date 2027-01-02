@@ -660,7 +660,7 @@ def _rule_on(s, server: str, port: int, remote: str) -> bool:
                for g in s["security_groups"] if g["name"] in groups for r in g["rules"])
 
 
-_OS_NOTE = "The cloud is simulated: servers, networks and volumes are modelled, and nothing is a real machine."
+_OS_NOTE = "The cloud is modelled: servers, networks and volumes are modelled, and nothing is a real machine."
 
 OS_BEG_LAUNCH = lesson(
     "openstack-launch-first-instance", "OpenStack", "beginner", "Launch your first server from the command line",
@@ -969,7 +969,7 @@ _OPENSTACK = (OS_BEG_LAUNCH, OS_BEG_VOLUMES, OS_INT_PUBLISH, OS_INT_AUDITOR, OS_
 
 
 # =========================================================================== Datacenter
-_DC_NOTE = "The site, its records and its management controller are simulated."
+_DC_NOTE = "The site, its records and its management controller are modelled."
 
 
 def _ran_on(path: str) -> tuple:
@@ -1265,7 +1265,7 @@ _DATACENTER = (DC_BEG_FIND, DC_BEG_BMC, DC_INT_CABLING, DC_INT_PLACE, DC_ADV_TEM
 
 
 # =========================================================================== Bare metal
-_BM_NOTE = "The server, its management controller and its provisioning service are simulated."
+_BM_NOTE = "The server, its management controller and its provisioning service are modelled."
 
 
 def _disks(*names: str):
