@@ -58,7 +58,7 @@ function StorageAccount({ sa, st, sessionId, run, busy }) {
             onChange={(e) => ex((s) => azureApi.updateStorage(s, sa.name, { allow_shared_key_access: String(e.target.checked) }), 'Updated')} /> Allow storage account key access</label>
           <label className="text-xs flex items-center gap-2 mt-1"><input type="checkbox" aria-label={`Allow blob anonymous access on ${sa.name}`} checked={!!sa.allow_blob_public_access} disabled={busy}
             onChange={(e) => ex((s) => azureApi.updateStorage(s, sa.name, { allow_blob_public_access: String(e.target.checked) }), 'Updated')} /> Allow blob anonymous access</label>
-          <button type="button" className="az-btn-sm az-btn-outline mt-2" onClick={() => setConn(`DefaultEndpointsProtocol=https;AccountName=${sa.name};AccountKey=lab-modelled-key;EndpointSuffix=core.windows.net`)}>Show connection string</button>
+          <button type="button" className="az-btn-sm az-btn-outline mt-2" onClick={() => setConn(`DefaultEndpointsProtocol=https;AccountName=${sa.name};AccountKey=lab-simulated-key;EndpointSuffix=core.windows.net`)}>Show connection string</button>
           {conn && <pre className="text-[11px] mt-1 break-all whitespace-pre-wrap" data-testid={`conn-${sa.name}`}>{conn}</pre>}
         </div>
         <div>
