@@ -72,7 +72,8 @@ describe('graded CI/CD console', () => {
 
   it('opens the failing step of a run and sends re-run, review and log deletion to the engine', async () => {
     await open()
-    expect(screen.getByText('FAIL tests/cart.test.js')).toBeTruthy()
+    // The failing step opens one render after the panel appears.
+    expect(await screen.findByText('FAIL tests/cart.test.js')).toBeTruthy()
     fireEvent.click(screen.getByTestId('rerun'))
     await waitFor(() => expect(lastAction()).toEqual(['s1', 'rerun', { run_id: 7 }]))
     fireEvent.click(screen.getByTestId('approve-deployment'))
