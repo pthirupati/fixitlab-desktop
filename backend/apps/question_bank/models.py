@@ -277,6 +277,10 @@ class Scenario(models.Model):
     practice_set = models.CharField(max_length=100, blank=True, default="", db_index=True)
     set_number = models.PositiveSmallIntegerField(default=0)
     set_size = models.PositiveSmallIntegerField(default=0)
+    # The title as scenario.yaml has it; ``title`` may be the ticket title derived from it (catalog_curation).
+    authored_title = models.CharField(max_length=255, blank=True, default="")
+    # The recommended core, listed before "more practice" is asked for.
+    is_core = models.BooleanField(default=False, db_index=True)
     certification_only = models.BooleanField(
         default=False,
         help_text="Show only under certification tracks — excluded from normal technology scenario lists",

@@ -280,6 +280,7 @@ export default function Scenarios() {
   const [scenarios, setScenarios] = useState([])
   const [totalCount, setTotalCount] = useState(0)
   const [scoringCounts, setScoringCounts] = useState(null)
+  const [moreCount, setMoreCount] = useState(0)
   const [difficultyCounts, setDifficultyCounts] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [technologies, setTechnologies] = useState([])
@@ -302,16 +303,22 @@ export default function Scenarios() {
     scoring:     searchParams.get('scoring')     || '',
     one_per_set: searchParams.get('one_per_set') || '',
     practice_set: searchParams.get('practice_set') || '',
+    more:        searchParams.get('more')        || '',
   }
+
+  // The recommended labs are the default list; a search, one set or one's own solved labs cover everything.
+  const curated = !filters.more && !filters.search && !filters.practice_set && !filters.completed && !filters.one_per_set && !filters.scoring
 
   // The `technology` URL param can be either a numeric PK (from the filter
   // chips) or a slug (when linked from a technology page, e.g.
   // /scenarios?technology=vmware). Route it to the matching backend param so
   // the server filters by the right field instead of 500-ing on a slug-as-id.
   const buildQueryFilters = () => {
-    const { technology, ...rest } = filters
+    const { technology, more, ...rest } = filters
     // The catalog page lists everything unless narrowed; the API itself defaults to scored labs only.
     const q = { ...rest, scoring: filters.scoring || 'all' }
+    if (curated) q.core = '1'
+
     if (technology) {
       if (/^\d+$/.test(technology)) q.technology = technology
       else q.technology_slug = technology
@@ -359,6 +366,7 @@ export default function Scenarios() {
         setDifficultyCounts(data?.difficulty_counts || null)
         setLoadFailed(false)
         setScoringCounts(data?.scoring_counts || null)
+        setMoreCount(data?.more_count || 0)
         if (data?.results) {
           setScenarios(data.results)
           setTotalCount(data.count || data.results.length)
@@ -420,16 +428,26 @@ export default function Scenarios() {
       </div>
 
       <div className="flex items-center gap-2 flex-wrap mb-2">
-        <button
-          type="button"
-          aria-pressed={filters.one_per_set === '1'}
-          onClick={() => setFilter('one_per_set', filters.one_per_set === '1' ? '' : '1')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-            filters.one_per_set === '1' ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20' : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
-          }`}
-        >
-          One lab per practice set
-        </button>
+        <Link to="/drills" className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-surface-800 text-surface-300 hover:text-white border-surface-700">
+          Command drills
+        </Link>
+        {(filters.more || (curated && moreCount > 0)) && (
+          <>
+            <button
+              type="button"
+              aria-pressed={filters.more === '1'}
+              onClick={() => setFilter('more', filters.more ? '' : '1')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                filters.more ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20' : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
+              }`}
+            >
+              More practice{!filters.more && ` (+${moreCount})`}
+            </button>
+            <span className="text-2xs text-surface-500">
+              {filters.more ? 'Every lab, with variants and combined tickets.' : 'Showing the recommended labs. Search covers all of them.'}
+            </span>
+          </>
+        )}
         {filters.practice_set && (
           <button type="button" onClick={() => setFilter('practice_set', '')} className="px-3 py-1.5 rounded-lg text-xs font-semibold border bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20 inline-flex items-center gap-1">
             {filters.practice_set.replace(':', ': ').replace(/-/g, ' ')} <X size={12} />

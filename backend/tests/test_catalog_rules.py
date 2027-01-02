@@ -97,7 +97,7 @@ class WrittenOutcomeTest(SimpleTestCase):
     """step_outcomes.py against the scenario files, and a ceiling on steps still repeating their title."""
 
     # Steps with no outcome yet (the guide hides the line). Lower it when outcomes are added; never raise it.
-    STILL_REPEATING = 3486
+    STILL_REPEATING = 3213
 
     @classmethod
     def setUpClass(cls):

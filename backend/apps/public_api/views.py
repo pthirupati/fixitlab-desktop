@@ -510,7 +510,8 @@ class TechnologyLabsView(APIView):
         rows = everything
         q = (params.get("q") or "").strip()[:100]
         if q:
-            rows = rows.filter(Q(title__icontains=q) | Q(category__icontains=q) | Q(slug__icontains=q))
+            rows = rows.filter(Q(title__icontains=q) | Q(authored_title__icontains=q) | Q(category__icontains=q)
+                               | Q(slug__icontains=q))
         if params.get("difficulty") in _DIFFICULTY_ORDER:
             rows = rows.filter(difficulty=params["difficulty"])
         category = (params.get("category") or "").strip()
@@ -518,6 +519,13 @@ class TechnologyLabsView(APIView):
             rows = rows.filter(category__iexact=category)
         if params.get("scoring") in ("scored", "practice"):
             rows = rows.filter(is_practice=params["scoring"] == "practice")
+        more_count = 0
+        # A search always covers every lab.
+        if params.get("core") == "1" and not q:
+            total_here, core_here = rows.count(), rows.filter(is_core=True).count()
+            if core_here:
+                more_count = total_here - core_here
+                rows = rows.filter(is_core=True)
         order = Case(*[When(difficulty=d, then=Value(i)) for i, d in enumerate(_DIFFICULTY_ORDER)],
                      default=Value(9), output_field=IntegerField())
         rows = rows.annotate(rank=order).order_by("is_practice", "rank", "title", "pk")
@@ -542,7 +550,7 @@ class TechnologyLabsView(APIView):
             item["command_practice"] = item["slug"] in narrow
         practice_total = sum(1 for _, _, practice in facts if practice)
         return Response({
-            "count": count, "page": page, "page_size": size, "results": shown,
+            "count": count, "page": page, "page_size": size, "results": shown, "more_count": more_count,
             "categories": sorted({c for c, _, _ in facts if c}),
             "difficulties": [d for d in _DIFFICULTY_ORDER if any(d == found for _, found, _ in facts)],
             "totals": {"all": len(facts), "scored": len(facts) - practice_total, "practice": practice_total},
@@ -745,6 +753,7 @@ def _apply_scenario_search(qs, search):
             .filter(
                 Q(_fts_rank__gt=0)
                 | Q(_title_sim__gt=_TRGM_SIMILARITY_THRESHOLD)
+                | Q(authored_title__icontains=search)
             )
             # Blend FTS rank with title similarity so a strong fuzzy title match
             # still ranks even when the full-text lexer scored it zero.
@@ -757,6 +766,7 @@ def _apply_scenario_search(qs, search):
     # Non-Postgres fallback (SQLite): original naive substring search.
     return qs.filter(
         Q(title__icontains=search)
+        | Q(authored_title__icontains=search)
         | Q(description__icontains=search)
         | Q(subtitle__icontains=search)
         | Q(tags__name__icontains=search)
@@ -782,7 +792,7 @@ class ScenariosListView(APIView):
         if not request.user.is_authenticated:
             params = request.query_params
             cache_key = (
-                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}_{params.get('practice_set','')}_{params.get('one_per_set','')}"
+                f"scenarios_anon_{params.get('technology','')}_{params.get('technology_slug','')}_{params.get('difficulty','')}_{params.get('type','')}_{params.get('category','')}_{params.get('tag','')}_{params.get('search','')}_{params.get('free','')}_{params.get('gradeable','')}_{params.get('page',1)}_{params.get('page_size',50)}_{params.get('scoring','')}_{params.get('practice_set','')}_{params.get('one_per_set','')}_{params.get('core','')}"
             )
             cached = cache.get(cache_key)
             if cached is not None:
@@ -887,6 +897,14 @@ class ScenariosListView(APIView):
 
         if practice_set := request.query_params.get("practice_set"):
             qs = qs.filter(practice_set=practice_set)
+        # core=1: the recommended labs only. more_count says how many the same filters leave behind "more practice".
+        more_count = 0
+        if request.query_params.get("core") == "1":
+            wanted = qs.filter(difficulty=difficulty) if difficulty else qs
+            total_here, core_here = wanted.count(), wanted.filter(is_core=True).count()
+            if core_here:
+                more_count = total_here - core_here
+                qs = qs.filter(is_core=True)
         difficulty_counts = dict(
             qs.order_by().values_list("difficulty").annotate(n=Count("id", distinct=True))
         )
@@ -957,6 +975,7 @@ class ScenariosListView(APIView):
             payload = {"count": total, "next": None, "previous": None, "results": data}
         payload["scoring_counts"] = scoring_counts
         payload["difficulty_counts"] = difficulty_counts
+        payload["more_count"] = more_count
 
         # Cache anonymous list result to reduce DB load on repeated browses
         if not request.user.is_authenticated:

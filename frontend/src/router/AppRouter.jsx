@@ -33,6 +33,7 @@ const SessionReplay = lazyWithRetry(() => import('../pages/SessionReplay'))
 const Skills = lazyWithRetry(() => import('../pages/retention/Skills'))
 const Review = lazyWithRetry(() => import('../pages/retention/Review'))
 const Handled = lazyWithRetry(() => import('../pages/retention/Handled'))
+const Drills = lazyWithRetry(() => import('../pages/drills/Drills'))
 const Shift = lazyWithRetry(() => import('../pages/retention/Shift'))
 const NotFound = lazyWithRetry(() => import('../pages/NotFound'))
 const InterviewHub = lazyWithRetry(() => import('../pages/interviews/InterviewHub'))
@@ -154,6 +155,7 @@ export default function AppRouter() {
           <Route path="/skills" element={<Skills />} />
           <Route path="/review/:sessionId" element={<Review />} />
           <Route path="/handled" element={<Handled />} />
+          <Route path="/drills" element={<Drills />} />
           <Route path="/shift" element={<Shift />} />
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/certificate/:kind/:id" element={<CertificateView />} />

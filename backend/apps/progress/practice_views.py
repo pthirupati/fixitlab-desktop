@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from apps.certifications.views import exam_covers
 from apps.labs.models import LabSession
 
-from . import handled, review, shift, skills
+from . import drills, handled, review, shift, skills
 
 
 class SkillMapView(APIView):
@@ -77,4 +77,32 @@ class ShiftView(APIView):
                 return Response({"error": "Unknown action"}, status=400)
         except shift.ShiftError as exc:
             return Response({"error": str(exc)}, status=400)
+        return Response(result)
+
+
+class DrillQueueView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(drills.queue(request.user))
+
+
+class DrillAttemptView(APIView):
+    """``{lines: [...]}`` runs the learner's lines on a fresh host; ``{reveal: true}`` gives the answer instead."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, drill_id):
+        drill = drills.BY_ID.get(drill_id)
+        if drill is None:
+            return Response({"error": "There is no such drill."}, status=404)
+        if request.data.get("reveal"):
+            card = drills.record(request.user, drill, solved=False)
+            return Response({"answer": drill.answer, "card": drills.public(drill, card)})
+        lines = request.data.get("lines") or []
+        if not (isinstance(lines, list) and len(lines) <= drills.MAX_LINES
+                and all(isinstance(line, str) and len(line) <= drills.MAX_LINE for line in lines)):
+            return Response({"error": f"Send at most {drills.MAX_LINES} lines."}, status=400)
+        result = drills.run(drill, lines)
+        if result["passed"]:
+            result["card"] = drills.public(drill, drills.record(request.user, drill, solved=True))
         return Response(result)

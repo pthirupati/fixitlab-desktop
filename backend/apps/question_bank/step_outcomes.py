@@ -808,4 +808,475 @@ OUTCOMES = {
         'report': 'WSUS has received a report from WS-ENG-04.',
         'verify': 'You have queried WSUS after the report arrived.',
     },
+    'vcs-merge-conflict': {
+        't1': 'No merge is left in progress and main contains the commit from feature/retries.',
+        't2': 'The committed config/app.ini on main holds both changes (timeout=30 and retries=5) and no conflict markers.',
+        't3': 'origin/main holds the finished merge.',
+    },
+    'vcs-revert-shared-commit': {
+        't1': 'db/pool.conf on main has max_connections=200.',
+        't2': 'main keeps the existing commits and the restored value sits in a new commit on top of them.',
+        't3': 'origin/main holds the new commit that undoes the change.',
+    },
+    'vcs-recover-lost-commits': {
+        't1': 'export.py and test_export.py are committed on main with their original content.',
+        't2': 'main contains the two original commits themselves, not retyped copies.',
+        't3': 'origin/main contains both recovered commits.',
+    },
+    'vcs-secret-before-push': {
+        't1': 'No commit reachable from main contains .env.',
+        't2': 'The committed .gitignore ignores .env and the latest commit does not track it.',
+        't3': 'origin/main contains deploy.sh and no commit with .env.',
+    },
+    'vcs-cherry-pick-hotfix': {
+        't1': 'pay.py on release/1.4 contains the rounding fix.',
+        't2': 'A commit on release/1.4 carries the line "(cherry picked from commit ...)" naming the fix commit.',
+        't3': 'origin/release/1.4 holds the fix.',
+    },
+    'vcs-rebase-feature-branch': {
+        't1': 'feature/search contains the latest commit of main.',
+        't2': 'feature/search has no merge commit and still has both search commits.',
+        't3': 'origin/feature/search matches the rebased branch.',
+    },
+    'vcs-hotfix-with-unfinished-work': {
+        't1': 'api.py as committed on main has TIMEOUT = 30.',
+        't2': 'origin/main holds that fix.',
+        't3': 'You are on feature/report again and the unfinished change to report.py is back, still uncommitted.',
+    },
+    'vcs-rejected-push': {
+        't1': "Your local main contains the colleague's commit.",
+        't2': 'main contains that commit and has no merge commit.',
+        't3': 'origin/main holds your commit as well as theirs.',
+    },
+    'cil-ingress-wrong-label': {
+        't1': 'The policies in force forward frontend to api on 8080.',
+        't2': 'Every flow the ticket requires is forwarded under the applied policy.',
+        't3': 'Required flows pass while a CiliumNetworkPolicy is still applied, not deleted.',
+    },
+    'cil-wrong-port': {
+        't1': 'The policies in force forward api to db on 5432.',
+        't2': 'Every flow the ticket requires is forwarded under the applied policy.',
+        't3': 'Required flows pass while a CiliumNetworkPolicy is still applied, not deleted.',
+    },
+    'cil-egress-dns': {
+        't1': 'The policies in force forward the worker to kube-dns on port 53.',
+        't2': 'Both required flows pass: kube-dns on 53 and queue on 5672.',
+        't3': 'Required flows pass while a CiliumNetworkPolicy is still applied, not deleted.',
+    },
+    'ci-gitlab-stuck-runner': {
+        't1': '`ci-run` accepts /srv/app/.gitlab-ci.yml and the pipeline passes.',
+        't2': 'You have run `ci-run` and it passed.',
+        't3': 'The last successful run included the build and package stages.',
+    },
+    'ci-gitlab-needs-order': {
+        't1': '`ci-run` accepts /srv/app/.gitlab-ci.yml and the pipeline passes.',
+        't2': 'You have run `ci-run` and it passed.',
+        't3': 'The last successful run included the build and test stages.',
+    },
+    'ci-jenkins-no-node': {
+        't1': '`ci-run` accepts /srv/app/Jenkinsfile and the pipeline passes.',
+        't2': 'You have run `ci-run` and it passed.',
+        't3': 'The last successful run included the Build and Package stages.',
+    },
+    'ci-jenkins-secret-in-file': {
+        't1': '`ci-run` accepts /srv/app/Jenkinsfile, with no literal password in it, and the pipeline passes.',
+        't2': 'You have run `ci-run` and it passed.',
+        't3': 'The last successful run included the Build and Deploy stages.',
+    },
+    'net-netflow-no-data': {
+        't1': "core-r1's flow accounting has collector 10.20.30.44:2055 and version 9.",
+        't2': 'The interfaces core-r1 exports flows for include eth1.',
+        't3': 'The collector check (`collector-query`) succeeds on the repaired export settings.',
+    },
+    'net-8021x-radius-reject': {
+        't2': 'The RADIUS client entry for access-sw1 has address 10.20.0.11.',
+        't3': 'The 802.1X session check (`show dot1x session`) shows the user authorised.',
+    },
+    'tf-depends-on-hidden-order': {
+        't1': 'The instance resource in app/main.tf declares depends_on for the role policy.',
+        't2': 'The dependency is declared and the aws_iam_role_policy "app" resource is still in app/main.tf.',
+        't3': '`terraform apply` succeeds with the dependency declared.',
+    },
+    'kv-config-wont-start': {
+        't1': 'The redis service is active and enabled at boot.',
+        't2': 'maxmemory is 64mb both in the running server and in redis.conf.',
+        't3': 'maxmemory-policy is allkeys-lru both in the running server and in redis.conf.',
+    },
+    'kv-oom-noeviction': {
+        't1': "The running server's maxmemory-policy evicts from all keys, including those without an expiry.",
+        't2': 'redis.conf holds that eviction policy, so it survives a restart.',
+        't3': 'feature:checkout holds the value on.',
+    },
+    'kv-enable-aof-safely': {
+        't1': 'appendonly is yes in the running server.',
+        't2': 'redis.conf has appendonly on.',
+        't3': 'The append-only file holds every queued order, so a restart would load them all.',
+    },
+    'kv-misconf-snapshot-fails': {
+        't1': '/var/lib/redis belongs to the redis user again.',
+        't2': 'A background save has succeeded since the repair.',
+        't3': 'orders:last_id holds 5001.',
+    },
+    'kv-promote-replica': {
+        't1': 'The server reports the role master.',
+        't2': 'redis.conf has no replicaof line left.',
+        't3': 'failover:primary holds 10.20.0.15.',
+    },
+    'kv-session-keys-never-expire': {
+        't1': 'Every existing session:* key has a lifetime of at most 3600 seconds and none was removed early.',
+        't2': '/etc/webapp/session.env sets SESSION_TTL=3600.',
+        't3': 'maxmemory-policy is volatile-lru both in the running server and in redis.conf.',
+    },
+    'kv-exposed-without-password': {
+        't1': 'Redis is listening on 127.0.0.1 and 10.20.0.15 only.',
+        't2': 'A password of at least 16 characters is required, in the running server and in redis.conf.',
+        't3': '/etc/webapp/redis.env holds the password the server requires.',
+    },
+    'kv-acl-least-privilege': {
+        't1': 'The ACL user shop-app is on and its key pattern is limited to shop:*.',
+        't2': 'shop-app can run get, set, del and expire on its keys and no dangerous command.',
+        't3': '/etc/webapp/redis.env signs in as shop-app and the user is written to redis.conf.',
+    },
+    'det-encoded-powershell': {
+        't1': 'The deployed rule is one `sigma test` accepts as valid.',
+        't2': 'The rule matches both encoded PowerShell sample events.',
+        't3': 'The rule matches neither of the normal sample events.',
+    },
+    'det-noisy-admin-rule': {
+        't1': 'The deployed rule is one `sigma test` accepts as valid.',
+        't2': 'The rule still matches the group queries run by people.',
+        't3': 'The rule no longer matches the audit script run by svc-audit.',
+    },
+    'det-lsass-dump': {
+        't1': 'The deployed rule is one `sigma test` accepts as valid.',
+        't2': 'The rule matches both memory-dumping sample events.',
+        't3': 'The rule matches neither of the normal sample events.',
+    },
+    'det-office-child-shell': {
+        't1': 'The deployed rule is one `sigma test` accepts as valid.',
+        't2': 'The rule matches the shells started by winword.exe and excel.exe.',
+        't3': 'The rule ignores the other Office child process and the shell started from Explorer.',
+    },
+    'pol-no-root-pods': {
+        't1': '`policy test` accepts the applied policy as valid.',
+        't2': 'The pod running as root outside kube-system is rejected.',
+        't3': 'The non-root pod and the kube-system pod are admitted.',
+    },
+    'pol-trusted-registry': {
+        't1': '`policy test` accepts the applied policy as valid.',
+        't2': 'Pods from look-alike or other registries are rejected.',
+        't3': 'Pods from reg.corp/ and registry.k8s.io/ are admitted.',
+    },
+    'pol-required-limits': {
+        't1': '`policy test` accepts the applied policy as valid.',
+        't2': 'Pods without resource limits or without the owner label are rejected.',
+        't3': 'The pod with both limits and the owner label is admitted.',
+    },
+    'pol-blocks-everything': {
+        't1': '`policy test` accepts the applied policy as valid.',
+        't2': 'The pod without the owner label outside monitoring is rejected.',
+        't3': 'The labelled pod and the monitoring agent are admitted.',
+    },
+    'aws-ec2-status-check-impaired': {
+        'alarm-target': "The alarm's metric is StatusCheckFailed_System and its InstanceId dimension is orders-api-01.",
+        'alarm-action': "The alarm's threshold can be crossed by a failed check and its actions include EC2 recover.",
+        'alarm-ok': 'The repaired alarm reads OK while orders-api-01 passes its checks.',
+    },
+    'aws-ebs-grow-data-volume': {
+        'volume': 'The data volume is at least 40 GiB.',
+        'partition': 'Partition 1 on the data disk has grown into the new space.',
+        'filesystem': 'The XFS filesystem on /data shows the larger size.',
+    },
+    'aws-iam-explicit-deny': {
+        'simulate': 'You have run the IAM policy tester for developer-user with ec2:StartInstances.',
+        'dev-start': 'The policies allow developer-user to start batch-dev-01.',
+    },
+    'aws-lambda-timeout-permission': {
+        'trust': 'The trust policy of invoice-exporter-role lets lambda.amazonaws.com assume it.',
+        'permission': 'The role may PutObject under acme-invoices-archive/exports/ and the grant goes no wider.',
+        'invoke': 'A test invocation of the function succeeds.',
+    },
+    'aws-alb-targets-unhealthy': {
+        'health-path': 'The health check path of shop-tg is one the app answers with 200.',
+        'healthy': 'Both web servers stay registered in shop-tg and every target is healthy.',
+    },
+    'ans-project-sync-scm': {
+        'url': "The project's SCM URL names a repository that exists.",
+        'branch_cred': 'The project uses platform/webapp-playbooks, branch main, with a credential the server accepts.',
+        'sync': "The project's last sync succeeded and its revision is the head of main.",
+    },
+    'ans-jt-launch-prereqs': {
+        'create': 'A job template runs harden_ssh.yml with the Production inventory.',
+        'login': "The template's machine credential can log in to web01 and web02.",
+        'become': "The template has privilege escalation on and its credential's sudo password is accepted.",
+        'applied': 'web01 and web02 serve the hardened sshd configuration after a successful run.',
+    },
+    'ans-awx-notification-on-failure': {
+        'slack': "'Slack ops' can deliver its message and is attached to Nightly backup for failure only.",
+        'delivered': 'A failed backup run posted to Slack and a later successful run sent the email to on-call.',
+    },
+    'ans-awx-project-update-on-launch': {
+        'flag': "The project has 'Update revision on job launch' enabled.",
+        'first': 'A Deploy webapp job launched without a manual sync ran the new commit.',
+    },
+    'ans-idempotent-second-run': {
+        'no_shell': 'The committed playbook has no command or shell task that reports a change on every run.',
+    },
+    'ans-vault-decrypt-fail': {
+        'cred': 'The template carries a vault credential whose identifier and password decrypt db_password.',
+        'no_leak': 'The output of the latest successful job does not contain the decrypted password.',
+    },
+    'ans-check-diff-then-apply': {
+        'dry_run': 'A job ran in check mode with diff before the change was applied.',
+        'apply': 'A normal run made the change after that dry run.',
+        'live': 'sshd on every web host is serving the new policy.',
+        'stable': 'The latest run reports changed=0.',
+    },
+    'ans-survey-extra-vars-precedence': {
+        'serving': 'The config file on every web host holds the released values and webapp is running with them.',
+    },
+    'ans-any-errors-fatal-preflight': {
+        'fatal': 'The committed playbook sets any_errors_fatal so that one failed host stops the play for all.',
+        'replay': 'With web02 failing its check, the run changes no host.',
+        'evidence': 'The latest job of the template failed at the preflight and rendered no file.',
+    },
+    'azure-vm-undersized-resize': {
+        'memory': "vm-web01's size keeps memory used below 85% for the 3.2 GiB working set.",
+        'budget': 'Compute cost stays within $100 a month and vm-web01 is running.',
+    },
+    'azure-attach-managed-disk': {
+        'caching': 'disk-data-unattached is attached to vm-web01 with ReadOnly host caching.',
+        'online': 'vm-web01 is running and disk-scratch-old is still unattached.',
+    },
+    'az-nsg-port-typo': {
+        'diagnose': 'You have run IP flow verify for 203.0.113.25 to vm-api01 port 8443 and it reported Deny.',
+        'fix': 'The NSG allows the office range to reach vm-api01 on 8443.',
+        'verify': 'A new IP flow verify from 203.0.113.25 reports Allow and an Internet address is still denied.',
+    },
+    'az-cost-rightsize-idle-vms': {
+        'batch01': 'vm-batch01 has a 2 vCPU size that still carries its load.',
+        'batch02': 'vm-batch02 has a 2 vCPU size that still carries its load.',
+        'dev': 'vm-dev01 is in the deallocated state.',
+    },
+    'az-monitor-memory-alert-inverted': {
+        'operator': 'The alert condition compares with greater than.',
+        'threshold': 'The threshold is a value from 70 to 94.',
+        'verify': 'The rule is Fired for vm-web02 only and the on-call address is notified.',
+    },
+    'az-disk-restore-snapshot-lun': {
+        'detach': 'app01-data is Unattached and still exists.',
+        'attach': 'A disk restored from the snapshot is attached to vm-app01 at LUN 1.',
+        'verify': 'The restored disk is on LUN 1, app01-data is detached and kept, and no disk from snap-data-1415 is attached.',
+    },
+    'ai-infra-imagedev-cloud-init-gpu': {
+        'nouveau': 'The user-data in the shipped image writes the nouveau blacklist.',
+        'services': 'The user-data in the shipped image sets up NTP and keeps nvidia-persistenced enabled.',
+        'deploy': 'gpu-node-01 is Deployed and runs the corrected image.',
+    },
+    'bm-locked-machine-pool': {
+        'unlock': 'pool-01 is unlocked and its pool is web.',
+        'deploy': 'pool-01 is Deployed with ubuntu/jammy.',
+    },
+    'bm-commission-bmc-credentials': {
+        'power': 'Check power for gpu-node-02 reports OK with the stored credentials.',
+        'commission': 'gpu-node-02 has finished commissioning and is Ready.',
+        'pool': 'gpu-node-02 is Ready, powered off and in the gpu pool.',
+    },
+    'ci-wrong-working-directory': {
+        'cache-path': "setup-node's cache dependency path names the lockfile under services/api.",
+        'working-directory': 'No run step of the API workflow starts outside services/api.',
+        'api-green': "The API workflow's run on the latest commit of main is green.",
+    },
+    'ci-flaky-vs-real-failure': {
+        'regression-fixed': 'The code on main no longer has the cart rounding regression.',
+        'ci-green': 'The CI run on the latest commit of main is green.',
+    },
+    'ci-required-check-blocks-merge': {
+        'required-check': "Each check that main requires is reported on the pull request's latest commit.",
+        'review': "The pull request's latest commit has a reviewer's approval.",
+        'merged': 'PR #12 is merged and the CI run on main is green.',
+    },
+    'ci-deploy-health-gate-rollback': {
+        'probe-matches-app': 'The readiness probe in k8s/deployment.yaml uses a path the 2.4.0 image serves.',
+        'release-green': 'The release run on the latest commit is green, including the health gate and smoke test.',
+        'prod-on-new': 'production/app runs 2.4.0 with all pods ready and no request errors.',
+    },
+    'ci-secret-leaked-in-logs': {
+        'leak-source': 'The log of the latest run on the current commit shows the token in no form.',
+        'revoke-old': 'The registry lists the leaked token as revoked.',
+        'rotate': 'The secret REGISTRY_TOKEN holds a token that the registry lists as active.',
+        'purge-logs': 'No run still has logs that show the old token.',
+        'green-clean': 'The run on the current commit is green and its log shows no token.',
+    },
+    'gitops-argocd-outofsync': {
+        'diff-reviewed': 'You have opened the diff between Git and the live Deployment.',
+        'synced': 'payments-web is Synced and Healthy with 4 live replicas.',
+    },
+    'devops-ci-workflow-syntax-layers': {
+        'valid-yaml': 'The committed ci.yml parses as YAML.',
+        'accepted': 'The run on the current commit is not refused at startup.',
+        'green': 'The CI run on the latest commit of main is green and ran `npm test`.',
+    },
+    'gitops-argocd-ignore-hpa-replicas': {
+        'ignore-replicas': "The application ignores differences in the Deployment's replica count.",
+        'synced-at-hpa-count': 'orders-api is Synced while the Deployment keeps 6 replicas.',
+    },
+    'gitops-argocd-prune-orphans': {
+        'orphans-gone': 'Neither the legacy ConfigMap nor the v1 Service exists in the cluster.',
+        'auto-prune': "The application's automated sync has prune enabled.",
+    },
+    'gitops-argocd-appproject-source-repos': {
+        'repo-allowed': 'The payments project lists the gitops-config repository as a source and has no wildcard.',
+        'spec-valid': 'payments-api shows no InvalidSpecError.',
+        'synced': 'The payments-api application reports sync status Synced and health Healthy.',
+    },
+    'gitops-argocd-appproject-destination-and-namespace': {
+        'destination-allowed': 'The project lists checkout-prod as a destination and has no wildcard.',
+        'sync-succeeds': 'A sync of checkout finishes successfully.',
+        'running': 'The checkout application reports Synced and Healthy, with its Deployment in the checkout-prod namespace.',
+    },
+    'gitops-argocd-degraded-probe-and-configmap': {
+        'config-exists': 'Each ConfigMap the Deployment reads exists in Git.',
+        'probe-port': "The readiness probe's port is one the container listens on.",
+        'healthy': 'The inventory application reports sync status Synced and health Healthy.',
+    },
+    'gitops-argocd-app-of-apps-children': {
+        'all-children-exist': 'Argo CD lists orders, billing and search as Applications.',
+        'search-compares': 'search shows no comparison error.',
+        'all-synced': 'platform, orders, billing and search are Synced and Healthy.',
+    },
+    'gitops-argocd-applicationset-template-params': {
+        'apps-generated': 'The ApplicationSet has generated Applications.',
+        'all-environments': 'dev-orders, staging-orders and prod-orders exist.',
+        'all-synced': 'The three generated applications and platform are Synced and Healthy.',
+    },
+    'gitops-argocd-helm-source-values': {
+        'values-file-exists': "The Application's helm source names the production values file that is in the repository.",
+        'renders-and-synced': 'The orders-prod application has no rendering error and reports Synced.',
+        'prod-config': 'orders runs with the production values and a pinned image tag, and is Healthy.',
+    },
+    'cv-aging-blocked-aux-copy': {
+        'diagnose': 'Data aging has run and you have read why jobs are retained.',
+        'copy': 'A Gold-to-Cloud aux copy job completed and every aged job is on CloudLib-S3.',
+    },
+    'cv-alerts-smtp-failing': {
+        'smtp': 'The email-server test succeeds on port 587.',
+        'recipient': "The alert's only recipient is backup-team@corp.local.",
+        'delivered': 'The alert log shows a delivered alert to backup-team@corp.local.',
+    },
+    'cv-auxcopy-throttle': {
+        'throttle': 'The WAN-business-hours throttle is high enough for the backlog to fit the 8 hour window.',
+        'copy': 'A Gold-to-Cloud aux copy job completed with the raised throttle.',
+    },
+    'cv-selective-copy-retention': {
+        'copy': 'Annual-Archive exists as a selective copy of Gold-Retention-30d: monthly full, at least 365 days, on CloudLib-S3.',
+        'run': 'Annual-Archive holds exactly one full per calendar month and no incrementals.',
+    },
+    'cv-activity-control-maintenance': {
+        'commcell': 'Backup activity is enabled for the CommCell.',
+        'backup': "A backup of web01 completed and db01's backups are still disabled.",
+    },
+    'dc-aihall-gpu-rma': {
+        'change': 'A change record for dgx-01 has been opened.',
+        'gpu': "dgx-01's GPU3 has been replaced and reports healthy.",
+        'serve': 'dgx-01 is powered on and in service.',
+        'cmdb': "The CMDB records the new part's serial for dgx-01.",
+    },
+    'dc-aihall-psu-hot-swap': {
+        'psu': 'xe-01 has a replacement PSU2 of the matching model.',
+        'feed': 'PSU2 has live input power.',
+        'cmdb': "The CMDB records the new part's serial for xe-01.",
+    },
+    'dc-aihall-bad-cable': {
+        'diag': 'A support bundle from dgx-02 has been collected.',
+        'swap': 'The cable on ib2 is no longer the faulty one.',
+        'link': 'dgx-02 port ib2 has link.',
+    },
+    'dc-aihall-heatsink': {
+        'change': 'A change record for r760-02 has been opened.',
+        'loto': "r760-02's log shows a lockout tag applied.",
+        'sink': 'A good heatsink is fitted on CPU0.',
+        'serve': 'r760-02 is powered on and in service.',
+    },
+    'dc-aihall-restore': {
+        'back': 'nas-01 has a volume named datasets again.',
+        'snap': 'nas-01 holds a snapshot of datasets.',
+        'job': "bak-01's history shows a successful run of datasets-nightly.",
+    },
+    'dc-aihall-router-failover': {
+        'diag': 'A tech-support archive from rtr-01 has been collected.',
+        'wan': 'rtr-01 wan0 has link.',
+        'master': 'rtr-01 is the active router and the WAN route works.',
+    },
+    'ai-infra-dcops-badge-dock-rma': {
+        'case': 'A vendor ticket for the power fault on esxi-02 is open.',
+        'part': 'The vendor ticket shows the replacement part authorised and shipped.',
+        'fit': 'PSU1 of esxi-02 has been replaced with the RMA part.',
+        'power': 'esxi-02 is powered on with the replacement fitted.',
+    },
+    'dc-dimm-ecc-replace': {
+        'replace': 'The DIMM in slot C2 has been replaced.',
+        'close': 'The cover is closed and the rails are retracted.',
+        'online': 'db-bm-01 is on, has run POST to the OS and reports healthy memory.',
+    },
+    'dc-bios-bmc-reflash': {
+        'bmc': 'The BMC firmware reports 6.10.30.00.',
+        'bios': 'The BIOS image is 2.14.0.',
+        'boot': 'A POST run on edge-cache-01 reaches the OS.',
+    },
+    'dock-build-cache-layer-order': {
+        'order': 'The Dockerfile copies requirements.txt and runs pip install before it copies the source.',
+        'rebuilt': 'An image has been built from the reordered Dockerfile.',
+    },
+    'dock-build-fails-dockerignore': {
+        'diagnose': 'You have run the build and seen it fail.',
+        'built': 'An acme/notes image has been built.',
+        'secret': 'The image contains requirements.txt and no .env, and .dockerignore still excludes .env.',
+    },
+    'gcp-attach-persistent-disk': {
+        'snapshot': 'A snapshot of disk-data-unattached exists.',
+        'attach': 'disk-data-unattached is attached to web01 read-write with device name data1.',
+    },
+    'gcp-firewall-blocks-ssh': {
+        'diagnose': 'A Connectivity Test from 203.0.113.25 to web01 port 22 has been run.',
+        'allow': 'An ingress rule allows tcp:22 from 203.0.113.0/24 to instances tagged web.',
+    },
+    'gcp-bucket-public-exposure': {
+        'iam': "The bucket's permissions grant nothing to allUsers.",
+        'ubla': 'Uniform bucket-level access is on.',
+        'pap': 'Public access prevention is enforced.',
+    },
+    'gcp-alert-policy-never-fires': {
+        'channel': 'An email notification channel for oncall@fixitlab.io exists.',
+        'attach': 'The web01-high-cpu policy lists that channel.',
+    },
+    'gcp-fw-wrong-target-tag': {
+        'diagnose': 'A Connectivity Test from 198.51.100.7 to web01 on port 443 has been run.',
+        'verify': 'A new Connectivity Test on port 443 reports REACHABLE.',
+    },
+    'gcp-armor-blocks-office': {
+        'reproduce': 'A test request from 203.0.113.25 through edge-waf has been sent and denied.',
+        'verify': 'A new test request from 203.0.113.25 is allowed, while SQLi requests and the abusive range are still denied.',
+    },
+    'amd-driver-rocm-install': {
+        'repo': 'The amdgpu-install package of ROCm 6.4 is installed.',
+        'install': 'The driver and ROCm 6.4 are installed on the node.',
+    },
+    'amd-dkms-kernel-update': {
+        'diagnose': 'You have compared the DKMS status with the running kernel.',
+        'headers': 'The headers of the running kernel are installed.',
+    },
+    'amd-container-devices': {
+        'reproduce': 'You have run the container and seen that it has no GPU.',
+        'fix': '/opt/app/start.sh passes /dev/kfd to the container and adds the group.',
+    },
+    'amd-firmware-baseline': {
+        'audit': 'You have compared the output of `amd-smi firmware` with the baseline.',
+        'quiet': 'No process is using a GPU.',
+        'update': 'The baseline firmware bundle is staged on the BMC.',
+    },
+    'amd-apt-broken-upgrade': {
+        'configure': 'The interrupted dpkg run has been finished.',
+        'headers': 'The headers of the running kernel are installed.',
+    },
 }
