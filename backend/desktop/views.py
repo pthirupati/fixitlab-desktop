@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import (
-    auto_backup, backup, components, config_store, diagnostics, downloads, erase, jobs, lifecycle, ollama, question_packs, recovery,
+    auto_backup, backup, components, config_store, content_packs, diagnostics, downloads, erase, jobs, lifecycle, ollama, question_packs, recovery,
     self_update, storage, ui_state, updater, version_report, workspaces,
 )
 from .local_user import ensure_local_user
@@ -331,6 +331,16 @@ class UpdateInstallPackView(_LoopbackOnly):
         if not pack_id:
             return Response({"error": "Pack id required"}, status=status.HTTP_400_BAD_REQUEST)
         return _job_response(jobs.start("pack-install", updater.install_pack, pack_id))
+
+
+class UpdateRemovePackView(_LoopbackOnly):
+    """POST {"id": "core-scenarios"}: undo a content pack, back to the content that came with the app."""
+
+    def post(self, request):
+        pack_id = str(request.data.get("id", "")) if isinstance(request.data, dict) else ""
+        if pack_id not in config_store.load()["packs"]:
+            return Response({"error": "That pack is not installed"}, status=status.HTTP_400_BAD_REQUEST)
+        return _job_response(jobs.start("pack-install", content_packs.remove, pack_id))
 
 
 class ConnectivityView(_LoopbackOnly):

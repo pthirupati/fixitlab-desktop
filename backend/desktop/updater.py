@@ -41,7 +41,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from django.conf import settings
 
-from . import config_store, resume
+from . import config_store, content_packs, resume
 from .jobs import Cancelled, Job
 from .update_keys import TRUSTED_PUBLIC_KEYS_B64
 
@@ -318,8 +318,9 @@ def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) ->
             "size": _as_int(p.get("size")),
             "notes": str(p.get("notes", ""))[:500],
             "update_available": (not installed) or is_newer(p["version"], installed),
-            # A pack that needs a newer app than this one must not be offered.
-            "compatible": not is_newer(str(p.get("min_app_version", "0")), current_app_version),
+            # Not offered: a pack that needs a newer app than this one, or one this app has overtaken.
+            "compatible": not is_newer(str(p.get("min_app_version", "0")), current_app_version)
+            and not (p.get("for_app") and is_newer(current_app_version, str(p["for_app"]))),
         })
     return {
         "app": {
@@ -421,6 +422,9 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
         raise UpdateError("Pack size is out of range")
     if is_newer(str(pack.get("min_app_version", "0")), getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")):
         raise UpdateError("This pack needs a newer version of the app. Update the app first.")
+    for_app = str(pack.get("for_app", ""))
+    if content_packs.superseded(for_app):
+        raise UpdateError("This version of the app already contains newer content than this pack.")
     _require_https(url)
     if not _allowed_url(url) and os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") != "1":
         raise UpdateError("Pack is not hosted on this project's GitHub Releases")
@@ -464,6 +468,11 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
         staging.mkdir()
         with zipfile.ZipFile(archive) as zf:
             _safe_extract(zf, staging)
+        try:
+            content_packs.validate(staging)
+        except content_packs.PackContentError as exc:
+            raise UpdateError(f"The pack is damaged ({exc}); nothing was installed") from exc
+        content_packs.write_record(staging, for_app)
 
         final = packs_root / pack_id / version
         final.parent.mkdir(parents=True, exist_ok=True)

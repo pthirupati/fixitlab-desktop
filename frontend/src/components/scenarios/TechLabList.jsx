@@ -3,7 +3,7 @@ import { scenarioApi } from '../../api/scenarios'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, ChevronRight, Search } from 'lucide-react'
 import Pagination from '../Pagination'
-import { PracticeBadge, PRACTICE_NOTE } from '../practice/PracticeLab'
+import { PracticeBadge, PRACTICE_NOTE, CommandPracticeBadge } from '../practice/PracticeLab'
 
 const PAGE_SIZE = 50
 const SEARCH_DELAY_MS = 250
@@ -114,6 +114,7 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
             <span className="truncate flex-1">{s.title}</span>
             <span className="text-2xs text-surface-500 capitalize shrink-0">{s.difficulty}</span>
             {s.is_practice && <PracticeBadge />}
+            {s.command_practice && <CommandPracticeBadge />}
           </Link>
         ))}
       </div>

@@ -6,7 +6,7 @@ import OllamaPanel from '../../../desktop/OllamaPanel'
 const MODELS = [
   {
     id: 'gemma3:4b',
-    label: 'Gemma 3, 4B (3.3 GB). English, Hindi and Telugu; needs 8 GB of memory or more. Downloading it means you accept the Gemma Terms of Use.',
+    label: 'Gemma 3, 4B (3.3 GB). English, Hindi and Telugu; suits 12 GB of memory or more and a graphics processor. Downloading it means you accept the Gemma Terms of Use.',
   },
   { id: 'qwen2.5:1.5b', label: 'Qwen 2.5, 1.5B (1 GB). Smaller computers; English interviews only.' },
 ]

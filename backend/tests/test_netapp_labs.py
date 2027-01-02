@@ -211,6 +211,11 @@ def _fix_overcommit(lab):
         lab.act("resize_volume", name=name, size_gb=1000)
 
 
+def _fix_flexclone(lab):
+    lab.act("create_clone", parent="vol_db_data", name="vol_db_test")
+    lab.act("test_mount", host="app01", volume="vol_db_test")
+
+
 def _fix_vmw_nfs_denied(lab):
     lab.act("add_export_rule", svm="svm-prod", policy="pol_vmware", clientmatch=["192.168.10.11", "192.168.10.12"],
             ro="sys", rw="sys", superuser="sys", index=2)
@@ -308,6 +313,7 @@ FIXES = {
     "na-autosupport-delivery-failing": _fix_asup,
     "na-snapshot-autodelete": _fix_autodelete,
     "na-thin-overcommit-guard": _fix_overcommit,
+    "na-flexclone-test-copy": _fix_flexclone,
 }
 
 
@@ -347,6 +353,13 @@ class NetappLabTests(SimpleTestCase):
                     self.assertFalse(lab.done(), f"{slug} was satisfied by the fix for {other}")
 
     # ── specific wrong shortcuts ────────────────────────────────────────────
+
+    def test_flexclone_copy_cannot_be_full_and_an_empty_volume_does_not_pass(self):
+        lab = self.lab("na-flexclone-test-copy")
+        self.assertFalse(lab.act("create_volume", name="vol_db_test", size_gb=2048)["ok"])
+        self.assertTrue(lab.act("create_volume", name="vol_db_test", size_gb=100)["ok"])
+        lab.act("test_mount", host="app01", volume="vol_db_test")
+        self.assertIn("none of the production data", lab.msg())
 
     def test_svm_start_alone_or_nfs_alone_is_not_enough(self):
         lab = self.lab("na-svm-stopped-nfs")

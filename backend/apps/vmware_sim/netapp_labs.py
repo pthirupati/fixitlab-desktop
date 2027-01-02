@@ -1010,7 +1010,35 @@ def _validate_overcommit(state: dict) -> tuple[bool, str]:
     return True, f"aggr2 is {pct}% committed with all thin volumes intact"
 
 
+# ── na-flexclone-test-copy ──────────────────────────────────────────────────
+
+def _setup_flexclone(state: dict) -> None:
+    vol, aggr = _volume(state, "vol_db_data"), _aggregate(state, "aggr1")
+    aggr["used_gb"] = int(aggr["size_gb"]) - 200  # 200 GB free: a full copy cannot fit
+    vol.update(size_gb=2048, used_gb=1750)
+    _set_exports(state, "vol_db_data", ["10.0.20.0/24"])
+    state["broken"] = {}
+    state["goal"] = {"title": "The test team needs a copy of the database volume today",
+                     "objective": f"{HOST} ({HOST_IP}) needs a writable copy of vol_db_data named vol_db_test. aggr1 has "
+                                  "200 GB free and the volume holds 1750 GB. Production must not be touched."}
+
+
+def _validate_flexclone(state: dict) -> tuple[bool, str]:
+    prod, copy_ = _volume(state, "vol_db_data"), _volume(state, "vol_db_test")
+    if not prod or prod.get("state") != "online" or float(prod.get("size_gb") or 0) != 2048 or float(prod.get("used_gb") or 0) != 1750:
+        return False, "the production volume vol_db_data was changed; it must stay online with its size and data"
+    if not copy_:
+        return False, "there is no volume vol_db_test yet"
+    if copy_.get("clone_of") != "vol_db_data":
+        return False, "vol_db_test exists but holds none of the production data; it is not a clone of vol_db_data"
+    test = last_mount_test(state, HOST, "vol_db_test")
+    if not test or not test.get("ok"):
+        return False, f"{HOST} has not mounted vol_db_test successfully"
+    return True, "vol_db_test is a thin clone of vol_db_data and the test host mounts it"
+
+
 LABS: dict[str, tuple[Callable[[dict], None], Validator]] = {
+    "na-flexclone-test-copy": (_setup_flexclone, _validate_flexclone),
     "na-svm-stopped-nfs": (_setup_svm_stopped, _validate_svm_stopped),
     "na-nfs-export-client-denied": (_setup_export_denied, _validate_export_denied),
     "na-lun-initiator-mapping": (_setup_lun_mapping, _validate_lun_mapping),

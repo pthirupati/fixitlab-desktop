@@ -24,7 +24,7 @@ import { ScenarioStatsChip } from '../components/engagement'
 import { usePageTitle } from '../hooks/usePageTitle'
 import { useStructuredData, scenarioCourseSchema, breadcrumbSchema } from '../hooks/useStructuredData'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
-import { PracticeBanner } from '../components/practice/PracticeLab'
+import { PracticeBanner, COMMAND_PRACTICE_NOTE } from '../components/practice/PracticeLab'
 
 const typeConfig = {
   fix: { icon: Wrench, label: 'Fix', desc: 'Find and fix the broken service' },
@@ -332,6 +332,7 @@ export default function ScenarioDetail() {
       </StickyPageToolbar>
 
       {scenario.is_practice && <PracticeBanner className="rounded-lg border" />}
+      {scenario.command_practice && <p className="text-sm text-surface-300 rounded-lg border border-surface-700 bg-surface-800 px-3 py-2 my-2">{COMMAND_PRACTICE_NOTE}</p>}
 
       {/* Issue / Jira bar — top only, no duplicate panel below */}
       <ScenarioIssueBar

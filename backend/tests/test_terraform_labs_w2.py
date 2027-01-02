@@ -78,6 +78,13 @@ FIX = {
     REP: [cli("terraform apply -auto-approve -replace='aws_instance.web[\"b\"]'"), cli("terraform plan")],
     SGR: [edit("main.tf", SG_OLD, SG_FULL), cli("terraform apply -auto-approve"), cli("terraform plan")],
 }
+# tf-test-assertions (its own tests are below: it has one file of tests, not a stack to apply)
+TA = "tf-test-assertions"
+TA_MODULE = [edit("main.tf", 'status = "Suspended"', 'status = "Enabled"'), edit("main.tf", 'owner = "unknown"', 'owner = "payments"')]
+TA_ASSERT = edit("tests/bucket.tftest.hcl", "  assert {", '  assert {\n    condition     = aws_s3_bucket.this.tags["owner"] == "payments"\n'
+                 '    error_message = "owner must be payments"\n  }\n\n  assert {')
+FIX[TA] = [*TA_MODULE, TA_ASSERT, cli("terraform test")]
+
 FIX_ALT = {
     REN: [cli("terraform state mv aws_s3_bucket.logs aws_s3_bucket.audit_logs"), cli("terraform state mv aws_s3_bucket_versioning.logs aws_s3_bucket_versioning.audit_logs"),
           cli("terraform plan")],
@@ -698,3 +705,24 @@ resource "aws_security_group" "b" {
 
 def _unused():
     return re
+
+
+@override_settings(CACHES=LOCMEM_CACHE)
+class TestAssertionLabTests(W2Base):
+    def test_untouched_fails_and_the_fix_passes(self):
+        sid = self.start(TA)
+        self.assertFalse(self.passes(sid, TA)[0])
+        self.do(sid, FIX[TA])
+        ok, why = self.passes(sid, TA)
+        self.assertTrue(ok, why)
+
+    def test_a_module_fix_without_the_new_assertion_is_not_enough(self):
+        sid = self.start(TA)
+        self.do(sid, TA_MODULE)
+        self.assertEqual(self.tasks(sid, TA), {"versioning": True, "owner": True, "covered": False})
+
+    def test_weakening_the_test_instead_of_fixing_the_module_fails(self):
+        sid = self.start(TA)
+        self.do(sid, [edit("tests/bucket.tftest.hcl", '== "Enabled"', '== "Suspended"')])
+        self.assertFalse(self.passes(sid, TA)[0])
+        self.assertFalse(self.tasks(sid, TA)["versioning"])

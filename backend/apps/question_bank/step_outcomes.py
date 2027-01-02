@@ -535,11 +535,6 @@ OUTCOMES = {
         't1': 'The check reads quantization of assistant, as `serve config show` shows it.',
         't2': 'The check reads dtype of assistant, as `serve config show` shows it.',
     },
-    'na-flexclone-test-copy': {
-        't1': '`volume show` shows for vol_db_test: parent vol_db_data.',
-        't2': 'The check reads space-guarantee of vol_db_test, as `volume show` shows it.',
-        't3': '`mount-test` succeeds and answers "test host mounts /db_test; 2 TB visible, 3 GB used".',
-    },
     'na-flexgroup-inodes': {
         't1': '`volume show` shows for media: style flexgroup.',
         't2': '`volume show` shows for media: constituents at least 8.',
@@ -684,10 +679,15 @@ OUTCOMES = {
         't2': '`esxcli network ip interface get` shows for vmk2: ft-logging true.',
         't3': '`govc vm.ft.status` succeeds and answers "db-prod-01: Fault Tolerance Protected; secondary on esxi-02".',
     },
+    'tf-test-assertions': {
+        'versioning': '`terraform test` passes the assertion that the bucket versioning status is Enabled.',
+        'owner': 'The check reads the owner tag of aws_s3_bucket.this, which must be payments.',
+        'covered': '`terraform test` passes, and fails when the owner tag is changed to another value.',
+    },
     'vm-host-profile-drift': {
-        't1': 'The check reads ssh of prod-profile, as `govc host.profile.info` shows it.',
-        't2': 'The check reads ntp and ssh of esxi-02, as `govc host.service.ls` shows it.',
-        't3': '`govc host.profile.check` succeeds and answers "host profile check: 2/2 compliant".',
+        'profile': 'The check reads the NTP servers and SSH service stored in prod-profile.',
+        'host': 'The check reads the NTP servers and SSH service of esxi-02, as its Configure tab shows them.',
+        'check': 'Check compliance reports esxi-01 and esxi-02 as compliant with prod-profile.',
     },
     'vm-lifecycle-manager-image': {
         't1': 'The check reads vendor-addon of prod-cluster, as `vlcm image get` shows it.',

@@ -39,7 +39,9 @@ class RecommendTests(TestCase):
         r = recommend(16.0)
         self.assertEqual(r["ollama_model"], "gemma3:4b")
         self.assertIn("Gemma Terms of Use", r["ollama_reason"])
-        self.assertEqual(recommend(7.7)["ollama_model"], "gemma3:4b")
+        self.assertEqual(recommend(7.7)["ollama_model"], "qwen2.5:1.5b")  # an 8 GB laptop
+        self.assertTrue(recommend(7.7)["local_ai_by_default"])
+        self.assertFalse(recommend(6.0)["local_ai_by_default"])
         self.assertEqual(recommend(6.0)["ollama_model"], "qwen2.5:1.5b")
         for ram in (3.0, None):
             self.assertEqual(recommend(ram)["ollama_model"], "")

@@ -24,6 +24,7 @@ urlpatterns = [
     path("jobs/<str:job_id>/cancel/", views.JobCancelView.as_view(), name="desktop-job-cancel"),
     path("updates/", views.UpdateCheckView.as_view(), name="desktop-updates"),
     path("updates/install-pack/", views.UpdateInstallPackView.as_view(), name="desktop-update-pack"),
+    path("updates/remove-pack/", views.UpdateRemovePackView.as_view(), name="desktop-update-pack-remove"),
     path("connectivity/", views.ConnectivityView.as_view(), name="desktop-connectivity"),
     path("updates/download-app/", views.AppDownloadView.as_view(), name="desktop-app-download"),
     path("updates/open-installer/", views.OpenInstallerView.as_view(), name="desktop-open-installer"),
