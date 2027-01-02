@@ -155,7 +155,7 @@ Desktop routes: `status/`, `started/`, `probe/`, `setup/`, `session/`, `ollama/s
 | java | 151 | java 100, secops 50, rhel 1 |
 | javascript | 152 | javascript 102, python 50 |
 | k8s-platform | 11 | rhel 11 |
-| kubernetes | 233 | kubernetes 233 |
+| kubernetes | 235 | kubernetes 235 |
 | linux | 254 | rhel 233, generic 20, gpu 1 |
 | mysql | 176 | database 159, python 15, rhel 2 |
 | netapp | 197 | netapp 190, rhel 7 |
