@@ -46,6 +46,7 @@ def build(lab) -> dict:
     track = TRACKS[lab.tech]
     base.TECH_BASE[lab.tech] = {k: track[k] for k in ("os", "pre", "tutorial", "prereq")}
     doc = base.build(lab)
+    doc["tags"] = [*doc["tags"], "terminal-lab"]  # LabRunner keeps the terminal as the primary surface (a helm slug is not a CI/CD console lab)
     doc["description"] = doc["description"].replace(GENERIC, track["graded"])
     return doc
 
