@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import LoadFailed from '../../components/LoadFailed'
 
-const LINKS = [['/shift', 'Shift mode'], ['/skills', 'Skill map'], ['/handled', 'Incidents handled'], ['/lab-history', 'Lab history']]
+const LINKS = [{ to: '/shift', label: 'Shift mode' }, { to: '/skills', label: 'Skill map' },
+  { to: '/handled', label: 'Incidents handled' }, { to: '/lab-history', label: 'Lab history' }]
 
 export function RetentionNav({ here }) {
   return (
     <nav aria-label="Your work" className="flex flex-wrap gap-2 text-xs">
-      {LINKS.map(([to, label]) => (
+      {LINKS.map(({ to, label }) => (
         <Link key={to} to={to} aria-current={to === here ? 'page' : undefined}
           className={`px-3 py-1.5 rounded-md border ${to === here ? 'border-accent-cyan text-accent-cyan' : 'border-surface-700 text-surface-300 hover:text-white'}`}>
           {label}
