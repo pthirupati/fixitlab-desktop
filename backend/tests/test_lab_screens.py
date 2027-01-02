@@ -119,11 +119,15 @@ class EveryLabScreenTest(TestCase):
         self.report(bad)
 
     def test_a_terminal_lab_opens_on_a_terminal(self):
-        """The GPU node and Kubernetes consoles have their own terminal on the same machine."""
+        """The GPU node and Kubernetes consoles have their own terminal on the same machine; so does the Windows console,
+        whose PowerShell runs the cmdlets of the graded Windows labs."""
+        from apps.vmware_sim.windows_labs import LABS as windows
+
         self.report([(slug, f"solved with commands, opens {self.screens[slug]['screen']}")
                      for slug, solution in self.solutions.items()
                      if slug in self.screens and solution.kind == "terminal"
-                     and self.screens[slug]["screen"] not in ("terminal", "gpu", "k8s")])
+                     and self.screens[slug]["screen"] not in ("terminal", "gpu", "k8s")
+                     and not (self.screens[slug]["screen"] == "windows" and windows.has_lab(slug))])
 
     def test_a_lab_opens_on_the_first_console_it_lists(self):
         self.report([(slug, f"lists {shown['declared']} first, opens {shown['screen']}")
