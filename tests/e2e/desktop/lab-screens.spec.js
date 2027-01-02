@@ -39,7 +39,8 @@ async function start(page, slug) {
   await expect(skip.or(button).first()).toBeVisible()
   if (await skip.isVisible()) await skip.click()
   await button.click()
-  await expect(page).toHaveURL(/\/lab\//)
+  // A vSphere lab redirects straight on to its own console, possibly before this looks.
+  await expect(page).toHaveURL(/\/lab\/|\/vmware-sim\?/)
 }
 
 async function stop(page) {
