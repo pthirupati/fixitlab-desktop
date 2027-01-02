@@ -56,6 +56,7 @@ class Base(TestCase):
         self.patch(ollama, "_found", lambda: [])
         self.patch(ollama, "_keep_trying", lambda: None)
         self.patch(system_probe, "_ram_gb", lambda: 16.0)
+        self.patch(system_probe, "_gpu", lambda: "nvidia")
         self.patch(ollama_server, "has_nvidia", lambda: False)
 
     def patch(self, target, name, new):

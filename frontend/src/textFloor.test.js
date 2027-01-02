@@ -5,9 +5,6 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 
 const SRC = path.dirname(fileURLToPath(import.meta.url))
-// Selectors that draw hardware to scale (rack faceplates, sleds, wall screens): a picture, not page text.
-const DRAWING = /fx-dcw-sled-gpu|fx-dcw-rack-top|fx-dc-u-num|fx-dc-u-label|fx-dc-gpu-|dc-rack-pdu|dc-rack-empty|dc-server-u|dc-server-power|dc-noc-wall-label|dc-tablet-bezel-label/
-
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name)
@@ -24,7 +21,7 @@ describe('smallest text', () => {
     expect(bad).toEqual([])
   })
 
-  it('has no style rule under 12px outside the hardware drawings', () => {
+  it('has no style rule under 12px, hardware drawings included', () => {
     const bad = []
     for (const [f, s] of all.filter(([name]) => name.endsWith('.css'))) {
       const lines = s.split('\n')
@@ -32,7 +29,7 @@ describe('smallest text', () => {
       lines.forEach((line, i) => {
         if (line.includes('{')) selector = line.split('{')[0].trim() || (lines[i - 1] ?? '').trim()
         for (const m of line.matchAll(/font-size:\s*([0-9]*\.?[0-9]+)(px|rem)/g)) {
-          if (Number(m[1]) * (m[2] === 'rem' ? 16 : 1) < 12 && !DRAWING.test(selector)) bad.push(`${f}:${i + 1} ${m[0]}`)
+          if (Number(m[1]) * (m[2] === 'rem' ? 16 : 1) < 12 ) bad.push(`${f}:${i + 1} ${selector} ${m[0]}`)
         }
       })
     }

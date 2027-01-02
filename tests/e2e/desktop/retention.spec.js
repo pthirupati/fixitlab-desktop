@@ -103,6 +103,10 @@ test('shift: queue, a page while working, an unverified close, and the handover'
   if (shell) await type(page, ['df -h', 'id', 'uptime']);
   // The pager goes off on the lab screen.
   await expect(page.getByTestId('shift-page')).toBeVisible({ timeout: 120_000 });
+  // It takes its own strip: page tabs elsewhere stay clickable while it is up.
+  await page.goto('/lab-history');
+  await expect(page.getByTestId('shift-page')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Progress pages' }).getByRole('link', { name: 'Skill map' }).click({ trial: true, timeout: 5000 });
   await page.getByTestId('shift-page').getByRole('button', { name: 'Leave it in the queue' }).click();
   await expect(page.getByTestId('shift-page')).toBeHidden();
   await open(page, '/shift');

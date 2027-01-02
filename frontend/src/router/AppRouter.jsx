@@ -93,7 +93,11 @@ function PageLoader() {
 function VMwareConsole() {
   return (
     <>
-      <VMwareSimulator />
+      {/* This screen has no app shell, so the shift pager gets its strip here. */}
+      <div className="flex flex-col h-screen [&>.vmware-sim]:flex-1 [&>.vmware-sim]:min-h-0">
+        <ShiftPager />
+        <VMwareSimulator />
+      </div>
       <RuntimeBadge className="fixed bottom-1 left-1 z-[95] pointer-events-none" />
     </>
   )
@@ -105,8 +109,6 @@ export default function AppRouter() {
   const location = useLocation()
   if (isDesktopHiddenPath(location.pathname)) return <Navigate to="/dashboard" replace />
   return (
-    <>
-    <ShiftPager />
     <ErrorBoundary key={location.pathname}>
     <Suspense fallback={<PageLoader />}>
       <Routes>
@@ -177,6 +179,5 @@ export default function AppRouter() {
       </Routes>
     </Suspense>
     </ErrorBoundary>
-    </>
   )
 }

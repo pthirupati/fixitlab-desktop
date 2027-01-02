@@ -11,6 +11,7 @@ import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
 import AccessibilityCard from '../components/settings/AccessibilityCard'
 import OllamaPanel from './OllamaPanel'
+import { MODELS } from './localModels'
 import ConnectionBadge, { useConnectivity, connectionDetail } from './ConnectionBadge'
 import { RefreshCw, WifiOff } from '../ui/eagerIcons'
 
@@ -42,6 +43,7 @@ export default function DesktopSettings() {
   const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error, version}
   const [choice, setChoice] = useState('') // version picked in the list; '' is the latest
   const conn = useConnectivity()
+  const [pickedModel, setPickedModel] = useState('') // saved once it is downloaded and ready
   const [freeing, setFreeing] = useState(false)
   const [freed, setFreed] = useState(0) // remounts the model panel, whose status is stale after a removal
   const [params, setParams] = useSearchParams()
@@ -274,7 +276,16 @@ export default function DesktopSettings() {
             More natural wording from a free model running on this computer.
           </ChoiceCard>
         </div>
-        <OllamaPanel key={freed} recommendedModel={cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+        <fieldset className="space-y-1 mb-3 text-xs text-surface-400">
+          <legend className="text-surface-300">Local AI model</legend>
+          {MODELS.map((m) => (
+            <label key={m.id} className="flex items-start gap-1.5">
+              <input type="radio" name="local-ai-model" checked={(pickedModel || cfg.ollama_model) === m.id} onChange={() => setPickedModel(m.id)} />
+              <span>{m.label}</span>
+            </label>
+          ))}
+        </fieldset>
+        <OllamaPanel key={`${freed}${pickedModel}`} recommendedModel={pickedModel || cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
         <button type="button" className="btn-secondary text-sm mt-4" onClick={() => setFreeing(true)}>
           Remove downloaded interview models
         </button>
