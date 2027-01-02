@@ -955,6 +955,10 @@ STANDARD_NTP = "ntp.fixitlab.local"
 
 def _s_profile(state: dict) -> None:
     _seed(state)
+    for v in state["vms"]:
+        v.update(power="poweredOn", tools="ok")
+    # Fully automated DRS moves running VMs off a host that enters maintenance mode.
+    state["drs"] = {"enabled": True, "automation": "fullyAutomated", "threshold": 3}
     for host in _hosts(state):
         host.update(ntp_server=STANDARD_NTP, ntp_servers=[STANDARD_NTP], ssh_enabled=False, host_profile=PROFILE)
         host.pop("services", None)
