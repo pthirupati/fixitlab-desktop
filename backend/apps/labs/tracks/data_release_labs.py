@@ -15,7 +15,7 @@ ROLES = ("read", "readWrite", "dbAdmin", "userAdmin", "root", "readWriteAnyDatab
 
 
 def _mongo(state, **data):
-    install(state, "mongo", {"indexes": {}, "counts": {}, "users": {}, "members": {}, **data}, bins=("mongosh",))
+    install(state, "mongo", {"indexes": {}, "counts": {}, "users": {}, "members": {}, "spares": [], **data}, bins=("mongosh",))
 
 
 def _js(text: str):
@@ -380,7 +380,8 @@ def _settled(state):
 
 # 1: a bad upgrade
 def _bad_setup(state):
-    _helm(state, _values(), [_rev(1, "superseded", _values("2.2.0", 2), "Install complete"), _rev(2, "superseded", _values(), "Upgrade complete"),
+    # The chart on disk still names the unpublished image, so upgrading from it again does not bring the good version back.
+    _helm(state, _values("2.4.0-rc1"), [_rev(1, "superseded", _values("2.2.0", 2), "Install complete"), _rev(2, "superseded", _values(), "Upgrade complete"),
                              _rev(3, "failed", _values("2.4.0-rc1"), 'Upgrade "shop" failed: timed out waiting for pods: ImagePullBackOff')])
     world(state, "helm")["history"][1]["status"] = "deployed"
 
@@ -432,25 +433,29 @@ mk("helm", "helm-override-ignored", "medium", "Production Runs One Replica Altho
 
 # 3: stuck operation
 def _stuck_setup(state):
-    _helm(state, _values(), [_rev(1, "superseded", _values("2.2.0"), "Install complete"), _rev(2, "deployed", _values("2.2.0"), "Upgrade complete"),
-                             _rev(3, "pending-upgrade", _values(), "Preparing upgrade")])
+    _helm(state, _values("2.2.0"), [_rev(1, "superseded", _values("2.1.0"), "Install complete"),
+                                    _rev(2, "superseded", _values("2.2.0"), "Upgrade complete"),
+                                    _rev(3, "deployed", _values("2.2.0"), "Upgrade complete"),
+                                    _rev(4, "pending-upgrade", _values(), "Preparing upgrade")],
+          {f"{CHART}/values-release.yaml": "replicaCount: 3\nimage:\n  tag: 2.3.0\n"})
 
 
 mk("helm", "helm-pending-upgrade", "medium", "Every Deployment Fails: Another Operation Is in Progress",
    ticket="A pipeline job was cancelled in the middle of upgrading the shop release. Since then every upgrade is refused. No other job is "
-          "running. Unblock the release and ship image 2.3.0 with 3 replicas.",
+          "running. Unblock the release and ship image 2.3.0 with 3 replicas, as set in values-release.yaml in the chart directory.",
    symptom="helm upgrade: another operation (install/upgrade/rollback) is in progress.",
    hints=["helm history shop shows the revision that never finished.", "A release left pending has to be moved to a finished revision first.",
-          "Roll back to the last revision that was deployed.", "Then upgrade again; values.yaml already holds the wanted tag and replicas.",
-          "helm rollback shop 2; helm upgrade shop /opt/charts/shop"],
+          "Roll back to the last revision that was deployed.", "Then upgrade again with the release's values file; values.yaml is still at the old tag.",
+          "helm rollback shop 3; helm upgrade shop /opt/charts/shop -f /opt/charts/shop/values-release.yaml"],
    setup=_stuck_setup,
    tasks=[("The release is no longer pending", _settled),
           ("Image 2.3.0 is running", lambda s: (_latest(s)["status"] == "deployed" and _latest(s)["values"]["image"]["tag"] == "2.3.0", "2.3.0 is not deployed")),
           ("It runs 3 replicas", lambda s: (_latest(s)["status"] == "deployed" and _latest(s)["values"]["replicaCount"] == 3
                                            and _latest(s)["values"]["image"]["tag"] == "2.3.0", "3 replicas of 2.3.0 are not deployed"))],
-   keep=("The release history is kept", lambda s: _history_kept(s, 3)),
-   fix=["helm history shop", "helm rollback shop 2", "helm upgrade shop /opt/charts/shop"],
-   partial=[["helm rollback shop 2"], ["helm upgrade shop /opt/charts/shop"]],
+   keep=("The release history is kept", lambda s: _history_kept(s, 4)),
+   fix=["helm history shop", "helm rollback shop 3", "helm upgrade shop /opt/charts/shop -f /opt/charts/shop/values-release.yaml"],
+   partial=[["helm rollback shop 3"], ["helm upgrade shop /opt/charts/shop -f /opt/charts/shop/values-release.yaml"],
+            ["helm rollback shop 3", "helm upgrade shop /opt/charts/shop"]],
    damage=[["helm uninstall shop"]], limits=HELM_LIMITS, learn=["Pending release states"])
 
 
