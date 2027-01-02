@@ -59,7 +59,7 @@ export default function ControlPanel() {
             {cats.map((c) => (
               <div key={c.id} style={{ display: 'flex', gap: 12, cursor: 'default' }} {...pressable(() => setView(c.id))}>
                 {c.icon}
-                <div><div style={{ color: '#06c', fontSize: 13 }}>{c.label}</div><div style={{ color: '#666', fontSize: 11.5 }}>{c.sub}</div></div>
+                <div><div style={{ color: '#06c', fontSize: 13 }}>{c.label}</div><div style={{ color: '#666', fontSize: '0.75rem' }}>{c.sub}</div></div>
               </div>
             ))}
           </div>
@@ -74,7 +74,7 @@ export default function ControlPanel() {
                   <div style={{ fontWeight: 600 }}>
                     {updChecking ? 'Checking for updates…' : (upToDate ? "You're up to date" : `${pendingUpdates.length} update(s) available`)}
                   </div>
-                  <div style={{ color: '#666', fontSize: 11.5 }}>Last checked: Today</div>
+                  <div style={{ color: '#666', fontSize: '0.75rem' }}>Last checked: Today</div>
                 </div>
                 <span style={{ flex: 1 }} />
                 <button type="button" className="winos-btn primary" disabled={updChecking} onClick={checkUpdates}>Check for updates</button>

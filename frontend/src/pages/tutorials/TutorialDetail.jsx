@@ -444,7 +444,7 @@ function Body({ text, labSlug, topic }) {
 function SectionNav({ sections, activeOrder }) {
   return (
     <nav className="space-y-1">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2 px-2">In this tutorial</p>
+      <p className="text-2xs font-bold uppercase tracking-wider text-surface-500 mb-2 px-2">In this tutorial</p>
       {sections.map((s, i) => {
         const active = s.order === activeOrder
         return (
@@ -453,7 +453,7 @@ function SectionNav({ sections, activeOrder }) {
             href={`#section-${s.order}`}
             className={`tutorial-nav-link truncate ${active ? 'is-active' : ''}`}
           >
-            <span className="font-mono text-[10px] mr-1.5">{String(i + 1).padStart(2, '0')}</span>
+            <span className="font-mono text-2xs mr-1.5">{String(i + 1).padStart(2, '0')}</span>
             {s.heading}
           </a>
         )
@@ -674,11 +674,11 @@ export default function TutorialDetail() {
               <TechHero topic={tutorial.topic} eyebrow={tutorial.course_title || tutorial.topic} title={tutorial.title} summary={tutorial.summary}>
                 <div className="flex flex-wrap items-center gap-2 mt-4">
                   {tutorial.level_track && (
-                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border border-surface-700 bg-surface-900/40 capitalize ${LEVEL_CLASS[tutorial.level_track] || 'text-surface-300'}`}>
+                    <span className={`text-2xs font-semibold px-2 py-0.5 rounded-full border border-surface-700 bg-surface-900/40 capitalize ${LEVEL_CLASS[tutorial.level_track] || 'text-surface-300'}`}>
                       {tutorial.level_track} track
                     </span>
                   )}
-                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[tutorial.difficulty] || DIFFICULTY_CLASS.beginner}`}>
+                  <span className={`text-2xs font-medium px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[tutorial.difficulty] || DIFFICULTY_CLASS.beginner}`}>
                     {tutorial.difficulty}
                   </span>
                   <span className="flex items-center gap-1 text-xs text-surface-300"><Clock size={13} aria-hidden="true" /> {tutorial.estimated_minutes} min read</span>
@@ -734,7 +734,7 @@ export default function TutorialDetail() {
                       const inner = (
                         <>
                           <span className="block text-sm font-semibold text-surface-100">{n + 1}. {p.label}</span>
-                          <span className="block text-[11px] text-surface-400 mt-0.5">{p.hint}</span>
+                          <span className="block text-2xs text-surface-400 mt-0.5">{p.hint}</span>
                         </>
                       )
                       return (
@@ -781,19 +781,19 @@ export default function TutorialDetail() {
                           <GraduationCap size={16} className="text-accent-cyan" />
                           <p className="tutorial-sidebar-title">{curriculum.topic} path</p>
                         </div>
-                        <p className="text-[10px] text-surface-500 mb-2">
+                        <p className="text-2xs text-surface-500 mb-2">
                           Lesson {curriculum.position} of {curriculum.total_in_topic}
                         </p>
                         <div className="h-1.5 bg-surface-800 rounded-full overflow-hidden mb-1">
                           <div className="h-full bg-accent-cyan rounded-full transition-all" style={{ width: `${progressPctTrack}%` }} />
                         </div>
-                        <p className="text-[10px] text-surface-500 mb-3">Reading progress: {readingPct}%</p>
+                        <p className="text-2xs text-surface-500 mb-3">Reading progress: {readingPct}%</p>
                         <div className="space-y-0.5 max-h-40 overflow-y-auto">
                           {(curriculum.path || []).map((p, i) => (
                             <Link
                               key={p.slug}
                               to={`/tutorials/${p.slug}`}
-                              className={`block text-[11px] py-1 px-2 rounded truncate ${
+                              className={`block text-2xs py-1 px-2 rounded truncate ${
                                 p.slug === tutorial.slug
                                   ? 'bg-accent-cyan/10 text-accent-cyan font-medium border border-accent-cyan/20'
                                   : 'text-surface-500 hover:text-surface-300'
@@ -814,10 +814,10 @@ export default function TutorialDetail() {
                             {linkedScenario && (
                               <Link
                                 to={`/scenarios/${linkedScenario.slug}`}
-                                className="block text-[11px] py-2 px-2 rounded border border-accent-cyan/20 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10"
+                                className="block text-2xs py-2 px-2 rounded border border-accent-cyan/20 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10"
                               >
                                 <span className="font-medium">{linkedScenario.title || linkedScenario.slug}</span>
-                                <span className="block text-[10px] text-surface-300 mt-0.5">Primary lab for this lesson</span>
+                                <span className="block text-2xs text-surface-300 mt-0.5">Primary lab for this lesson</span>
                               </Link>
                             )}
                             {(tutorial.related_scenarios || [])
@@ -826,7 +826,7 @@ export default function TutorialDetail() {
                                 <Link
                                   key={s.slug}
                                   to={`/scenarios/${s.slug}`}
-                                  className="block text-[11px] py-1.5 px-2 rounded text-surface-400 hover:text-surface-200 hover:bg-surface-800/50 truncate"
+                                  className="block text-2xs py-1.5 px-2 rounded text-surface-400 hover:text-surface-200 hover:bg-surface-800/50 truncate"
                                 >
                                   {s.title || s.slug}
                                 </Link>
@@ -891,7 +891,7 @@ export default function TutorialDetail() {
                   >
                     <ChevronLeft size={18} className="text-surface-500 group-hover:text-accent-cyan shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wider text-surface-500">Previous</p>
+                      <p className="text-2xs uppercase tracking-wider text-surface-500">Previous</p>
                       <p className="text-sm font-medium text-white truncate group-hover:text-accent-cyan">{curriculum.prev.title}</p>
                     </div>
                   </Link>
@@ -902,7 +902,7 @@ export default function TutorialDetail() {
                     className="group tutorial-track-card p-4 flex items-center justify-end gap-3 text-right"
                   >
                     <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wider text-surface-500">Next lesson</p>
+                      <p className="text-2xs uppercase tracking-wider text-surface-500">Next lesson</p>
                       <p className="text-sm font-medium text-white truncate group-hover:text-accent-cyan">{curriculum.next.title}</p>
                     </div>
                     <ChevronRight size={18} className="text-surface-500 group-hover:text-accent-cyan shrink-0" />

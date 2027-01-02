@@ -3,7 +3,7 @@ import { Card, Empty, Mono, Pill, toneFor } from './ui'
 
 const Step = ({ label, children }) => (
   <div className="min-w-0 flex-1 rounded-md border bg-slate-50 p-2 text-xs" style={{ borderColor: '#d0d7de' }}>
-    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+    <p className="mb-1 text-2xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
     {children}
   </div>
 )

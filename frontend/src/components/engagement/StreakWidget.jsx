@@ -91,7 +91,7 @@ export default function StreakWidget({ className = '' }) {
         ))}
       </div>
 
-      <div className="flex items-center justify-between mt-3 text-[11px] text-surface-500 relative">
+      <div className="flex items-center justify-between mt-3 text-2xs text-surface-500 relative">
         <span className="flex items-center gap-1.5">
           <CalendarCheck size={12} className="text-surface-500" />
           {activeDays} active day{activeDays === 1 ? '' : 's'}

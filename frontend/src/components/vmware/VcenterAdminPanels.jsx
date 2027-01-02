@@ -38,7 +38,7 @@ function Row({ label, value, color }) {
 
 function Field({ label, children }) {
   return (
-    <label className="block text-[10px] text-[#8fa5b8] mb-1">
+    <label className="block text-2xs text-[#8fa5b8] mb-1">
       {label}
       {children}
     </label>
@@ -64,7 +64,7 @@ export function CertificateManagement({ vcenter, onAction, acting }) {
         <Row label="Status" value={view.valid ? `Valid (${Math.max(0, Math.round(view.days_left))} days left)` : 'Expired'}
           color={view.valid ? '#5DB85D' : '#D9534F'} />
         {stale.length > 0 && (
-          <p className="text-[11px] text-[#F5A623] mt-2" data-testid="cert-stale">
+          <p className="text-2xs text-[#F5A623] mt-2" data-testid="cert-stale">
             Not using the current certificate until restarted: {stale.join(', ')}.
           </p>
         )}
@@ -77,8 +77,8 @@ export function CertificateManagement({ vcenter, onAction, acting }) {
           <button type="button" disabled={acting} onClick={() => run('renew_machine_cert', { validity_days: days })}
             className="vm-btn vm-btn-blue text-xs">Renew</button>
         </div>
-        <p className="text-[10px] text-[#8fa5b8] mt-2">A renewed certificate is loaded by each service when it restarts (VAMI &gt; Services).</p>
-        {error && <p className="text-[11px] text-[#D9534F] mt-2" data-testid="cert-error">{error}</p>}
+        <p className="text-2xs text-[#8fa5b8] mt-2">A renewed certificate is loaded by each service when it restarts (VAMI &gt; Services).</p>
+        {error && <p className="text-2xs text-[#D9534F] mt-2" data-testid="cert-error">{error}</p>}
       </Panel>
     </div>
   )
@@ -103,8 +103,8 @@ export function DatabaseSettings({ vcenter, onAction, acting }) {
           <button type="button" disabled={acting} onClick={() => run('set_db_retention', { retention_days: days })}
             className="vm-btn vm-btn-blue text-xs">Save</button>
         </div>
-        <p className="text-[10px] text-[#8fa5b8] mt-2">Audit policy requires at least 30 days of tasks and events.</p>
-        {error && <p className="text-[11px] text-[#D9534F] mt-2" data-testid="db-error">{error}</p>}
+        <p className="text-2xs text-[#8fa5b8] mt-2">Audit policy requires at least 30 days of tasks and events.</p>
+        {error && <p className="text-2xs text-[#D9534F] mt-2" data-testid="db-error">{error}</p>}
       </Panel>
     </div>
   )
@@ -135,7 +135,7 @@ export function SsoConfiguration({ vcenter, onAction, acting }) {
           onClick={() => run('sso_set_lockout_policy', { max_failed: maxFailed, interval_s: interval, unlock_s: unlock })}>
           Save lockout policy
         </button>
-        {error && <p className="text-[11px] text-[#D9534F] mt-2" data-testid="sso-error">{error}</p>}
+        {error && <p className="text-2xs text-[#D9534F] mt-2" data-testid="sso-error">{error}</p>}
       </Panel>
       <Panel title="Password policy">
         <Row label="Minimum length" value={pw.min_length} />
@@ -188,7 +188,7 @@ export function LinkedVcenters({ vcenter, linkedMode, onAction, acting }) {
           </Panel>
         </>
       )}
-      {error && <p className="text-[11px] text-[#D9534F]" data-testid="elm-error">{error}</p>}
+      {error && <p className="text-2xs text-[#D9534F]" data-testid="elm-error">{error}</p>}
     </div>
   )
 }

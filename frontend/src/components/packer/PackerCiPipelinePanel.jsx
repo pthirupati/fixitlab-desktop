@@ -167,13 +167,13 @@ export default function PackerCiPipelinePanel({
   return (
     <div className={`packer-ci-panel flex flex-col min-h-0 h-full ${className}`}>
       <div className="flex items-center gap-2 px-2 py-1.5 border-b border-[var(--vsc-border)] shrink-0">
-        <span className="text-[11px] font-semibold text-[#02A8EF]">Image Factory</span>
-        <span className="text-[10px] text-[var(--vsc-muted)]">workflow runs</span>
+        <span className="text-2xs font-semibold text-[#02A8EF]">Image Factory</span>
+        <span className="text-2xs text-[var(--vsc-muted)]">workflow runs</span>
         <div className="ml-auto flex items-center gap-1">
           {MATRIX.map((m) => (
             <span
               key={m}
-              className="text-[9px] px-1.5 py-0.5 rounded border"
+              className="text-2xs px-1.5 py-0.5 rounded border"
               style={{
                 borderColor: matrixActive === m ? '#02A8EF' : 'var(--vsc-border)',
                 color: matrixActive === m ? '#02A8EF' : 'var(--vsc-muted)',
@@ -191,14 +191,14 @@ export default function PackerCiPipelinePanel({
           type="button"
           disabled={!sessionId || busy || (!buildSucceeded && !factory?.build_succeeded)}
           onClick={startPipeline}
-          className="vsc-btn vsc-btn-primary text-[10px] inline-flex items-center gap-1 disabled:opacity-40"
+          className="vsc-btn vsc-btn-primary text-2xs inline-flex items-center gap-1 disabled:opacity-40"
           style={{ background: '#02A8EF', borderColor: '#02A8EF' }}
           title={buildSucceeded || factory?.build_succeeded ? 'Start Image Factory pipeline' : 'Run packer build successfully first'}
         >
           <Play size={10} /> Run Image Factory pipeline
         </button>
         {jobs.some((j) => j.status === 'failure') && (
-          <button type="button" disabled={busy} onClick={rerunFailed} className="vsc-btn text-[10px] inline-flex items-center gap-1">
+          <button type="button" disabled={busy} onClick={rerunFailed} className="vsc-btn text-2xs inline-flex items-center gap-1">
             <RotateCcw size={10} /> Re-run failed job
           </button>
         )}
@@ -206,30 +206,30 @@ export default function PackerCiPipelinePanel({
           type="button"
           disabled={!publishEnabled || busy}
           onClick={publishNow}
-          className="vsc-btn text-[10px] inline-flex items-center gap-1 disabled:opacity-40"
+          className="vsc-btn text-2xs inline-flex items-center gap-1 disabled:opacity-40"
           title={publishEnabled ? `Publish ${bootResource}` : 'PR status checks must pass first'}
         >
           <Upload size={10} /> Publish
         </button>
         {artifactReady && (
-          <span className="text-[10px] text-emerald-400">Artifact ready → {bootResource}</span>
+          <span className="text-2xs text-emerald-400">Artifact ready → {bootResource}</span>
         )}
       </div>
 
       {/* Runs list */}
       <div className="px-2 py-1 border-b border-[var(--vsc-border)] shrink-0">
         {activeRun ? (
-          <div className="flex items-center gap-2 text-[11px]">
+          <div className="flex items-center gap-2 text-2xs">
             <ChevronRight size={11} className="text-[#02A8EF]" />
             <span className="font-medium">#{activeRun.id}</span>
             <span className="text-[var(--vsc-muted)]">{activeRun.name}</span>
-            <span style={{ color: statusColor(activeRun.status) }} className="text-[10px] uppercase tracking-wide">
+            <span style={{ color: statusColor(activeRun.status) }} className="text-2xs uppercase tracking-wide">
               {activeRun.conclusion || activeRun.status}
             </span>
-            <span className="text-[10px] text-[var(--vsc-muted)] ml-auto">{activeRun.event || 'workflow_dispatch'}</span>
+            <span className="text-2xs text-[var(--vsc-muted)] ml-auto">{activeRun.event || 'workflow_dispatch'}</span>
           </div>
         ) : (
-          <p className="text-[10px] text-[var(--vsc-muted)] py-1">No workflow runs yet. Complete a packer build, then start the pipeline.</p>
+          <p className="text-2xs text-[var(--vsc-muted)] py-1">No workflow runs yet. Complete a packer build, then start the pipeline.</p>
         )}
       </div>
 
@@ -237,7 +237,7 @@ export default function PackerCiPipelinePanel({
         {/* Jobs column */}
         <div className="w-[42%] min-w-[140px] border-r border-[var(--vsc-border)] overflow-auto shrink-0">
           {jobs.length === 0 && (
-            <p className="text-[10px] text-[var(--vsc-muted)] p-2">Jobs appear after the pipeline starts.</p>
+            <p className="text-2xs text-[var(--vsc-muted)] p-2">Jobs appear after the pipeline starts.</p>
           )}
           {jobs.map((job) => {
             const Icon = STATUS_ICON[job.status] || Circle
@@ -247,7 +247,7 @@ export default function PackerCiPipelinePanel({
                 key={job.id}
                 type="button"
                 onClick={() => setSelectedJobId(job.id)}
-                className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-left text-[11px] border-b border-[var(--vsc-border)]/50 hover:bg-white/5 ${active ? 'bg-[rgba(2,168,239,0.1)]' : ''}`}
+                className={`w-full flex items-center gap-1.5 px-2 py-1.5 text-left text-2xs border-b border-[var(--vsc-border)]/50 hover:bg-white/5 ${active ? 'bg-[rgba(2,168,239,0.1)]' : ''}`}
               >
                 <Icon
                   size={12}
@@ -260,9 +260,9 @@ export default function PackerCiPipelinePanel({
           })}
           {checks.length > 0 && (
             <div className="p-2 mt-1">
-              <div className="text-[9px] uppercase tracking-wider text-[var(--vsc-muted)] mb-1">PR status checks</div>
+              <div className="text-2xs uppercase tracking-wider text-[var(--vsc-muted)] mb-1">PR status checks</div>
               {checks.map((c) => (
-                <div key={c.name} className="flex items-center gap-1 text-[10px] py-0.5">
+                <div key={c.name} className="flex items-center gap-1 text-2xs py-0.5">
                   <span style={{ color: statusColor(c.status) }}>●</span>
                   <span className="truncate text-[var(--vsc-text)]">{c.name.replace('Image Factory / ', '')}</span>
                 </div>
@@ -273,10 +273,10 @@ export default function PackerCiPipelinePanel({
 
         {/* Log viewer */}
         <div className="flex-1 min-w-0 flex flex-col bg-[var(--vsc-panel,#181818)]">
-          <div className="px-2 py-1 text-[10px] text-[var(--vsc-muted)] border-b border-[var(--vsc-border)] shrink-0">
+          <div className="px-2 py-1 text-2xs text-[var(--vsc-muted)] border-b border-[var(--vsc-border)] shrink-0">
             {selectedJob ? `${selectedJob.name} · ${selectedJob.status}` : 'Select a job'}
           </div>
-          <pre className="flex-1 overflow-auto p-2 text-[10px] font-mono leading-relaxed text-[var(--vsc-text)] whitespace-pre-wrap break-words">
+          <pre className="flex-1 overflow-auto p-2 text-2xs font-mono leading-relaxed text-[var(--vsc-text)] whitespace-pre-wrap break-words">
             {logs.length ? logs.join('\n') : 'No log output yet.'}
           </pre>
         </div>

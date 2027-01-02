@@ -96,7 +96,7 @@ export default function InterviewVideoPreview({
       )}
 
       {showBackgroundPicker && cameraOn && stream && (
-        <div className="absolute top-2 left-2 flex items-center gap-1 text-[10px] text-white/80 bg-black/40 px-2 py-1 rounded-full z-10">
+        <div className="absolute top-2 left-2 flex items-center gap-1 text-2xs text-white/80 bg-black/40 px-2 py-1 rounded-full z-10">
           <Image size={10} />
           Background
         </div>
@@ -108,7 +108,7 @@ export default function InterviewVideoPreview({
 function BackgroundThumb({ bg }) {
   if (bg.type === 'none') {
     return (
-      <div className="w-full h-full bg-surface-800 flex items-center justify-center text-[8px] text-surface-400">
+      <div className="w-full h-full bg-surface-800 flex items-center justify-center text-2xs text-surface-400">
         Off
       </div>
     )

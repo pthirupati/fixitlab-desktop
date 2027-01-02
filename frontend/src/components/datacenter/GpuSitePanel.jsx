@@ -11,7 +11,7 @@ import { useState } from 'react'
 const OK = { color: '#047857' }
 const BAD = { color: '#b91c1c' }
 const WARN = { color: '#b45309' }
-const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11 }
+const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.75rem' }
 const BOX = { border: '1px solid #d6d3d1', borderRadius: 8, padding: '8px 10px', background: '#fff', fontSize: 12 }
 const STATUS = { ok: OK, warning: WARN, critical: BAD, off: WARN }
 
@@ -38,7 +38,7 @@ export default function GpuSitePanel({ hall, busy = false, call, onClose }) {
     <section data-testid="gpu-site" className="dc-twin-panel dc-light-panel" style={{ minWidth: 0 }}>
       <div className="dc-twin-toolbar">
         <span className="dc-twin-title">AI site</span>
-        <span className="dc-muted" data-testid="site-note" style={{ fontSize: 11 }}>{hall.note}</span>
+        <span className="dc-muted" data-testid="site-note" style={{ fontSize: '0.75rem' }}>{hall.note}</span>
         {onClose && <button type="button" className="dc-btn-outline dc-btn-xs" onClick={onClose} aria-label="Close AI site">Close</button>}
       </div>
 
@@ -116,7 +116,7 @@ export default function GpuSitePanel({ hall, busy = false, call, onClose }) {
           <div key={i} data-testid="site-change" style={MONO}>{c.serial} {c.kind} {c.asset} {c.field}: {c.from || '-'} -&gt; {c.to}</div>
         ))}
       </div>
-      <p className="dc-muted" style={{ fontSize: 11 }}>Spares: {Object.entries(hall.spares || {}).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}</p>
+      <p className="dc-muted" style={{ fontSize: '0.75rem' }}>Spares: {Object.entries(hall.spares || {}).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}</p>
     </section>
   )
 }

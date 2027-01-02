@@ -169,7 +169,7 @@ export default function AwsLabOverlay({
             testPrefix="aws" accent="#c45500" border="#e3e6e6" ink="#232f3e" />
         )}
         {labGraded && labBlock && !tasksOpen && (
-          <button type="button" className="shrink-0 w-8 text-[11px] text-white bg-[#37475a] hover:bg-[#485769]" style={{ writingMode: 'vertical-rl' }}
+          <button type="button" className="shrink-0 w-8 text-2xs text-white bg-[#37475a] hover:bg-[#485769]" style={{ writingMode: 'vertical-rl' }}
             onClick={() => setTasksOpen(true)} data-testid="aws-open-tasks">Lab tasks {labBlock.done}/{labBlock.total}</button>
         )}
       </div>

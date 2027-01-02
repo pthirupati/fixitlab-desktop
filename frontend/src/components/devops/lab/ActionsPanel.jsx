@@ -19,7 +19,7 @@ function Step({ step, open, toggle }) {
         <span className="truncate">{step.name}</span>
       </button>
       {open && (
-        <pre className="px-4 pb-2 text-[11px] leading-snug whitespace-pre-wrap break-words font-mono" data-testid="step-log">
+        <pre className="px-4 pb-2 text-2xs leading-snug whitespace-pre-wrap break-words font-mono" data-testid="step-log">
           {step.lines.length === 0 ? <span className="text-slate-500">No log output.</span>
             : step.lines.map((l, i) => <div key={i} className={lineClass(l)}>{l}</div>)}
         </pre>

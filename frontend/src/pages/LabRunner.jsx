@@ -118,7 +118,7 @@ function LabTimerBadge({ variant = 'desktop' }) {
 
   if (variant === 'mobile-float') {
     return (
-      <span className="absolute left-3 top-1 text-[10px] font-mono text-surface-500">
+      <span className="absolute left-3 top-1 text-2xs font-mono text-surface-500">
         {formatLabTime(timeRemaining)}
       </span>
     )
@@ -306,10 +306,10 @@ function HintTierCard({ tier, collapsed, feedback, onCollapse, onReveal, onFeedb
             <p className={`text-xs font-semibold ${locked ? 'text-surface-500' : 'text-accent-amber'}`}>
               {tier.label || hintTitleForOrder(tier.order)}
             </p>
-            <p className="text-[11px] text-surface-500 mt-0.5">{tier.title || hintSubtitleForOrder(tier.order)}</p>
+            <p className="text-2xs text-surface-500 mt-0.5">{tier.title || hintSubtitleForOrder(tier.order)}</p>
           </div>
         </div>
-        <span className={`shrink-0 text-[10px] rounded-full px-2 py-0.5 border ${
+        <span className={`shrink-0 text-2xs rounded-full px-2 py-0.5 border ${
           xpCost ? 'text-accent-amber border-accent-amber/30 bg-accent-amber/10' : 'text-accent-green border-accent-green/30 bg-accent-green/10'
         }`}>
           {xpCost ? `-${xpCost} XP` : 'Free'}
@@ -325,13 +325,13 @@ function HintTierCard({ tier, collapsed, feedback, onCollapse, onReveal, onFeedb
             <button
               type="button"
               onClick={() => onCollapse(tier.order)}
-              className="text-[11px] text-surface-500 hover:text-surface-300 flex items-center gap-1"
+              className="text-2xs text-surface-500 hover:text-surface-300 flex items-center gap-1"
             >
               {collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
               {collapsed ? 'Expand' : 'Collapse'}
             </button>
             <div className="flex items-center gap-1.5">
-              <span className="text-[10px] text-surface-600">Helpful?</span>
+              <span className="text-2xs text-surface-600">Helpful?</span>
               <button
                 type="button"
                 onClick={() => onFeedback(tier.order, 'up')}
@@ -1868,7 +1868,7 @@ export default function LabRunner() {
               {scenario.title || 'Prompt Engineering'}
             </h2>
             <RuntimeBadge kind="simulated" />
-            {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
+            {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-2xs py-0`}>{scenario.difficulty}</span>}
           </div>
           <div className="flex items-center gap-2">
             <LabTimerBadge variant="desktop" />
@@ -1924,12 +1924,12 @@ export default function LabRunner() {
               {scenario.title || 'Coding Challenge'}
             </h2>
             <RuntimeBadge kind="code" />
-            {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
+            {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-2xs py-0`}>{scenario.difficulty}</span>}
             {session?.jira_issue_key && (
               <JiraTicketLink
                 issueKey={session.jira_issue_key}
                 issueUrl={session.jira_issue_url || `/jira/${session.jira_issue_key}`}
-                className="text-[10px]"
+                className="text-2xs"
                 // Opened from inside a running lab, so the ticket page can send
                 // the learner back here instead of to /dashboard (audit L479).
                 sessionId={sessionId}
@@ -2006,7 +2006,7 @@ export default function LabRunner() {
       <ReportProblem scenario={scenario} session={session} />
       {isPracticeLab && (
         // Full-screen consoles cover the banner above, so keep a label on top of them too.
-        <div className="fixed bottom-1 left-1 z-[95] pointer-events-none rounded border border-amber-500/40 bg-surface-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+        <div className="fixed bottom-1 left-1 z-[95] pointer-events-none rounded border border-amber-500/40 bg-surface-950/90 px-2 py-0.5 text-2xs font-semibold text-amber-300">
           Practice lab: not auto-scored
         </div>
       )}
@@ -2035,16 +2035,16 @@ export default function LabRunner() {
             {scenario.title || 'Lab Session'}
           </h2>
           <RuntimeBadge kind={labRuntime({ session, scenario })} />
-          {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-[10px] py-0`}>{scenario.difficulty}</span>}
+          {scenario.difficulty && <span className={`badge-${scenario.difficulty} text-2xs py-0`}>{scenario.difficulty}</span>}
           {session?.jira_issue_key && (
             <span
-              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 border border-blue-500/20"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-medium bg-blue-500/10 border border-blue-500/20"
               title="Your incident ticket — see sidebar for details"
             >
               <JiraTicketLink
                 issueKey={session.jira_issue_key}
                 issueUrl={session.jira_issue_url || `/jira/${session.jira_issue_key}`}
-                className="text-[10px]"
+                className="text-2xs"
                 // Opened from inside a running lab, so the ticket page can send
                 // the learner back here instead of to /dashboard (audit L479).
                 sessionId={sessionId}
@@ -2163,7 +2163,7 @@ export default function LabRunner() {
                       }
                       return Object.entries(sections).map(([label, body]) => (
                         <div key={label} className="mb-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-surface-500 m-0 mb-1">{label}</p>
+                          <p className="text-2xs font-semibold uppercase tracking-wide text-surface-500 m-0 mb-1">{label}</p>
                           <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-line m-0">{body}</p>
                         </div>
                       ))
@@ -2201,7 +2201,7 @@ export default function LabRunner() {
                                 <span className={done ? 'text-surface-200' : ''}>
                                   {text}
                                   {!done && fromApi?.detail && (
-                                    <span className="block text-[11px] text-surface-500 mt-0.5">Still to do: {fromApi.detail}</span>
+                                    <span className="block text-2xs text-surface-500 mt-0.5">Still to do: {fromApi.detail}</span>
                                   )}
                                 </span>
                               </li>
@@ -2212,7 +2212,7 @@ export default function LabRunner() {
                         <p className="text-sm text-surface-300 whitespace-pre-wrap">{scenario.objectives}</p>
                       )}
                       {!validationResult?.passed && (
-                        <p className="text-[11px] text-surface-500 mt-2">
+                        <p className="text-2xs text-surface-500 mt-2">
                           Items tick off as Check Solution confirms them. Run Check after each fix.
                         </p>
                       )}
@@ -2240,7 +2240,7 @@ export default function LabRunner() {
                       <StopCircle size={14} className="text-accent-amber mt-0.5 shrink-0" />
                       <div>
                         <p className="text-xs font-medium text-accent-amber">Please stop the lab once you are done</p>
-                        <p className="text-[11px] text-surface-500 mt-0.5">{untimed ? 'No time limit. Pause the lab to come back to it, or Stop it when you are finished.' : 'Click the "Stop" button when finished to free up resources. Labs auto-terminate after the time limit expires.'}</p>
+                        <p className="text-2xs text-surface-500 mt-0.5">{untimed ? 'No time limit. Pause the lab to come back to it, or Stop it when you are finished.' : 'Click the "Stop" button when finished to free up resources. Labs auto-terminate after the time limit expires.'}</p>
                       </div>
                     </div>
                   </div>
@@ -2264,11 +2264,11 @@ export default function LabRunner() {
                     <div className="text-center py-8 text-surface-500">
                       <TicketIcon size={28} className="mx-auto mb-2 opacity-40" />
                       <p className="text-sm">Opening your ServiceNow ticket…</p>
-                      <p className="text-[11px] mt-1">If this persists, restart the lab from the scenario page.</p>
+                      <p className="text-2xs mt-1">If this persists, restart the lab from the scenario page.</p>
                     </div>
                   )}
                   <div className="mt-3 bg-accent-cyan/5 border border-accent-cyan/20 rounded-lg p-3">
-                    <p className="text-[11px] text-surface-400 leading-relaxed">
+                    <p className="text-2xs text-surface-400 leading-relaxed">
                       <span className="font-medium text-surface-300">How this works:</span> raise a sub-ticket to an
                       assisting team (e.g. Storage for a disk). The team actions it and the change lands on this
                       server — for a disk, run a SCSI rescan (<code className="text-accent-cyan">echo "- - -" &gt; /sys/class/scsi_host/host0/scan</code>)
@@ -2294,7 +2294,7 @@ export default function LabRunner() {
                         <span className="text-xs font-semibold text-surface-400 uppercase tracking-wider">
                           Guided step → verify
                         </span>
-                        <span className="text-[11px] text-surface-500 tabular-nums">{completedCount}/{total} verified</span>
+                        <span className="text-2xs text-surface-500 tabular-nums">{completedCount}/{total} verified</span>
                       </div>
                       <div className="h-1.5 rounded-full bg-surface-800 overflow-hidden">
                         <div
@@ -2336,13 +2336,13 @@ export default function LabRunner() {
                       <ol className="space-y-2">
                         {(step.actions || []).map((action, actionIdx) => (
                           <li key={`${idx}-${actionIdx}`} className="flex gap-2 text-sm text-surface-300 leading-relaxed">
-                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-800 text-[10px] font-semibold text-surface-400">
+                            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-800 text-2xs font-semibold text-surface-400">
                               {actionIdx + 1}
                             </span>
                             <span className="min-w-0 flex-1">{/^(Try|Run):/i.test(action) ? (
                               <>
                                 <span className="text-surface-500">{action.split(':')[0]}: </span>
-                                <code className="rounded bg-surface-950 px-1.5 py-0.5 text-[12px] text-accent-cyan break-all">{commandFromAction(action)}</code>
+                                <code className="rounded bg-surface-950 px-1.5 py-0.5 text-[0.75rem] text-accent-cyan break-all">{commandFromAction(action)}</code>
                               </>
                             ) : action}</span>
                             {commandFromAction(action) && (
@@ -2350,7 +2350,7 @@ export default function LabRunner() {
                                 type="button"
                                 onClick={() => sendSimCommand(commandFromAction(action))}
                                 title={terminalReady[terminalHost] ? 'Run in terminal' : 'Terminal is connecting — this will run once it is ready'}
-                                className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-semibold ${terminalReady[terminalHost] ? 'border-accent-cyan/25 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20' : 'border-surface-700 bg-surface-800/60 text-surface-400 hover:text-accent-cyan'}`}
+                                className={`shrink-0 rounded-md border px-2 py-1 text-2xs font-semibold ${terminalReady[terminalHost] ? 'border-accent-cyan/25 bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20' : 'border-surface-700 bg-surface-800/60 text-surface-400 hover:text-accent-cyan'}`}
                               >
                                 Run
                               </button>
@@ -2378,7 +2378,7 @@ export default function LabRunner() {
                           <div className="flex items-center gap-2 mb-1.5">
                             <Lightbulb size={12} className="text-accent-amber" />
                             <span className="text-xs font-semibold text-accent-amber">How to do it</span>
-                            <span className="text-[10px] text-surface-600">(-{stepHint.penalty} pts)</span>
+                            <span className="text-2xs text-surface-600">(-{stepHint.penalty} pts)</span>
                           </div>
                           <p className="text-sm text-surface-300 leading-relaxed">{stepHint.content}</p>
                         </div>
@@ -2390,7 +2390,7 @@ export default function LabRunner() {
                           Show me how (reveal step help)
                         </button>
                       ) : (
-                        <p className="text-[11px] text-surface-500 text-center">
+                        <p className="text-2xs text-surface-500 text-center">
                           No extra help for this step — try it in the terminal, then Check.
                         </p>
                       )
@@ -2424,7 +2424,7 @@ export default function LabRunner() {
                         </button>
                       )}
                     </div>
-                    <p className="text-[11px] text-surface-600 text-center">
+                    <p className="text-2xs text-surface-600 text-center">
                       Work through each goal in the terminal. You can switch to free-form anytime via the Info tab.
                     </p>
                   </div>
@@ -2439,7 +2439,7 @@ export default function LabRunner() {
                       <p className="text-xs font-semibold text-accent-purple flex items-center gap-1.5">
                         <Sparkles size={12} /> Interview mode
                       </p>
-                      <p className="text-[11px] text-surface-400 mt-1">
+                      <p className="text-2xs text-surface-400 mt-1">
                         Standard hints are disabled. AI coaching gives directional guidance without spoilers.
                       </p>
                     </div>
@@ -2448,7 +2448,7 @@ export default function LabRunner() {
                     <div className="space-y-3">
                       <div className="rounded-lg bg-surface-800/60 border border-surface-700 p-3">
                         <p className="text-xs font-semibold text-white mb-1">Progressive walkthrough</p>
-                        <p className="text-[11px] text-surface-400 leading-relaxed">
+                        <p className="text-2xs text-surface-400 leading-relaxed">
                           Start with investigation, unlock diagnostics second, and reveal the exact fix only when you need it.
                         </p>
                       </div>
@@ -2484,10 +2484,10 @@ export default function LabRunner() {
                           <Sparkles size={12} /> AI Coaching
                         </span>
                         {aiCreditsRemaining != null && (
-                          <span className="text-[10px] text-surface-500">{aiCreditsRemaining} credits left</span>
+                          <span className="text-2xs text-surface-500">{aiCreditsRemaining} credits left</span>
                         )}
                       </div>
-                      <p className="text-[11px] text-surface-400 mb-2.5">
+                      <p className="text-2xs text-surface-400 mb-2.5">
                         Get a personalized coaching nudge without revealing the full solution.
                         {!IS_DESKTOP && aiCreditsRemaining == null && <span className="text-surface-500"> (costs 1 credit)</span>}
                       </p>
@@ -2541,14 +2541,14 @@ export default function LabRunner() {
                         <div className="bg-surface-800/50 rounded-lg p-3 text-center">
                           <Trophy size={16} className="text-accent-amber mx-auto mb-1" />
                           <p className="text-xl font-bold text-accent-amber">{validationResult.score}</p>
-                          <p className="text-[10px] text-surface-500 uppercase">Score</p>
+                          <p className="text-2xs text-surface-500 uppercase">Score</p>
                         </div>
                         <div className="bg-surface-800/50 rounded-lg p-3 text-center">
                           <Timer size={16} className="text-accent-cyan mx-auto mb-1" />
                           <p className="text-xl font-bold text-white">
                             {validationResult.time_taken ? `${Math.floor(validationResult.time_taken / 60)}m ${validationResult.time_taken % 60}s` : '—'}
                           </p>
-                          <p className="text-[10px] text-surface-500 uppercase">Time</p>
+                          <p className="text-2xs text-surface-500 uppercase">Time</p>
                         </div>
                       </div>
 
@@ -2587,7 +2587,7 @@ export default function LabRunner() {
                           >
                             <Eye size={13} /> Replay this session
                           </a>
-                          <p className="text-[10px] text-surface-500 text-center mt-1.5">
+                          <p className="text-2xs text-surface-500 text-center mt-1.5">
                             Step back through every command you ran.
                           </p>
                         </div>
@@ -2682,7 +2682,7 @@ export default function LabRunner() {
                               </li>
                             ))}
                           </ul>
-                          <p className="text-[11px] text-surface-500 mt-2">
+                          <p className="text-2xs text-surface-500 mt-2">
                             Fix the failures above, then run Check again — confirmed items stay ticked.
                           </p>
                         </div>
@@ -2713,7 +2713,7 @@ export default function LabRunner() {
             {/* Companion tool strip — primary GUI labs previously hid Open AWX /
                 AWS / VMware / Terminal controls that live on the non-primary
                 terminal action bar. Keep a compact always-visible strip. */}
-            <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-surface-900 border-b border-surface-800 text-[10px]">
+            <div className="shrink-0 flex flex-wrap items-center gap-1.5 px-2 py-1.5 bg-surface-900 border-b border-surface-800 text-2xs">
               {primaryConsoleLabel && (
                 <span
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-accent-cyan/40 text-accent-cyan bg-accent-cyan/10 font-semibold"
@@ -2744,8 +2744,8 @@ export default function LabRunner() {
                   checkDisabledReason={simChromeProps.checkDisabledReason}
                   extendDisabledReason={simChromeProps.extendDisabledReason}
                   showTimer={false}
-                  buttonClass="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan text-[10px] font-medium"
-                  primaryClass="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-500/40 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 text-[10px] font-semibold"
+                  buttonClass="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan text-2xs font-medium"
+                  primaryClass="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-500/40 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 text-2xs font-semibold"
                 />
               </div>
               <button
@@ -2927,7 +2927,7 @@ export default function LabRunner() {
           </button>
         )}
         {/* Terminal action bar — above xterm */}
-        <div className="shrink-0 flex flex-wrap items-center gap-1.5 sm:gap-2 px-2 py-2 bg-surface-900 border-b border-surface-800 text-[10px] sm:text-xs">
+        <div className="shrink-0 flex flex-wrap items-center gap-1.5 sm:gap-2 px-2 py-2 bg-surface-900 border-b border-surface-800 text-2xs sm:text-xs">
           {hostedAsLabel && (
             <span
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 font-medium max-w-[min(100%,28rem)] truncate"
@@ -2958,7 +2958,7 @@ export default function LabRunner() {
             <Link
               to={`/vmware/${sessionId}`}
               onClick={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/40 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-[10px] font-medium"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/40 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-2xs font-medium"
             >
               <ExternalLink size={12} /> Open vCenter
             </Link>
@@ -2967,7 +2967,7 @@ export default function LabRunner() {
             <button
               type="button"
               onClick={() => setShowAwsSim(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-[10px]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-2xs"
               style={{ borderColor: 'rgba(255,153,0,.5)', color: '#ff9900', background: 'rgba(255,153,0,.12)' }}
             >
               <ExternalLink size={12} /> Open AWS
@@ -2977,7 +2977,7 @@ export default function LabRunner() {
             <button
               type="button"
               onClick={() => setShowAzureSim(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-[10px]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-2xs"
               style={{ borderColor: 'rgba(0,120,212,.5)', color: '#50e6ff', background: 'rgba(0,120,212,.12)' }}
             >
               <ExternalLink size={12} /> Open Azure
@@ -2987,7 +2987,7 @@ export default function LabRunner() {
             <button
               type="button"
               onClick={() => setShowGcpSim(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-[10px]"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border font-semibold text-2xs"
               style={{ borderColor: 'rgba(66,133,244,.5)', color: '#8ab4f8', background: 'rgba(66,133,244,.12)' }}
             >
               <ExternalLink size={12} /> Open GCP
@@ -2999,7 +2999,7 @@ export default function LabRunner() {
               onClickCapture={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
               onClick={() => toast('After changing VMware hardware, return to the terminal and rescan or reboot so the guest sees it.', { icon: 'i', duration: 7000, ...TOAST })}
               title="This server also lives in VMware. Open vCenter to perform the hypervisor-side step (e.g. add a disk), then return here and rescan/reboot."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/50 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#4fa7e8]/50 text-[#4fa7e8] bg-[#4fa7e8]/10 hover:bg-[#4fa7e8]/20 text-2xs font-semibold"
             >
               <ExternalLink size={12} /> Open VMware
             </Link>
@@ -3008,7 +3008,7 @@ export default function LabRunner() {
             <button
               type="button"
               onClick={() => openCompanion('datacenter')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(249,115,22,.5)', color: '#fb923c', background: 'rgba(249,115,22,.12)' }}
               title="Same server in the data center — reseat NIC/disk, power, firmware"
             >
@@ -3020,13 +3020,13 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowMonitoringSim(true)}
               title="Open Grafana/Prometheus — VMware-created hosts appear as scrape targets"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#f7913b]/50 text-[#f7913b] bg-[#f7913b]/10 text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#f7913b]/50 text-[#f7913b] bg-[#f7913b]/10 text-2xs font-semibold"
             >
               <ExternalLink size={12} /> Open Grafana (cross-tech)
             </button>
           )}
           {isCrossTechMonitoringSplit && (
-            <span className="text-[10px] text-[#f7913b] font-medium px-2 py-1 rounded border border-[#f7913b]/30 bg-[#f7913b]/10">
+            <span className="text-2xs text-[#f7913b] font-medium px-2 py-1 rounded border border-[#f7913b]/30 bg-[#f7913b]/10">
               Grafana embedded above terminal
             </span>
           )}
@@ -3035,7 +3035,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowMonitoringSim(true)}
               title="Open Grafana + Prometheus to investigate dashboards, panels, targets, alert rules, and run PromQL. Apply the fix in the terminal, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: `${monitoringFlavor === 'prometheus' ? '#e6522c' : '#f7913b'}66`,
                        color: monitoringFlavor === 'prometheus' ? '#e6522c' : '#f7913b',
                        background: `${monitoringFlavor === 'prometheus' ? '#e6522c' : '#f7913b'}1a` }}
@@ -3048,7 +3048,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowNmapSim(true)}
               title="Open the in-app Nmap scanner to discover hosts, scan ports, fingerprint services and OS, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(74,222,128,.4)', color: '#4ade80', background: 'rgba(74,222,128,.1)' }}
             >
               <ExternalLink size={12} /> Open Nmap
@@ -3059,7 +3059,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowWiresharkSim(true)}
               title="Open the in-app Wireshark capture to set capture/display filters, follow TCP streams, and mark packets, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(76,141,255,.4)', color: '#4c8dff', background: 'rgba(76,141,255,.1)' }}
             >
               <ExternalLink size={12} /> Open Wireshark
@@ -3070,7 +3070,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowDataDashboardSim(true)}
               title="Open the in-app data dashboard builder to pick a dimension, measure, aggregation, filter and chart type, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(52,211,153,.4)', color: '#34d399', background: 'rgba(52,211,153,.1)' }}
             >
               <ExternalLink size={12} /> Open Dashboard
@@ -3081,7 +3081,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowAgentSim(true)}
               title="Open the in-app agent workflow builder: add trigger/LLM/tool/MCP/transform/condition/output nodes, wire them on the canvas, configure each node, run the workflow to see the execution trace + final output, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(167,139,250,.45)', color: '#a78bfa', background: 'rgba(167,139,250,.12)' }}
             >
               <ExternalLink size={12} /> Open Agent Builder
@@ -3092,7 +3092,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowWindowsSim(true)}
               title="Open the in-app Windows Server desktop: sign in, then use Server Manager, Active Directory Users and Computers, Windows Update, and the Services console to perform the fix, then Check Solution."
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(0,120,212,.45)', color: '#3a9bdc', background: 'rgba(0,120,212,.14)' }}
             >
               <ExternalLink size={12} /> Open Windows Server
@@ -3103,7 +3103,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowPeopleSoftSim(true)}
               title="Open Oracle PeopleSoft PIA"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(199,70,52,.45)', color: '#e07a5f', background: 'rgba(199,70,52,.14)' }}
             >
               <ExternalLink size={12} /> Open PeopleSoft
@@ -3114,7 +3114,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('awx')}
               title="Open Ansible AWX / Tower — run this playbook as a job template from the controller (login: lab_awx / lab_awx@123)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(238,0,0,.45)', color: '#ff6b6b', background: 'rgba(238,0,0,.12)' }}
             >
               <ExternalLink size={12} /> Open AWX
@@ -3126,7 +3126,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowAzureSim(true)}
               title="Open Azure Portal — verify VMs created by Terraform apply (azurerm_*)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(0,120,212,.5)', color: '#50b0f0', background: 'rgba(0,120,212,.12)' }}
             >
               <ExternalLink size={12} /> Azure Portal
@@ -3137,7 +3137,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowGcpSim(true)}
               title="Open Google Cloud Console — verify instances created by Terraform apply (google_*)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(66,133,244,.5)', color: '#8ab4f8', background: 'rgba(66,133,244,.12)' }}
             >
               <ExternalLink size={12} /> GCP Console
@@ -3148,7 +3148,7 @@ export default function LabRunner() {
               to={`/vmware/${sessionId}?scenario=${scenario?.slug || ''}`}
               onClick={inPanel(() => openVmwarePanel(sessionId, scenario?.slug))}
               title="Open VMware vSphere — verify VMs created by Terraform apply (vsphere_*)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(113,175,229,.5)', color: '#71afe5', background: 'rgba(113,175,229,.12)' }}
             >
               <ExternalLink size={12} /> Open VMware
@@ -3159,7 +3159,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowTerraformSim(true)}
               title="Open Terraform workspace IDE"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(124,58,237,.45)', color: '#a78bfa', background: 'rgba(124,58,237,.14)' }}
             >
               <ExternalLink size={12} /> Open Terraform
@@ -3170,7 +3170,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('packer')}
               title="Open Packer workspace — edit .pkr.hcl, validate, and build (CVE gate → MAAS)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(2,168,239,.45)', color: '#02A8EF', background: 'rgba(2,168,239,.12)' }}
             >
               <ExternalLink size={12} /> Open Packer
@@ -3181,7 +3181,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => setShowCicdSim(true)}
               title="Open CI/CD pipeline — build, test, SonarQube, Argo CD deploy"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(56,189,248,.45)', color: '#38bdf8', background: 'rgba(56,189,248,.12)' }}
             >
               <ExternalLink size={12} /> CI/CD Pipeline
@@ -3192,7 +3192,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('baremetal')}
               title="Open MAAS / LXD / KVM bare metal console"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(13,148,136,.45)', color: '#2dd4bf', background: 'rgba(13,148,136,.14)' }}
             >
               <ExternalLink size={12} /> Open MAAS
@@ -3203,7 +3203,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('baremetal')}
               title="Open MAAS — enlist, commission, deploy (works with VyOS PXE underlay, LXD, AWX, Datacenter)"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(13,148,136,.45)', color: '#2dd4bf', background: 'rgba(13,148,136,.14)' }}
             >
               <ExternalLink size={12} /> Open MAAS
@@ -3214,7 +3214,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('lxd')}
               title="Open LXD console — instances, profiles, storage, cluster"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(233,84,32,.45)', color: '#E95420', background: 'rgba(233,84,32,.12)' }}
             >
               <ExternalLink size={12} /> Open LXD
@@ -3225,7 +3225,7 @@ export default function LabRunner() {
               type="button"
               onClick={() => openCompanion('vyos')}
               title="VyOS router console — configure/commit underlay for MAAS PXE"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold"
               style={{ borderColor: 'rgba(234,179,8,.45)', color: '#facc15', background: 'rgba(234,179,8,.12)' }}
             >
               <Terminal size={12} /> Open VyOS
@@ -3242,7 +3242,7 @@ export default function LabRunner() {
               <button
                 type="button"
                 onClick={() => setShowSimWizard(true)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-[10px] font-medium"
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-2xs font-medium"
                 title="Step-by-step disk, NIC, SSH, firewall, and MySQL wizards"
               >
                 <Wand2 size={12} /> Wizards
@@ -3279,7 +3279,7 @@ export default function LabRunner() {
             </button>
           )}
           {terminalHost === 'ssh_client' && remoteSshTargets.length > 0 && (
-            <span className="text-[10px] text-surface-500 hidden sm:inline">
+            <span className="text-2xs text-surface-500 hidden sm:inline">
               jump box — try: {remoteSshTargets.map((h) => `ssh ${h.ssh_user || 'root'}@${h.ip}`).join(' · ')}
             </span>
           )}
@@ -3388,12 +3388,12 @@ export default function LabRunner() {
           {sshClientTarget && (
             <div className={`${useDualPane ? 'flex-1' : 'flex-1'} min-h-0 ${useDualPane ? 'border-t border-accent-cyan/30' : ''}`}>
               <div className="flex items-center justify-between px-2 py-1 bg-surface-900 border-b border-surface-800">
-                <span className="text-[10px] text-accent-cyan font-medium">
+                <span className="text-2xs text-accent-cyan font-medium">
                   {sshClientTarget.jumpBox
                     ? 'SSH Jump Box (labuser@ssh-client) — empty shell; ssh/telnet/ping manually'
                     : `SSH Client (labuser) → ${sshClientTarget.role || sshClientTarget.name}`}
                 </span>
-                <button type="button" onClick={() => setSshClientTarget(null)} className="text-[10px] text-surface-400 hover:text-white">Close</button>
+                <button type="button" onClick={() => setSshClientTarget(null)} className="text-2xs text-surface-400 hover:text-white">Close</button>
               </div>
               <LabTerminal
                 key={`${sessionId}:ssh_client-jump`}

@@ -72,14 +72,14 @@ function FilesTab({ view, run, busy }) {
         {files.map((f) => (
           <li key={f.path}>
             <button type="button" data-testid={`mon-file-${f.path.split('/').pop()}`} onClick={() => setPath(f.path)}
-              className={`mon-tab w-full text-left font-mono !text-[11px] ${f.path === current.path ? 'mon-tab-active' : ''}`}>
+              className={`mon-tab w-full text-left font-mono !text-2xs ${f.path === current.path ? 'mon-tab-active' : ''}`}>
               <FileCode2 size={11} className="inline mr-1" />{f.path.replace('/etc/', '')}{drafts[f.path] != null && drafts[f.path] !== f.text ? ' *' : ''}
             </button>
           </li>
         ))}
       </ul>
       <div>
-        <textarea aria-label={`Contents of ${current.path}`} data-testid="mon-file-editor" className="mon-input w-full font-mono !text-[12px] leading-snug"
+        <textarea aria-label={`Contents of ${current.path}`} data-testid="mon-file-editor" className="mon-input w-full font-mono !text-[0.75rem] leading-snug"
           rows={22} spellCheck={false} readOnly={readonly} value={draft}
           onChange={(e) => setDrafts((d) => ({ ...d, [current.path]: e.target.value }))} />
         <div className="flex flex-wrap items-center gap-2 mt-2">

@@ -83,7 +83,7 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
   }
 
   return (
-    <div className="h-full flex flex-col bg-[#0f1720] text-slate-100 font-mono text-[12px]" data-testid="k8s-terminal">
+    <div className="h-full flex flex-col bg-[#0f1720] text-slate-100 font-mono text-[0.75rem]" data-testid="k8s-terminal">
       {editor.overlay}
       <div className="flex-1 overflow-auto px-3 py-2 whitespace-pre" data-testid="k8s-terminal-output">
         {lines.map((l, i) => (
@@ -160,7 +160,7 @@ export function K8sManifestEditor({ sessionId, files = [], onAfter, defaultNs = 
     <div className="h-full flex min-h-0 bg-white text-slate-900 text-sm" data-testid="k8s-manifest-editor">
       <div className="w-[190px] shrink-0 border-r border-slate-200 p-2 overflow-auto space-y-3">
         <div>
-          <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Files</div>
+          <div className="text-2xs uppercase tracking-wide text-slate-500 mb-1">Files</div>
           {files.length === 0 && <div className="text-xs text-slate-500">No files yet</div>}
           {files.map((f) => (
             <button key={f} type="button" onClick={() => openFile(f)} className="block w-full text-left text-xs px-2 py-1 rounded hover:bg-slate-100">
@@ -172,7 +172,7 @@ export function K8sManifestEditor({ sessionId, files = [], onAfter, defaultNs = 
           </button>
         </div>
         <div>
-          <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Load a live object</div>
+          <div className="text-2xs uppercase tracking-wide text-slate-500 mb-1">Load a live object</div>
           <select aria-label="Kind" className="w-full border border-slate-300 bg-white text-slate-900 rounded px-1 py-1 text-xs mb-1" value={kind} onChange={(e) => setKind(e.target.value)}>
             {KINDS.map((k) => <option key={k}>{k}</option>)}
           </select>
@@ -192,13 +192,13 @@ export function K8sManifestEditor({ sessionId, files = [], onAfter, defaultNs = 
         <textarea
           data-testid="k8s-manifest-text"
           aria-label="Manifest YAML"
-          className="flex-1 min-h-0 font-mono text-[12px] p-3 outline-none resize-none bg-white text-slate-900"
+          className="flex-1 min-h-0 font-mono text-[0.75rem] p-3 outline-none resize-none bg-white text-slate-900"
           spellCheck={false}
           value={text}
           onChange={(e) => setText(e.target.value)}
           placeholder={'apiVersion: apps/v1\nkind: Deployment\n...'}
         />
-        {output && <pre className="max-h-[110px] overflow-auto bg-slate-900 text-slate-100 text-[12px] px-3 py-2 whitespace-pre-wrap" data-testid="k8s-manifest-output">{output}</pre>}
+        {output && <pre className="max-h-[110px] overflow-auto bg-slate-900 text-slate-100 text-[0.75rem] px-3 py-2 whitespace-pre-wrap" data-testid="k8s-manifest-output">{output}</pre>}
       </div>
     </div>
   )

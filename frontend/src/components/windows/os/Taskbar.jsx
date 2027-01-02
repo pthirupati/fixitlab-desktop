@@ -80,7 +80,7 @@ export default function Taskbar() {
         <WinLogo />
       </div>
       <div className="winos-tray-btn" style={{ width: 200 }} {...pressable(() => os.setStartOpen(true))}>
-        <Search size={15} /><span style={{ fontSize: 11.5, color: '#bbb' }}>Type here to search</span>
+        <Search size={15} /><span style={{ fontSize: '0.75rem', color: '#bbb' }}>Type here to search</span>
       </div>
       <button
         type="button"
@@ -155,8 +155,8 @@ function TaskPreview({ win, os }) {
       pointerEvents: 'none',
     }}>
       <div style={{ height: 115, background: '#f4f4f4', border: '1px solid #777', marginBottom: 8, color: '#1b1b1b', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ height: 18, background: '#fff', borderBottom: '1px solid #ddd', fontSize: 9, padding: '2px 4px' }}>{win.title}</div>
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666', fontSize: 11 }}>
+        <div style={{ height: 18, background: '#fff', borderBottom: '1px solid #ddd', fontSize: '0.75rem', padding: '2px 4px' }}>{win.title}</div>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666', fontSize: '0.75rem' }}>
           <AppIcon app={win.app} size={28} />
         </div>
       </div>
@@ -177,7 +177,7 @@ function Flyout({ type, now, os, onClose }) {
           {os.adapters.map((a) => (
             <div key={a.id} style={{ marginBottom: 8, fontSize: 12.5 }}>
               <div style={{ color: '#7fd0ff' }}>{a.name} — {a.status}</div>
-              <div style={{ color: '#bbb', fontSize: 11.5 }}>{a.desc}<br />IPv4: {a.ipv4}</div>
+              <div style={{ color: '#bbb', fontSize: '0.75rem' }}>{a.desc}<br />IPv4: {a.ipv4}</div>
             </div>
           ))}
           <div style={{ borderTop: '1px solid #444', marginTop: 8, paddingTop: 8 }}>
@@ -206,7 +206,7 @@ function Flyout({ type, now, os, onClose }) {
           <div style={{ fontSize: 12, color: '#bbb', marginBottom: 12 }}>No new notifications</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
             {['Network', 'Volume', 'Brightness', 'VPN', 'Airplane', 'Night light', 'Connect', 'All settings'].map((q) => (
-              <div key={q} style={{ background: '#3a3a3a', borderRadius: 4, padding: '10px 4px', textAlign: 'center', fontSize: 10.5, cursor: 'default' }} {...pressable(() => { if (q === 'All settings') { os.openApp('Settings', {}, { title: 'Settings' }); onClose() } })}>{q}</div>
+              <div key={q} style={{ background: '#3a3a3a', borderRadius: 4, padding: '10px 4px', textAlign: 'center', fontSize: '0.75rem', cursor: 'default' }} {...pressable(() => { if (q === 'All settings') { os.openApp('Settings', {}, { title: 'Settings' }); onClose() } })}>{q}</div>
             ))}
           </div>
         </div>
@@ -214,7 +214,7 @@ function Flyout({ type, now, os, onClose }) {
       {type === 'hidden' && (
         <div style={{ display: 'flex', gap: 12 }}>
           <Shield size={18} /><Wifi size={18} /><Volume2 size={18} />
-          <span style={{ fontSize: 11.5, color: '#bbb' }}>ENG</span>
+          <span style={{ fontSize: '0.75rem', color: '#bbb' }}>ENG</span>
         </div>
       )}
     </div>
@@ -229,7 +229,7 @@ function MiniCalendar({ now }) {
   return (
     <div>
       <div style={{ fontWeight: 600, marginBottom: 6 }}>{now.toLocaleDateString([], { month: 'long', year: 'numeric' })}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 2, fontSize: 11, textAlign: 'center' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 2, fontSize: '0.75rem', textAlign: 'center' }}>
         {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <div key={i} style={{ color: '#888' }}>{d}</div>)}
         {cells.map((c, i) => (
           <div key={i} style={{ padding: 4, borderRadius: 3, background: c === now.getDate() ? '#0078d4' : 'transparent' }}>{c || ''}</div>

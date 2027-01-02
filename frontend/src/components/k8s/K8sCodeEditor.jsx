@@ -56,14 +56,14 @@ export default function K8sCodeEditor({
       renderToolbarExtra={(editor) => (
         <span className="flex items-center gap-1">
           <select aria-label="Live object kind" value={kind} onChange={(e) => setKind(e.target.value)}
-            className="rounded border border-slate-600 bg-slate-800 text-slate-100 text-[11px] py-1">
+            className="rounded border border-slate-600 bg-slate-800 text-slate-100 text-2xs py-1">
             {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
           </select>
           <input aria-label="Live object name" value={name} onChange={(e) => setName(e.target.value)} placeholder="object name"
             onKeyDown={(e) => { if (e.key === 'Enter') openLive(editor) }}
-            className="w-28 rounded border border-slate-600 bg-transparent px-1.5 py-1 text-[11px] text-slate-100" />
+            className="w-28 rounded border border-slate-600 bg-transparent px-1.5 py-1 text-2xs text-slate-100" />
           <button type="button" disabled={!name.trim()} onClick={() => openLive(editor)}
-            className="px-2 py-1 rounded text-[11px] border border-slate-600 text-slate-200 hover:border-sky-400 disabled:opacity-40">
+            className="px-2 py-1 rounded text-2xs border border-slate-600 text-slate-200 hover:border-sky-400 disabled:opacity-40">
             Open YAML
           </button>
         </span>

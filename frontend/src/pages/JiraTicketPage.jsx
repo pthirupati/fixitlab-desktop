@@ -168,7 +168,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
             </svg>
           </div>
           <span className="font-semibold text-sm tracking-tight">Jira</span>
-          <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-[#DEEBFF]/70 ml-1">Lab Jira</span>
+          <span className="hidden sm:inline text-2xs uppercase tracking-wider text-[#DEEBFF]/70 ml-1">Lab Jira</span>
         </div>
         <div className="flex-1 max-w-xl">
           <div className="relative">
@@ -381,7 +381,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
                 </FieldRow>
                 <FieldRow label="Assignee">
                   <span className="inline-flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-accent-green flex items-center justify-center text-[10px] font-bold text-white">Y</span>
+                    <span className="w-6 h-6 rounded-full bg-accent-green flex items-center justify-center text-2xs font-bold text-white">Y</span>
                     You
                   </span>
                 </FieldRow>
@@ -414,7 +414,7 @@ export default function JiraTicketPage({ embedded = false, issueKey: issueKeyPro
               </dl>
             </div>
 
-            <p className="mt-3 text-[10px] text-surface-600 text-center px-2">
+            <p className="mt-3 text-2xs text-surface-600 text-center px-2">
               FixitLab incident workspace — a built-in model of Jira. No Atlassian account is involved.
             </p>
           </aside>

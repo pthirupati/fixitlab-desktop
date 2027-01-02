@@ -52,11 +52,11 @@ export default function DailyChallengeCard({ className = '' }) {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-accent-amber flex items-center gap-1">
+                <span className="text-2xs font-bold uppercase tracking-[0.16em] text-accent-amber flex items-center gap-1">
                   <Calendar size={10} /> Today's Challenge
                 </span>
                 {state.completed && (
-                  <span className="text-[10px] text-accent-green flex items-center gap-0.5 font-semibold">
+                  <span className="text-2xs text-accent-green flex items-center gap-0.5 font-semibold">
                     <CheckCircle2 size={11} /> Done
                   </span>
                 )}
@@ -65,8 +65,8 @@ export default function DailyChallengeCard({ className = '' }) {
                 {c.title}
               </p>
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                <span className={`text-[11px] font-semibold ${diffColor} capitalize`}>{c.difficulty}</span>
-                <span className="text-[11px] text-surface-500 flex items-center gap-1">
+                <span className={`text-2xs font-semibold ${diffColor} capitalize`}>{c.difficulty}</span>
+                <span className="text-2xs text-surface-500 flex items-center gap-1">
                   <TypeIcon size={10} /> {c.technology?.name || c.category}
                 </span>
               </div>

@@ -43,7 +43,7 @@ export default function ScenarioStatsChip({ slug, stats: statsProp, className = 
   if (!learners && !avgTime) return null
 
   return (
-    <div className={`flex items-center gap-3 flex-wrap text-[11px] text-surface-500 ${className}`}>
+    <div className={`flex items-center gap-3 flex-wrap text-2xs text-surface-500 ${className}`}>
       {learners > 0 && (
         <span className="inline-flex items-center gap-1" title="Learners who attempted this">
           <Users size={11} className="text-surface-500 shrink-0" /> {learners.toLocaleString()}

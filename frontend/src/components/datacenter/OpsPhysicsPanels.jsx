@@ -667,7 +667,7 @@ export function TrainingPanel({ training, busy, onStart, onStep, onClearFault, b
       <div className="dc-twin-title"><ClipboardList size={13} /> Training mode</div>
       {drills.length > 0 && (
         <>
-          <div className="dc-muted" style={{ fontSize: '0.68rem', marginBottom: '0.25rem' }}>Troubleshooting drills (auto-inject)</div>
+          <div className="dc-muted" style={{ fontSize: '0.75rem', marginBottom: '0.25rem' }}>Troubleshooting drills (auto-inject)</div>
           <div className="dc-action-row" style={{ flexWrap: 'wrap' }}>
             {drills.map((s) => (
               <button key={s.id} type="button" disabled={busy}
@@ -677,7 +677,7 @@ export function TrainingPanel({ training, busy, onStart, onStep, onClearFault, b
           </div>
         </>
       )}
-      <div className="dc-muted" style={{ fontSize: '0.68rem', margin: '0.45rem 0 0.25rem' }}>Role paths</div>
+      <div className="dc-muted" style={{ fontSize: '0.75rem', margin: '0.45rem 0 0.25rem' }}>Role paths</div>
       <div className="dc-action-row" style={{ flexWrap: 'wrap' }}>
         {roles.map((s) => (
           <button key={s.id} type="button" disabled={busy}

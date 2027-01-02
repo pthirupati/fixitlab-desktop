@@ -235,7 +235,7 @@ export function IISManager() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar"><MenuBar menus={['File', 'View', 'Help']} /></div>
-      {sample && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
+      {sample && <div style={{ fontSize: '0.75rem', color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 260 }}>
           <div className="winos-tree-row">Start Page</div>
@@ -352,7 +352,7 @@ function BindingsDialog({ site, bindings = [], busy, onAdd, onEdit, onRemove, on
             onClick={() => { onEdit(chosen, draft); setDraft(null) }}>Save binding</button>
         </div>
       )}
-      <div style={{ marginTop: 8, fontSize: 11, color: '#666' }}>Site: {site}</div>
+      <div style={{ marginTop: 8, fontSize: '0.75rem', color: '#666' }}>Site: {site}</div>
     </Dialog>
   )
 }
@@ -578,7 +578,7 @@ export function PerformanceMonitor() {
             {Array.from({ length: 6 }, (_, i) => <line key={i} x1="0" y1={i * 34} x2="600" y2={i * 34} stroke="#164316" />)}
             <polyline points={path} fill="none" stroke="#84ff84" strokeWidth="2" />
           </svg>
-          <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>
+          <div style={{ fontSize: '0.75rem', color: '#666', marginTop: 4 }}>
             {measured === null ? 'Sample graph: this counter is not modelled.' : `Modelled from the running processes: ${measured.toFixed(1)}`}
           </div>
           <table className="winos-table" style={{ marginTop: 12 }}><thead><tr><th>Counter</th><th>Color</th><th>Scale</th><th>Instance</th><th>Parent</th><th>Object</th><th>Computer</th></tr></thead><tbody>

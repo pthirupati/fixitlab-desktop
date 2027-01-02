@@ -4,7 +4,7 @@ export function PracticeBadge({ className = '' }) {
   return (
     <span
       title={PRACTICE_NOTE}
-      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold bg-accent-amber/10 text-accent-amber border border-accent-amber/25 shrink-0 ${className}`}
+      className={`px-1.5 py-0.5 rounded text-2xs font-semibold bg-accent-amber/10 text-accent-amber border border-accent-amber/25 shrink-0 ${className}`}
     >
       Practice
     </span>

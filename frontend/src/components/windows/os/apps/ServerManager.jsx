@@ -189,7 +189,7 @@ function AddRolesWizard({ onClose }) {
   return (
     <Dialog title="Add Roles and Features Wizard" onClose={onClose} width={640}
       footer={<>
-        <span style={{ flex: 1, fontSize: 11, color: '#888', alignSelf: 'center' }}>{pages[page - 1]}</span>
+        <span style={{ flex: 1, fontSize: '0.75rem', color: '#888', alignSelf: 'center' }}>{pages[page - 1]}</span>
         {page > 1 && page < 7 && <button className="winos-btn" onClick={() => setPage(page - 1)}>&lt; Previous</button>}
         {page < 6 && <button className="winos-btn primary" onClick={() => setPage(page + 1)}>Next &gt;</button>}
         {page === 6 && <button className="winos-btn primary" disabled={installing} onClick={install}>{installing ? 'Installing…' : 'Install'}</button>}
@@ -223,7 +223,7 @@ function AddRolesWizard({ onClose }) {
                 const inst = os.roles.find((x) => x.name === r && x.installed)
                 return (
                   <label key={r} style={{ display: 'block', padding: '3px 8px' }}>
-                    <input type="checkbox" checked={checked.has(r)} disabled={inst} onChange={() => toggle(r)} /> {r} {inst && <span style={{ color: '#888', fontSize: 11 }}>(Installed)</span>}
+                    <input type="checkbox" checked={checked.has(r)} disabled={inst} onChange={() => toggle(r)} /> {r} {inst && <span style={{ color: '#888', fontSize: '0.75rem' }}>(Installed)</span>}
                   </label>
                 )
               })}
@@ -259,14 +259,14 @@ function AddRolesWizard({ onClose }) {
                   <div key={r} style={{ marginTop: 8 }}>
                     <div>{r}</div>
                     <div style={{ height: 8, background: '#e6e6e6', borderRadius: 3, overflow: 'hidden' }}><div style={{ width: '100%', height: '100%', background: '#107c10' }} /></div>
-                    <div style={{ color: '#107c10', fontSize: 11 }}>Installation succeeded</div>
+                    <div style={{ color: '#107c10', fontSize: '0.75rem' }}>Installation succeeded</div>
                   </div>
                 ))}
                 {newFeatures.map((f) => (
                   <div key={f} style={{ marginTop: 8 }}>
                     <div>{f}</div>
                     <div style={{ height: 8, background: '#e6e6e6', borderRadius: 3, overflow: 'hidden' }}><div style={{ width: '100%', height: '100%', background: '#107c10' }} /></div>
-                    <div style={{ color: '#107c10', fontSize: 11 }}>Installation succeeded</div>
+                    <div style={{ color: '#107c10', fontSize: '0.75rem' }}>Installation succeeded</div>
                   </div>
                 ))}
               </>

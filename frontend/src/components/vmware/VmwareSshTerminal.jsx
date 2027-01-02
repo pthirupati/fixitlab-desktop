@@ -232,7 +232,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
         >
           <span className="text-[#5DB85D]">{'▣'}</span>
           SSH - root@{vm?.hostname || vm?.name}
-          <span className="text-[10px] text-[#5b9bf5]">(restore)</span>
+          <span className="text-2xs text-[#5b9bf5]">(restore)</span>
         </button>
       </div>
     )
@@ -270,7 +270,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
             <span className="w-[11px] h-[11px] rounded-full bg-[#5DB85D]" />
           </div>
           <span className="font-mono text-xs text-[#8FA5B8]">SSH - root@{vm?.hostname || vm?.name} ({ip})</span>
-          <span className="text-[10px] text-[#8FA5B8] ml-2 hidden sm:inline">Hint: root/root13 or labuser/labuser@123</span>
+          <span className="text-2xs text-[#8FA5B8] ml-2 hidden sm:inline">Hint: root/root13 or labuser/labuser@123</span>
           <div className="flex-1" />
           <button
             type="button"
@@ -286,7 +286,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
             onClick={() => setMaximized(m => !m)}
             title={maximized ? 'Restore' : 'Maximize'}
             aria-label={maximized ? 'Restore SSH window' : 'Maximize SSH window'}
-            className="flex items-center justify-center w-7 h-6 rounded text-[#8FA5B8] hover:text-white hover:bg-[#2D3A4A] text-[11px] leading-none"
+            className="flex items-center justify-center w-7 h-6 rounded text-[#8FA5B8] hover:text-white hover:bg-[#2D3A4A] text-2xs leading-none"
           >
             {maximized ? '❐' : '▢'}
           </button>
@@ -298,7 +298,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
               aria-label="Close SSH window"
               className="flex items-center gap-1 px-2 py-0.5 rounded text-[#8FA5B8] hover:text-white hover:bg-[#2D3A4A] text-xs"
             >
-              <span className="text-[13px] leading-none">{'✕'}</span>
+              <span className="text-[0.8125rem] leading-none">{'✕'}</span>
               <span className="hidden sm:inline">Close</span>
             </button>
           )}
@@ -316,7 +316,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
 
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto p-4 font-mono text-[12.5px] leading-relaxed bg-[#05090f] cursor-text"
+          className="flex-1 overflow-y-auto p-4 font-mono text-[0.78125rem] leading-relaxed bg-[#05090f] cursor-text"
           {...mouseOnly(() => !editor && inputRef.current?.focus())}
         >
           {lines.map((l, i) => (
@@ -329,7 +329,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
                 <span>{loginUser || 'root'}@{ip}&apos;s password:</span>
                 <input aria-label="Password" ref={inputRef} autoFocus type="password" value={password} onChange={e => setPassword(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono caret-[#5DB85D]" />
               </div>
-              <div className="flex items-center gap-1 text-[#8FA5B8] mt-2 text-[11px]">
+              <div className="flex items-center gap-1 text-[#8FA5B8] mt-2 text-2xs">
                 <span>login as:</span>
                 <input aria-label="login as" value={loginUser} onChange={e => setLoginUser(e.target.value)} onKeyDown={onKeyDown} className="w-32 bg-transparent border-b border-[#2D3A4A] outline-none text-[#E8EDF2] font-mono" spellCheck={false} />
               </div>
@@ -346,7 +346,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
           {phase === 'shell' && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input aria-label="Terminal command" ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
+              <input aria-label="Terminal command" ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[0.78125rem] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
             </div>
           )}
 
@@ -365,7 +365,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
         {phase === 'shell' ? (
           <LiveLinuxTerminalStatusBar getStatus={linuxTabs.getStatus} hint={footerHint} />
         ) : (
-          <div className="shrink-0 px-3.5 py-2 bg-[#1B2A3B] border-t border-[#2D3A4A] text-[10.5px] text-[#8FA5B8] font-mono">
+          <div className="shrink-0 px-3.5 py-2 bg-[#1B2A3B] border-t border-[#2D3A4A] text-2xs text-[#8FA5B8] font-mono">
             {footerHint}
           </div>
         )}

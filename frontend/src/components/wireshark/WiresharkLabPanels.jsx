@@ -36,7 +36,7 @@ export function FindingsPanel({ lab, sessionId, onChange }) {
   if (!slots.length) return null
   return (
     <div className="ws-card mt-3 overflow-hidden" data-testid="ws-findings">
-      <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b flex items-center gap-1.5"
+      <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b flex items-center gap-1.5"
            style={{ color: 'var(--ws-muted)', borderColor: 'var(--ws-border)' }}>
         <ClipboardCheck size={12} /> Findings: what the capture shows
       </div>
@@ -45,7 +45,7 @@ export function FindingsPanel({ lab, sessionId, onChange }) {
           const has = recorded[s.id] !== undefined
           return (
             <div key={s.id} data-testid={`ws-finding-${s.id}`} data-recorded={has ? 'true' : 'false'}>
-              <label className="block text-[11px] mb-1" style={{ color: 'var(--ws-text)' }} htmlFor={`ws-f-${s.id}`}>
+              <label className="block text-2xs mb-1" style={{ color: 'var(--ws-text)' }} htmlFor={`ws-f-${s.id}`}>
                 {has && <CheckCircle2 size={11} className="inline mr-1" style={{ color: 'var(--ws-green)' }} aria-label="recorded" />}
                 {s.label}
               </label>
@@ -72,7 +72,7 @@ export function FindingsPanel({ lab, sessionId, onChange }) {
                   Record
                 </button>
               </div>
-              {err[s.id] && <div className="text-[11px] mt-1" style={{ color: 'var(--ws-red)' }}>{err[s.id]}</div>}
+              {err[s.id] && <div className="text-2xs mt-1" style={{ color: 'var(--ws-red)' }}>{err[s.id]}</div>}
             </div>
           )
         })}
@@ -130,7 +130,7 @@ export function ConversationsDialog({ sessionId, displayFilter, onApplyFilter, o
       </div>
       {err && <p className="text-xs text-red-600 mb-2">{err}</p>}
       <div className="overflow-auto max-h-[55vh]">
-        <table className="ws-light-table" data-testid="ws-conv-table" style={{ fontSize: '0.72rem' }}>
+        <table className="ws-light-table" data-testid="ws-conv-table" style={{ fontSize: '0.75rem' }}>
           <thead>
             <tr><th>Address A</th><th>Address B</th><th>Packets</th><th>Bytes</th>
               <th title="Packets A to B">Pkts A&rarr;B</th><th title="Bytes A to B">Bytes A&rarr;B</th>

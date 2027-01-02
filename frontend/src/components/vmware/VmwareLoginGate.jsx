@@ -97,7 +97,7 @@ export default function VmwareLoginGate({ onAuthenticated, backTo }) {
             virtual machines, storage and networking — from a single console.
           </p>
         </div>
-        <div className="relative text-[11px] text-[#5d7a93]">
+        <div className="relative text-2xs text-[#5d7a93]">
           vCenter Server Appliance 7.0.3 · build 20328353 · FixitLab training environment
         </div>
       </div>
@@ -113,7 +113,7 @@ export default function VmwareLoginGate({ onAuthenticated, backTo }) {
 
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label htmlFor="vmware-login-username" className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Username</label>
+              <label htmlFor="vmware-login-username" className="block text-2xs text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Username</label>
               <input
                 id="vmware-login-username"
                 value={user}
@@ -125,7 +125,7 @@ export default function VmwareLoginGate({ onAuthenticated, backTo }) {
               />
             </div>
             <div>
-              <label htmlFor="vmware-login-password" className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Password</label>
+              <label htmlFor="vmware-login-password" className="block text-2xs text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Password</label>
               <input
                 id="vmware-login-password"
                 type="password"
@@ -137,7 +137,7 @@ export default function VmwareLoginGate({ onAuthenticated, backTo }) {
               />
             </div>
             <div>
-              <label htmlFor="vmware-login-role" className="block text-[11px] text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Role (RBAC)</label>
+              <label htmlFor="vmware-login-role" className="block text-2xs text-[#8fa5b8] mb-1.5 uppercase tracking-wide">Role (RBAC)</label>
               <select id="vmware-login-role" value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full">
                 {ROLES.map(r => <option key={r.id} value={r.id}>{r.label}</option>)}
               </select>
@@ -172,7 +172,7 @@ export default function VmwareLoginGate({ onAuthenticated, backTo }) {
             </Link>
           ) : null}
 
-          <p className="text-[10px] text-[#8fa5b8] text-center leading-relaxed mt-5 pt-4 border-t border-[#1f2f42]">
+          <p className="text-2xs text-[#8fa5b8] text-center leading-relaxed mt-5 pt-4 border-t border-[#1f2f42]">
             Training credentials:{' '}
             <span className="font-mono text-[#E8EDF2]">lab_vmware</span> /{' '}
             <span className="font-mono text-[#E8EDF2]">lab_vmware@123</span>

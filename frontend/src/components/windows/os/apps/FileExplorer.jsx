@@ -197,18 +197,18 @@ export default function FileExplorer({ win }) {
       <div className="winos-split">
         {/* nav pane */}
         <div className="winos-tree" style={{ width: 220 }}>
-          <div style={{ padding: '4px 10px', fontSize: 11, color: '#888' }}>Quick access</div>
+          <div style={{ padding: '4px 10px', fontSize: '0.75rem', color: '#888' }}>Quick access</div>
           {QUICK.map((q) => (
             <div key={q.label} className="winos-tree-row" {...pressable(() => navigate(q.path))}><Star size={12} color="#f0b400" />{q.icon}{q.label}</div>
           ))}
-          <div style={{ padding: '8px 10px 4px', fontSize: 11, color: '#888' }}>This PC</div>
+          <div style={{ padding: '8px 10px 4px', fontSize: '0.75rem', color: '#888' }}>This PC</div>
           <div className="winos-tree-row" {...pressable(() => navigate('This PC'))}><Monitor size={14} /> This PC</div>
           {Object.entries(drives).map(([letter, d]) => (
             <div key={letter} className="winos-tree-row" {...pressable(() => !d.noMedia && navigate(`${letter}:\\`))} style={{ opacity: d.noMedia ? 0.5 : 1 }}>
               {d.type === 'dvd' ? <Disc size={14} /> : <HardDrive size={14} />} {d.label} ({letter}:)
             </div>
           ))}
-          <div style={{ padding: '8px 10px 4px', fontSize: 11, color: '#888' }}>Network</div>
+          <div style={{ padding: '8px 10px 4px', fontSize: '0.75rem', color: '#888' }}>Network</div>
           {Object.keys(os.vfs.network).map((n) => (
             <div key={n} className="winos-tree-row" {...pressable(() => navigate(n))}><Network size={13} /> {n.replace(/\\\\/, '').split('\\')[0]}</div>
           ))}
@@ -228,11 +228,11 @@ export default function FileExplorer({ win }) {
                         {d.type === 'dvd' ? <Disc size={36} color="#888" /> : <HardDrive size={36} color="#5a8" />}
                         <div style={{ flex: 1 }}>
                           <div style={{ fontSize: 12.5 }}>{d.label} ({letter}:)</div>
-                          {d.noMedia ? <div style={{ fontSize: 11, color: '#888' }}>No media</div> : <>
+                          {d.noMedia ? <div style={{ fontSize: '0.75rem', color: '#888' }}>No media</div> : <>
                             <div style={{ height: 8, background: '#e6e6e6', borderRadius: 3, marginTop: 4, overflow: 'hidden' }}>
                               <div style={{ width: `${pct}%`, height: '100%', background: pct > 90 ? '#c42b1c' : '#0078d4' }} />
                             </div>
-                            <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>{(d.totalGB - d.usedGB).toFixed(1)} GB free of {d.totalGB} GB</div>
+                            <div style={{ fontSize: '0.75rem', color: '#666', marginTop: 2 }}>{(d.totalGB - d.usedGB).toFixed(1)} GB free of {d.totalGB} GB</div>
                           </>}
                         </div>
                       </div>

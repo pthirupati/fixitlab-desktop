@@ -79,7 +79,7 @@ export default function SrmDisasterRecoveryPanel({ srm, linkedMode, vms = [], on
                         </select>
                       </td>
                       <td>
-                        <button type="button" className="vm-btn text-[10px] py-0.5 px-2" disabled={acting || !rpo[v.name]} aria-label={`Configure replication for ${v.name}`}
+                        <button type="button" className="vm-btn text-2xs py-0.5 px-2" disabled={acting || !rpo[v.name]} aria-label={`Configure replication for ${v.name}`}
                           onClick={() => onAction('srm_set_replication', { vm_name: v.name, rpo_minutes: Number(rpo[v.name]) })}>{r ? 'Reconfigure' : 'Configure'}</button>
                       </td>
                     </tr>
@@ -114,14 +114,14 @@ export default function SrmDisasterRecoveryPanel({ srm, linkedMode, vms = [], on
                   <span className="text-[#E8EDF2] font-semibold">{p.name}</span>
                   <button type="button" className="vm-btn vm-btn-blue text-xs" disabled={acting || !!srm?.test_env} onClick={() => onAction('srm_test_recovery_plan', { plan: p.name })}>Test</button>
                 </div>
-                <p className="text-[10px] uppercase text-[#8FA5B8] m-0 mt-2">Start-up order</p>
+                <p className="text-2xs uppercase text-[#8FA5B8] m-0 mt-2">Start-up order</p>
                 <ol className="text-xs space-y-1 mt-1">
                   {p.priority.map((v, i) => (
                     <li key={v} className="flex items-center gap-2">
                       <span className="w-4 text-[#8FA5B8]">{i + 1}</span><span className="flex-1">{v}</span>
-                      <button type="button" className="vm-btn text-[10px] py-0 px-1.5" disabled={acting || i === 0} aria-label={`Move ${v} up`}
+                      <button type="button" className="vm-btn text-2xs py-0 px-1.5" disabled={acting || i === 0} aria-label={`Move ${v} up`}
                         onClick={() => onAction('srm_move_recovery_vm', { plan: p.name, vm_name: v, direction: 'up' })}>↑</button>
-                      <button type="button" className="vm-btn text-[10px] py-0 px-1.5" disabled={acting || i === p.priority.length - 1} aria-label={`Move ${v} down`}
+                      <button type="button" className="vm-btn text-2xs py-0 px-1.5" disabled={acting || i === p.priority.length - 1} aria-label={`Move ${v} down`}
                         onClick={() => onAction('srm_move_recovery_vm', { plan: p.name, vm_name: v, direction: 'down' })}>↓</button>
                     </li>
                   ))}
@@ -157,7 +157,7 @@ export default function SrmDisasterRecoveryPanel({ srm, linkedMode, vms = [], on
                     <tr key={t.seq} data-testid={`srm-test-${t.seq}`}>
                       <td>{t.seq}</td><td>{t.plan}</td>
                       <td style={{ color: t.result === 'passed' ? '#5DB85D' : '#D9534F' }}>{t.result}</td>
-                      <td className="text-[11px]">{(t.problems || []).join('; ') || '—'}</td>
+                      <td className="text-2xs">{(t.problems || []).join('; ') || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

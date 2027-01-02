@@ -165,7 +165,7 @@ export default function PlaygroundDetail() {
           )}
           {/* Focusable so keyboard users can scroll long output. */}
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-          <pre role="log" aria-label="Output" tabIndex={0} className="min-h-[240px] max-h-[420px] overflow-auto p-4 bg-surface-950/80 text-[13px] font-mono text-surface-200 whitespace-pre-wrap">
+          <pre role="log" aria-label="Output" tabIndex={0} className="min-h-[240px] max-h-[420px] overflow-auto p-4 bg-surface-950/80 text-[0.8125rem] font-mono text-surface-200 whitespace-pre-wrap">
             {output || (pg.prompt ? `${pg.prompt}` : 'Output appears here…')}
           </pre>
         </FixitPanel>

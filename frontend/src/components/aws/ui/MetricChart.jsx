@@ -33,7 +33,7 @@ export default function MetricChart({ title, unit = '%', color = '#0073bb', leve
   return (
     <div className="aws-card" style={{ padding: 12 }}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{title}</div>
-      <div style={{ fontSize: 11, color: 'var(--aws-text-secondary)', marginBottom: 4 }}>{current != null ? 'Modelled current value; no history is kept' : 'Modelled from the resources in this environment'}</div>
+      <div style={{ fontSize: '0.75rem', color: 'var(--aws-text-secondary)', marginBottom: 4 }}>{current != null ? 'Modelled current value; no history is kept' : 'Modelled from the resources in this environment'}</div>
       <svg width="100%" viewBox={`0 0 ${W} ${H}`} style={{ overflow: 'visible' }}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect()

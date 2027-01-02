@@ -78,7 +78,7 @@ export default function MicLevelMeter({ stream, active = true, bars = 8, label =
           <i key={i} ref={(el) => { barRefs.current[i] = el }} style={{ height: `${50 + i * (50 / bars)}%` }} />
         ))}
       </div>
-      <p className="text-[10px] mt-1 min-h-[1rem] text-amber-300" role="status">
+      <p className="text-2xs mt-1 min-h-[1rem] text-amber-300" role="status">
         {noSignal ? describeVoiceFailure({ reason: 'no_signal' }).message
           : silent ? 'No sound from this microphone yet. Speak, or pick another microphone.' : ''}
       </p>

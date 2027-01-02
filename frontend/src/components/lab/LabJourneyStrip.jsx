@@ -21,7 +21,7 @@ export default function LabJourneyStrip({
   const vmHref = vmwareHref || `/vmware/${sessionId}?scenario=${scenarioSlug}`
 
   const Item = ({ active, children, href, onClick, title }) => {
-    const cls = `inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors ${
+    const cls = `inline-flex items-center gap-1 px-2 py-1 rounded-md border text-2xs font-medium transition-colors ${
       active
         ? 'border-accent-cyan/50 text-accent-cyan bg-accent-cyan/10'
         : 'border-surface-700 text-surface-400 hover:text-surface-200 hover:border-surface-500'
@@ -45,7 +45,7 @@ export default function LabJourneyStrip({
 
   return (
     <div className={`flex flex-wrap items-center gap-1.5 ${className}`.trim()}>
-      <span className="text-[10px] text-surface-500 mr-1">Lab journey</span>
+      <span className="text-2xs text-surface-500 mr-1">Lab journey</span>
       {showTerminal && (
         <Item active={terminalActive} title="Linux/Windows terminal — fix the issue here">
           <Terminal size={11} /> Terminal
@@ -68,7 +68,7 @@ export default function LabJourneyStrip({
         </Item>
       )}
       {guideText && (
-        <span className="text-[10px] text-surface-500 ml-1 max-w-[340px] truncate" title={guideText}>
+        <span className="text-2xs text-surface-500 ml-1 max-w-[340px] truncate" title={guideText}>
           {guideText}
         </span>
       )}

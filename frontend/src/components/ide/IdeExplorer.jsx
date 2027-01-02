@@ -108,7 +108,7 @@ export default function IdeExplorer({
             if (e.key === 'Escape') { e.preventDefault(); cancelDraft() }
           }}
           onBlur={() => commitDraft()}
-          className="flex-1 min-w-0 bg-[#1e1e1e] border border-[#007acc] rounded px-1.5 py-0.5 text-[11px] text-[var(--vsc-text)] outline-none"
+          className="flex-1 min-w-0 bg-[#1e1e1e] border border-[#007acc] rounded px-1.5 py-0.5 text-2xs text-[var(--vsc-text)] outline-none"
           aria-label={draft.kind === 'folder' ? 'New folder name' : 'New file name'}
         />
       </div>
@@ -174,7 +174,7 @@ export default function IdeExplorer({
             <span className="truncate">{base}</span>
             {readonly.has(f) && <Lock size={10} className="ml-auto opacity-50 shrink-0" />}
             {dirty.has(f) && !readonly.has(f) && (
-              <span className="ml-auto text-[10px] text-amber-400 shrink-0" title="Unsaved changes">●</span>
+              <span className="ml-auto text-2xs text-amber-400 shrink-0" title="Unsaved changes">●</span>
             )}
           </VscFileItem>
           {canMutate && (
@@ -243,7 +243,7 @@ export default function IdeExplorer({
           type="button"
           disabled={disabled}
           onClick={() => startCreate('file', '')}
-          className="vsc-btn text-[10px] px-1.5 py-0.5 disabled:opacity-40"
+          className="vsc-btn text-2xs px-1.5 py-0.5 disabled:opacity-40"
           title="New File"
         >
           <Plus size={11} /> File
@@ -252,7 +252,7 @@ export default function IdeExplorer({
           type="button"
           disabled={disabled}
           onClick={() => startCreate('folder', '')}
-          className="vsc-btn text-[10px] px-1.5 py-0.5 disabled:opacity-40"
+          className="vsc-btn text-2xs px-1.5 py-0.5 disabled:opacity-40"
           title="New Folder"
         >
           <FolderPlus size={11} /> Folder
@@ -267,7 +267,7 @@ export default function IdeExplorer({
               type="button"
               disabled={disabled}
               onClick={() => startCreate('file', '')}
-              className="vsc-btn w-full justify-center text-[11px]"
+              className="vsc-btn w-full justify-center text-2xs"
             >
               <Plus size={12} /> New File
             </button>
@@ -275,7 +275,7 @@ export default function IdeExplorer({
               type="button"
               disabled={disabled}
               onClick={() => startCreate('folder', '')}
-              className="vsc-btn w-full justify-center text-[11px]"
+              className="vsc-btn w-full justify-center text-2xs"
             >
               <FolderPlus size={12} /> New Folder
             </button>
@@ -291,7 +291,7 @@ export default function IdeExplorer({
       {menu && (
         <div
           ref={menuRef}
-          className="fixed z-[100] min-w-[160px] py-1 rounded border border-[#3e3e42] bg-[#252526] shadow-xl text-[11px]"
+          className="fixed z-[100] min-w-[160px] py-1 rounded border border-[#3e3e42] bg-[#252526] shadow-xl text-2xs"
           style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 200) }}
           role="menu"
           {...mouseOnly((e) => e.stopPropagation())}

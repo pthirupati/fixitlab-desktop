@@ -789,7 +789,7 @@ function LabTerminal({
   return (
     <div className={`flex flex-col min-h-0 min-w-0 ${fullscreen ? 'fixed inset-3 z-[9999] rounded-lg border border-accent-cyan/40 shadow-2xl' : ''} ${className}`}>
       {label && (
-        <div className="shrink-0 px-2 py-1 text-[10px] sm:text-xs font-medium text-accent-cyan border-b border-surface-800 bg-surface-900/90">
+        <div className="shrink-0 px-2 py-1 text-2xs sm:text-xs font-medium text-accent-cyan border-b border-surface-800 bg-surface-900/90">
           {label}
         </div>
       )}
@@ -797,12 +797,12 @@ function LabTerminal({
         {tabs.map((id) => (
           <span
             key={id}
-            className={`group shrink-0 inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-medium border ${
+            className={`group shrink-0 inline-flex items-center gap-1.5 rounded px-2 py-1 text-2xs font-medium border ${
               id === active ? 'bg-accent-cyan/15 text-accent-cyan border-accent-cyan/30' : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-white'
             }`}
           >
             <button type="button" className="inline-flex items-center gap-1.5" aria-pressed={id === active} onClick={() => setActive(id)}>
-              <span className="font-mono text-[10px] opacity-80">{profile.icon}</span>
+              <span className="font-mono text-2xs opacity-80">{profile.icon}</span>
               <span>{id === 1 ? profile.label : `${profile.label} ${id}`}</span>
             </button>
             {tabs.length > 1 && (
@@ -818,7 +818,7 @@ function LabTerminal({
           </button>
         )}
         <span className="flex-1" />
-        <span className="hidden md:inline text-[10px] text-surface-500 font-mono" aria-live="polite">{status[active] || 'Connecting'}</span>
+        <span className="hidden md:inline text-2xs text-surface-500 font-mono" aria-live="polite">{status[active] || 'Connecting'}</span>
         <button type="button" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded ${split ? 'text-accent-cyan bg-accent-cyan/10' : 'text-surface-400 hover:text-white hover:bg-surface-800'}`} title="Split terminal" aria-label="Split terminal" aria-pressed={split} onClick={toggleSplit}>
           <Columns2 size={14} />
         </button>
@@ -850,14 +850,14 @@ function LabTerminal({
               if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); search(query, 1) }
             }}
             className="min-w-0 flex-1 rounded border border-surface-700 bg-surface-950 px-2 py-1 text-xs text-white" />
-          <span className="text-[11px] text-surface-400 font-mono" role="status">{query && found ? (found.count ? `${found.index + 1}/${found.count}` : 'No match') : ''}</span>
+          <span className="text-2xs text-surface-400 font-mono" role="status">{query && found ? (found.count ? `${found.index + 1}/${found.count}` : 'No match') : ''}</span>
           <button type="submit" className={button} title="Previous match (Enter)" aria-label="Previous match"><ChevronUp size={14} /></button>
           <button type="button" className={button} title="Next match (Shift+Enter)" aria-label="Next match" onClick={() => search(query, 1)}><ChevronDown size={14} /></button>
           <button type="button" className={button} title="Close find (Esc)" aria-label="Close find" onClick={closeFind}><X size={14} /></button>
         </form>
       )}
       {settings && (
-        <fieldset className="shrink-0 flex flex-wrap items-center gap-3 px-2 py-1 bg-surface-900 border-b border-surface-800 text-[11px] text-surface-300">
+        <fieldset className="shrink-0 flex flex-wrap items-center gap-3 px-2 py-1 bg-surface-900 border-b border-surface-800 text-2xs text-surface-300">
           <legend className="sr-only">Terminal settings, shared by all consoles</legend>
           <label className="flex items-center gap-1">Scrollback
             <select value={prefs.scrollback} onChange={(e) => saveTerminalPrefs({ scrollback: Number(e.target.value) })} className="rounded border border-surface-700 bg-surface-950 px-1 py-1 text-white">

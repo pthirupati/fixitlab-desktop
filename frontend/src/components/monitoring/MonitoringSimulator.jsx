@@ -167,7 +167,7 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
             </>
           )}
           {metaEditing ? (
-            <select aria-label="Panel visualization type" className="mon-input !text-[10px] !py-0.5" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)}>
+            <select aria-label="Panel visualization type" className="mon-input !text-2xs !py-0.5" value={typeDraft} onChange={(e) => setTypeDraft(e.target.value)}>
               {['timeseries', 'stat', 'gauge', 'table'].map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           ) : (
@@ -177,7 +177,7 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
       </div>
       {metaEditing && (
         <div className="flex gap-1 mb-2">
-          <button type="button" className="mon-btn !text-[10px]" disabled={saving} onClick={async () => {
+          <button type="button" className="mon-btn !text-2xs" disabled={saving} onClick={async () => {
             setSaving(true)
             try {
               await monitoringApi.action(sessionId, 'update_panel', {
@@ -187,13 +187,13 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
               onMutate?.('refresh')
             } finally { setSaving(false) }
           }}>Save panel</button>
-          <button type="button" className="mon-btn !text-[10px]" onClick={() => setMetaEditing(false)}>Cancel</button>
+          <button type="button" className="mon-btn !text-2xs" onClick={() => setMetaEditing(false)}>Cancel</button>
         </div>
       )}
       {empty ? (
         <div className="flex flex-col items-center gap-1 text-[#f5c451] text-xs py-5 justify-center" data-testid={`dash-panel-${panel.id}-empty`}>
           <span className="flex items-center gap-2"><AlertTriangle size={14} /> {panel.eval?.status === 'error' ? 'Panel error' : 'No data'}</span>
-          {panel.eval?.error && <span className="text-[10px] text-[#ffb4b4] text-center px-2">{panel.eval.error}</span>}
+          {panel.eval?.error && <span className="text-2xs text-[#ffb4b4] text-center px-2">{panel.eval.error}</span>}
         </div>
       ) : panel.type === 'stat' || panel.type === 'gauge' ? (
         <div className="mon-stat" style={{ color }}>{shown()}</div>
@@ -206,20 +206,20 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
       {(panel.links || []).length > 0 && (
         <div className="flex gap-1 flex-wrap mt-2">
           {panel.links.map((l, i) => (
-            <button key={i} type="button" className="mon-tab !text-[10px]" onClick={() => setOpenLink(openLink === i ? null : i)}>{l.title}</button>
+            <button key={i} type="button" className="mon-tab !text-2xs" onClick={() => setOpenLink(openLink === i ? null : i)}>{l.title}</button>
           ))}
           {openLink != null && panel.links[openLink] && (
-            <div className="mon-code w-full !text-[10px] break-all">{panel.links[openLink].url.replaceAll('${__value}', String(value ?? ''))}</div>
+            <div className="mon-code w-full !text-2xs break-all">{panel.links[openLink].url.replaceAll('${__value}', String(value ?? ''))}</div>
           )}
         </div>
       )}
-      <div className="mon-code mt-2 !text-[10px] !py-1.5 opacity-80">
+      <div className="mon-code mt-2 !text-2xs !py-1.5 opacity-80">
         {editing ? (
           <div className="space-y-1">
-            <input aria-label="PromQL query" className="mon-input w-full font-mono !text-[10px]" value={exprDraft}
+            <input aria-label="PromQL query" className="mon-input w-full font-mono !text-2xs" value={exprDraft}
               onChange={(e) => setExprDraft(e.target.value)} />
             <div className="flex gap-1">
-              <button type="button" className="mon-btn !text-[10px] !py-0.5" disabled={saving}
+              <button type="button" className="mon-btn !text-2xs !py-0.5" disabled={saving}
                 onClick={async () => {
                   setSaving(true)
                   try {
@@ -230,7 +230,7 @@ function DashPanel({ panel, sessionId, scenario, dashboardUid, noData, editLayou
                     onMutate?.('refresh')
                   } finally { setSaving(false) }
                 }}>Save query</button>
-              <button type="button" className="mon-btn !text-[10px] !py-0.5" onClick={() => setEditing(false)}>Cancel</button>
+              <button type="button" className="mon-btn !text-2xs !py-0.5" onClick={() => setEditing(false)}>Cancel</button>
             </div>
           </div>
         ) : (
@@ -285,9 +285,9 @@ function GrafanaTimePicker({ range, refresh, open, onToggle, onRange, onRefresh,
             <div className="p-3 space-y-3">
               <div>
                 <div className="mon-panel-title text-sm mb-2">Absolute time range</div>
-                <label htmlFor="mon-abs-from" className="block text-[10px] text-[#8a93b2] mb-1">From</label>
+                <label htmlFor="mon-abs-from" className="block text-2xs text-[#8a93b2] mb-1">From</label>
                 <input id="mon-abs-from" className="mon-input w-full !text-xs mb-2" value="2026-06-28 03:00:00" readOnly />
-                <label htmlFor="mon-abs-to" className="block text-[10px] text-[#8a93b2] mb-1">To</label>
+                <label htmlFor="mon-abs-to" className="block text-2xs text-[#8a93b2] mb-1">To</label>
                 <input id="mon-abs-to" className="mon-input w-full !text-xs" value="now" readOnly />
               </div>
               <div>
@@ -295,7 +295,7 @@ function GrafanaTimePicker({ range, refresh, open, onToggle, onRange, onRefresh,
                 <div className="flex flex-wrap gap-1">
                   {GRAFANA_REFRESH_INTERVALS.map((r) => (
                     <button key={r} type="button"
-                      className={`mon-tab !text-[11px] ${refresh === r ? 'mon-tab-active' : ''}`}
+                      className={`mon-tab !text-2xs ${refresh === r ? 'mon-tab-active' : ''}`}
                       onClick={() => onRefresh(r)}>
                       {r}
                     </button>
@@ -396,7 +396,7 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
         <div className="px-4 py-3 border-b border-[#30324a] flex items-center gap-3">
           <div>
             <div className="text-white font-semibold">Edit panel</div>
-            <div className="text-[11px] text-[#8a93b2]">Dashboard panel editor · query, transforms, alerting, field options</div>
+            <div className="text-2xs text-[#8a93b2]">Dashboard panel editor · query, transforms, alerting, field options</div>
           </div>
           <span className="flex-1" />
           <button type="button" className="mon-btn !text-xs flex items-center gap-1" disabled={saving} onClick={save}>
@@ -429,13 +429,13 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                 <div className="mon-card">
                   <div className="flex items-center justify-between mb-2">
                     <div className="mon-panel-title text-sm">Query A</div>
-                    <span className="text-[10px] text-[#8a93b2]">Data source: Prometheus</span>
+                    <span className="text-2xs text-[#8a93b2]">Data source: Prometheus</span>
                   </div>
-                  <label htmlFor="mon-promql" className="block text-[10px] text-[#8a93b2] mb-1">PromQL</label>
+                  <label htmlFor="mon-promql" className="block text-2xs text-[#8a93b2] mb-1">PromQL</label>
                   <textarea id="mon-promql" className="mon-input w-full font-mono min-h-[90px]" value={draft.expr}
                     onChange={(e) => setDraft((d) => ({ ...d, expr: e.target.value }))} />
                   <div className="grid sm:grid-cols-4 gap-2 mt-3">
-                    {[['rate', (e) => `rate(${e}[5m])`], ['sum', (e) => `sum(${e})`], ['avg', (e) => `avg(${e})`], ['by label', (e) => `sum by (instance) (${e})`]].map(([op, wrap]) => <button key={op} type="button" className="mon-tab !text-[11px]" onClick={() => setDraft((d) => ({ ...d, expr: wrap(d.expr) }))}>{op}</button>)}
+                    {[['rate', (e) => `rate(${e}[5m])`], ['sum', (e) => `sum(${e})`], ['avg', (e) => `avg(${e})`], ['by label', (e) => `sum by (instance) (${e})`]].map(([op, wrap]) => <button key={op} type="button" className="mon-tab !text-2xs" onClick={() => setDraft((d) => ({ ...d, expr: wrap(d.expr) }))}>{op}</button>)}
                   </div>
                 </div>
               </div>
@@ -449,7 +449,7 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                 </select>
                 <div className="grid sm:grid-cols-2 gap-2">
                   {GRAFANA_TRANSFORMS.slice(0, 8).map((t) => (
-                    <button key={t} type="button" className="mon-tab !justify-start !text-[11px]" onClick={() => setDraft((d) => ({ ...d, transform: t }))}>{t}</button>
+                    <button key={t} type="button" className="mon-tab !justify-start !text-2xs" onClick={() => setDraft((d) => ({ ...d, transform: t }))}>{t}</button>
                   ))}
                 </div>
               </div>
@@ -737,7 +737,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
             <div className="mon-card !p-2">
               <div className="flex items-center justify-between px-2 py-1 mb-1">
                 <div className="mon-panel-sub">Folders</div>
-                <button type="button" className="text-[10px] text-[#f7913b]" onClick={async () => {
+                <button type="button" className="text-2xs text-[#f7913b]" onClick={async () => {
                   await monitoringApi.createFolder(sessionId, { name: `Folder ${folders.length + 1}` })
                   onReload?.()
                 }}>+ New</button>
@@ -772,7 +772,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                     }, { role: null })}>
                       <td className="py-2 px-2 text-[#f7913b]">{d.title}</td>
                       <td className="py-2 text-[#8a93b2]">{d.folder}</td>
-                      <td className="py-2">{d.tags.map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-[9px]">{t}</span>)}</td>
+                      <td className="py-2">{d.tags.map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-2xs">{t}</span>)}</td>
                       <td className="py-2 text-[#8a93b2]">{d.updated}</td>
                     </tr>
                   ))}
@@ -828,7 +828,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
               {libraryPanels.map((p) => (
                 <div key={p.id} className="mon-card !p-3">
                   <div className="font-medium text-sm">{p.name}</div>
-                  <div className="text-[10px] text-[#8a93b2] mt-1">{p.type} · {p.datasource}</div>
+                  <div className="text-2xs text-[#8a93b2] mt-1">{p.type} · {p.datasource}</div>
                 </div>
               ))}
             </div>
@@ -859,7 +859,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                     <button type="button" aria-pressed={!!starred[dash.uid]} onClick={() => setStarred((s) => ({ ...s, [dash.uid]: !s[dash.uid] }))}
                       className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:text-[#f7913b] ${starred[dash.uid] ? 'text-[#f7913b]' : 'text-[#8a93b2]'}`} title="Star dashboard" aria-label="Star dashboard">{starred[dash.uid] ? '★' : '☆'}</button>
                   </div>
-                  <div className="text-[11px] text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
+                  <div className="text-2xs text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
                 </div>
                 <span className="flex-1" />
                 <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Sharing links is not modelled in this lab')}>
@@ -896,7 +896,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                   <button key={d.uid} onClick={() => setActiveDash(d.uid)}
                           className={`mon-tab ${d.uid === activeDash ? 'mon-tab-active' : ''}`}>{d.title}</button>
                 ))}
-                {editLayout && <span className="text-[10px] text-[#8a93b2]">Drag panels to reorder. Use panel menus for edit, inspect, duplicate, or delete.</span>}
+                {editLayout && <span className="text-2xs text-[#8a93b2]">Drag panels to reorder. Use panel menus for edit, inspect, duplicate, or delete.</span>}
               </div>
             </div>
             {toast && (
@@ -1071,7 +1071,7 @@ function PrometheusAlertsPanel({ prom, sessionId, onReload }) {
                   {g.rules.map((r) => (
                     <tr key={r.name} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-2">
-                        <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        <span className={`inline-flex px-2 py-0.5 rounded text-2xs font-bold uppercase ${
                           r.state === 'firing' ? 'bg-red-100 text-red-700' : r.state === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-green-100 text-green-700'
                         }`}>{r.state}</span>
                       </td>
@@ -1080,11 +1080,11 @@ function PrometheusAlertsPanel({ prom, sessionId, onReload }) {
                       <td className="px-4 py-2 text-gray-400">{r.for || '—'}</td>
                       <td className="px-4 py-2">
                         <div className="flex gap-1">
-                          <button type="button" className="px-2 py-1 rounded border border-gray-200 text-[10px] text-gray-700 hover:bg-gray-50"
+                          <button type="button" className="px-2 py-1 rounded border border-gray-200 text-2xs text-gray-700 hover:bg-gray-50"
                             disabled={busyRule === r.name} onClick={() => toggleRule(r)}>
                             {r.state === 'firing' ? 'Resolve' : 'Fire'}
                           </button>
-                          <button type="button" className="px-2 py-1 rounded border border-amber-200 text-[10px] text-amber-700 hover:bg-amber-50"
+                          <button type="button" className="px-2 py-1 rounded border border-amber-200 text-2xs text-amber-700 hover:bg-amber-50"
                             disabled={busyRule === r.name} onClick={() => silence(r)}>
                             Silence
                           </button>
@@ -1499,7 +1499,7 @@ function PrometheusStatusPanel({ prom, statusSub, sessionId, onReload, state }) 
                 {t.job}
                 {t.job === 'vmware-guest' && (
                   <span
-                    className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded font-semibold"
+                    className="ml-1.5 text-2xs px-1.5 py-0.5 rounded font-semibold"
                     style={{ background: 'rgba(79,167,232,0.12)', color: '#4fa7e8', border: '1px solid rgba(79,167,232,0.35)' }}
                     title="Discovered from VMware vCenter in this lab session"
                   >
@@ -1513,7 +1513,7 @@ function PrometheusStatusPanel({ prom, statusSub, sessionId, onReload, state }) 
               <td className="px-3 py-2 font-mono text-xs text-gray-500">{t.lastScrape || `${t.duration}ms`}</td>
               <td className="px-3 py-2 text-xs text-red-600">{t.error || ''}</td>
               <td className="px-3 py-2">
-                <button type="button" className="px-2 py-1 border border-red-200 text-red-600 rounded text-[10px]"
+                <button type="button" className="px-2 py-1 border border-red-200 text-red-600 rounded text-2xs"
                   disabled={busy} onClick={() => deleteTarget(t)}>
                   Delete
                 </button>
@@ -1632,7 +1632,7 @@ function PrometheusView({ state, sessionId, scenario: _scenario, defaultExpr, ac
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             {SAMPLES.map(s => (
-              <button key={s} className="mon-tab !text-[11px] font-mono" onClick={() => { setExpr(s); runQuery(s) }}>{s}</button>
+              <button key={s} className="mon-tab !text-2xs font-mono" onClick={() => { setExpr(s); runQuery(s) }}>{s}</button>
             ))}
           </div>
           {result && result.status !== 'error' && <PromQueryGraph range={range} />}

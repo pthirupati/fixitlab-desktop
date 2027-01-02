@@ -93,7 +93,7 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
         </select>
       </div>
 
-      <p role="status" className="text-[11.5px] text-surface-400 m-0 mb-1">
+      <p role="status" className="text-2xs text-surface-400 m-0 mb-1">
         {!data ? (failed ? '' : 'Loading labs…')
           : count === 0 ? 'No labs match these filters.' : `Showing ${first + 1}–${first + rows.length} of ${count} labs`}
       </p>
@@ -112,7 +112,7 @@ export default function TechLabList({ slug, track = '', category, onCategoryChan
               ? <CheckCircle2 size={13} className="text-accent-green shrink-0" aria-label="Solved" />
               : <ChevronRight size={13} className="text-surface-500 shrink-0" aria-hidden="true" />}
             <span className="truncate flex-1">{s.title}</span>
-            <span className="text-[11px] text-surface-500 capitalize shrink-0">{s.difficulty}</span>
+            <span className="text-2xs text-surface-500 capitalize shrink-0">{s.difficulty}</span>
             {s.is_practice && <PracticeBadge />}
           </Link>
         ))}

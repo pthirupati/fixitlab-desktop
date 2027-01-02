@@ -36,13 +36,13 @@ export default function SimLabTasksPanel({ lab, title, onCollapse, accent = '#0f
               {t.done ? <CheckCircle2 size={15} className="mt-0.5 shrink-0" color={accent} aria-label="done" />
                 : <span className="mt-0.5 w-[15px] h-[15px] shrink-0 rounded-full border-2 border-slate-300" aria-label="not done" />}
               <div>
-                <div className="text-[11px] uppercase tracking-wide text-slate-500">Task {i + 1}</div>
+                <div className="text-2xs uppercase tracking-wide text-slate-500">Task {i + 1}</div>
                 <div className={t.done ? 'text-slate-800' : 'text-slate-900'}>{t.text}</div>
-                {!t.done && t.detail && <div className="text-[11px] text-slate-500 mt-1">Still to do: {t.detail}</div>}
+                {!t.done && t.detail && <div className="text-2xs text-slate-500 mt-1">Still to do: {t.detail}</div>}
                 {!t.done && t.do && (
                   <details className="mt-1" data-testid={`${testPrefix}-hint-${t.id}`}>
-                    <summary className="text-[11px] cursor-pointer" style={{ color: accent }}>Hint</summary>
-                    <div className="text-[11px] text-slate-600 mt-1">{t.do}</div>
+                    <summary className="text-2xs cursor-pointer" style={{ color: accent }}>Hint</summary>
+                    <div className="text-2xs text-slate-600 mt-1">{t.do}</div>
                   </details>
                 )}
               </div>

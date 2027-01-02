@@ -363,14 +363,14 @@ export default function MainLayout() {
                   to="/profile"
                   className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.07] transition-colors"
                 >
-                  <span className="w-[30px] h-[30px] rounded-lg flex items-center justify-center text-[13px] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple">
+                  <span className="w-[30px] h-[30px] rounded-lg flex items-center justify-center text-[0.8125rem] font-bold text-white bg-gradient-to-br from-accent-cyan to-accent-purple">
                     {user?.first_name?.[0]?.toUpperCase() || user?.username?.[0]?.toUpperCase() || 'U'}
                   </span>
                   <div className="leading-tight hidden xl:block">
-                    <p className="text-[13px] font-semibold text-white m-0 truncate max-w-[120px]">
+                    <p className="text-[0.8125rem] font-semibold text-white m-0 truncate max-w-[120px]">
                       {user?.first_name ? `${user.first_name}${user.last_name ? ` ${user.last_name[0]}.` : ''}` : user?.username}
                     </p>
-                    <p className="text-[11px] text-white/45 m-0">This computer</p>
+                    <p className="text-2xs text-white/45 m-0">This computer</p>
                   </div>
                 </Link>
               </div>
@@ -427,7 +427,7 @@ export default function MainLayout() {
               ].map(([keys, desc]) => (
                 <li key={keys} className="flex items-center justify-between gap-4">
                   <span>{desc}</span>
-                  <kbd className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-white/80">
+                  <kbd className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-2xs font-medium text-white/80">
                     {keys}
                   </kbd>
                 </li>

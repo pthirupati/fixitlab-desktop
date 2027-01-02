@@ -45,7 +45,7 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
       }}
       className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2"
     >
-      <div className="flex flex-wrap gap-3 text-[11px] text-surface-300">
+      <div className="flex flex-wrap gap-3 text-2xs text-surface-300">
         {required.map((a) => (
           <label key={a} className="flex items-center gap-1">
             <input type="checkbox" checked={form.actions.includes(a)} onChange={() => toggle(a)} />
@@ -54,7 +54,7 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
         ))}
         <label className="flex items-center gap-1">
           Type
-          <select value={form.change_type} onChange={(e) => set('change_type', e.target.value)} className="input-field text-[11px] py-0.5">
+          <select value={form.change_type} onChange={(e) => set('change_type', e.target.value)} className="input-field text-2xs py-0.5">
             <option value="normal">Normal</option>
             <option value="emergency">Emergency</option>
           </select>
@@ -62,14 +62,14 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
       </div>
       <div className="flex flex-wrap gap-2">
         {[['planned_start', 'Planned start (optional)'], ['planned_end', 'Planned end (optional)']].map(([key, label]) => (
-          <label key={key} className="block text-[11px] text-surface-400">
+          <label key={key} className="block text-2xs text-surface-400">
             {label}
             <input type="datetime-local" value={form[key]} onChange={(e) => set(key, e.target.value)} className="input-field w-full text-xs py-1 mt-0.5" />
           </label>
         ))}
       </div>
       {FIELDS.map(([key, label]) => (
-        <label key={key} className="block text-[11px] text-surface-400">
+        <label key={key} className="block text-2xs text-surface-400">
           {label}
           <textarea rows={2} value={form[key]} onChange={(e) => set(key, e.target.value)} className="input-field w-full text-xs py-1 mt-0.5 resize-y" />
         </label>
@@ -113,11 +113,11 @@ export default function ChangeSection({ ticket, onUpdated }) {
 
   return (
     <div className="pt-2 border-t border-white/[0.06] space-y-2" aria-label="Change control">
-      <p className="text-[10px] uppercase tracking-wide text-surface-500">
+      <p className="text-2xs uppercase tracking-wide text-surface-500">
         Change control: {required.map((a) => ACTION_LABELS[a] || a).join(', ')} needs an approved change
       </p>
       {stage === 'authorize' && (
-        <ul className="text-[11px] text-surface-400">
+        <ul className="text-2xs text-surface-400">
           {(current.change.approvals || []).map((a) => <li key={a.role}>{a.role}: {a.name} (modelled) · {a.decision}</li>)}
         </ul>
       )}
@@ -128,9 +128,9 @@ export default function ChangeSection({ ticket, onUpdated }) {
           {current.change?.planned_start ? ` · planned ${current.change.planned_start.replace('T', ' ')} to ${current.change.planned_end.replace('T', ' ')}` : ''}
         </p>
       )}
-      {(current?.change?.warnings || []).map((w) => <p key={w} className="text-[11px] text-amber-300">{w}</p>)}
+      {(current?.change?.warnings || []).map((w) => <p key={w} className="text-2xs text-amber-300">{w}</p>)}
       {stage === 'rejected' && (
-        <ul className="list-disc pl-4 text-[11px] text-[#FF8F73]">
+        <ul className="list-disc pl-4 text-2xs text-[#FF8F73]">
           {(current.change.cab_reasons || []).map((r) => <li key={r}>{r}</li>)}
         </ul>
       )}
@@ -150,7 +150,7 @@ export default function ChangeSection({ ticket, onUpdated }) {
       )}
       {stage === 'implement' && (
         <div className="space-y-1.5">
-          <p className="text-[11px] text-surface-400">The approved action is now allowed. When the service is healthy, write the review and close the change.</p>
+          <p className="text-2xs text-surface-400">The approved action is now allowed. When the service is healthy, write the review and close the change.</p>
           <textarea
             aria-label="Post-implementation review"
             rows={2}
@@ -165,11 +165,11 @@ export default function ChangeSection({ ticket, onUpdated }) {
         </div>
       )}
       {current && (
-        <button type="button" disabled={busy} onClick={() => step('cancel')} className="btn-secondary px-2.5 py-1 text-[11px]">
+        <button type="button" disabled={busy} onClick={() => step('cancel')} className="btn-secondary px-2.5 py-1 text-2xs">
           Cancel change
         </button>
       )}
-      {error && <p role="alert" className="text-[11px] text-[#FF8F73]">{error}</p>}
+      {error && <p role="alert" className="text-2xs text-[#FF8F73]">{error}</p>}
     </div>
   )
 }

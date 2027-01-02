@@ -20,7 +20,7 @@ export default function RoomSettingsPanel({
       </label>
       <MicLevelMeter stream={stream} active={micOn} />
       {sttUsesDefaultMic && (
-        <p className="text-[10px] text-surface-500">
+        <p className="text-2xs text-surface-500">
           Browser speech recognition always listens to your system default microphone. This picker changes the level meter and recording.
         </p>
       )}

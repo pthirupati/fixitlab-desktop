@@ -12,14 +12,14 @@ function ProblemForm({ problem, busy, onSave }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); onSave({ ...form, resolve: false }) }} className="rounded border border-surface-800 bg-surface-950 p-2.5 space-y-2">
       {FIELDS.map(([key, label]) => (
-        <label key={key} className="block text-[11px] text-surface-400">
+        <label key={key} className="block text-2xs text-surface-400">
           {label}
           <textarea rows={2} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className="input-field w-full text-xs py-1 mt-0.5 resize-y" />
         </label>
       ))}
       <div className="flex gap-2">
-        <button type="submit" disabled={busy} className="btn-secondary px-2.5 py-1 text-[11px]">Save investigation</button>
-        <button type="button" disabled={busy} onClick={() => onSave({ ...form, resolve: true })} className="btn-primary px-2.5 py-1 text-[11px]">Resolve problem</button>
+        <button type="submit" disabled={busy} className="btn-secondary px-2.5 py-1 text-2xs">Save investigation</button>
+        <button type="button" disabled={busy} onClick={() => onSave({ ...form, resolve: true })} className="btn-primary px-2.5 py-1 text-2xs">Resolve problem</button>
       </div>
     </form>
   )
@@ -47,9 +47,9 @@ export default function ProblemSection({ ticket, onUpdated }) {
 
   return (
     <div className="pt-2 border-t border-white/[0.06] space-y-2" aria-label="Problem management">
-      <p className="text-[10px] uppercase tracking-wide text-surface-500">Problem management</p>
+      <p className="text-2xs uppercase tracking-wide text-surface-500">Problem management</p>
       {!problem && (
-        <button type="button" disabled={busy} onClick={() => run(() => itsmApi.raiseProblem(ticket.id))} className="btn-secondary px-2.5 py-1 text-[11px]">
+        <button type="button" disabled={busy} onClick={() => run(() => itsmApi.raiseProblem(ticket.id))} className="btn-secondary px-2.5 py-1 text-2xs">
           Open a problem record
         </button>
       )}
@@ -60,9 +60,9 @@ export default function ProblemSection({ ticket, onUpdated }) {
         <ProblemForm key={problem.id} problem={problem} busy={busy} onSave={(payload) => run(() => itsmApi.updateProblem(problem.id, payload))} />
       )}
       {problem?.problem?.root_cause && problem.state === 'resolved' && (
-        <p className="text-[11px] text-surface-400">Root cause: {problem.problem.root_cause}</p>
+        <p className="text-2xs text-surface-400">Root cause: {problem.problem.root_cause}</p>
       )}
-      {error && <p role="alert" className="text-[11px] text-[#FF8F73]">{error}</p>}
+      {error && <p role="alert" className="text-2xs text-[#FF8F73]">{error}</p>}
     </div>
   )
 }

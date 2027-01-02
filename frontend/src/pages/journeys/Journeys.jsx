@@ -41,12 +41,12 @@ function JourneyCard({ journey }) {
         <div className="w-10 h-10 rounded-lg bg-surface-800/70 border border-surface-700 flex items-center justify-center text-accent-purple group-hover:border-accent-purple/40 transition-colors">
           <Route size={20} />
         </div>
-        <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border capitalize ${levelCls}`}>
+        <span className={`text-2xs font-medium px-2 py-0.5 rounded-full border capitalize ${levelCls}`}>
           {journey.level}
         </span>
       </div>
 
-      <p className="text-[11px] font-medium uppercase tracking-wider text-surface-500 mb-1">
+      <p className="text-2xs font-medium uppercase tracking-wider text-surface-500 mb-1">
         {journey.role_label}
       </p>
       <h2 className="font-display font-semibold text-white text-base leading-snug mb-1.5 group-hover:text-accent-purple transition-colors">
@@ -62,7 +62,7 @@ function JourneyCard({ journey }) {
             const Icon = STEP_ICON[s.kind] || Flag
             return <Icon key={`${s.order}-${i}`} size={13} aria-hidden="true" />
           })}
-          {steps.length > 7 && <span className="text-[10px]">+{steps.length - 7}</span>}
+          {steps.length > 7 && <span className="text-2xs">+{steps.length - 7}</span>}
         </div>
       )}
 

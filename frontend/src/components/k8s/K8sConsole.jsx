@@ -163,12 +163,12 @@ export default function K8sConsole({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Authenticate to the lab cluster to manage workloads.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
                 <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" placeholder={K8S_LAB_USER} />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" />
               </div>
@@ -326,7 +326,7 @@ export default function K8sConsole({
       </div>
 
       <SimModal open={!!viewer} onClose={() => setViewer(null)} title={viewer?.title || ''} width="max-w-4xl">
-        <pre className="text-[12px] whitespace-pre-wrap max-h-[60vh] overflow-auto bg-slate-900 text-slate-100 rounded p-3" data-testid="k8s-viewer-text">{viewer?.text}</pre>
+        <pre className="text-[0.75rem] whitespace-pre-wrap max-h-[60vh] overflow-auto bg-slate-900 text-slate-100 rounded p-3" data-testid="k8s-viewer-text">{viewer?.text}</pre>
       </SimModal>
 
       <SimModal open={!!drainTarget} onClose={() => setDrainTarget(null)} title={`Drain ${drainTarget?.name || ''}`}

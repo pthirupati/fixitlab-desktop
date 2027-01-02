@@ -43,6 +43,8 @@ export default {
           pink:   'rgb(var(--a-pink)   / <alpha-value>)',
         },
       },
+      // The smallest text in the app: 12px at the default text size (src/textFloor.test.js).
+      fontSize: { '2xs': '0.75rem' },
       fontFamily: {
         display: ['"DM Sans"', 'system-ui', 'sans-serif'],
         sans: ['"Inter"', 'system-ui', 'sans-serif'],

@@ -600,7 +600,7 @@ export function FailureInjectBar({ presets, busy, onInject, onClear, broken, ass
         if (!items.length) return null
         return (
           <div key={g.key} style={{ marginTop: '0.45rem' }}>
-            <div className="dc-muted" style={{ fontSize: '0.68rem', marginBottom: '0.25rem' }}>{g.label}</div>
+            <div className="dc-muted" style={{ fontSize: '0.75rem', marginBottom: '0.25rem' }}>{g.label}</div>
             <div className="dc-action-row" style={{ flexWrap: 'wrap' }}>
               {items.map((p) => (
                 <button key={p.id} type="button" disabled={busy} className="dc-btn-danger dc-btn-xs"

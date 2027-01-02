@@ -19,7 +19,7 @@ export default function RuntimeBadge({ kind = 'simulated', className = '' }) {
   const [label, detail] = KINDS[kind] ?? KINDS.simulated
   return (
     <span data-testid="runtime-badge" title={detail}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded border border-sky-400/40 bg-surface-950/90 px-2 py-0.5 text-[10px] font-semibold text-sky-300 ${className}`}>
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded border border-sky-400/40 bg-surface-950/90 px-2 py-0.5 text-2xs font-semibold text-sky-300 ${className}`}>
       {label}<span className="sr-only">. {detail}</span>
     </span>
   )

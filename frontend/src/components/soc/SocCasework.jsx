@@ -8,7 +8,7 @@ const label = (v) => (v || '').replace(/_/g, ' ')
 
 function Field({ name, children }) {
   return (
-    <label className="block text-[11px] text-slate-400">
+    <label className="block text-2xs text-slate-400">
       <span className="uppercase tracking-wide">{name}</span>
       <div className="mt-0.5">{children}</div>
     </label>
@@ -25,8 +25,8 @@ export function EvidenceTray({ tray, onRemove, onClear }) {
   return (
     <div className="soc-panel p-2 text-xs" data-testid="soc-evidence-tray">
       <div className="flex items-center justify-between">
-        <span className="uppercase tracking-wide text-slate-400 text-[11px]">Evidence tray ({tray.length})</span>
-        {tray.length > 0 && <button type="button" className="text-[11px] text-slate-400 hover:text-white" onClick={onClear}>Clear</button>}
+        <span className="uppercase tracking-wide text-slate-400 text-2xs">Evidence tray ({tray.length})</span>
+        {tray.length > 0 && <button type="button" className="text-2xs text-slate-400 hover:text-white" onClick={onClear}>Clear</button>}
       </div>
       <div className="flex flex-wrap gap-1 mt-1">
         {tray.length === 0 && <span className="text-slate-500">Pick log lines on the Log Search page (+ evidence). Only lines you retrieved can be cited.</span>}
@@ -54,7 +54,7 @@ export function AlertWorkPanel({ alert, st, sessionId, busy, run, tray }) {
       <div className="soc-panel p-3 space-y-2">
         <div className="text-xs font-semibold flex items-center gap-1"><Gavel size={13} /> Triage judgement</div>
         {alert.disposition && (
-          <div className="text-[11px] text-slate-300" data-testid="soc-disposition-current">
+          <div className="text-2xs text-slate-300" data-testid="soc-disposition-current">
             Recorded: <strong>{label(alert.disposition)}</strong> / {label(alert.attack_type) || 'n/a'} · evidence {(alert.evidence || []).join(', ')}
           </div>
         )}
@@ -144,7 +144,7 @@ function ServiceImpact({ st }) {
         { key: 'reason', label: 'Why down' },
       ]} rows={services} searchKeys={['name']} />
       {(st.outages || []).length > 0 && (
-        <div className="mt-2 text-[11px] text-red-300" data-testid="soc-outages">
+        <div className="mt-2 text-2xs text-red-300" data-testid="soc-outages">
           Outages recorded: {(st.outages || []).map((o) => `${o.name} (${o.cause})`).join('; ')}
         </div>
       )}
@@ -297,7 +297,7 @@ export function CasesPanel({ st, sessionId, busy, run, tray, forms, setForm }) {
       {(st.journal || []).length > 0 && (
         <div className="soc-panel p-3">
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1">Analyst timeline</div>
-          <ol className="text-[11px] text-slate-300 space-y-0.5 max-h-48 overflow-y-auto font-mono" data-testid="soc-journal">
+          <ol className="text-2xs text-slate-300 space-y-0.5 max-h-48 overflow-y-auto font-mono" data-testid="soc-journal">
             {[...(st.journal || [])].reverse().map((j) => (
               <li key={j.seq}>#{j.seq} {j.time.slice(11, 19)} {j.kind}{j.target ? ` ${j.target}` : ''}{j.alert_id ? ` ${j.alert_id}` : ''}{j.count !== undefined ? ` (${j.count} rows)` : ''}</li>
             ))}
@@ -322,7 +322,7 @@ function CaseCard({ c, st, sessionId, busy, run, tray }) {
         <div className="font-semibold text-sm">{c.id} - {c.title}</div>
         <SimStatusBadge status={c.status === 'closed' ? 'success' : 'warning'} label={c.status} />
       </div>
-      <div className="text-[11px] text-slate-400">Alerts: {(c.alert_ids || []).join(', ') || 'none'}</div>
+      <div className="text-2xs text-slate-400">Alerts: {(c.alert_ids || []).join(', ') || 'none'}</div>
       <div>
         <div className="text-xs font-semibold flex items-center gap-1 mb-1"><NotebookPen size={13} /> Timeline notes</div>
         <ul className="text-xs space-y-1">
@@ -370,7 +370,7 @@ function CaseCard({ c, st, sessionId, busy, run, tray }) {
             onClick={() => run(() => socApi.closeCase(sessionId, c.id, resolution, summary), 'Case closed')}>Close case</button>
         </div>
       )}
-      {c.closure && <div className="text-[11px] text-slate-400">Closed as {c.closure.resolution}: {c.closure.summary}</div>}
+      {c.closure && <div className="text-2xs text-slate-400">Closed as {c.closure.resolution}: {c.closure.summary}</div>}
     </div>
   )
 }

@@ -75,7 +75,7 @@ export default function RepoWorkbench({
       {sidebarTop}
       <div data-testid={id.tree}>
         {explorerRows(paths).map((row) => (row.dir ? (
-          <div key={`d:${row.path}`} className="flex items-center gap-1 px-2 py-0.5 text-[11px] text-[var(--vsc-muted)]" style={{ paddingLeft: 8 + row.depth * 10 }}>
+          <div key={`d:${row.path}`} className="flex items-center gap-1 px-2 py-0.5 text-2xs text-[var(--vsc-muted)]" style={{ paddingLeft: 8 + row.depth * 10 }}>
             <Folder size={11} aria-hidden="true" /> {row.name}
           </div>
         ) : (
@@ -89,15 +89,15 @@ export default function RepoWorkbench({
         )))}
       </div>
       {(modified.length > 0 || deleted.length > 0) && (
-        <div className="border-t border-[var(--vsc-border)] px-2 pt-1 text-[11px]" data-testid="source-control">
-          <p className="uppercase text-[10px] text-[var(--vsc-muted)]">Source control</p>
+        <div className="border-t border-[var(--vsc-border)] px-2 pt-1 text-2xs" data-testid="source-control">
+          <p className="uppercase text-2xs text-[var(--vsc-muted)]">Source control</p>
           {modified.map((p) => <p key={p} className="truncate">{unsaved(p) ? 'unsaved' : 'modified'}: {p}</p>)}
           {deleted.map((p) => <p key={p} className="truncate">deleted: {p}</p>)}
         </div>
       )}
       <form className="flex gap-1 px-2" onSubmit={addFile}>
         <input aria-label="New file path" value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="dir/file.yml" spellCheck={false}
-          className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 text-[11px]" />
+          className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 text-2xs" />
         <button type="submit" className="vsc-btn" aria-label="Add file" disabled={!newPath.trim()}><Plus size={12} /></button>
       </form>
     </div>
@@ -115,7 +115,7 @@ export default function RepoWorkbench({
           </VscEditorTab>
         ))}
         editorToolbar={path ? (
-          <div className="flex w-full flex-wrap items-center gap-1.5 text-[11px]">
+          <div className="flex w-full flex-wrap items-center gap-1.5 text-2xs">
             <span className="truncate font-mono" data-testid="active-path">{path}</span>
             {stale && (
               <span className="text-amber-400" role="status">
@@ -138,7 +138,7 @@ export default function RepoWorkbench({
         ) : null}
         editor={path
           ? <CodeEditor value={text} language={languageForPath(path, text)} docPath={path} onChange={edit} onSave={save} fontSize={13} />
-          : <p className="p-4 text-[12px]">No files.</p>}
+          : <p className="p-4 text-[0.75rem]">No files.</p>}
         bottomPanel={terminal ? { height: 230, tabs: <VscPanelTab active>Terminal</VscPanelTab>, content: terminal } : null}
       />
     </div>

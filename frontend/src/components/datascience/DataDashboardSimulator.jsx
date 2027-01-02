@@ -50,7 +50,7 @@ const SCOPED_CSS = `
   background: var(--ds-panel); border: 1px solid var(--ds-border); border-radius: 8px;
 }
 .ds-sim .ds-chip {
-  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.74rem; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; font-weight: 600;
   padding: 0.32rem 0.7rem; border-radius: 6px; cursor: pointer; white-space: nowrap;
   border: 1px solid var(--ds-border); background: #0c1d14; color: var(--ds-muted);
   transition: color .12s, border-color .12s, background .12s;
@@ -58,7 +58,7 @@ const SCOPED_CSS = `
 .ds-sim .ds-chip:hover { color: var(--ds-text); border-color: var(--ds-green); }
 .ds-sim .ds-chip-active { color: #042016; background: var(--ds-green); border-color: var(--ds-green); }
 .ds-sim .ds-label {
-  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
   color: var(--ds-muted); margin-bottom: 0.3rem; display: block;
 }
 .ds-sim .ds-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
@@ -231,7 +231,7 @@ function PieChartView({ series }) {
             <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: sl.color }} />
             <span className="flex-1 truncate" style={{ color: 'var(--ds-text)' }}>{sl.label}</span>
             <span className="ds-mono" style={{ color: 'var(--ds-muted)' }}>{fmtNum(sl.value)}</span>
-            <span className="ds-mono text-[11px]" style={{ color: 'var(--ds-muted)' }}>{sl.pct.toFixed(1)}%</span>
+            <span className="ds-mono text-2xs" style={{ color: 'var(--ds-muted)' }}>{sl.pct.toFixed(1)}%</span>
           </div>
         ))}
       </div>
@@ -253,7 +253,7 @@ function ChartCanvas({ chartType, dimension, measure, aggregation, series }) {
     : `${aggregation || 'sum'} of ${measure} by ${dimension}`
   return (
     <div>
-      <div className="text-[12px] mb-2" style={{ color: 'var(--ds-muted)' }}>{metricLabel}</div>
+      <div className="text-[0.75rem] mb-2" style={{ color: 'var(--ds-muted)' }}>{metricLabel}</div>
       {chartType === 'bar' && <BarChartView series={series} />}
       {chartType === 'line' && <LineChartView series={series} />}
       {chartType === 'pie' && <PieChartView series={series} />}
@@ -397,7 +397,7 @@ export default function DataDashboardSimulator({
             ['Built', dashboard.computed ? 'Yes' : 'No', dashboard.computed ? 'var(--ds-green)' : 'var(--ds-muted)', CheckCircle2],
           ].map(([label, val, color, Icon]) => (
             <div key={label} className="ds-card p-3">
-              <div className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--ds-muted)' }}>
+              <div className="flex items-center gap-1.5 text-2xs" style={{ color: 'var(--ds-muted)' }}>
                 <Icon size={12} /> {label}
               </div>
               <div className="text-base font-bold mt-0.5 ds-mono truncate" style={{ color }}>{val}</div>
@@ -432,7 +432,7 @@ export default function DataDashboardSimulator({
                 {measures.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               {dashboard.aggregation === 'count' && (
-                <div className="text-[10px] mt-1" style={{ color: 'var(--ds-muted)' }}>count ignores the measure</div>
+                <div className="text-2xs mt-1" style={{ color: 'var(--ds-muted)' }}>count ignores the measure</div>
               )}
             </div>
             <div>
@@ -546,7 +546,7 @@ export default function DataDashboardSimulator({
             </div>
             {/* result table — always visible alongside the chart */}
             <div className="ds-card overflow-hidden">
-              <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b" style={{ color: 'var(--ds-muted)', borderColor: 'var(--ds-border)' }}>
+              <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b" style={{ color: 'var(--ds-muted)', borderColor: 'var(--ds-border)' }}>
                 Result ({series.length})
               </div>
               {series.length === 0 ? (
@@ -574,7 +574,7 @@ export default function DataDashboardSimulator({
 
         {tab === 'data' && (
           <div className="ds-card overflow-hidden">
-            <div className="px-3 py-2 text-[11px] font-semibold uppercase tracking-wider border-b flex items-center justify-between" style={{ color: 'var(--ds-muted)', borderColor: 'var(--ds-border)' }}>
+            <div className="px-3 py-2 text-2xs font-semibold uppercase tracking-wider border-b flex items-center justify-between" style={{ color: 'var(--ds-muted)', borderColor: 'var(--ds-border)' }}>
               <span>{dataset.name || 'dataset'} — preview ({preview.length} of {dataset.row_count ?? preview.length} rows)</span>
             </div>
             {preview.length === 0 ? (
@@ -587,8 +587,8 @@ export default function DataDashboardSimulator({
                       {columns.map(c => (
                         <th key={c}>
                           {c}
-                          {dimensions.includes(c) && <span className="ml-1 text-[9px] opacity-70">dim</span>}
-                          {measures.includes(c) && <span className="ml-1 text-[9px] opacity-70" style={{ color: 'var(--ds-green)' }}>num</span>}
+                          {dimensions.includes(c) && <span className="ml-1 text-2xs opacity-70">dim</span>}
+                          {measures.includes(c) && <span className="ml-1 text-2xs opacity-70" style={{ color: 'var(--ds-green)' }}>num</span>}
                         </th>
                       ))}
                     </tr>
@@ -615,7 +615,7 @@ export default function DataDashboardSimulator({
             {((state?.notebooks || [])[0]?.cells || []).map((cell) => (
               <div key={cell.id} className="ds-card p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[11px] uppercase" style={{ color: 'var(--ds-muted)' }}>{cell.type} · {cell.id}</span>
+                  <span className="text-2xs uppercase" style={{ color: 'var(--ds-muted)' }}>{cell.type} · {cell.id}</span>
                   {cell.type === 'code' && (
                     <button type="button" className="ds-btn !text-xs" disabled={busy}
                       onClick={() => fire(() => datascienceApi.action(sessionId, 'run_notebook_cell', { cell_id: cell.id }))}>
@@ -725,7 +725,7 @@ export default function DataDashboardSimulator({
         )}
 
         {/* hint: how grading works */}
-        <div className="mt-4 text-[11px] flex items-center gap-1.5" style={{ color: 'var(--ds-muted)' }}>
+        <div className="mt-4 text-2xs flex items-center gap-1.5" style={{ color: 'var(--ds-muted)' }}>
           <Lightbulb size={12} className="text-[#f5c451]" />
           Build the dashboard to match the objective, then run <b>Check Solution</b> from the lab — grading re-derives the expected result from the source data.
         </div>

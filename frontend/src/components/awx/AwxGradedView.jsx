@@ -31,7 +31,7 @@ function ProjectEditor({ project, creds, onClose, run, sessionId, busy }) {
         <input className={inputCls} data-testid="awx-project-branch" value={f.scm_branch} onChange={(e) => setF({ ...f, scm_branch: e.target.value })} />
       </Field>
       <Check label="Update revision on job launch" checked={f.scm_update_on_launch} onChange={(v) => setF({ ...f, scm_update_on_launch: v })} testId="awx-project-update-on-launch" />
-      <p className="text-[11px] text-slate-500 -mt-0.5 mb-3">Fetches the branch head before every job that uses this project, so a job never runs a stale checkout.</p>
+      <p className="text-2xs text-slate-500 -mt-0.5 mb-3">Fetches the branch head before every job that uses this project, so a job never runs a stale checkout.</p>
       <Field label="Source control credential">
         <select className={inputCls} data-testid="awx-project-cred" value={f.scm_credential_id} onChange={(e) => setF({ ...f, scm_credential_id: e.target.value ? Number(e.target.value) : '' })}>
           <option value="">(none)</option>
@@ -64,8 +64,8 @@ function ProjectFiles({ project, run, sessionId, busy }) {
         terminal={<LabShell testPrefix="awx-files" prompt={prompt} intro="Control node shell. It shares the working copy with the editor above; type help."
           run={(command) => Promise.resolve(run(() => awxApi.action(sessionId, 'cli', { command }))).then((r) => { if (r?.prompt) setPrompt(r.prompt); return r })} />}
       />
-      {msg && <p className="text-[11px] text-slate-600">{msg}</p>}
-      <p className="text-[11px] text-slate-500">Commit and push stands in for git on your workstation. A job runs the last SYNCED checkout, so sync the project after committing.</p>
+      {msg && <p className="text-2xs text-slate-600">{msg}</p>}
+      <p className="text-2xs text-slate-500">Commit and push stands in for git on your workstation. A job runs the last SYNCED checkout, so sync the project after committing.</p>
     </div>
   )
 }
@@ -94,7 +94,7 @@ function ProjectsView({ inv, run, busy, sessionId }) {
                   Galaxy: {[...(p.roles_installed || []).map((r) => `role ${r.replace(',', ' ')}`), ...(p.collections || []).map((c) => `collection ${c}`)].join(', ')}
                 </div>
               )}
-              {p.last_error && p.status !== 'successful' && <pre className="mt-1 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded p-2 whitespace-pre-wrap" data-testid={`awx-project-${p.id}-error`}>{p.last_error}</pre>}
+              {p.last_error && p.status !== 'successful' && <pre className="mt-1 text-2xs text-red-700 bg-red-50 border border-red-200 rounded p-2 whitespace-pre-wrap" data-testid={`awx-project-${p.id}-error`}>{p.last_error}</pre>}
             </div>
             <div className="flex gap-1.5">
               <button type="button" className={`${btnGhost} flex items-center gap-1`} onClick={() => setEdit(p)} data-testid={`awx-project-${p.id}-edit`}><Pencil size={12} /> Edit</button>
@@ -205,7 +205,7 @@ function InventoriesView({ inv, run, busy, sessionId, hostsOnly }) {
             </div>
           </div>
           <table className="w-full text-sm" data-testid="awx-groups-table">
-            <thead><tr className="text-left text-[11px] uppercase text-slate-500"><th>Group</th><th>Child groups</th><th>Hosts</th><th>Variables</th><th /></tr></thead>
+            <thead><tr className="text-left text-2xs uppercase text-slate-500"><th>Group</th><th>Child groups</th><th>Hosts</th><th>Variables</th><th /></tr></thead>
             <tbody>
               {Object.entries(groups).map(([g, spec]) => (
                 <tr key={g} className="border-t border-slate-100" data-testid={`awx-group-${g}`}>
@@ -238,7 +238,7 @@ function InventoriesView({ inv, run, busy, sessionId, hostsOnly }) {
           )}
         </div>
         <table className="w-full text-sm" data-testid="awx-hosts-table">
-          <thead><tr className="text-left text-[11px] uppercase text-slate-500"><th>Host</th><th>Groups</th><th>Variables</th><th>Enabled</th><th /></tr></thead>
+          <thead><tr className="text-left text-2xs uppercase text-slate-500"><th>Host</th><th>Groups</th><th>Variables</th><th>Enabled</th><th /></tr></thead>
           <tbody>
             {hosts.map((h) => (
               <tr key={h.id} className="border-t border-slate-100" data-testid={`awx-host-${h.name}`}>
@@ -302,7 +302,7 @@ function CredentialModal({ cred, onClose, run, sessionId, busy }) {
           <input type="password" className={inputCls} value={f.vault_password} autoComplete="new-password" onChange={(e) => setF({ ...f, vault_password: e.target.value })} data-testid="awx-cred-vault-password" />
         </Field>
       </>}
-      <p className="text-[11px] text-slate-500">Secrets are write-only: the console never shows a stored password, key or token.</p>
+      <p className="text-2xs text-slate-500">Secrets are write-only: the console never shows a stored password, key or token.</p>
     </SimModal>
   )
 }
@@ -580,7 +580,7 @@ function JobsView({ inv, run, busy, sessionId, selected, setSelected }) {
             <h3 className="font-semibold">{job.name} <span className="text-xs text-slate-400 font-mono">#{job.id}</span></h3>
             <div className="flex items-center gap-2">
               <SimStatusBadge status={job.status} />
-              <button type="button" className="awx-btn-launch text-[11px] py-1 px-2 flex items-center gap-1" disabled={busy} data-testid="awx-job-relaunch"
+              <button type="button" className="awx-btn-launch text-2xs py-1 px-2 flex items-center gap-1" disabled={busy} data-testid="awx-job-relaunch"
                 onClick={() => run(() => awxApi.relaunchJob(sessionId, job.id), 'Job relaunched').then((r) => { if (r?.job_id) setSelected(r.job_id) })}>
                 <RefreshCw size={12} /> Relaunch
               </button>
@@ -620,7 +620,7 @@ function DashboardView({ inv, setNav }) {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {cards.map(([key, label, n]) => (
           <button key={key} type="button" className="awx-widget text-center hover:border-red-300" onClick={() => setNav(key)}>
-            <div className="text-2xl font-bold text-[#EE0000]">{n}</div><div className="text-[10px] text-slate-500 uppercase mt-1">{label}</div>
+            <div className="text-2xl font-bold text-[#EE0000]">{n}</div><div className="text-2xs text-slate-500 uppercase mt-1">{label}</div>
           </button>
         ))}
       </div>

@@ -5,8 +5,8 @@ import { useState } from 'react'
 
 const TABS = [['assets', 'Assets'], ['cables', 'Cables & ports'], ['hardware', 'Install / remove'], ['history', 'Change history']]
 const PART_LABELS = { dimm: 'DIMM', disk: 'Drive', pcie: 'PCIe card', nic: 'NIC', gpu: 'GPU', psu: 'Power supply', fan: 'Fan' }
-const BTN = 'rounded border border-stone-300 px-2 py-0.5 text-[11px] hover:bg-stone-100 disabled:opacity-40'
-const DANGER = 'rounded border border-red-300 text-red-700 px-2 py-0.5 text-[11px] hover:bg-red-50 disabled:opacity-40'
+const BTN = 'rounded border border-stone-300 px-2 py-0.5 text-2xs hover:bg-stone-100 disabled:opacity-40'
+const DANGER = 'rounded border border-red-300 text-red-700 px-2 py-0.5 text-2xs hover:bg-red-50 disabled:opacity-40'
 const FIELD = 'rounded border border-stone-300 px-2 py-1 text-xs bg-white'
 
 export default function DcAssetPanel({ cmdb, busy = false, onAction, onOpenServer, onClose, initialAssetId = '' }) {

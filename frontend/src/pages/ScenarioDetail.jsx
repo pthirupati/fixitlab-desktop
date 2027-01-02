@@ -539,7 +539,7 @@ export default function ScenarioDetail() {
                     {t.topic} · {t.estimated_minutes || '?'} min · {t.section_count || 0} sections
                   </p>
                 </div>
-                <span className={`text-[10px] px-2 py-0.5 rounded border capitalize shrink-0 ml-2 ${
+                <span className={`text-2xs px-2 py-0.5 rounded border capitalize shrink-0 ml-2 ${
                   t.difficulty === 'advanced' ? 'border-accent-red/30 text-accent-red'
                     : t.difficulty === 'intermediate' ? 'border-accent-amber/30 text-accent-amber'
                       : 'border-accent-green/30 text-accent-green'

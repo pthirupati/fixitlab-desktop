@@ -12,7 +12,7 @@ function Outputs({ outputs }) {
       <pre className="mt-2 p-3 rounded-lg bg-surface-950 text-xs font-mono text-surface-300 whitespace-pre-wrap overflow-x-auto">
         {outputs.map((row) => `$ ${row.cmd}\n${row.output}`).join('\n')}
       </pre>
-      <p className="text-[11px] text-surface-500 mt-1">IDs and times on your machine can differ.</p>
+      <p className="text-2xs text-surface-500 mt-1">IDs and times on your machine can differ.</p>
     </details>
   )
 }

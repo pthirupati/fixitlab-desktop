@@ -354,7 +354,7 @@ export default function GrafanaAlertingPanel({ graf = EMPTY_OBJ, sessionId, sile
               ).map(rt => (
                 <div key={rt.key} className="flex items-center gap-2 text-xs">
                   <ChevronRight size={13} className="text-[#8a93b2] shrink-0" />
-                  <span className="mon-code !py-1 !text-[11px]">
+                  <span className="mon-code !py-1 !text-2xs">
                     {Array.isArray(rt.match)
                       ? rt.match.map(m => (Array.isArray(m) ? m.join(' ') : String(m))).join(' AND ')
                       : String(rt.match)}

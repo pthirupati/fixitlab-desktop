@@ -59,7 +59,7 @@ export default function LessonTerminal({ prompt, transcript, busy, draft, onRun,
       </div>
       {/* Focusable so keyboard users can scroll long output. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-      <pre ref={logRef} role="log" aria-label="Terminal output" tabIndex={0} className="h-[360px] lg:h-[60vh] overflow-auto p-4 bg-surface-950/80 text-[13px] font-mono text-surface-200 whitespace-pre-wrap">
+      <pre ref={logRef} role="log" aria-label="Terminal output" tabIndex={0} className="h-[360px] lg:h-[60vh] overflow-auto p-4 bg-surface-950/80 text-[0.8125rem] font-mono text-surface-200 whitespace-pre-wrap">
         {transcript.slice(cleared > transcript.length ? 0 : cleared).map((entry, index) => (
           <span key={index}>
             <span className="text-accent-cyan">{entry.prompt}</span>{entry.cmd}{'\n'}

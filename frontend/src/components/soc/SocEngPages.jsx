@@ -85,7 +85,7 @@ export function TechniqueMapper({ alert, st, sessionId, busy, run, tray }) {
   return (
     <div className="soc-panel p-3 space-y-2" data-testid="soc-technique">
       <div className="text-xs font-semibold">MITRE ATT&CK technique</div>
-      {alert.technique && <div className="text-[11px] text-slate-300">Mapped: <strong>{alert.technique}</strong> ({techs[alert.technique]}) · evidence {(alert.technique_evidence || []).join(', ')}</div>}
+      {alert.technique && <div className="text-2xs text-slate-300">Mapped: <strong>{alert.technique}</strong> ({techs[alert.technique]}) · evidence {(alert.technique_evidence || []).join(', ')}</div>}
       <select className="soc-input w-full" aria-label="Technique" value={tech} onChange={(e) => setTech(e.target.value)}>
         <option value="">choose a technique…</option>
         {Object.entries(techs).map(([id, name]) => <option key={id} value={id}>{id} {name}</option>)}

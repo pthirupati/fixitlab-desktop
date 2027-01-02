@@ -63,7 +63,7 @@ export default function BadgeWall({ className = '' }) {
               }`}>
                 <Icon size={20} className={a.earned ? (meta.color || 'text-accent-amber') : 'text-surface-600'} />
               </div>
-              <span className={`text-[10px] leading-tight ${a.earned ? 'text-surface-300' : 'text-surface-600'}`}>
+              <span className={`text-2xs leading-tight ${a.earned ? 'text-surface-300' : 'text-surface-600'}`}>
                 {a.label || meta.label || a.key}
               </span>
             </div>

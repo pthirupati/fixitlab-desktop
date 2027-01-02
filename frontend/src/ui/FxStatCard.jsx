@@ -20,7 +20,7 @@ export default function FxStatCard({ value, label, color = 'rgb(var(--s-200))', 
       <p className="font-display font-extrabold text-[30px] m-0 leading-none" style={{ color }}>
         {value}
       </p>
-      <p className="text-[13px] text-surface-400 mt-1 font-medium">{label}</p>
+      <p className="text-[0.8125rem] text-surface-400 mt-1 font-medium">{label}</p>
     </motion.div>
   )
 }

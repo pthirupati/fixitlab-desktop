@@ -9,6 +9,7 @@ import EraseSection from './EraseSection'
 import RemoveDownloadsDialog from '../components/interviews/RemoveDownloadsDialog'
 import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
+import AccessibilityCard from '../components/settings/AccessibilityCard'
 import OllamaPanel from './OllamaPanel'
 import ConnectionBadge, { useConnectivity, connectionDetail } from './ConnectionBadge'
 import { RefreshCw, WifiOff } from '../ui/eagerIcons'
@@ -258,6 +259,7 @@ export default function DesktopSettings() {
 
       <StorageSection key={freed} onRemoved={async () => { await load(); setFreed((n) => n + 1) }} />
 
+      <AccessibilityCard />
       <BackupSection />
       <AutoBackupSection />
       <EraseSection />

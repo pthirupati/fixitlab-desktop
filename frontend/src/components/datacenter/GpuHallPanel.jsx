@@ -12,7 +12,7 @@ import { useState } from 'react'
 const OK = { color: '#047857' }
 const BAD = { color: '#b91c1c' }
 const WARN = { color: '#b45309' }
-const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11 }
+const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '0.75rem' }
 const BOX = { border: '1px solid #d6d3d1', borderRadius: 8, padding: '8px 10px', background: '#fff' }
 
 export const FM_OPS = ['install_matching', 'start', 'restart', 'stop']
@@ -63,7 +63,7 @@ function NodeCard({ node, faults, selected, onSelect, nvswitch }) {
         <span style={node.max_temp_c >= 85 ? BAD : undefined}>max {node.max_temp_c} C</span>
         <span>{node.kw} kW</span>
       </div>
-      {nvswitch && <div style={{ fontSize: 11 }} className="dc-muted">NVSwitch: {nvswitch}</div>}
+      {nvswitch && <div style={{ fontSize: '0.75rem' }} className="dc-muted">NVSwitch: {nvswitch}</div>}
       {(node.fw_skew || []).length > 0 && (
         <div data-testid={`gpu-skew-${node.id}`} style={{ fontSize: 12, ...WARN }}>firmware skew: {node.fw_skew.join('; ')}</div>
       )}
@@ -103,7 +103,7 @@ export default function GpuHallPanel({ hall, busy = false, call, onClose }) {
     <section data-testid="gpu-hall" className="dc-twin-panel dc-light-panel" style={{ minWidth: 0 }}>
       <div className="dc-twin-toolbar">
         <span className="dc-twin-title">GPU hall</span>
-        <span className="dc-muted" data-testid="gpu-hall-note" style={{ fontSize: 11 }}>{hall.note || 'Modelled: no GPU hall exists behind this lab.'}</span>
+        <span className="dc-muted" data-testid="gpu-hall-note" style={{ fontSize: '0.75rem' }}>{hall.note || 'Modelled: no GPU hall exists behind this lab.'}</span>
         {onClose && <button type="button" className="dc-btn-outline dc-btn-xs" onClick={onClose} aria-label="Close GPU hall">Close</button>}
       </div>
       <div style={{ fontSize: 12, display: 'flex', gap: 10, flexWrap: 'wrap' }} data-testid="gpu-totals">

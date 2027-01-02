@@ -27,7 +27,7 @@ function QuestionBlock({ q, index, total, choice, result, onChoose, single }) {
   return (
     <div className={index > 0 ? 'mt-5 pt-5 border-t border-surface-800' : ''}>
       {!single && (
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-surface-500 mb-1">
+        <p className="text-2xs font-semibold uppercase tracking-wider text-surface-500 mb-1">
           Question {index + 1} of {total}
         </p>
       )}
@@ -55,7 +55,7 @@ function QuestionBlock({ q, index, total, choice, result, onChoose, single }) {
         })}
       </div>
       {submitted && (
-        <div className={`mt-2.5 text-[13px] flex items-start gap-2 ${result.correct ? 'text-accent-green' : 'text-accent-amber'}`}>
+        <div className={`mt-2.5 text-[0.8125rem] flex items-start gap-2 ${result.correct ? 'text-accent-green' : 'text-accent-amber'}`}>
           {result.correct
             ? <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
             : <XCircle size={15} className="shrink-0 mt-0.5" />}
@@ -104,11 +104,11 @@ export default function TutorialQuiz({ quiz, onGrade, onPassed }) {
   return (
     <div className="mt-5 p-4 rounded-xl border border-accent-cyan/20 bg-accent-cyan/5">
       <div className="flex items-center justify-between gap-2 mb-3">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan flex items-center gap-1.5">
+        <p className="text-2xs font-bold uppercase tracking-wider text-accent-cyan flex items-center gap-1.5">
           <Award size={12} /> {model.single ? 'Checkpoint' : model.title}
         </p>
         {!model.single && !submitted && (
-          <span className="text-[10px] text-surface-500">{answered}/{total} answered</span>
+          <span className="text-2xs text-surface-500">{answered}/{total} answered</span>
         )}
       </div>
 
@@ -126,7 +126,7 @@ export default function TutorialQuiz({ quiz, onGrade, onPassed }) {
       ))}
 
       {failed && (
-        <p role="alert" className="mt-3 text-[13px] text-accent-amber">Could not check your answers. Try again.</p>
+        <p role="alert" className="mt-3 text-[0.8125rem] text-accent-amber">Could not check your answers. Try again.</p>
       )}
 
       {!submitted ? (

@@ -58,7 +58,7 @@ export default function ReportProblem({ scenario, session }) {
   return (
     <>
       <button type="button" onClick={show}
-        className="fixed bottom-1 right-1 z-[95] flex items-center gap-1 rounded border border-surface-700 bg-surface-950/90 px-2 py-0.5 text-[10px] text-surface-300 hover:text-white">
+        className="fixed bottom-1 right-1 z-[95] flex items-center gap-1 rounded border border-surface-700 bg-surface-950/90 px-2 py-0.5 text-2xs text-surface-300 hover:text-white">
         <Flag size={10} aria-hidden="true" /> Report a problem with this lab
       </button>
       {open && (

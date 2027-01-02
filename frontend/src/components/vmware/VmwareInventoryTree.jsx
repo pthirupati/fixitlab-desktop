@@ -14,7 +14,7 @@ function TreeRow({ depth = 0, label, status, active, onClick, onContextMenu, bad
         <span
           aria-hidden="true"
           {...mouseOnly(e => { e.stopPropagation(); onToggle?.() })}
-          className="text-[8px] text-[#8FA5B8] w-2.5 transition-transform"
+          className="text-2xs text-[#8FA5B8] w-2.5 transition-transform"
           style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}
         >▶</span>
       ) : <span className="w-2.5 shrink-0" />}
@@ -22,7 +22,7 @@ function TreeRow({ depth = 0, label, status, active, onClick, onContextMenu, bad
       <span className="truncate flex-1">{label}</span>
       {badge && (
         <span
-          className="text-[8px] rounded px-1 font-bold leading-[1.4]"
+          className="text-2xs rounded px-1 font-bold leading-[1.4]"
           style={{ background: badgeColor || '#F5A623', color: '#1B2A3B' }}
           title={badgeColor === '#D9534F' ? 'Datastore full' : badgeColor === '#F5A623' ? 'Low free space' : undefined}
         >{badge}</span>
@@ -133,12 +133,12 @@ export default function VmwareInventoryTree({
         <span className="vm-nav-label p-0">Inventory</span>
         <div className="flex gap-1">
           {templates.length > 0 && onDeployTemplate && (
-            <button type="button" onClick={onDeployTemplate} title="Deploy from template" aria-label="Deploy from template" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#F5A623] text-[10px] leading-none font-bold">T</button>
+            <button type="button" onClick={onDeployTemplate} title="Deploy from template" aria-label="Deploy from template" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#F5A623] text-2xs leading-none font-bold">T</button>
           )}
           {onDeployOvf && (
-            <button type="button" onClick={onDeployOvf} title="Deploy OVF from content library" aria-label="Deploy OVF from content library" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#5DB85D] text-[10px] leading-none font-bold">O</button>
+            <button type="button" onClick={onDeployOvf} title="Deploy OVF from content library" aria-label="Deploy OVF from content library" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#5DB85D] text-2xs leading-none font-bold">O</button>
           )}
-          <button type="button" onClick={onCreateVmWizard || onCreateVm} title="New VM Wizard" aria-label="New VM Wizard" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#00C8FF] text-[15px] leading-none">+</button>
+          <button type="button" onClick={onCreateVmWizard || onCreateVm} title="New VM Wizard" aria-label="New VM Wizard" className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-[5px] border border-[#2d3a4a] bg-[#243447] text-[#00C8FF] text-[0.9375rem] leading-none">+</button>
         </div>
       </div>
 

@@ -55,7 +55,7 @@ export default function ChangeBar({ sessionId }) {
     <div className="fixed bottom-14 sm:bottom-3 right-3 z-[96] flex flex-col items-end gap-2">
       {open && (
         <section aria-label="Change control" className="w-80 max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-lg border border-surface-700 bg-surface-900 p-3 space-y-2 shadow-xl text-xs text-surface-200">
-          <p className="text-[10px] uppercase tracking-wide text-amber-300">Modelled change management</p>
+          <p className="text-2xs uppercase tracking-wide text-amber-300">Modelled change management</p>
           {current && (
             <>
               <p>
@@ -102,7 +102,7 @@ export default function ChangeBar({ sessionId }) {
             </div>
           )}
           {current && (
-            <button type="button" disabled={busy} className="btn-secondary px-2.5 py-1 text-[11px]" onClick={() => step('cancel')}>Cancel change</button>
+            <button type="button" disabled={busy} className="btn-secondary px-2.5 py-1 text-2xs" onClick={() => step('cancel')}>Cancel change</button>
           )}
           {error && <p role="alert" className="text-[#FF8F73]">{error}</p>}
         </section>

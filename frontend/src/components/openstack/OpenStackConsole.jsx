@@ -149,12 +149,12 @@ export default function OpenStackConsole({
             <form onSubmit={submitLogin} className="p-6 space-y-4">
               <p className="text-sm text-slate-600">Authenticate to the {project.name || 'fixitlab-prod'} project.</p>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">User Name</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">User Name</label>
                 <input aria-label="User Name" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" placeholder={OS_LAB_USER} />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
+                <label className="block text-2xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
                 <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" />
               </div>

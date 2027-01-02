@@ -145,14 +145,14 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
               <tbody>
                 {(host.vmnics || []).map(v => (
                   <tr key={v.id}>
-                    <td className="font-mono text-[10px] text-[#8FA5B8]">{v.pci_id}</td>
+                    <td className="font-mono text-2xs text-[#8FA5B8]">{v.pci_id}</td>
                     <td>{v.name} Ethernet Controller</td>
                     <td className="text-[#8FA5B8]">Broadcom Inc.</td>
                     <td className="text-[#8FA5B8]">{v.driver}</td>
                   </tr>
                 ))}
                 <tr>
-                  <td className="font-mono text-[10px] text-[#8FA5B8]">0000:00:1f.2</td>
+                  <td className="font-mono text-2xs text-[#8FA5B8]">0000:00:1f.2</td>
                   <td>Lewisburg SATA AHCI Controller</td>
                   <td className="text-[#8FA5B8]">Intel Corporation</td>
                   <td className="text-[#8FA5B8]">vmw_ahci</td>
@@ -166,12 +166,12 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
           <Panel
             title="Power Management"
             action={
-              <span className="text-[10px] text-[#8FA5B8] uppercase tracking-wide">{host.power_policy || 'Balanced'}</span>
+              <span className="text-2xs text-[#8FA5B8] uppercase tracking-wide">{host.power_policy || 'Balanced'}</span>
             }
           >
             <Row label="Active Policy" value={host.power_policy || 'Balanced'} />
             <Row label="Technology" value="ACPI P-states, C-states" />
-            <p className="text-[11px] text-[#8FA5B8] mt-2">
+            <p className="text-2xs text-[#8FA5B8] mt-2">
               Balances power consumption against performance based on workload.
             </p>
           </Panel>
@@ -180,17 +180,17 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
         return (
           <Panel
             title="Virtual switches"
-            action={<button type="button" disabled={acting} onClick={() => onAction('__create_vswitch__', host)} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">Add Networking…</button>}
+            action={<button type="button" disabled={acting} onClick={() => onAction('__create_vswitch__', host)} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">Add Networking…</button>}
           >
-            {hostVswitches.length === 0 ? <p className="text-[#8FA5B8] text-[11px]">No virtual switches on this host.</p> : hostVswitches.map(vsw => (
+            {hostVswitches.length === 0 ? <p className="text-[#8FA5B8] text-2xs">No virtual switches on this host.</p> : hostVswitches.map(vsw => (
               <div key={vsw.id} className="border border-[#2D3A4A] rounded p-2.5 mb-2 bg-[#16222f]">
-                <p className="text-[11px] font-semibold text-[#E8EDF2] m-0">{vsw.name} <span className="text-[10px] text-[#8FA5B8] font-normal">({vsw.type})</span></p>
-                <div className="grid grid-cols-3 gap-1 mt-1 text-[10px] text-[#8FA5B8]">
+                <p className="text-2xs font-semibold text-[#E8EDF2] m-0">{vsw.name} <span className="text-2xs text-[#8FA5B8] font-normal">({vsw.type})</span></p>
+                <div className="grid grid-cols-3 gap-1 mt-1 text-2xs text-[#8FA5B8]">
                   <span>Ports: {vsw.ports}</span>
                   <span>MTU: {vsw.mtu}</span>
                   <span>Uplinks: {vsw.uplinks?.join(', ') || '—'}</span>
                 </div>
-                <p className="text-[10px] text-[#8FA5B8] mt-0.5">Port groups: {vsw.portgroups?.join(', ') || '—'}</p>
+                <p className="text-2xs text-[#8FA5B8] mt-0.5">Port groups: {vsw.portgroups?.join(', ') || '—'}</p>
               </div>
             ))}
           </Panel>
@@ -208,14 +208,14 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                 ]).map(k => (
                   <tr key={k.name}>
                     <td className="text-[#5b9bf5]">{k.name}</td><td>{k.label}</td><td>{k.vlan}</td>
-                    <td className="font-mono text-[10px]">{k.ip}</td>
+                    <td className="font-mono text-2xs">{k.ip}</td>
                     <td className="text-[#8FA5B8]">{(k.services || []).join(', ') || '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {host.mgmt_reachable === false && (
-              <p className="text-[11px] text-[#D9534F] mt-2">vCenter cannot reach this host on vmk0. Management network settings can only be changed from the host's direct console.</p>
+              <p className="text-2xs text-[#D9534F] mt-2">vCenter cannot reach this host on vmk0. Management network settings can only be changed from the host's direct console.</p>
             )}
           </Panel>
         )
@@ -223,7 +223,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
         return (
           <Panel
             title="Physical adapters"
-            action={<button type="button" disabled={acting} onClick={() => onAction('add_host_uplink', { host_id: host.id })} className="vm-btn text-[10px] py-0.5 px-2">Add uplink (vmnic)</button>}
+            action={<button type="button" disabled={acting} onClick={() => onAction('add_host_uplink', { host_id: host.id })} className="vm-btn text-2xs py-0.5 px-2">Add uplink (vmnic)</button>}
           >
             <table className="vm-table">
               <thead><tr>{['Device', 'MAC Address', 'Driver', 'Speed', 'Switch', 'Status'].map(h => <th key={h}>{h}</th>)}</tr></thead>
@@ -231,7 +231,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                 {(host.vmnics || []).map(v => (
                   <tr key={v.id}>
                     <td className="text-[#5b9bf5] font-semibold">{v.name}</td>
-                    <td className="font-mono text-[10px] text-[#8FA5B8]">{v.mac_address}</td>
+                    <td className="font-mono text-2xs text-[#8FA5B8]">{v.mac_address}</td>
                     <td className="text-[#8FA5B8]">{v.driver}</td>
                     <td>{fmtSpeed(v.speed_mbps)}</td>
                     <td>{v.switch}</td>
@@ -256,14 +256,14 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
         return (
           <Panel
             title="Storage Adapters"
-            action={<button type="button" disabled={acting} onClick={() => onAction('rescan_storage', { host_id: host.id })} className="vm-btn text-[10px] py-0.5 px-2">Rescan Storage</button>}
+            action={<button type="button" disabled={acting} onClick={() => onAction('rescan_storage', { host_id: host.id })} className="vm-btn text-2xs py-0.5 px-2">Rescan Storage</button>}
           >
             <table className="vm-table">
               <thead><tr>{['Adapter', 'Type', 'Status', 'Identifier'].map(h => <th key={h}>{h}</th>)}</tr></thead>
               <tbody>
-                <tr><td className="text-[#5b9bf5]">vmhba0</td><td>Block SCSI</td><td className="text-[#5DB85D]">Online</td><td className="font-mono text-[10px] text-[#8FA5B8]">vmhba0</td></tr>
-                <tr><td className="text-[#5b9bf5]">vmhba64</td><td>iSCSI Software Adapter</td><td className="text-[#5DB85D]">Online</td><td className="font-mono text-[10px] text-[#8FA5B8]">{host.iqn || 'iqn.1998-01.com.vmware'}</td></tr>
-                {host.hba_rescan_done && <tr><td colSpan={4} className="text-[10px] text-[#5DB85D]">✓ Rescan completed — devices up to date</td></tr>}
+                <tr><td className="text-[#5b9bf5]">vmhba0</td><td>Block SCSI</td><td className="text-[#5DB85D]">Online</td><td className="font-mono text-2xs text-[#8FA5B8]">vmhba0</td></tr>
+                <tr><td className="text-[#5b9bf5]">vmhba64</td><td>iSCSI Software Adapter</td><td className="text-[#5DB85D]">Online</td><td className="font-mono text-2xs text-[#8FA5B8]">{host.iqn || 'iqn.1998-01.com.vmware'}</td></tr>
+                {host.hba_rescan_done && <tr><td colSpan={4} className="text-2xs text-[#5DB85D]">✓ Rescan completed — devices up to date</td></tr>}
               </tbody>
             </table>
           </Panel>
@@ -276,7 +276,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
               <tbody>
                 {hostDatastores.map(ds => (
                   <tr key={ds.id}>
-                    <td className="font-mono text-[10px] text-[#8FA5B8]">{ds.extent_name || `naa.${ds.id}`}</td>
+                    <td className="font-mono text-2xs text-[#8FA5B8]">{ds.extent_name || `naa.${ds.id}`}</td>
                     <td>disk</td>
                     <td>{ds.capacity_gb >= 1024 ? `${(ds.capacity_gb / 1024).toFixed(1)} TB` : `${ds.capacity_gb} GB`}</td>
                     <td className="text-[#5b9bf5]">{ds.name}</td>
@@ -291,7 +291,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
         return (
           <Panel
             title="Datastores"
-            action={<button type="button" disabled={acting} onClick={() => onAction('__create_datastore__', host)} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">New Datastore…</button>}
+            action={<button type="button" disabled={acting} onClick={() => onAction('__create_datastore__', host)} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">New Datastore…</button>}
           >
             <table className="vm-table">
               <thead><tr>{['Name', 'Type', 'Capacity', 'Free', 'Accessible'].map(h => <th key={h}>{h}</th>)}</tr></thead>
@@ -318,10 +318,10 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
             <Row label="Used" value={licensing.used || '—'} />
             <Row label="Expires" value={licensing.expiry || 'Never'} color="#5DB85D" />
             <div className="mt-3">
-              <p className="text-[11px] font-semibold text-[#E8EDF2] mb-1.5">Features</p>
+              <p className="text-2xs font-semibold text-[#E8EDF2] mb-1.5">Features</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                 {(licensing.features || []).map(f => (
-                  <div key={f} className="flex items-center gap-1.5 text-[11px] text-[#c3d3e3]">
+                  <div key={f} className="flex items-center gap-1.5 text-2xs text-[#c3d3e3]">
                     <span className="text-[#5DB85D]">✓</span>{f}
                   </div>
                 ))}
@@ -335,7 +335,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
             title="Host Profile"
             action={
               <span className="flex gap-1.5">
-                <button type="button" disabled={acting} onClick={() => onAction('extract_host_profile', { host_id: host.id })} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">Extract Profile…</button>
+                <button type="button" disabled={acting} onClick={() => onAction('extract_host_profile', { host_id: host.id })} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">Extract Profile…</button>
               </span>
             }
           >
@@ -345,7 +345,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                 <Row label="Compliance" value="Compliant" color="#5DB85D" />
               </>
             ) : (
-              <p className="text-[11px] text-[#8FA5B8]">No host profile attached. Extract a profile from this host to standardise configuration across the cluster.</p>
+              <p className="text-2xs text-[#8FA5B8]">No host profile attached. Extract a profile from this host to standardise configuration across the cluster.</p>
             )}
           </Panel>
         )
@@ -375,19 +375,19 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                   </select>
                 </label>
                 <div className="flex gap-2 mt-2">
-                  <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-[11px]"
+                  <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
                     onClick={() => call('host_ntp_configure', { host_id: host.id, servers: ntpInput })}>Save servers</button>
-                  <button type="button" disabled={acting || !ntpd || ntpd.running} className="vm-btn text-[11px]"
+                  <button type="button" disabled={acting || !ntpd || ntpd.running} className="vm-btn text-2xs"
                     onClick={() => call('host_service', { host_id: host.id, service: 'ntpd', service_action: 'start' })}>Start NTP service</button>
-                  <button type="button" disabled={acting || !ntpd || !ntpd.running} className="vm-btn text-[11px]"
+                  <button type="button" disabled={acting || !ntpd || !ntpd.running} className="vm-btn text-2xs"
                     onClick={() => call('host_service', { host_id: host.id, service: 'ntpd', service_action: 'restart' })}>Restart NTP service</button>
-                  <button type="button" disabled={acting || !ntpd || !ntpd.running} className="vm-btn text-[11px]"
+                  <button type="button" disabled={acting || !ntpd || !ntpd.running} className="vm-btn text-2xs"
                     onClick={() => call('host_service', { host_id: host.id, service: 'ntpd', service_action: 'stop' })}>Stop NTP service</button>
                 </div>
               </Panel>
             )}
             {!host.services && (
-              <Panel title="Synchronize" action={<button type="button" disabled={acting} onClick={() => onAction('sync_ntp', { host_id: host.id })} className="vm-btn text-[10px] py-0.5 px-2">Synchronize NTP</button>}>
+              <Panel title="Synchronize" action={<button type="button" disabled={acting} onClick={() => onAction('sync_ntp', { host_id: host.id })} className="vm-btn text-2xs py-0.5 px-2">Synchronize NTP</button>}>
                 <p className="text-xs text-[#8fa5b8] m-0">Synchronise this host's clock with its NTP server.</p>
               </Panel>
             )}
@@ -414,7 +414,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                     </td>
                     <td className="space-x-1">
                       {[['start', 'Start'], ['restart', 'Restart'], ['stop', 'Stop']].map(([act, label]) => (
-                        <button key={act} type="button" className="vm-btn text-[10px] py-0.5 px-2" aria-label={`${label} ${key}`}
+                        <button key={act} type="button" className="vm-btn text-2xs py-0.5 px-2" aria-label={`${label} ${key}`}
                           disabled={acting || (act === 'start' && svc.running) || (act !== 'start' && !svc.running)}
                           onClick={() => call('host_service', { host_id: host.id, service: key, service_action: act })}>{label}</button>
                       ))}
@@ -423,7 +423,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                 ))}
               </tbody>
             </table>
-            <p className="text-[11px] text-[#8FA5B8] mt-2">Stopping the management agent (hostd) or the vCenter agent (vpxa) makes vCenter lose the host.</p>
+            <p className="text-2xs text-[#8FA5B8] mt-2">Stopping the management agent (hostd) or the vCenter agent (vpxa) makes vCenter lose the host.</p>
           </Panel>
         )
       case 'dcui':
@@ -436,11 +436,11 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
               <input className="vm-input mt-1 w-28" inputMode="numeric" value={vlanInput} onChange={e => setVlanInput(e.target.value)} aria-label="Management VLAN ID" />
             </label>
             <div className="flex gap-2 mt-2">
-              <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-[11px]"
+              <button type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
                 onClick={() => call('dcui_configure_management_network', { host_id: host.id, vlan_id: vlanInput === '' ? null : Number(vlanInput) })}>
                 Apply and restart management network
               </button>
-              <button type="button" disabled={acting} className="vm-btn text-[11px]"
+              <button type="button" disabled={acting} className="vm-btn text-2xs"
                 onClick={() => call('dcui_test_management_network', { host_id: host.id })}>Test Management Network</button>
             </div>
           </Panel>
@@ -458,7 +458,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
         return (
           <Panel
             title="Certificate"
-            action={<button type="button" disabled={acting} onClick={() => onAction('renew_host_cert', { host_id: host.id })} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">Renew Certificate</button>}
+            action={<button type="button" disabled={acting} onClick={() => onAction('renew_host_cert', { host_id: host.id })} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">Renew Certificate</button>}
           >
             <Row label="Issued To" value={host.name} />
             <Row label="Issued By" value="CA (vCenter VMCA)" />
@@ -481,7 +481,7 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
                   ['Misc.HostName', host.name],
                   ['Syslog.global.logHost', 'udp://syslog.fixitlab.local:514'],
                 ].map(([k, v]) => (
-                  <tr key={k}><td className="font-mono text-[10px] text-[#8FA5B8]">{k}</td><td className="font-mono text-[10px]">{v}</td></tr>
+                  <tr key={k}><td className="font-mono text-2xs text-[#8FA5B8]">{k}</td><td className="font-mono text-2xs">{v}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -501,8 +501,8 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
             ].map(([sensor, status]) => (
               <div key={sensor} className="flex items-center gap-2 py-1.5 border-b border-[#22303f] last:border-0">
                 <span className={`w-2 h-2 rounded-full ${status === 'Normal' ? 'bg-[#5DB85D]' : 'bg-[#F5A623]'}`} />
-                <span className="text-[11px] text-[#E8EDF2] flex-1">{sensor}</span>
-                <span className={`text-[11px] ${status === 'Normal' ? 'text-[#5DB85D]' : 'text-[#F5A623]'}`}>{status}</span>
+                <span className="text-2xs text-[#E8EDF2] flex-1">{sensor}</span>
+                <span className={`text-2xs ${status === 'Normal' ? 'text-[#5DB85D]' : 'text-[#F5A623]'}`}>{status}</span>
               </div>
             ))}
           </Panel>
@@ -518,13 +518,13 @@ export default function VmwareHostConfigurePanel({ host, datastores = [], networ
       <div className="w-48 shrink-0 border border-[#2D3A4A] rounded-lg bg-[#16222f] overflow-y-auto py-1.5">
         {NAV.map(({ group, items }) => (
           <div key={group} className="mb-1">
-            <p className="px-3 py-1 text-[10px] font-bold text-[#6880a0] uppercase tracking-wider m-0">{group}</p>
+            <p className="px-3 py-1 text-2xs font-bold text-[#6880a0] uppercase tracking-wider m-0">{group}</p>
             {items.map(([id, label]) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setSub(id)}
-                className={`w-full text-left px-3 py-1.5 text-[11.5px] ${sub === id ? 'bg-[rgba(45,124,255,.15)] text-white border-l-2 border-[#2D7CFF]' : 'text-[#c3d3e3] hover:bg-white/[0.05] border-l-2 border-transparent'}`}
+                className={`w-full text-left px-3 py-1.5 text-2xs ${sub === id ? 'bg-[rgba(45,124,255,.15)] text-white border-l-2 border-[#2D7CFF]' : 'text-[#c3d3e3] hover:bg-white/[0.05] border-l-2 border-transparent'}`}
               >
                 {label}
               </button>

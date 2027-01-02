@@ -24,7 +24,7 @@ export default function SimStatusBadge({ status, label, className = '' }) {
   const cls = LIGHT[key] || LIGHT.info
   const text = label || status
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border capitalize ${cls} ${className}`.trim()}>
+    <span className={`inline-flex items-center px-2 py-0.5 rounded text-2xs font-semibold border capitalize ${cls} ${className}`.trim()}>
       {text}
     </span>
   )

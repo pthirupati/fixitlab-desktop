@@ -183,8 +183,8 @@ export default function SecopsWorkbench(props) {
     <div className={simPanelRoot(embedded, 'flex flex-col bg-[#0b1220] text-slate-200')} data-testid="secops-workbench">
       <LabChromeBar icon={Shield} title={title} subtitle={lab?.title || scenario?.title || slug} accent={ACCENT} {...chromeProps} />
       <div className="flex flex-1 min-h-0">
-        <nav className="w-36 xl:w-56 shrink-0 border-r border-slate-700/60 bg-[#0d1626] overflow-y-auto text-[12px]" aria-label="Project files" data-testid="secops-files">
-          <div className="flex items-center gap-1 px-3 py-2 text-[10px] uppercase tracking-wide text-slate-400">
+        <nav className="w-36 xl:w-56 shrink-0 border-r border-slate-700/60 bg-[#0d1626] overflow-y-auto text-[0.75rem]" aria-label="Project files" data-testid="secops-files">
+          <div className="flex items-center gap-1 px-3 py-2 text-2xs uppercase tracking-wide text-slate-400">
             <span>Project</span>
             <span className="ml-auto flex items-center gap-1 normal-case">
               <button type="button" title="New file" aria-label="New file" data-testid="secops-new-file" disabled={busy} onClick={() => setNewPath('')}
@@ -197,12 +197,12 @@ export default function SecopsWorkbench(props) {
             <form className="px-2 pb-2" onSubmit={(e) => { e.preventDefault(); createFile() }}>
               <input autoFocus aria-label="New file path" data-testid="secops-new-file-input" value={newPath} onChange={(e) => setNewPath(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNewPath(null) }}
                 placeholder="path/to/file.yml" spellCheck={false}
-                className="w-full rounded border border-slate-600 bg-[#070d19] px-2 py-1 font-mono text-[11px] text-slate-100 placeholder:text-slate-600 outline-none focus:border-sky-500" />
-              <div className="mt-1 text-[10px] text-slate-500">Enter to create, Esc to cancel</div>
+                className="w-full rounded border border-slate-600 bg-[#070d19] px-2 py-1 font-mono text-2xs text-slate-100 placeholder:text-slate-600 outline-none focus:border-sky-500" />
+              <div className="mt-1 text-2xs text-slate-500">Enter to create, Esc to cancel</div>
             </form>
           )}
           {fileRows.map((row) => row.folder ? (
-            <div key={`d:${row.folder}`} className="flex items-center gap-1.5 px-3 pt-2 pb-0.5 text-[10px] uppercase tracking-wide text-slate-500" style={{ paddingLeft: 12 + row.depth * 10 }}>
+            <div key={`d:${row.folder}`} className="flex items-center gap-1.5 px-3 pt-2 pb-0.5 text-2xs uppercase tracking-wide text-slate-500" style={{ paddingLeft: 12 + row.depth * 10 }}>
               <Folder size={10} aria-hidden /><span className="truncate">{row.label}</span>
             </div>
           ) : (
@@ -215,7 +215,7 @@ export default function SecopsWorkbench(props) {
         </nav>
         <div className="flex flex-col flex-1 min-w-0">
           {lab && (
-            <div className="border-b border-slate-700/60 bg-[#101a2e] text-[12px]">
+            <div className="border-b border-slate-700/60 bg-[#101a2e] text-[0.75rem]">
               <button type="button" className="flex w-full items-center gap-1 px-3 py-1.5 text-left text-slate-300" onClick={() => setShowTicket((v) => !v)} aria-expanded={showTicket}>
                 {showTicket ? <ChevronDown size={13} /> : <ChevronRight size={13} />} Ticket and how this lab is graded
               </button>
@@ -229,7 +229,7 @@ export default function SecopsWorkbench(props) {
               )}
             </div>
           )}
-          <div className="flex items-center gap-2 px-3 py-1 text-[11px] border-b border-slate-700/60 bg-[#0d1626]">
+          <div className="flex items-center gap-2 px-3 py-1 text-2xs border-b border-slate-700/60 bg-[#0d1626]">
             <span className="text-slate-300 font-mono" data-testid="secops-active-path">{active}</span>
             {readonly.has(active) && <span className="text-slate-500">read-only</span>}
             <span className="ml-auto text-slate-500">{dirty.length ? `${dirty.length} unsaved` : 'saved'}</span>
@@ -243,7 +243,7 @@ export default function SecopsWorkbench(props) {
             ) : null}
           </div>
           <div className="h-[30%] min-h-[160px] flex flex-col border-t border-slate-700/60 bg-[#070d19]" data-testid="secops-console">
-            <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-slate-800 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-slate-800 text-2xs">
               <TermIcon size={12} className="text-slate-400" /><span className="text-slate-400 mr-1">Console</span>
               {(lab?.toolbar || []).map((b) => (
                 <button key={b.command} type="button" disabled={busy} onClick={() => runCommand(b.command)} data-testid={`secops-tool-${b.command.replace(/[^a-z0-9]+/gi, '-')}`}
@@ -251,7 +251,7 @@ export default function SecopsWorkbench(props) {
               ))}
               <button type="button" className="ml-auto text-slate-500 hover:text-slate-300" onClick={() => runCommand('help')}>help</button>
             </div>
-            <div className="flex-1 overflow-y-auto px-3 py-2 font-mono text-[12px] leading-snug" role="log" aria-label="Console output" data-testid="secops-output">
+            <div className="flex-1 overflow-y-auto px-3 py-2 font-mono text-[0.75rem] leading-snug" role="log" aria-label="Console output" data-testid="secops-output">
               {(state.console || []).length === 0 && <div className="text-slate-500">Type a command below, or use the buttons above. Try: help</div>}
               {(state.console || []).map((c, i) => (
                 <div key={i} className="mb-2">
@@ -262,17 +262,17 @@ export default function SecopsWorkbench(props) {
               <div ref={consoleEnd} />
             </div>
             <form className="flex items-center gap-2 px-3 py-1.5 border-t border-slate-800" onSubmit={(e) => { e.preventDefault(); runCommand(cmd) }}>
-              <span className="text-emerald-400 font-mono text-[12px]">$</span>
+              <span className="text-emerald-400 font-mono text-[0.75rem]">$</span>
               <input aria-label="Console command" data-testid="secops-input" value={cmd} onChange={(e) => setCmd(e.target.value)} autoComplete="off" spellCheck={false}
-                placeholder="type a command, for example: help" className="flex-1 bg-transparent outline-none font-mono text-[12px] text-slate-100 placeholder:text-slate-600" />
-              <button type="submit" disabled={busy || !cmd.trim()} className="px-2 py-0.5 rounded border border-slate-600 text-[11px] text-slate-200 disabled:opacity-40">Run</button>
+                placeholder="type a command, for example: help" className="flex-1 bg-transparent outline-none font-mono text-[0.75rem] text-slate-100 placeholder:text-slate-600" />
+              <button type="submit" disabled={busy || !cmd.trim()} className="px-2 py-0.5 rounded border border-slate-600 text-2xs text-slate-200 disabled:opacity-40">Run</button>
             </form>
           </div>
         </div>
         {showTasks && lab ? (
           <SimLabTasksPanel lab={lab} title={lab.title} onCollapse={() => setShowTasks(false)} accent={ACCENT} testPrefix="secops" border="#e5e7eb" ink="#111827" />
         ) : lab ? (
-          <button type="button" className="w-7 shrink-0 border-l border-slate-700 text-slate-400 text-[11px]" style={{ writingMode: 'vertical-rl' }} onClick={() => setShowTasks(true)}>Show tasks ({lab.done}/{lab.total})</button>
+          <button type="button" className="w-7 shrink-0 border-l border-slate-700 text-slate-400 text-2xs" style={{ writingMode: 'vertical-rl' }} onClick={() => setShowTasks(true)}>Show tasks ({lab.done}/{lab.total})</button>
         ) : null}
       </div>
     </div>

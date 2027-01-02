@@ -26,7 +26,7 @@ export function StorageBackingPanel({ ds, hosts = [], acting, onAction }) {
       <div className="vm-panel-header">Backing storage ({pm ? 'Dell EMC PowerMax' : 'NetApp'})</div>
       <div className="vm-panel-body space-y-2">
         <div className="vm-info-row"><span className="vm-info-label">Protocol</span><span className="vm-info-value">{nfs ? 'NFS export' : pm ? 'Fibre Channel volume (VMFS)' : 'iSCSI LUN (VMFS)'}</span></div>
-        <div className="vm-info-row"><span className="vm-info-label">{nfs ? 'Server : folder' : pm ? 'Array volume' : 'LUN path'}</span><span className="vm-info-value font-mono text-[11px]">{backingTarget(b)}</span></div>
+        <div className="vm-info-row"><span className="vm-info-label">{nfs ? 'Server : folder' : pm ? 'Array volume' : 'LUN path'}</span><span className="vm-info-value font-mono text-2xs">{backingTarget(b)}</span></div>
         <div className="vm-info-row"><span className="vm-info-label">{pm ? 'Array' : 'Storage VM'}</span><span className="vm-info-value">{pm ? b.array : b.svm}</span></div>
         {nfs
           ? <div className="vm-info-row"><span className="vm-info-label">Array volume</span><span className="vm-info-value">{b.volume} — capacity follows its size</span></div>
@@ -50,16 +50,16 @@ export function StorageBackingPanel({ ds, hosts = [], acting, onAction }) {
                 <tr key={id}>
                   <td>{name(id)}</td>
                   <td style={{ color: s.color }}>{s.label}</td>
-                  <td className="text-[10px] text-[#8FA5B8]">{st.reason || '—'}</td>
+                  <td className="text-2xs text-[#8FA5B8]">{st.reason || '—'}</td>
                 </tr>
               )
             })}
           </tbody>
         </table>
         <div className="flex gap-2 pt-1">
-          <button type="button" disabled={acting} className="vm-btn text-[11px]" onClick={() => onAction('rescan_storage', {})}>Rescan storage on all hosts</button>
+          <button type="button" disabled={acting} className="vm-btn text-2xs" onClick={() => onAction('rescan_storage', {})}>Rescan storage on all hosts</button>
           {!nfs && (
-            <button type="button" disabled={acting || !(ds.expandable_gb > 0)} className="vm-btn vm-btn-blue text-[11px]"
+            <button type="button" disabled={acting || !(ds.expandable_gb > 0)} className="vm-btn vm-btn-blue text-2xs"
               title={ds.expandable_gb > 0 ? '' : 'The hosts see no extra space on the device. Grow it on the array and rescan first.'}
               onClick={() => onAction('expand_datastore', { datastore: ds.name })}>
               Increase datastore capacity{ds.expandable_gb > 0 ? ` (+${ds.expandable_gb} GB)` : ''}
@@ -81,7 +81,7 @@ export function VmStorageBanner({ vm }) {
   if (!vm?.storage_state) return null
   const bad = vm.storage_state === 'inaccessible' || vm.storage_state === 'full'
   return (
-    <div role="alert" className="shrink-0 px-4 py-2 flex items-center gap-2 border-b text-[11px]"
+    <div role="alert" className="shrink-0 px-4 py-2 flex items-center gap-2 border-b text-2xs"
       style={{ borderColor: bad ? 'rgba(217,83,79,.35)' : 'rgba(245,166,35,.35)', background: bad ? 'rgba(217,83,79,.1)' : 'rgba(245,166,35,.1)', color: bad ? '#f5a0a0' : '#f5c97a' }}>
       <span>⚠ {BANNER[vm.storage_state] || BANNER.readonly}: {vm.storage_note}</span>
     </div>
@@ -92,7 +92,7 @@ export function StorageDeviceRows({ devices = [], hostId }) {
   const mine = devices.filter(d => d.host_id === hostId)
   return mine.map(d => (
     <tr key={d.path}>
-      <td className="font-mono text-[10px] text-[#8FA5B8]">{d.naa}</td>
+      <td className="font-mono text-2xs text-[#8FA5B8]">{d.naa}</td>
       <td>{d.visible ? 'disk (NetApp LUN)' : 'not discovered — rescan'}</td>
       <td>{d.size_gb} GB</td>
       <td className="text-[#5b9bf5]">{d.datastore || (d.visible ? 'unused' : '—')}</td>

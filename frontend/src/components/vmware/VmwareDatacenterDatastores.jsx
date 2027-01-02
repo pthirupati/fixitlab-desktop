@@ -18,14 +18,14 @@ export default function VmwareDatacenterDatastores({
       <div className="vm-panel-header flex items-center gap-1 p-0 pr-3">
         {[['datastores', 'Datastores'], ['clusters', 'Datastore Clusters'], ['folders', 'Datastore Folders']].map(([id, label]) => (
           <button key={id} type="button" onClick={() => setSub(id)}
-            className={`px-3.5 py-2.5 text-[12px] font-semibold border-b-2 ${sub === id ? 'border-[#00C8FF] text-white bg-[rgba(0,200,255,.08)]' : 'border-transparent text-[#8fa5b8] hover:text-white'}`}>
+            className={`px-3.5 py-2.5 text-[0.75rem] font-semibold border-b-2 ${sub === id ? 'border-[#00C8FF] text-white bg-[rgba(0,200,255,.08)]' : 'border-transparent text-[#8fa5b8] hover:text-white'}`}>
             {label}
           </button>
         ))}
         <div className="flex-1" />
-        {sub === 'datastores' && <button type="button" onClick={onNewDatastore} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">New Datastore…</button>}
-        {sub === 'clusters' && <button type="button" onClick={onNewDatastoreCluster} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">New Datastore Cluster…</button>}
-        {sub === 'folders' && <button type="button" onClick={onNewFolder} className="vm-btn vm-btn-blue text-[10px] py-0.5 px-2">New Storage Folder…</button>}
+        {sub === 'datastores' && <button type="button" onClick={onNewDatastore} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">New Datastore…</button>}
+        {sub === 'clusters' && <button type="button" onClick={onNewDatastoreCluster} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">New Datastore Cluster…</button>}
+        {sub === 'folders' && <button type="button" onClick={onNewFolder} className="vm-btn vm-btn-blue text-2xs py-0.5 px-2">New Storage Folder…</button>}
       </div>
       <div className="vm-panel-body">
         {sub === 'datastores' && (
@@ -47,7 +47,7 @@ export default function VmwareDatacenterDatastores({
         )}
         {sub === 'clusters' && (
           datastoreClusters.length === 0 ? (
-            <p className="text-[#8FA5B8] text-[11px]">No datastore clusters. Create one to enable Storage DRS across multiple datastores.</p>
+            <p className="text-[#8FA5B8] text-2xs">No datastore clusters. Create one to enable Storage DRS across multiple datastores.</p>
           ) : (
             <table className="vm-table">
               <thead><tr>{['Name', 'Storage DRS', 'Automation', 'Members', 'Total Capacity', ''].map(h => <th key={h || 'x'}>{h}</th>)}</tr></thead>
@@ -64,7 +64,7 @@ export default function VmwareDatacenterDatastores({
                       <td>{fmtBytes(cap)}</td>
                       <td>
                         <button type="button" disabled={acting} onClick={() => onAction('toggle_datastore_sdrs', { datastore_cluster_id: c.id, sdrs_enabled: !c.sdrs_enabled })}
-                          className="text-[10px] text-[#5b9bf5] hover:underline">{c.sdrs_enabled ? 'Disable SDRS' : 'Enable SDRS'}</button>
+                          className="text-2xs text-[#5b9bf5] hover:underline">{c.sdrs_enabled ? 'Disable SDRS' : 'Enable SDRS'}</button>
                       </td>
                     </tr>
                   )
@@ -75,7 +75,7 @@ export default function VmwareDatacenterDatastores({
         )}
         {sub === 'folders' && (
           storageFolders.length === 0 ? (
-            <p className="text-[#8FA5B8] text-[11px]">No storage folders. Create folders to organise datastores in the inventory.</p>
+            <p className="text-[#8FA5B8] text-2xs">No storage folders. Create folders to organise datastores in the inventory.</p>
           ) : (
             <table className="vm-table">
               <thead><tr>{['Folder', 'Type'].map(h => <th key={h}>{h}</th>)}</tr></thead>

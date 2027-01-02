@@ -11,14 +11,14 @@ export default function SqlSchemaBrowser({ schema, loading, error, dialect = 'sq
   const [open, setOpen] = useState({})
   const toggle = (name) => setOpen((o) => ({ ...o, [name]: !o[name] }))
   return (
-    <div className="border-t border-white/10 mt-2 pt-1 text-[12px]" data-testid="sql-schema-browser">
-      <div className="flex items-center justify-between px-2 py-1 text-[11px] uppercase tracking-wide text-[var(--vsc-muted)]">
+    <div className="border-t border-white/10 mt-2 pt-1 text-[0.75rem]" data-testid="sql-schema-browser">
+      <div className="flex items-center justify-between px-2 py-1 text-2xs uppercase tracking-wide text-[var(--vsc-muted)]">
         <span className="inline-flex items-center gap-1"><Database size={12} /> Database · {info.label}</span>
         <button type="button" onClick={onRefresh} className="p-0.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[var(--vsc-muted)]" title="Refresh schema" aria-label="Refresh database schema">
           <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
         </button>
       </div>
-      <label className="flex items-center gap-1 px-2 pb-1 text-[11px] text-[var(--vsc-muted)] cursor-pointer">
+      <label className="flex items-center gap-1 px-2 pb-1 text-2xs text-[var(--vsc-muted)] cursor-pointer">
         <input type="checkbox" checked={Boolean(includeSolution)} onChange={(e) => onToggleSolution && onToggleSolution(e.target.checked)} />
         show the state after my solution.sql
       </label>
@@ -36,10 +36,10 @@ export default function SqlSchemaBrowser({ schema, loading, error, dialect = 'sq
               <button type="button" onClick={() => onPreview && onPreview(t.name)} className="flex-1 text-left truncate" title={`Preview ${t.name}`}>
                 {t.name}
               </button>
-              {t.rows !== null && t.rows !== undefined && <span className="text-[10px] text-[var(--vsc-muted)]">{t.rows}</span>}
+              {t.rows !== null && t.rows !== undefined && <span className="text-2xs text-[var(--vsc-muted)]">{t.rows}</span>}
             </div>
             {open[t.name] && (
-              <ul className="list-none m-0 pl-7 pr-1 pb-1 text-[11px]">
+              <ul className="list-none m-0 pl-7 pr-1 pb-1 text-2xs">
                 {t.columns.map((c) => (
                   <li key={c.name} className="flex items-center gap-1 text-[var(--vsc-text)]">
                     {c.pk ? <KeyRound size={10} className="text-amber-300" /> : <span className="w-[10px]" />}

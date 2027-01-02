@@ -12,14 +12,14 @@ export function JiraRichText({ text, className = '', variant = 'light' }) {
     ? 'rounded-md overflow-hidden border border-surface-800 bg-surface-950'
     : 'rounded-md overflow-hidden border border-[#C1C7D0] bg-[#F4F5F7]'
   const codeHeader = isDark
-    ? 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-surface-500 bg-surface-900 border-b border-surface-800'
-    : 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B778C] bg-[#EBECF0] border-b border-[#DFE1E6]'
+    ? 'px-3 py-1.5 text-2xs font-semibold uppercase tracking-wider text-surface-500 bg-surface-900 border-b border-surface-800'
+    : 'px-3 py-1.5 text-2xs font-semibold uppercase tracking-wider text-[#6B778C] bg-[#EBECF0] border-b border-[#DFE1E6]'
   const codePre = isDark
     ? 'p-3 text-xs leading-relaxed overflow-x-auto font-mono text-surface-400'
-    : 'p-3 text-[13px] leading-relaxed overflow-x-auto font-mono text-[#172B4D]'
+    : 'p-3 text-[0.8125rem] leading-relaxed overflow-x-auto font-mono text-[#172B4D]'
   const inlineCode = isDark
-    ? 'px-1.5 py-0.5 rounded text-[11px] font-mono bg-surface-900 border border-surface-800 text-surface-300'
-    : 'px-1.5 py-0.5 rounded text-[12px] font-mono bg-[#F4F5F7] border border-[#DFE1E6] text-[#0747A6]'
+    ? 'px-1.5 py-0.5 rounded text-2xs font-mono bg-surface-900 border border-surface-800 text-surface-300'
+    : 'px-1.5 py-0.5 rounded text-[0.75rem] font-mono bg-[#F4F5F7] border border-[#DFE1E6] text-[#0747A6]'
 
   const blocks = text.split(/(```[\s\S]*?```)/g)
 

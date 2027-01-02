@@ -87,7 +87,7 @@ function PerfChart({ perfHistory = null }) {
   const W = 560, H = 120
   const cpu = perfHistory?.cpu || []
   const mem = perfHistory?.mem || []
-  if (cpu.length < 2 && mem.length < 2) return <p className="text-[#8FA5B8] text-[11px] m-0">No samples yet</p>
+  if (cpu.length < 2 && mem.length < 2) return <p className="text-[#8FA5B8] text-2xs m-0">No samples yet</p>
   const toSvg = (pts) => pts.map((v, i) => `${(i / Math.max(1, pts.length - 1)) * W},${H - (Math.min(100, v) / 100) * H}`).join(' ')
   return (
     <svg width="100%" viewBox={`0 0 ${W} ${H}`} className="block">
@@ -188,7 +188,7 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
         <div className="vm-modal-body">
           <div className="grid grid-cols-1 md:grid-cols-[1fr_260px] gap-4">
             <div className="rounded-lg border border-[#2D3A4A] bg-[#101820] p-4 min-h-[300px] overflow-auto">
-              <div className="text-[11px] text-[#8FA5B8] uppercase tracking-wider mb-4">Snapshot tree</div>
+              <div className="text-2xs text-[#8FA5B8] uppercase tracking-wider mb-4">Snapshot tree</div>
               <div className="relative pl-5">
                 <div className="absolute left-[29px] top-4 bottom-4 w-px bg-[#2D3A4A]" />
                 <button
@@ -199,7 +199,7 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
                   <span className="relative z-10 w-8 h-8 rounded-full bg-[#2D7CFF] text-white flex items-center justify-center text-xs">VM</span>
                   <div>
                     <div className="text-sm font-semibold text-[#E8EDF2]">Current state</div>
-                    <div className="text-[11px] text-[#8FA5B8]">{vm.power} · {vm.guest_os_version || 'Guest OS unknown'}</div>
+                    <div className="text-2xs text-[#8FA5B8]">{vm.power} · {vm.guest_os_version || 'Guest OS unknown'}</div>
                   </div>
                 </button>
                 {snapshots.length === 0 ? (
@@ -217,7 +217,7 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
                     <span className="relative z-10 w-8 h-8 rounded-full bg-[#243447] text-[#5b9bf5] flex items-center justify-center text-xs">S{index + 1}</span>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-[#E8EDF2] truncate">{snap.name}</div>
-                      <div className="text-[11px] text-[#8FA5B8] truncate">{snap.description || 'No description'} · {fmtTime(snap.created)}</div>
+                      <div className="text-2xs text-[#8FA5B8] truncate">{snap.description || 'No description'} · {fmtTime(snap.created)}</div>
                     </div>
                   </button>
                 ))}
@@ -225,11 +225,11 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
             </div>
             <div className="space-y-3">
               <div className="rounded-lg border border-[#2D3A4A] bg-[#101820] p-3">
-                <div className="text-[11px] text-[#8FA5B8] uppercase tracking-wider mb-2">Selected snapshot</div>
+                <div className="text-2xs text-[#8FA5B8] uppercase tracking-wider mb-2">Selected snapshot</div>
                 {selected ? (
                   <div className="space-y-1">
                     <div className="text-sm font-semibold text-[#E8EDF2]">{selected.name}</div>
-                    <div className="text-[11px] text-[#8FA5B8]">{fmtTime(selected.created)}</div>
+                    <div className="text-2xs text-[#8FA5B8]">{fmtTime(selected.created)}</div>
                     <div className="text-xs text-[#B8C7D8] pt-1">{selected.description || 'No description provided.'}</div>
                   </div>
                 ) : (
@@ -237,7 +237,7 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
                 )}
               </div>
               <div className="grid gap-2">
-                <label className="block text-[11px] text-[#8FA5B8] uppercase tracking-wider">
+                <label className="block text-2xs text-[#8FA5B8] uppercase tracking-wider">
                   Snapshot name
                   <input
                     type="text"
@@ -260,7 +260,7 @@ function SnapshotManagerModal({ vm, onClose, onAction, acting }) {
                 <button type="button" className="vm-btn vm-btn-red justify-center" disabled={disabled || snapshots.length === 0} onClick={() => fire('delete_all_snapshots')}>Delete All Snapshots</button>
                 <button type="button" className="vm-btn justify-center" disabled={disabled} onClick={() => fire('consolidate_snapshots')}>Consolidate Disks</button>
               </div>
-              <div className="text-[11px] text-[#8FA5B8] leading-relaxed">
+              <div className="text-2xs text-[#8FA5B8] leading-relaxed">
                 Deleting merges a snapshot into its parent disk. If vCenter reports that disk consolidation is needed, use Consolidate Disks to merge the stranded delta files.
               </div>
             </div>
@@ -526,7 +526,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               {/* ── ADD NEW DEVICE menu ── */}
               <div className="relative flex justify-end">
                 <button type="button" onClick={() => setAddMenuOpen(o => !o)}
-                  className="vm-btn text-[11px] py-1 px-3">ADD NEW DEVICE ▾</button>
+                  className="vm-btn text-2xs py-1 px-3">ADD NEW DEVICE ▾</button>
                 {addMenuOpen && (
                   <div className="absolute right-0 top-8 z-10 w-48 bg-[#1B2A3B] border border-[#2d3a4a] rounded shadow-lg py-1">
                     {[
@@ -545,7 +545,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               </div>
 
               {isPoweredOn && (
-                <div className="text-[11px] text-[#F5A623] bg-[rgba(245,166,35,.12)] border border-[rgba(245,166,35,.25)] rounded p-2">
+                <div className="text-2xs text-[#F5A623] bg-[rgba(245,166,35,.12)] border border-[rgba(245,166,35,.25)] rounded p-2">
                   {cpuLocked && memLocked ? 'CPU and Memory cannot be changed while the VM is powered on.'
                     : 'Powered on: a resource with hot add enabled can only be increased.'}
                 </div>
@@ -571,41 +571,41 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
 
               {/* ── Full device list ── */}
               <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide">Hard disks</div>
-                {disks.length === 0 && <p className="text-[10px] text-[#8fa5b8]">No virtual disks.</p>}
+                <div className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide">Hard disks</div>
+                {disks.length === 0 && <p className="text-2xs text-[#8fa5b8]">No virtual disks.</p>}
                 {disks.map((d, i) => {
                   const isBoot = (d.scsi_unit ?? i) === 0 && (d.scsi_controller ?? 0) === 0
                   return (
                     <div key={d.id || i} className="flex items-center gap-2 bg-[#16222f] border border-[#2d3a4a] rounded px-2.5 py-1.5">
                       <div className="flex-1 min-w-0">
                         <p className="text-xs text-[#E8EDF2] m-0 truncate">{d.label || `Hard disk ${i + 1}`} · {d.capacity_gb} GB</p>
-                        <p className="text-[10px] text-[#8fa5b8] font-mono m-0">SCSI {d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`} · {d.thin_provisioned ? 'Thin' : 'Thick'} · {dsName(d.datastore_id)}</p>
+                        <p className="text-2xs text-[#8fa5b8] font-mono m-0">SCSI {d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`} · {d.thin_provisioned ? 'Thin' : 'Thick'} · {dsName(d.datastore_id)}</p>
                       </div>
                       <GrowDisk disk={d} busy={!!deviceBusy} onGrow={(sizeGb) => deviceAction('edit_disk', { vm_id: vm.id, disk_id: d.id, size_gb: sizeGb }, `grow-${d.id}`)} />
                       <button type="button" disabled={isBoot || !!deviceBusy}
                         title={isBoot ? 'Cannot remove the boot disk' : 'Remove disk'}
                         onClick={() => deviceAction('remove_disk', { vm_id: vm.id, disk_id: d.id }, `disk-${d.id}`)}
-                        className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
+                        className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">Remove</button>
                     </div>
                   )
                 })}
 
-                <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide pt-1">Network adapters</div>
-                {nics.length === 0 && <p className="text-[10px] text-[#8fa5b8]">No network adapters.</p>}
+                <div className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide pt-1">Network adapters</div>
+                {nics.length === 0 && <p className="text-2xs text-[#8fa5b8]">No network adapters.</p>}
                 {nics.map((nic, i) => (
                   <div key={nic.id || i} className="flex items-center gap-2 bg-[#16222f] border border-[#2d3a4a] rounded px-2.5 py-1.5">
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-[#E8EDF2] m-0 truncate">{nic.label || `Network adapter ${i + 1}`} · {nic.network_name || networks.find(n => n.id === nic.network_id)?.name || 'VM Network'}</p>
-                      <p className="text-[10px] text-[#8fa5b8] font-mono m-0">MAC {nic.mac_address || nic.mac} · {nic.adapter_type || 'Vmxnet3'} · VLAN {nic.vlan_id ?? '—'}</p>
+                      <p className="text-2xs text-[#8fa5b8] font-mono m-0">MAC {nic.mac_address || nic.mac} · {nic.adapter_type || 'Vmxnet3'} · VLAN {nic.vlan_id ?? '—'}</p>
                     </div>
                     <select aria-label={`Network of ${nic.label || `adapter ${i + 1}`}`} value={nic.network_id || ''}
                       disabled={!!deviceBusy}
                       onChange={e => deviceAction('edit_nic', { vm_id: vm.id, nic_id: nic.id, network_id: e.target.value }, `nic-net-${nic.id}`)}
-                      className="vm-input !pl-2 text-[10px] py-0.5 max-w-[150px]">
+                      className="vm-input !pl-2 text-2xs py-0.5 max-w-[150px]">
                       {!networks.some(n => n.id === nic.network_id) && <option value={nic.network_id || ''}>{nic.network_name || '—'}</option>}
                       {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
                     </select>
-                    <label className="flex items-center gap-1 text-[10px] text-[#E8EDF2] cursor-pointer whitespace-nowrap">
+                    <label className="flex items-center gap-1 text-2xs text-[#E8EDF2] cursor-pointer whitespace-nowrap">
                       <input type="checkbox" checked={nic.connected !== false}
                         disabled={deviceBusy === `nic-${nic.id}`}
                         onChange={e => deviceAction('set_nic_connected', { vm_id: vm.id, nic_id: nic.id, connected: e.target.checked }, `nic-${nic.id}`)} />
@@ -614,26 +614,26 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
                     <button type="button" disabled={nics.length <= 1 || !!deviceBusy}
                       title={nics.length <= 1 ? 'Cannot remove the last adapter' : 'Remove adapter'}
                       onClick={() => deviceAction('remove_nic', { vm_id: vm.id, nic_id: nic.id }, `nic-rm-${nic.id}`)}
-                      className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
+                      className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">Remove</button>
                   </div>
                 ))}
 
-                <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide pt-1">CD/DVD drives</div>
-                {cdroms.length === 0 && <p className="text-[10px] text-[#8fa5b8]">No CD/DVD drives.</p>}
+                <div className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide pt-1">CD/DVD drives</div>
+                {cdroms.length === 0 && <p className="text-2xs text-[#8fa5b8]">No CD/DVD drives.</p>}
                 {cdroms.map((cd, i) => (
                   <div key={cd.id || i} className="flex items-center gap-2 bg-[#16222f] border border-[#2d3a4a] rounded px-2.5 py-1.5">
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-[#E8EDF2] m-0 truncate">{cd.label || `CD/DVD drive ${i + 1}`}</p>
-                      <p className="text-[10px] text-[#8fa5b8] font-mono m-0 truncate">{cd.iso_path ? `${cd.iso_path} · ${cd.connected ? 'Connected' : 'Disconnected'}` : 'Client Device (no media)'}</p>
+                      <p className="text-2xs text-[#8fa5b8] font-mono m-0 truncate">{cd.iso_path ? `${cd.iso_path} · ${cd.connected ? 'Connected' : 'Disconnected'}` : 'Client Device (no media)'}</p>
                     </div>
                     {cd.connected && cd.iso_path && (
                       <button type="button" disabled={!!deviceBusy} aria-label={`Disconnect ${cd.label || 'CD/DVD drive'}`}
                         onClick={() => deviceAction('unmount_iso', { vm_id: vm.id, cdrom_id: cd.id }, `cd-un-${cd.id}`)}
-                        className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">Disconnect</button>
+                        className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">Disconnect</button>
                     )}
                     <button type="button" disabled={!!deviceBusy}
                       onClick={() => deviceAction('remove_cdrom', { vm_id: vm.id, cdrom_id: cd.id }, `cd-${cd.id}`)}
-                      className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
+                      className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">Remove</button>
                   </div>
                 ))}
               </div>
@@ -641,7 +641,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
           )}
           {tab === 'options' && (
             <div className="space-y-3.5">
-              <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide">Boot Options</div>
+              <div className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide">Boot Options</div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">Boot delay (ms)</label>
@@ -660,10 +660,10 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
                 <div className="space-y-1.5">
                   {bootOrder.map((dev, i) => (
                     <div key={dev} className="flex items-center gap-2 bg-[#16222f] border border-[#2d3a4a] rounded px-2.5 py-1.5">
-                      <span className="text-[10px] text-[#8fa5b8] w-4">{i + 1}.</span>
+                      <span className="text-2xs text-[#8fa5b8] w-4">{i + 1}.</span>
                       <span className="text-xs text-[#E8EDF2] capitalize flex-1">{dev}</span>
-                      <button type="button" onClick={() => moveBoot(i, -1)} disabled={i === 0} className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">↑</button>
-                      <button type="button" onClick={() => moveBoot(i, 1)} disabled={i === bootOrder.length - 1} className="vm-btn text-[10px] py-0.5 px-2 disabled:opacity-30">↓</button>
+                      <button type="button" onClick={() => moveBoot(i, -1)} disabled={i === 0} className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">↑</button>
+                      <button type="button" onClick={() => moveBoot(i, 1)} disabled={i === bootOrder.length - 1} className="vm-btn text-2xs py-0.5 px-2 disabled:opacity-30">↓</button>
                     </div>
                   ))}
                 </div>
@@ -681,7 +681,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
                 Enable memory hot add (change while powered off)
               </label>
 
-              <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide pt-1 border-t border-[#22303f] mt-1">VMware Tools / Power</div>
+              <div className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wide pt-1 border-t border-[#22303f] mt-1">VMware Tools / Power</div>
               <div>
                 <label className="block text-xs text-[#8fa5b8] mb-1">Reboot / Restart Guest behaviour</label>
                 <select aria-label="Reboot / Restart Guest behaviour" value={rebootAction} onChange={e => setRebootAction(e.target.value)} className="vm-input !pl-3">
@@ -739,7 +739,7 @@ function CloneVmModal({ vm, onClose, onAction }) {
             <label className="block text-xs text-[#8fa5b8] mb-1">Clone name</label>
             <input aria-label="Clone name" value={cloneName} onChange={e => setCloneName(e.target.value)} className="vm-input !pl-3" />
           </div>
-          <p className="text-[10px] text-[#8fa5b8]">Creates a full copy of the VM in a powered-off state.</p>
+          <p className="text-2xs text-[#8fa5b8]">Creates a full copy of the VM in a powered-off state.</p>
           {error && <p className="text-xs text-[#D9534F]">{error}</p>}
         </div>
         <div className="vm-modal-footer">
@@ -772,7 +772,7 @@ function TaskEventDetailModal({ item, onClose }) {
         ['Started', fmtTime(d.started)],
         ['Completed', fmtTime(d.completed)],
         ['Duration', d.completed && d.started ? `${Math.max(1, Math.round((new Date(d.completed) - new Date(d.started)) / 1000))}s` : '—'],
-        ['Task ID', <span key="task-id" className="font-mono text-[10px]">{d.id || '—'}</span>],
+        ['Task ID', <span key="task-id" className="font-mono text-2xs">{d.id || '—'}</span>],
       ]
     : [
         ['Severity', <span key="severity" style={{ color: sevColor }} className="font-semibold uppercase">{d.severity || 'info'}</span>],
@@ -1322,7 +1322,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       <ToolbarSep />
       <ToolbarBtn onClick={() => runAction('toggle_ssh', { host_name: host.name })} disabled={acting} label={`${host.ssh_enabled ? 'Disable' : 'Enable'} SSH`} />
       <div className="flex-1" />
-      <span className="text-[10px] text-[#8FA5B8] mr-1">Use Actions ▾ above for the full host menu</span>
+      <span className="text-2xs text-[#8FA5B8] mr-1">Use Actions ▾ above for the full host menu</span>
       <RefreshBtn onClick={load} />
     </div>
   )
@@ -1350,7 +1350,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
 
       {/* vCenter credentials hint — shown wherever the simulator is involved. */}
       {!credsHintDismissed && (
-        <div className="shrink-0 flex items-center gap-2 px-4 py-1.5 border-b border-[#2D3A4A] bg-[rgba(45,124,255,.08)] text-[11.5px]">
+        <div className="shrink-0 flex items-center gap-2 px-4 py-1.5 border-b border-[#2D3A4A] bg-[rgba(45,124,255,.08)] text-2xs">
           <span className="text-[#5b9bf5] font-semibold">vCenter sign-in</span>
           <span className="text-[#8fa5b8]">Use</span>
           <code className="font-mono text-[#E8EDF2] bg-[#16222f] border border-[#2D3A4A] rounded px-1.5 py-0.5">lab_vmware</code>
@@ -1358,7 +1358,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
           <code className="font-mono text-[#E8EDF2] bg-[#16222f] border border-[#2D3A4A] rounded px-1.5 py-0.5">lab_vmware@123</code>
           <button type="button"
             onClick={() => { navigator.clipboard?.writeText('lab_vmware@123').catch(() => {}); setVmToast({ message: 'Password copied to clipboard', kind: 'success' }) }}
-            className="vm-btn text-[10px] py-0.5 px-2 ml-1">Copy password</button>
+            className="vm-btn text-2xs py-0.5 px-2 ml-1">Copy password</button>
           <div className="flex-1" />
           <button type="button"
             onClick={() => { try { sessionStorage.setItem('fixitlab_vmware_creds_hint', '1') } catch { /* ignore */ } setCredsHintDismissed(true) }}
@@ -1418,12 +1418,12 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                 )}
                 <div className="flex-1" />
                 <button type="button"
-                  className={`shrink-0 vm-btn ${isCritical ? 'vm-btn-red' : 'vm-btn-amber'} text-[11.5px] py-1 px-3`}
+                  className={`shrink-0 vm-btn ${isCritical ? 'vm-btn-red' : 'vm-btn-amber'} text-2xs py-1 px-3`}
                   onClick={() => { setSelectedNode({ type: 'datastore', id: ds.id }); setActiveTab('summary') }}>
                   View datastore
                 </button>
                 <button type="button"
-                  className="shrink-0 vm-btn vm-btn-blue text-[11.5px] py-1 px-3"
+                  className="shrink-0 vm-btn vm-btn-blue text-2xs py-1 px-3"
                   disabled={acting}
                   onClick={() => runAction('expand_datastore', { datastore: ds.name, gb: 500 })}>
                   Increase capacity
@@ -1436,8 +1436,8 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
             {/* Top "Menu ▾" — vSphere shortcut menu incl. Administration. */}
             <div className="relative mr-1" ref={topMenuRef}>
               <button type="button" onClick={() => setTopMenuOpen(v => !v)}
-                className="flex items-center gap-1 text-[11px] font-semibold text-[#c3d3e3] hover:text-white px-2 py-0.5 rounded hover:bg-white/[0.06]">
-                Menu <span className="text-[8px]">▼</span>
+                className="flex items-center gap-1 text-2xs font-semibold text-[#c3d3e3] hover:text-white px-2 py-0.5 rounded hover:bg-white/[0.06]">
+                Menu <span className="text-2xs">▼</span>
               </button>
               {topMenuOpen && (
                 <div className="absolute top-full left-0 mt-1 z-[78] min-w-[200px] bg-[#243447] border border-[#2D3A4A] rounded-[7px] shadow-2xl py-1 animate-[vmScale_0.12s_both]">
@@ -1454,18 +1454,18 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     : (
                       <button key={item[0]} type="button"
                         onClick={() => { item[1](); setTopMenuOpen(false) }}
-                        className="w-full text-left px-3 py-1.5 text-[12px] text-[#e8edf2] hover:bg-[#2d4057]">
+                        className="w-full text-left px-3 py-1.5 text-[0.75rem] text-[#e8edf2] hover:bg-[#2d4057]">
                         {item[0]}
                       </button>
                     ))}
                 </div>
               )}
             </div>
-            <span className="text-[#4a5a6d] text-[9px]">›</span>
+            <span className="text-[#4a5a6d] text-2xs">›</span>
             <span className="text-[#8fa5b8]">Home</span>
-            <span className="text-[#4a5a6d] text-[9px]">›</span>
+            <span className="text-[#4a5a6d] text-2xs">›</span>
             <span className="text-[#8fa5b8]">{inv.datacenter || 'DC-Prod'}</span>
-            <span className="text-[#4a5a6d] text-[9px]">›</span>
+            <span className="text-[#4a5a6d] text-2xs">›</span>
             <span className="text-white">{selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || selectedDc?.name || (selectedNode.type === 'cluster' ? clusterName : selectedNode.type === 'admin' ? 'Administration' : 'Inventory')}</span>
           </div>
 
@@ -1481,7 +1481,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
             {selectedVm && <StatusIcon status={selectedVm.power} size={12} />}
             {selectedHost && <StatusIcon status={selectedHost.status} size={12} />}
             {selectedDs && <StatusIcon status={selectedDs.accessible ? 'connected' : 'disconnected'} size={12} />}
-            <span className="text-[15px] font-bold text-white">
+            <span className="text-[0.9375rem] font-bold text-white">
               {selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || (selectedNode.type === 'cluster' ? clusterName : 'Select an object')}
             </span>
             {selectedVm && (
@@ -1491,16 +1491,16 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
               </span>
             )}
             {selectedHost && (
-              <span className="text-[11px] text-[#8fa5b8]">{selectedHost.version} · Uptime {fmtUptime(selectedHost.uptime_seconds)}</span>
+              <span className="text-2xs text-[#8fa5b8]">{selectedHost.version} · Uptime {fmtUptime(selectedHost.uptime_seconds)}</span>
             )}
             {selectedVm && (
-              <span className="text-[11px] text-[#8fa5b8]">{selectedVm.guest_os_version} · {selectedVm.ip}</span>
+              <span className="text-2xs text-[#8fa5b8]">{selectedVm.guest_os_version} · {selectedVm.ip}</span>
             )}
             <div className="flex-1 min-w-[8px]" />
             {(selectedVm || selectedHost || selectedDc) && (
               <div className="relative" ref={actionsRef}>
                 <button type="button" onClick={() => setActionsMenuOpen(v => !v)} className="vm-actions-btn">
-                  Actions <span className="text-[9px]">▼</span>
+                  Actions <span className="text-2xs">▼</span>
                 </button>
                 {actionsMenuOpen && (
                   <VmwareActionsMenu
@@ -1519,16 +1519,16 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
           {/* SSH / alarm banner */}
           {selectedHost?.ssh_enabled && (
             <div className="shrink-0 px-4 py-2 flex items-center gap-2 border-b border-[#2D3A4A] bg-[rgba(45,124,255,.08)]">
-              <span className="text-[#5b9bf5] text-[11px]">ℹ SSH is enabled on this host. Disable SSH unless required for administration.</span>
-              <button type="button" className="ml-auto vm-btn text-[10px] py-0.5 px-2" onClick={() => setActionsMenuOpen(true)}>Actions</button>
+              <span className="text-[#5b9bf5] text-2xs">ℹ SSH is enabled on this host. Disable SSH unless required for administration.</span>
+              <button type="button" className="ml-auto vm-btn text-2xs py-0.5 px-2" onClick={() => setActionsMenuOpen(true)}>Actions</button>
             </div>
           )}
           {selectedVm && <VmStorageBanner vm={selectedVm} />}
           {activeAlarms.length > 0 && selectedVm && activeAlarms.some(a => a.entity === selectedVm.name) && (
             <div className="shrink-0 px-4 py-2 flex items-center gap-2 border-b border-[rgba(217,83,79,.35)] bg-[rgba(217,83,79,.1)]">
-              <span className="text-[#D9534F] text-[11px]">⚠ {activeAlarms.find(a => a.entity === selectedVm.name)?.name}</span>
+              <span className="text-[#D9534F] text-2xs">⚠ {activeAlarms.find(a => a.entity === selectedVm.name)?.name}</span>
               <button type="button" onClick={() => runAction('acknowledge_alarm', { alarm_id: activeAlarms.find(a => a.entity === selectedVm?.name)?.id })}
-                className="ml-auto vm-btn vm-btn-red text-[10px] py-0.5 px-2">
+                className="ml-auto vm-btn vm-btn-red text-2xs py-0.5 px-2">
                 Acknowledge
               </button>
             </div>
@@ -1582,12 +1582,12 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     <InfoRow label="vSphere HA" value={<span className={summary.cluster_ha ? 'text-[#2db52d]' : 'text-[#e0412b]'}>{summary.cluster_ha ? 'Turned ON' : 'Turned OFF'}</span>} />
                     <InfoRow label="vSphere DRS" value={<span className={summary.cluster_drs ? 'text-[#2db52d]' : 'text-[#8fa5b8]'}>{summary.cluster_drs ? 'Turned ON' : 'Turned OFF'}</span>} />
                     <InfoRow label="Virtual machines" value={`${summary.vms_on} powered on of ${summary.vms_total}`} />
-                    <p className="text-[11px] text-[#8fa5b8] m-0 mt-2">Open the Configure tab to change vSphere HA, VM overrides and DRS.</p>
+                    <p className="text-2xs text-[#8fa5b8] m-0 mt-2">Open the Configure tab to change vSphere HA, VM overrides and DRS.</p>
                     {selectedCluster && (
                       <div className="flex gap-2 mt-2">
-                        <button type="button" disabled={acting} className="vm-btn text-[11px]"
+                        <button type="button" disabled={acting} className="vm-btn text-2xs"
                           onClick={() => { setAddHostCluster({ id: selectedCluster.id, datacenter_id: selectedNode.id }); setShowAddHostModal(true) }}>Add host…</button>
-                        <button type="button" disabled={acting || clusterMembers.length > 0} className="vm-btn vm-btn-red text-[11px]"
+                        <button type="button" disabled={acting || clusterMembers.length > 0} className="vm-btn vm-btn-red text-2xs"
                           title={clusterMembers.length ? 'Remove the hosts from this cluster first' : undefined}
                           onClick={() => runAction('delete_cluster', { datacenter_id: selectedNode.id, cluster_id: selectedCluster.id, name: selectedCluster.name })
                             .then(() => setSelectedNode({ type: 'datacenter', id: selectedNode.id }))
@@ -1599,7 +1599,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
               )}
               {selectedNode.type === 'cluster' && activeTab === 'configure' && (
                 selectedNode.clusterId
-                  ? <p className="text-[12px] text-[#8fa5b8]">vSphere HA and DRS are modelled for the first cluster only.</p>
+                  ? <p className="text-[0.75rem] text-[#8fa5b8]">vSphere HA and DRS are modelled for the first cluster only.</p>
                   : <VmwareClusterConfigurePanel inv={inv} hosts={hosts} vms={vms} datastores={datastores} onAction={runAction} acting={acting} />
               )}
 
@@ -1666,7 +1666,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {/* Resource Pools */}
                   {resourcePools.length > 0 && (
                     <div className="mt-4">
-                      <p className="text-[11px] font-semibold text-[#E8EDF2] mb-1">Resource Pools</p>
+                      <p className="text-2xs font-semibold text-[#E8EDF2] mb-1">Resource Pools</p>
                       <table className="vm-table">
                         <thead><tr>{['Resource Pool', 'Parent', 'CPU Shares', 'Mem Shares', 'CPU Limit', ''].map(h => <th key={h || 'x'}>{h}</th>)}</tr></thead>
                         <tbody>
@@ -1679,7 +1679,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                               <td>{rp.cpu_limit_mhz === -1 ? 'Unlimited' : `${rp.cpu_limit_mhz} MHz`}</td>
                               <td>
                                 <button type="button" disabled={acting} onClick={() => runAction('remove_resource_pool', { resource_pool_id: rp.id })}
-                                  className="text-[10px] text-[#D9534F] hover:underline">Remove</button>
+                                  className="text-2xs text-[#D9534F] hover:underline">Remove</button>
                               </td>
                             </tr>
                           ))}
@@ -1690,7 +1690,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {/* vApps */}
                   {vapps.length > 0 && (
                     <div className="mt-4">
-                      <p className="text-[11px] font-semibold text-[#E8EDF2] mb-1">vApps</p>
+                      <p className="text-2xs font-semibold text-[#E8EDF2] mb-1">vApps</p>
                       <table className="vm-table">
                         <thead><tr>{['vApp', 'Power', 'VMs', ''].map(h => <th key={h || 'x'}>{h}</th>)}</tr></thead>
                         <tbody>
@@ -1701,9 +1701,9 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                               <td>{(va.vms || []).length}</td>
                               <td className="whitespace-nowrap">
                                 <button type="button" disabled={acting} onClick={() => runAction('vapp_power', { vapp_id: va.id, op: va.power === 'poweredOn' ? 'off' : 'on' })}
-                                  className="text-[10px] text-[#5b9bf5] hover:underline mr-2">{va.power === 'poweredOn' ? 'Power Off' : 'Power On'}</button>
+                                  className="text-2xs text-[#5b9bf5] hover:underline mr-2">{va.power === 'poweredOn' ? 'Power Off' : 'Power On'}</button>
                                 <button type="button" disabled={acting} onClick={() => runAction('remove_vapp', { vapp_id: va.id })}
-                                  className="text-[10px] text-[#D9534F] hover:underline">Delete</button>
+                                  className="text-2xs text-[#D9534F] hover:underline">Delete</button>
                               </td>
                             </tr>
                           ))}
@@ -1714,10 +1714,10 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {/* Folders */}
                   {folders.length > 0 && (
                     <div className="mt-4">
-                      <p className="text-[11px] font-semibold text-[#E8EDF2] mb-1">Folders</p>
+                      <p className="text-2xs font-semibold text-[#E8EDF2] mb-1">Folders</p>
                       <div className="flex flex-wrap gap-2">
                         {folders.map(f => (
-                          <span key={f.id} className="text-[11px] text-[#c3d3e3] bg-[#16222f] border border-[#22303f] rounded px-2 py-1">
+                          <span key={f.id} className="text-2xs text-[#c3d3e3] bg-[#16222f] border border-[#22303f] rounded px-2 py-1">
                             📁 {f.name} <span className="text-[#8FA5B8]">({f.folder_type})</span>
                           </span>
                         ))}
@@ -1751,7 +1751,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                           <td><StatusIcon status={h.status} /></td>
                           <td className="text-[#5b9bf5]">{h.name}</td>
                           <td>{h.maintenance ? 'Maintenance' : h.status}</td>
-                          <td className="text-[#8FA5B8] font-mono text-[10px]">{h.ip}</td>
+                          <td className="text-[#8FA5B8] font-mono text-2xs">{h.ip}</td>
                           <td>{h.cpu_pct}%</td>
                           <td>{h.mem_pct}%</td>
                           <td className="text-[#8FA5B8]">{(selectedDc?.clusters || []).find(c => (c.hosts || []).includes(h.id))?.name || '—'}</td>
@@ -1759,7 +1759,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       ))}
                     </tbody>
                   </table>
-                  <button type="button" onClick={() => { setAddHostCluster(null); setShowAddHostModal(true) }} className="vm-btn vm-btn-blue text-[11px] mt-3">Add Host…</button>
+                  <button type="button" onClick={() => { setAddHostCluster(null); setShowAddHostModal(true) }} className="vm-btn vm-btn-blue text-2xs mt-3">Add Host…</button>
                 </ContentPanel>
               )}
               {selectedNode.type === 'datacenter' && activeTab === 'vms' && (
@@ -1787,8 +1787,8 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     </tbody>
                   </table>
                   <div className="flex gap-2 mt-3">
-                    <button type="button" onClick={() => setShowCreatePortGroupModal(true)} className="vm-btn vm-btn-blue text-[11px]">New Port Group / VLAN…</button>
-                    <button type="button" onClick={() => { setForceDvs(true); setShowCreateVswitchModal(true) }} className="vm-btn text-[11px]">New Distributed Switch…</button>
+                    <button type="button" onClick={() => setShowCreatePortGroupModal(true)} className="vm-btn vm-btn-blue text-2xs">New Port Group / VLAN…</button>
+                    <button type="button" onClick={() => { setForceDvs(true); setShowCreateVswitchModal(true) }} className="vm-btn text-2xs">New Distributed Switch…</button>
                   </div>
                 </ContentPanel>
               )}
@@ -1827,7 +1827,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       <InfoRow label="Virtual flash" value="0 B used, 0 B capacity" />
                       <InfoRow label="Networking" value={`${selectedHost.network_adapters} adapters`} />
                       <div className="mt-1">
-                        <span className="text-[#8FA5B8] text-[10px]">Storage</span>
+                        <span className="text-[#8FA5B8] text-2xs">Storage</span>
                         <table className="vm-table mt-1">
                           <thead>
                             <tr>
@@ -1860,18 +1860,18 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         <InfoRow label="DRS" value={<span className={summary.cluster_drs ? 'text-[#2db52d]' : 'text-[#8fa5b8]'}>{summary.cluster_drs ? 'Enabled' : 'Disabled'}</span>} />
                         {!summary.cluster_ha && (
                           <button type="button" onClick={() => runAction('enable_ha')} disabled={acting}
-                            className="mt-1 w-full justify-center vm-btn vm-btn-blue text-[11px] py-1">
+                            className="mt-1 w-full justify-center vm-btn vm-btn-blue text-2xs py-1">
                             Enable HA
                           </button>
                         )}
                       </ContentPanel>
                       <ContentPanel title="Performance summary last hour">
-                        <div className="flex items-center gap-3 mb-1 text-[10px]">
+                        <div className="flex items-center gap-3 mb-1 text-2xs">
                           <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-[#4c9be8]" /> Consumed host CPU</span>
                           <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-[#9b59b6]" /> Consumed host memory</span>
                         </div>
                         <PerfChart perfHistory={selectedHost.perf_history} />
-                        <div className="flex justify-between text-[10px] text-[#8fa5b8] mt-1">
+                        <div className="flex justify-between text-2xs text-[#8fa5b8] mt-1">
                           <span>About 7 min ago</span><span>Now (one sample every 20 s)</span>
                         </div>
                       </ContentPanel>
@@ -1898,9 +1898,9 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         { label: 'Storage', pct: selectedHost.storage_pct, color: '#e67e22', detail: `${fmtBytes(datastores.reduce((s, d) => s + d.capacity_gb, 0))} total` },
                       ].map(({ label, pct, color, detail }) => (
                         <div key={label}>
-                          <div className="flex justify-between text-[11px] mb-1"><span className="font-semibold text-[#E8EDF2]">{label}</span><span className="text-[#8fa5b8]">{pct}%</span></div>
+                          <div className="flex justify-between text-2xs mb-1"><span className="font-semibold text-[#E8EDF2]">{label}</span><span className="text-[#8fa5b8]">{pct}%</span></div>
                           <UsageBar pct={pct} color={color} />
-                          <p className="text-[10px] text-[#8fa5b8] mt-0.5">{detail}</p>
+                          <p className="text-2xs text-[#8fa5b8] mt-0.5">{detail}</p>
                         </div>
                       ))}
                     </div>
@@ -1910,14 +1910,14 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   </ContentPanel>
                   <ContentPanel title="Alarms">
                     {activeAlarms.length === 0 ? (
-                      <p className="text-[#8FA5B8] text-[11px]">No active alarms</p>
+                      <p className="text-[#8FA5B8] text-2xs">No active alarms</p>
                     ) : activeAlarms.map(a => (
                       <div key={a.id} className="flex items-center gap-2 py-1.5 border-b border-[#22303f] last:border-0">
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${a.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : 'bg-[rgba(245,166,35,.2)] text-[#F5A623]'}`}>{a.severity}</span>
-                        <span className="text-[11px] flex-1 text-[#E8EDF2]">{a.name}</span>
-                        <span className="text-[10px] text-[#8FA5B8]">{a.entity}</span>
+                        <span className={`text-2xs font-bold px-1.5 py-0.5 rounded uppercase ${a.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : 'bg-[rgba(245,166,35,.2)] text-[#F5A623]'}`}>{a.severity}</span>
+                        <span className="text-2xs flex-1 text-[#E8EDF2]">{a.name}</span>
+                        <span className="text-2xs text-[#8FA5B8]">{a.entity}</span>
                         <button type="button" onClick={() => runAction('acknowledge_alarm', { alarm_id: a.id })} disabled={acting}
-                          className="vm-btn text-[10px] py-0.5 px-2">Ack</button>
+                          className="vm-btn text-2xs py-0.5 px-2">Ack</button>
                       </div>
                     ))}
                   </ContentPanel>
@@ -1943,28 +1943,28 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {!inv.ha && <ContentPanel title="Cluster settings">
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <p className="text-[11px] font-semibold mb-1 text-[#E8EDF2]">vSphere HA</p>
+                        <p className="text-2xs font-semibold mb-1 text-[#E8EDF2]">vSphere HA</p>
                         <div className="flex items-center gap-2">
                           <StatusIcon status={summary.cluster_ha ? 'connected' : 'disconnected'} />
-                          <span className="text-[11px] text-[#E8EDF2]">{summary.cluster_ha ? 'Enabled' : 'Disabled'}</span>
+                          <span className="text-2xs text-[#E8EDF2]">{summary.cluster_ha ? 'Enabled' : 'Disabled'}</span>
                           {summary.cluster_ha
-                            ? <button type="button" onClick={() => runAction('disable_ha')} disabled={acting} className="ml-auto vm-btn text-[11px] py-0.5 px-2.5">Disable</button>
-                            : <button type="button" onClick={() => runAction('enable_ha')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-[11px] py-0.5 px-2.5">Enable</button>
+                            ? <button type="button" onClick={() => runAction('disable_ha')} disabled={acting} className="ml-auto vm-btn text-2xs py-0.5 px-2.5">Disable</button>
+                            : <button type="button" onClick={() => runAction('enable_ha')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-2xs py-0.5 px-2.5">Enable</button>
                           }
                         </div>
                       </div>
                       <div>
-                        <p className="text-[11px] font-semibold mb-1 text-[#E8EDF2]">vSphere DRS</p>
+                        <p className="text-2xs font-semibold mb-1 text-[#E8EDF2]">vSphere DRS</p>
                         <div className="flex items-center gap-2">
                           <StatusIcon status={summary.cluster_drs ? 'connected' : 'disconnected'} />
-                          <span className="text-[11px] text-[#E8EDF2]">{summary.cluster_drs ? 'Enabled' : 'Disabled'}</span>
+                          <span className="text-2xs text-[#E8EDF2]">{summary.cluster_drs ? 'Enabled' : 'Disabled'}</span>
                           {!summary.cluster_drs && (
-                            <button type="button" onClick={() => runAction('enable_drs')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-[11px] py-0.5 px-2.5">Enable</button>
+                            <button type="button" onClick={() => runAction('enable_drs')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-2xs py-0.5 px-2.5">Enable</button>
                           )}
                           {summary.cluster_drs && (
                             <>
-                              <button type="button" onClick={() => runAction('run_drs')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-[11px] py-0.5 px-2.5">Run DRS</button>
-                              <button type="button" onClick={() => runAction('disable_drs')} disabled={acting} className="vm-btn text-[11px] py-0.5 px-2.5">Disable</button>
+                              <button type="button" onClick={() => runAction('run_drs')} disabled={acting} className="ml-auto vm-btn vm-btn-blue text-2xs py-0.5 px-2.5">Run DRS</button>
+                              <button type="button" onClick={() => runAction('disable_drs')} disabled={acting} className="vm-btn text-2xs py-0.5 px-2.5">Disable</button>
                             </>
                           )}
                         </div>
@@ -1980,38 +1980,38 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         {(selectedHost.vmnics || []).map(vn => (
                           <tr key={vn.id}>
                             <td className="text-[#5b9bf5] font-semibold">{vn.name}</td>
-                            <td className="font-mono text-[10px] text-[#8FA5B8]">{vn.mac_address}</td>
+                            <td className="font-mono text-2xs text-[#8FA5B8]">{vn.mac_address}</td>
                             <td className="text-[#8FA5B8]">{vn.driver}</td>
                             <td>{vn.speed_mbps >= 1000 ? `${vn.speed_mbps / 1000} Gbps` : `${vn.speed_mbps} Mbps`}</td>
                             <td>{vn.switch}</td>
                             <td className={vn.status === 'up' ? 'text-[#5DB85D] font-semibold' : 'text-[#D9534F]'}>{vn.status}</td>
-                            <td className="font-mono text-[10px] text-[#8FA5B8]">{vn.pci_id}</td>
+                            <td className="font-mono text-2xs text-[#8FA5B8]">{vn.pci_id}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     <div className="flex gap-2 mt-3 mb-1">
-                      <button type="button" onClick={() => setShowCreateVswitchModal(true)} disabled={acting} className="vm-btn vm-btn-blue text-[11px]">New vSwitch…</button>
-                      <button type="button" onClick={() => setShowCreatePortGroupModal(true)} disabled={acting} className="vm-btn text-[11px]">New Port Group / VLAN…</button>
-                      <button type="button" onClick={() => runAction('add_host_uplink', { host_id: selectedHost.id })} disabled={acting} className="vm-btn text-[11px]">Add uplink (vmnic)</button>
+                      <button type="button" onClick={() => setShowCreateVswitchModal(true)} disabled={acting} className="vm-btn vm-btn-blue text-2xs">New vSwitch…</button>
+                      <button type="button" onClick={() => setShowCreatePortGroupModal(true)} disabled={acting} className="vm-btn text-2xs">New Port Group / VLAN…</button>
+                      <button type="button" onClick={() => runAction('add_host_uplink', { host_id: selectedHost.id })} disabled={acting} className="vm-btn text-2xs">Add uplink (vmnic)</button>
                     </div>
                     {(inv.vswitches || []).map(vsw => (
                       <div key={vsw.id} className="border border-[#2D3A4A] rounded p-2.5 mb-2 mt-3 bg-[#16222f]">
                         <div className="flex items-center gap-2">
-                          <p className="text-[11px] font-semibold text-[#E8EDF2] m-0">{vsw.name} <span className="text-[10px] text-[#8FA5B8] font-normal">({vsw.type})</span></p>
+                          <p className="text-2xs font-semibold text-[#E8EDF2] m-0">{vsw.name} <span className="text-2xs text-[#8FA5B8] font-normal">({vsw.type})</span></p>
                           <div className="flex-1" />
                           {vsw.name !== 'vSwitch0' && (
                             <button type="button" disabled={acting}
                               onClick={() => runAction('remove_vswitch', { vswitch_id: vsw.id })}
-                              className="vm-btn vm-btn-red text-[10px] py-0.5 px-2">Remove</button>
+                              className="vm-btn vm-btn-red text-2xs py-0.5 px-2">Remove</button>
                           )}
                         </div>
-                        <div className="grid grid-cols-3 gap-1 mt-1 text-[10px] text-[#8FA5B8]">
+                        <div className="grid grid-cols-3 gap-1 mt-1 text-2xs text-[#8FA5B8]">
                           <span>Ports: {vsw.ports}</span>
                           <span>MTU: {vsw.mtu}</span>
                           <span>Uplinks: {vsw.uplinks?.join(', ') || '—'}</span>
                         </div>
-                        <p className="text-[10px] text-[#8FA5B8] mt-0.5">Port groups: {vsw.portgroups?.join(', ') || '—'}</p>
+                        <p className="text-2xs text-[#8FA5B8] mt-0.5">Port groups: {vsw.portgroups?.join(', ') || '—'}</p>
                       </div>
                     ))}
                   </ContentPanel>
@@ -2109,8 +2109,8 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     </tbody>
                   </table>
                   <div className="flex gap-2 mt-3">
-                    <button type="button" onClick={() => setShowCreatePortGroupModal(true)} className="vm-btn vm-btn-blue text-[11px]">Add port group / VLAN…</button>
-                    <button type="button" onClick={() => setShowCreateVswitchModal(true)} className="vm-btn text-[11px]">Add vSwitch…</button>
+                    <button type="button" onClick={() => setShowCreatePortGroupModal(true)} className="vm-btn vm-btn-blue text-2xs">Add port group / VLAN…</button>
+                    <button type="button" onClick={() => setShowCreateVswitchModal(true)} className="vm-btn text-2xs">Add vSwitch…</button>
                   </div>
                 </ContentPanel>
               )}
@@ -2126,7 +2126,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         <p className="text-xs text-[#e8edf2] m-0">{selectedVm.question_pending.text}</p>
                         <div className="flex gap-2">
                           {(selectedVm.question_pending.choices || []).map((c) => (
-                            <button key={c} type="button" disabled={acting} className="vm-btn vm-btn-blue text-[11px]"
+                            <button key={c} type="button" disabled={acting} className="vm-btn vm-btn-blue text-2xs"
                               onClick={() => runAction('answer_question', { vm_id: selectedVm.id, choice: c })}>{c}</button>
                           ))}
                         </div>
@@ -2155,7 +2155,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                           else if (a.action === '__console__') setConsoleVm(selectedVm)
                           else runAction(a.action, { vm_id: selectedVm.id })
                         }}
-                        className={`vm-btn text-[11.5px] py-1.5 px-3 ${a.green ? 'vm-btn-green' : a.red ? 'vm-btn-red' : a.blue ? 'vm-btn-blue' : a.amber ? 'vm-btn-amber' : ''}`}
+                        className={`vm-btn text-2xs py-1.5 px-3 ${a.green ? 'vm-btn-green' : a.red ? 'vm-btn-red' : a.blue ? 'vm-btn-blue' : a.amber ? 'vm-btn-amber' : ''}`}
                       >
                         {a.label}
                       </button>
@@ -2177,7 +2177,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                               {ts !== 'current' && (
                                 <button type="button" disabled={acting}
                                   onClick={() => runAction('upgrade_vmware_tools', { vm_id: selectedVm.id })}
-                                  className="vm-btn vm-btn-amber text-[10px] py-0.5 px-2">Upgrade</button>
+                                  className="vm-btn vm-btn-amber text-2xs py-0.5 px-2">Upgrade</button>
                               )}
                             </span>
                           )
@@ -2196,7 +2196,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                             {selectedVm.disks.map((d, i) => (
                               <tr key={d.id || i}>
                                 <td>{d.label || `Hard disk ${i + 1}`}</td>
-                                <td className="font-mono text-[10px] text-[#8FA5B8]">{d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`}</td>
+                                <td className="font-mono text-2xs text-[#8FA5B8]">{d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`}</td>
                                 <td>{d.capacity_gb} GB</td>
                                 <td>{d.thin_provisioned ? 'Thin' : 'Thick'}</td>
                                 <td className="text-[#5b9bf5]">{datastores.find(ds => ds.id === d.datastore_id)?.name || d.datastore_id}</td>
@@ -2204,14 +2204,14 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                                   <button type="button" disabled={acting || d.scsi_id === '0:0'}
                                     title={d.scsi_id === '0:0' ? 'The boot disk cannot be removed' : 'Remove disk'}
                                     onClick={() => runAction('remove_disk', { vm_id: selectedVm.id, disk_id: d.id })}
-                                    className="vm-btn vm-btn-red text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
+                                    className="vm-btn vm-btn-red text-2xs py-0.5 px-2 disabled:opacity-30">Remove</button>
                                 </td>
                               </tr>
                             ))}
                           </tbody>
                         </table>
                         <button type="button" disabled={acting} onClick={() => setShowAddDiskModal(true)}
-                          className="mt-2 vm-btn vm-btn-blue text-[11px]">Add disk…</button>
+                          className="mt-2 vm-btn vm-btn-blue text-2xs">Add disk…</button>
                       </ContentPanel>
                     )}
                     <div className="space-y-4">
@@ -2234,10 +2234,10 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         )}
                       </ContentPanel>
                       <div className="vm-panel p-3.5 text-center bg-gradient-to-br from-[#1B2A3B] to-[#243447]">
-                        <p className="text-[10px] text-[#8FA5B8] uppercase tracking-widest mb-2.5">Console preview</p>
+                        <p className="text-2xs text-[#8FA5B8] uppercase tracking-widest mb-2.5">Console preview</p>
                         <div className="vm-console mb-3">
                           {selectedVm.power === 'poweredOn' ? (
-                            <pre className="text-[8px] leading-snug text-[#5DB85D] p-2">{`root@${selectedVm.hostname || selectedVm.name}:~# uptime\n 14:22:01 up 14 days,  3:22,  1 user\nroot@${selectedVm.hostname || selectedVm.name}:~# _`}</pre>
+                            <pre className="text-2xs leading-snug text-[#5DB85D] p-2">{`root@${selectedVm.hostname || selectedVm.name}:~# uptime\n 14:22:01 up 14 days,  3:22,  1 user\nroot@${selectedVm.hostname || selectedVm.name}:~# _`}</pre>
                           ) : (
                             <span className="text-[#5a6a7d] text-xs">● Powered off</span>
                           )}
@@ -2251,7 +2251,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
 
                   <ContentPanel title="Recent tasks">
                     {recentTasks.filter(t => t.target === selectedVm.name).length === 0 ? (
-                      <p className="text-[#8FA5B8] text-[11px]">No recent tasks for this VM</p>
+                      <p className="text-[#8FA5B8] text-2xs">No recent tasks for this VM</p>
                     ) : (
                       <table className="vm-table">
                         <thead>
@@ -2289,18 +2289,18 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   </div>
                   {(monSub === 'performance' || monSub === 'tasks' || monSub === 'events') && (
                   <div className="flex items-center gap-2 mb-2">
-                    <button type="button" onClick={load} className="vm-btn text-[11px] py-1 px-3 text-[#00C8FF]">
+                    <button type="button" onClick={load} className="vm-btn text-2xs py-1 px-3 text-[#00C8FF]">
                       ↻ Refresh
                     </button>
                   </div>
                   )}
                   {monSub === 'performance' && (
                   <>
-                  <p className="text-[11px] text-[#8fa5b8] m-0 mb-2">Real-time: one sample every 20 s. Longer historical intervals are not modelled.</p>
+                  <p className="text-2xs text-[#8fa5b8] m-0 mb-2">Real-time: one sample every 20 s. Longer historical intervals are not modelled.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <ContentPanel title="CPU usage">
                     {selectedVm.power !== 'poweredOn' ? (
-                      <p className="text-[#8FA5B8] text-[11px]">VM is not powered on</p>
+                      <p className="text-[#8FA5B8] text-2xs">VM is not powered on</p>
                     ) : (
                       <>
                         <div className="flex justify-between items-center mb-2">
@@ -2312,7 +2312,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   </ContentPanel>
                   <ContentPanel title="Memory usage">
                     {selectedVm.power !== 'poweredOn' ? (
-                      <p className="text-[#8FA5B8] text-[11px]">VM is not powered on</p>
+                      <p className="text-[#8FA5B8] text-2xs">VM is not powered on</p>
                     ) : (
                       <>
                         <div className="flex justify-between items-center mb-2">
@@ -2325,7 +2325,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   </div>
                   <ContentPanel title="Summary metrics">
                     {selectedVm.power !== 'poweredOn' ? (
-                      <p className="text-[#8FA5B8] text-[11px]">VM is not powered on — no performance data available</p>
+                      <p className="text-[#8FA5B8] text-2xs">VM is not powered on — no performance data available</p>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         <MetricCard label="CPU" value={`${selectedVm.cpu_pct}%`} color="#4c9be8" />
@@ -2340,7 +2340,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {monSub === 'tasks' && (
                     <ContentPanel title="Tasks for this VM">
                       {recentTasks.filter(t => t.target === selectedVm.name).length === 0 ? (
-                        <p className="text-[#8FA5B8] text-[11px]">No recent tasks for this VM</p>
+                        <p className="text-[#8FA5B8] text-2xs">No recent tasks for this VM</p>
                       ) : (
                         <table className="vm-table">
                           <thead>
@@ -2365,7 +2365,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {monSub === 'events' && (
                     <ContentPanel title="Events for this VM">
                       {events.filter(ev => ev.entity === selectedVm.name).length === 0 ? (
-                        <p className="text-[#8FA5B8] text-[11px]">No events for this VM</p>
+                        <p className="text-[#8FA5B8] text-2xs">No events for this VM</p>
                       ) : (
                         <table className="vm-table">
                           <thead>
@@ -2378,7 +2378,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                               <tr key={i} className="cursor-pointer" title="Click for event details" {...pressable(() => openEventDetail(ev), { role: null })}>
                                 <td className="font-mono whitespace-nowrap">{ev.time?.slice(11, 19)}</td>
                                 <td>
-                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
+                                  <span className={`px-1.5 py-0.5 rounded text-2xs font-bold uppercase ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
                                     {ev.severity}
                                   </span>
                                 </td>
@@ -2391,7 +2391,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     </ContentPanel>
                   )}
                   {monSub === 'logs' && (
-                    <div className="rounded-lg border border-[#2D3A4A] bg-[#05090f] p-4 font-mono text-[11.5px] leading-relaxed space-y-0.5">
+                    <div className="rounded-lg border border-[#2D3A4A] bg-[#05090f] p-4 font-mono text-2xs leading-relaxed space-y-0.5">
                       {[
                         { t: `[${new Date().toISOString().slice(11, 19)}] vpxa: Connected to vCenter`, c: '#8FA5B8' },
                         { t: `[${new Date().toISOString().slice(11, 19)}] vmx: ${selectedVm.name}: Tools heartbeat OK`, c: '#5DB85D' },
@@ -2406,15 +2406,15 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   {monSub === 'notifications' && (
                     <ContentPanel title="Notifications">
                       {activeAlarms.filter(a => a.entity === selectedVm.name).length === 0 ? (
-                        <p className="text-[#8FA5B8] text-[11px]">No active notifications</p>
+                        <p className="text-[#8FA5B8] text-2xs">No active notifications</p>
                       ) : activeAlarms.filter(a => a.entity === selectedVm.name).map(a => (
                         <div key={a.id} className="flex items-center gap-3 py-2.5 border-b border-[#22303f] last:border-0">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase ${a.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : 'bg-[rgba(245,166,35,.2)] text-[#F5A623]'}`}>{a.severity}</span>
+                          <span className={`text-2xs font-bold px-1.5 py-0.5 rounded uppercase ${a.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : 'bg-[rgba(245,166,35,.2)] text-[#F5A623]'}`}>{a.severity}</span>
                           <div className="flex-1">
                             <p className="text-xs font-semibold text-[#E8EDF2] m-0">{a.name}</p>
-                            <p className="text-[11px] text-[#8FA5B8] m-0 mt-0.5">{a.entity}</p>
+                            <p className="text-2xs text-[#8FA5B8] m-0 mt-0.5">{a.entity}</p>
                           </div>
-                          <button type="button" onClick={() => runAction('acknowledge_alarm', { alarm_id: a.id })} className="vm-btn text-[10px] py-0.5 px-2">Ack</button>
+                          <button type="button" onClick={() => runAction('acknowledge_alarm', { alarm_id: a.id })} className="vm-btn text-2xs py-0.5 px-2">Ack</button>
                         </div>
                       ))}
                     </ContentPanel>
@@ -2444,10 +2444,10 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   <div className="vm-panel-header flex items-center justify-between">
                     <span>Snapshot manager</span>
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => setShowSnapshotModal(true)} disabled={acting} className="vm-btn vm-btn-blue text-[11px] py-1 px-3">
+                      <button type="button" onClick={() => setShowSnapshotModal(true)} disabled={acting} className="vm-btn vm-btn-blue text-2xs py-1 px-3">
                         Take snapshot
                       </button>
-                      <button type="button" onClick={() => setShowSnapshotManager(true)} disabled={acting} className="vm-btn text-[11px] py-1 px-3">
+                      <button type="button" onClick={() => setShowSnapshotManager(true)} disabled={acting} className="vm-btn text-2xs py-1 px-3">
                         Open manager
                       </button>
                     </div>
@@ -2459,13 +2459,13 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       <div key={snap.id} className="flex items-center gap-3 py-3 border-b border-[#22303f] last:border-0">
                         <span className="w-8 h-8 rounded-md flex items-center justify-center bg-[rgba(45,124,255,.12)] text-[#2D7CFF] text-sm">📷</span>
                         <div className="flex-1 min-w-0">
-                          <p className="text-[12.5px] font-semibold text-[#E8EDF2] m-0">{snap.name}</p>
-                          <p className="text-[11px] text-[#8FA5B8] m-0 mt-0.5">{snap.description || 'No description'} · {fmtTime(snap.created)}</p>
+                          <p className="text-[0.78125rem] font-semibold text-[#E8EDF2] m-0">{snap.name}</p>
+                          <p className="text-2xs text-[#8FA5B8] m-0 mt-0.5">{snap.description || 'No description'} · {fmtTime(snap.created)}</p>
                         </div>
                         <button type="button" onClick={() => runAction('revert_snapshot', { vm_id: selectedVm.id, snapshot_id: snap.id })} disabled={acting}
-                          className="vm-btn text-[11px] py-1 px-2.5">Revert</button>
+                          className="vm-btn text-2xs py-1 px-2.5">Revert</button>
                         <button type="button" onClick={() => runAction('delete_snapshot', { vm_id: selectedVm.id, snapshot_id: snap.id })} disabled={acting}
-                          className="vm-btn vm-btn-red text-[11px] py-1 px-2.5">Delete</button>
+                          className="vm-btn vm-btn-red text-2xs py-1 px-2.5">Delete</button>
                       </div>
                     ))}
                   </div>
@@ -2505,19 +2505,19 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                               {nic.connected !== false ? 'Connected' : 'Disconnected'}
                             </td>
                             <td className="text-[#8FA5B8]">{nic.adapter_type || 'VMXNET3'}</td>
-                            <td className="font-mono text-[10px] text-[#8FA5B8]">{nic.portgroup_key || net?.portgroup_key || '—'}</td>
+                            <td className="font-mono text-2xs text-[#8FA5B8]">{nic.portgroup_key || net?.portgroup_key || '—'}</td>
                             <td className="text-right">
                               <button type="button" disabled={acting || !canRemove}
                                 title={canRemove ? 'Remove adapter' : 'The only adapter cannot be removed'}
                                 onClick={() => runAction('remove_nic', { vm_id: selectedVm.id, nic_id: nic.id })}
-                                className="vm-btn vm-btn-red text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
+                                className="vm-btn vm-btn-red text-2xs py-0.5 px-2 disabled:opacity-30">Remove</button>
                             </td>
                           </tr>
                         )
                       })}
                     </tbody>
                   </table>
-                  <button type="button" onClick={() => setShowAddNicModal(true)} className="mt-3 vm-btn vm-btn-blue text-[11px]">Add network adapter…</button>
+                  <button type="button" onClick={() => setShowAddNicModal(true)} className="mt-3 vm-btn vm-btn-blue text-2xs">Add network adapter…</button>
                 </ContentPanel>
               )}
               {selectedVm && activeTab === 'updates' && (
@@ -2567,21 +2567,21 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                 <div className="space-y-3">
                   {selectedDs.warning === 'critical' && (
                     <div className="rounded-lg border border-[#D9534F]/50 bg-[rgba(217,83,79,.12)] px-3 py-2 text-xs text-[#f5a0a0] flex items-center gap-2">
-                      <span className="font-bold uppercase text-[10px]">Alarm</span>
+                      <span className="font-bold uppercase text-2xs">Alarm</span>
                       Datastore space usage is critically high — only {fmtBytes(selectedDs.free_gb)} ({selectedDs.free_pct ?? (((selectedDs.free_gb) / selectedDs.capacity_gb) * 100).toFixed(0)}%) free
                     </div>
                   )}
                   {selectedDs.warning === 'warning' && (
                     <div className="rounded-lg border border-[#F5A623]/50 bg-[rgba(245,166,35,.12)] px-3 py-2 text-xs text-[#f5c97a] flex items-center gap-2">
-                      <span className="font-bold uppercase text-[10px]">Warning</span>
+                      <span className="font-bold uppercase text-2xs">Warning</span>
                       Datastore free space is below 15% — only {fmtBytes(selectedDs.free_gb)} ({selectedDs.free_pct ?? (((selectedDs.free_gb) / selectedDs.capacity_gb) * 100).toFixed(0)}%) free
                     </div>
                   )}
                   <ContentPanel title="Datastore details">
                     <InfoRow label="Type" value={selectedDs.type} />
                     <InfoRow label="Version" value={selectedDs.version} />
-                    <InfoRow label="VMFS UUID" value={<span className="font-mono text-[10px]">{selectedDs.vmfs_uuid || '—'}</span>} />
-                    <InfoRow label="Extent (NAA)" value={<span className="font-mono text-[10px]">{selectedDs.extent_name || '—'}</span>} />
+                    <InfoRow label="VMFS UUID" value={<span className="font-mono text-2xs">{selectedDs.vmfs_uuid || '—'}</span>} />
+                    <InfoRow label="Extent (NAA)" value={<span className="font-mono text-2xs">{selectedDs.extent_name || '—'}</span>} />
                     <InfoRow label="Capacity" value={fmtBytes(selectedDs.capacity_gb)} />
                     <InfoRow label="Free" value={<span className={selectedDs.free_gb < 50 ? 'text-[#e04]' : 'text-[#2db52d]'}>{fmtBytes(selectedDs.free_gb)}</span>} />
                     <InfoRow label="Used" value={fmtBytes(selectedDs.capacity_gb - selectedDs.free_gb)} />
@@ -2596,11 +2596,11 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   <ContentPanel title="Capacity">
                     <div className="flex items-center gap-2 mb-1">
                       <UsageBar pct={((selectedDs.capacity_gb - selectedDs.free_gb) / selectedDs.capacity_gb) * 100} color={selectedDs.free_gb < 50 ? '#e0412b' : '#4c9be8'} />
-                      <span className="text-[11px] shrink-0">{(((selectedDs.capacity_gb - selectedDs.free_gb) / selectedDs.capacity_gb) * 100).toFixed(0)}%</span>
+                      <span className="text-2xs shrink-0">{(((selectedDs.capacity_gb - selectedDs.free_gb) / selectedDs.capacity_gb) * 100).toFixed(0)}%</span>
                     </div>
                     {!selectedDs.backing && (
                       <button type="button" onClick={() => runAction('expand_datastore', { datastore: selectedDs.name, gb: 500 })} disabled={acting}
-                        className="mt-2 vm-btn vm-btn-blue text-[11px]">
+                        className="mt-2 vm-btn vm-btn-blue text-2xs">
                         Increase capacity (+500 GB)
                       </button>
                     )}
@@ -2618,7 +2618,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                 <div className="space-y-3">
                   <ContentPanel title="Space utilization">
                     <div className="mb-2">
-                      <div className="flex justify-between text-[11px] mb-1">
+                      <div className="flex justify-between text-2xs mb-1">
                         <span>Used: {fmtBytes(selectedDs.capacity_gb - selectedDs.free_gb)}</span>
                         <span>Free: {fmtBytes(selectedDs.free_gb)}</span>
                         <span>Capacity: {fmtBytes(selectedDs.capacity_gb)}</span>
@@ -2680,7 +2680,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                 <ContentPanel title="Network / port group details">
                   <InfoRow label="Type" value={selectedNet.type === 'distributed' ? 'Distributed port group' : 'Standard port group'} />
                   <InfoRow label="VLAN ID" value={(selectedNet.vlan_id ?? selectedNet.vlan) === 0 ? 'All (0)' : String(selectedNet.vlan_id ?? selectedNet.vlan)} />
-                  <InfoRow label="Port group key" value={<span className="font-mono text-[10px]">{selectedNet.portgroup_key || '—'}</span>} />
+                  <InfoRow label="Port group key" value={<span className="font-mono text-2xs">{selectedNet.portgroup_key || '—'}</span>} />
                   <InfoRow label="vSwitch / DVS" value={selectedNet.switch} />
                   <InfoRow label="Active ports" value={`${selectedNet.active_ports ?? '—'} / ${selectedNet.num_ports ?? '—'}`} />
                   <InfoRow label="Connected hosts" value={selectedNet.hosts?.length || 0} />
@@ -2743,7 +2743,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                             {...pressable(() => openEventDetail(ev), { role: null })}>
                             <td className="font-mono whitespace-nowrap text-[#8FA5B8]">{ev.time?.slice(11, 19)}</td>
                             <td>
-                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
+                              <span className={`px-1.5 py-0.5 rounded text-2xs font-bold ${ev.severity === 'critical' ? 'bg-[rgba(217,83,79,.2)] text-[#D9534F]' : ev.severity === 'warning' ? 'bg-[rgba(245,166,35,.2)] text-[#F5A623]' : 'bg-[rgba(93,184,93,.2)] text-[#5DB85D]'}`}>
                                 {ev.severity.toUpperCase()}
                               </span>
                             </td>
@@ -2761,7 +2761,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
             {/* ── Right resource summary ─────────────────────────── */}
             {(selectedHost || selectedVm) && (
               <aside className="vm-resource-aside">
-                <p className="text-[10px] font-bold text-[#8fa5b8] uppercase tracking-wider mb-2">Resources</p>
+                <p className="text-2xs font-bold text-[#8fa5b8] uppercase tracking-wider mb-2">Resources</p>
                 {[
                   { label: 'CPU', free: selectedHost ? `${100 - selectedHost.cpu_pct}%` : `${100 - (selectedVm?.cpu_pct || 0)}%`, used: `${selectedHost?.cpu_pct || selectedVm?.cpu_pct || 0}%`, color: '#4c9be8', pct: selectedHost?.cpu_pct || selectedVm?.cpu_pct || 0 },
                   { label: 'Memory', free: selectedHost ? `${(selectedHost.memory_gb * (1 - selectedHost.mem_pct / 100)).toFixed(1)} GB free` : `${(selectedVm?.memory_mb * (1 - (selectedVm?.mem_pct || 0) / 100) / 1024).toFixed(1)} GB`, used: selectedHost ? `${(selectedHost.memory_gb * selectedHost.mem_pct / 100).toFixed(1)} GB` : `${(selectedVm?.memory_mb / 1024).toFixed(1)} GB`, color: '#9b59b6', pct: selectedHost?.mem_pct || selectedVm?.mem_pct || 0 },
@@ -2769,11 +2769,11 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   { label: 'Network', free: `${100 - Math.min(selectedHost?.network_mbps || 0, 100)}%`, used: `${selectedHost?.network_mbps || selectedVm?.net_mbps || 0} Mbps`, color: '#27ae60', pct: Math.min(selectedHost?.network_mbps || 0, 100) },
                 ].map(({ label, free, used, color, pct }) => (
                   <div key={label} className="vm-resource-card">
-                    <p className="text-[10px] font-semibold text-[#e8edf2] mb-1">{label}</p>
-                    <div className="flex justify-between text-[9px] text-[#8fa5b8] mb-0.5">
+                    <p className="text-2xs font-semibold text-[#e8edf2] mb-1">{label}</p>
+                    <div className="flex justify-between text-2xs text-[#8fa5b8] mb-0.5">
                       <span>FREE: {free}</span>
                     </div>
-                    <div className="flex justify-between text-[9px] text-[#8fa5b8] mb-1">
+                    <div className="flex justify-between text-2xs text-[#8fa5b8] mb-1">
                       <span>USED: {used}</span>
                     </div>
                     <UsageBar pct={pct} color={color} />
@@ -3019,7 +3019,7 @@ function InfoRow({ label, value, valueColor }) {
 function MetricCard({ label, value, color }) {
   return (
     <div className="border border-[#2D3A4A] rounded-lg p-2.5 text-center bg-[#1B2A3B]">
-      <p className="text-[10px] text-[#8FA5B8] uppercase tracking-wide">{label}</p>
+      <p className="text-2xs text-[#8FA5B8] uppercase tracking-wide">{label}</p>
       <p className="text-base font-bold mt-0.5" style={{ color }}>{value}</p>
     </div>
   )
@@ -3048,10 +3048,10 @@ function VmTable({ vms, onSelect, onAction, acting }) {
             <td className="whitespace-nowrap">
               {vm.power === 'poweredOff' ? (
                 <button type="button" onClick={e => { e.stopPropagation(); onAction('power_on', { vm_id: vm.id }) }} disabled={acting}
-                  className="vm-btn vm-btn-green text-[10px] py-0.5 px-2">Power On</button>
+                  className="vm-btn vm-btn-green text-2xs py-0.5 px-2">Power On</button>
               ) : (
                 <button type="button" onClick={e => { e.stopPropagation(); onAction('power_off', { vm_id: vm.id }) }} disabled={acting}
-                  className="vm-btn text-[10px] py-0.5 px-2">Power Off</button>
+                  className="vm-btn text-2xs py-0.5 px-2">Power Off</button>
               )}
             </td>
           </tr>

@@ -79,7 +79,7 @@ export default function ADUC() {
         <button className="winos-btn" onClick={() => setGroupWizard(true)}><Users size={13} /> New Group</button>
         <button className="winos-btn" onClick={() => setFind(true)}><Search size={13} /> Find</button>
         <span style={{ flex: 1 }} />
-        <span style={{ fontSize: 11, color: '#888' }}>{os.adUsers.length} users in directory</span>
+        <span style={{ fontSize: '0.75rem', color: '#888' }}>{os.adUsers.length} users in directory</span>
       </div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 270 }}>
