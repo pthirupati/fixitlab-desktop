@@ -48,11 +48,13 @@ _COMMANDS: list[tuple[str, str]] = [(kind, rx) for kind, rx in (
     ("reboot", r"(init|telinit) 6\b"),
     ("reboot", r"ipmitool .*power (reset|cycle)\b"),
     ("reboot", r"(restart-computer)\b"),
+    ("reboot", r"esxcli (\S+ )*system shutdown reboot\b"),
     ("reboot", r"(kubectl|oc|k) (adm )?drain\b"),
     ("reboot", r"docker node update .*--availability[= ]drain\b"),
     ("reboot", r"reload( in \S+)?$"),
     ("reboot", r"(virsh reboot|govc vm\.power -(r|reset))\b"),
     ("reboot", r"(aws ec2 reboot-instances|az vm restart|gcloud compute instances reset|openstack server reboot)\b"),
+    ("poweroff", r"esxcli (\S+ )*system shutdown poweroff\b"),
     ("poweroff", r"(shutdown)\b(?!.* (-c|-r)\b)(?!.*--help)"),
     ("poweroff", r"(poweroff|halt|stop-computer)\b"),
     ("poweroff", r"systemctl (-\S+ )*(poweroff|halt)\b"),
@@ -239,7 +241,7 @@ def _classify(line: str, cwd: str, read, depth: int) -> tuple[list[str], bool]:
 
 # Console action routes whose payload carries a command line.
 _CLI_ACTIONS = {"cli", "kubectl", "gke_kubectl", "gcloud_cli", "az_cli", "aws_cli", "kms_cli", "powershell",
-                "run_command", "guest_exec", "switch_cli"}
+                "run_command", "guest_exec", "switch_cli", "hw_shell"}
 _CLI_PREFIX = {"gke_kubectl": "kubectl", "gcloud_cli": "gcloud", "az_cli": "az", "aws_cli": "aws"}
 # Consoles that analyse or practise and change no company system.
 _TOOLS = {"wireshark", "datascience", "aiml", "otel", "secops", "soc", "monitoring"}

@@ -298,7 +298,10 @@ def run_line(S: dict, line: str, depth: int = 0, record: bool = True) -> dict:
         return {"out": "bash: unexpected EOF while looking for matching quote", "exit": 2}
     buf: list[str] = []
     code = 0
+    was_off = bool(S.get("powered_off"))
     for conn, stages in cmds:
+        if S.get("powered_off") and not was_off:
+            break  # the machine went off under this line: the rest of it never runs
         if conn == "&&" and code != 0:
             continue
         if conn == "||" and code == 0:

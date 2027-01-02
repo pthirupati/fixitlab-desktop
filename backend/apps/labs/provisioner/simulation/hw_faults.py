@@ -311,6 +311,22 @@ def set_power(env_id, host: str, on: bool) -> None:
             _save(env_id, state)
 
 
+def note_boot(env_id, host: str) -> None:
+    """A hypervisor was rebooted (vCenter, its shell or its BMC): vCenter and the floor each show the new boot once."""
+    host = host_of(host)
+    if not host.startswith("esxi-"):
+        return
+    with sim_store.lock(env_id):
+        state = load(env_id) or _blank()["state"]
+        boots = state.setdefault("boots", {})
+        boots[host] = boots.get(host, 0) + 1
+        _save(env_id, state)
+
+
+def boots(env_id) -> dict[str, int]:
+    return dict((load(env_id) or {}).get("boots") or {})
+
+
 def powered_off(env_id) -> list[str]:
     return list((load(env_id) or {}).get("powered_off") or [])
 

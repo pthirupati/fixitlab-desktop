@@ -72,6 +72,7 @@ const VM_SIZE_OPTIONS = [
   { value: 'Standard_D4s_v5', label: 'Standard_D4s_v5 (4 vCPU, 16 GiB) — general purpose' },
   { value: 'Standard_D8s_v5', label: 'Standard_D8s_v5 (8 vCPU, 32 GiB) — general purpose' },
   { value: 'Standard_E2s_v5', label: 'Standard_E2s_v5 (2 vCPU, 16 GiB) — memory optimized' },
+  { value: 'Standard_E4s_v5', label: 'Standard_E4s_v5 (4 vCPU, 32 GiB) — memory optimized' },
   { value: 'Standard_F2s_v2', label: 'Standard_F2s_v2 (2 vCPU, 4 GiB) — compute optimized' },
 ]
 

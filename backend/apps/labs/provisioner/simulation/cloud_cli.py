@@ -5,6 +5,9 @@ import json
 import shlex
 import uuid
 
+from apps.vmware_sim.azure_engine import VM_SIZES
+from apps.vmware_sim.gcp_engine import MACHINE_TYPES
+
 from .lw_core import CmdOut
 
 
@@ -37,12 +40,17 @@ def _flag(parts: list[str], *names: str) -> str:
 
 
 _NAMED = [("Name", "name"), ("ResourceGroup", "resource_group"), ("Location", "location")]
-_AZ_SIZES = [{"name": n, "cores": c, "mem": m} for n, c, m in (("Standard_B1s", 1, 1024), ("Standard_B2s", 2, 4096),
-             ("Standard_D2s_v5", 2, 8192), ("Standard_D4s_v5", 4, 16384), ("Standard_E4s_v5", 4, 32768))]
-_GCE_TYPES = [{"name": n, "zone": "us-central1-a", "cpus": c, "mem": m} for n, c, m in (("e2-micro", 2, 1), ("e2-small", 2, 2),
-              ("e2-medium", 2, 4), ("n2-standard-4", 4, 16), ("c2-standard-8", 8, 32))]
 _APIS = [{"name": f"{n}.googleapis.com", "title": t} for n, t in (("compute", "Compute Engine API"), ("storage", "Cloud Storage API"),
          ("iam", "Identity and Access Management (IAM) API"), ("logging", "Cloud Logging API"), ("monitoring", "Cloud Monitoring API"))]
+
+
+def _az_sizes() -> list[dict]:
+    """The sizes the portal offers, so that the terminal and the console cannot list different ones."""
+    return [{"name": n, "cores": v["vcpus"], "mem": v["ram_gb"] * 1024} for n, v in VM_SIZES.items()]
+
+
+def _gce_types() -> list[dict]:
+    return [{"name": n, "zone": "us-central1-a", "cpus": v["vcpus"], "mem": v["ram_gb"]} for n, v in MACHINE_TYPES.items()]
 
 
 def _az_read(state: dict, words: list[str], parts: list[str]):
@@ -67,7 +75,7 @@ def _az_read(state: dict, words: list[str], parts: list[str]):
     if words == ["vm", "list-sizes"]:
         if not _flag(parts, "--location", "-l"):
             return "ERROR: the following arguments are required: --location/-l"
-        return _AZ_SIZES, [("Name", "name"), ("NumberOfCores", "cores"), ("MemoryInMB", "mem")]
+        return _az_sizes(), [("Name", "name"), ("NumberOfCores", "cores"), ("MemoryInMB", "mem")]
     if words == ["ad", "user", "list"]:
         return list((state.get("entra") or {}).get("users") or []), [("DisplayName", "display_name"), ("UserPrincipalName", "upn")]
     if words == ["monitor", "activity-log", "list"]:
@@ -100,7 +108,7 @@ def _gc_read(state: dict, words: list[str], parts: list[str]):
     if words == ["services", "list"]:
         return _APIS, [("NAME", "name"), ("TITLE", "title")]
     if words == ["compute", "machine-types", "list"]:
-        return _GCE_TYPES, [("NAME", "name"), ("ZONE", "zone"), ("CPUS", "cpus"), ("MEMORY_GB", "mem")]
+        return _gce_types(), [("NAME", "name"), ("ZONE", "zone"), ("CPUS", "cpus"), ("MEMORY_GB", "mem")]
     if words == ["compute", "backend-services", "list"]:
         rows = [{"name": lb.get("backend_service"), "protocol": lb.get("protocol"),
                  "backends": ",".join(b.get("instance_group", "") for b in lb.get("backends") or [])} for lb in state.get("http_load_balancers") or []]

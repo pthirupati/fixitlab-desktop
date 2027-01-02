@@ -457,6 +457,8 @@ def c_systemctl(S, args, stdin, env):
         return R()
     if verb == "reboot":
         return c_reboot(S, [], stdin, env)
+    if verb in ("poweroff", "halt"):
+        return c_poweroff(S, [], stdin, env)
     if not units:
         return fail(f"systemctl: {verb}: unit name required")
     out, err, code = [], [], 0
@@ -597,24 +599,70 @@ def do_reboot(S: dict) -> None:
     M.note(S, "reboot")
 
 
-@cmd("reboot", "shutdown", "poweroff", "halt")
+def do_power_off(S: dict) -> None:
+    """The server is off: nothing runs on it until it is powered on again, which is a cold boot (``do_reboot``)."""
+    S["powered_off"] = True
+    for svc in S["services"].values():
+        svc["active"] = "inactive"
+    M.note(S, "poweroff")
+
+
+def do_power_on(S: dict) -> None:
+    S.pop("powered_off", None)
+    for g in S["gpus"]:
+        g["off_bus"] = False  # a cold boot enumerates every card again; a failed one stays gone (sticky_off_bus)
+    do_reboot(S)
+
+
+@cmd("reboot")
 def c_reboot(S, args, stdin, env):
     do_reboot(S)
     return ok("Connection to gpu-node-07 closed by remote host.\n(the lab shell reconnected: the node rebooted)")
+
+
+_OFF_TEXT = ("Connection to gpu-node-07 closed by remote host.\n"
+             "The server is powering off. Power it on from its BMC (`ipmitool chassis power on`) or from the data center floor.")
+
+
+@cmd("poweroff", "halt")
+def c_poweroff(S, args, stdin, env):
+    do_power_off(S)
+    return ok(_OFF_TEXT)
+
+
+@cmd("shutdown")
+def c_shutdown(S, args, stdin, env):
+    if "-c" in args:
+        return ok("")
+    if "-r" in args or "--reboot" in args:
+        from .gpu_shell import COMMANDS
+        return COMMANDS["reboot"](S, [], stdin, env)
+    return c_poweroff(S, args, stdin, env)
 
 
 @cmd("ipmitool")
 def c_ipmitool(S, args, stdin, env):
     if args[:2] == ["chassis", "power"] and len(args) > 2:
         if args[2] in ("cycle", "reset"):
+            if S.get("powered_off"):
+                return fail(f"Set Chassis Power Control to {args[2].title()} failed: Command not supported in present state")
             M.note(S, "bmc-power-cycle")
             for g in S["gpus"]:
                 g["off_bus"] = False
             do_reboot(S)
             return ok("Chassis Power Control: Cycle\n(the node powered off and back on; the lab shell reconnected)")
         if args[2] == "status":
-            return ok("Chassis Power is on")
+            return ok(f"Chassis Power is {'off' if S.get('powered_off') else 'on'}")
+        if args[2] in ("off", "soft"):
+            M.note(S, "bmc-power-off")
+            do_power_off(S)
+            return ok(f"Chassis Power Control: {'Down/Off' if args[2] == 'off' else 'Soft'}")
+        if args[2] == "on":
+            if S.get("powered_off"):
+                M.note(S, "bmc-power-on")
+                do_power_on(S)
+            return ok("Chassis Power Control: Up/On")
     if args[:1] == ["sel"]:
         rows = S.get("sel") or []
         return ok("\n".join(rows) if rows else "SEL has no entries")
-    return fail("ipmitool: this lab supports 'chassis power status|cycle' and 'sel list'")
+    return fail("ipmitool: this lab supports 'chassis power status|on|off|soft|cycle|reset' and 'sel list'")

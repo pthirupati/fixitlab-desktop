@@ -52,6 +52,9 @@ class K8sNode:
     # Hardware faults recorded for the floor server the node runs on (hw_faults): cards lost, and what is wrong.
     gpu_lost: int = 0
     gpu_fault: str = ""
+    # Faults of the server's other parts, and whether they took this node off (so that the repair brings it back).
+    hw_fault: str = ""
+    hw_down: bool = False
     # MIG profile applied by the GPU operator, e.g. "1g.10gb". Empty means the GPU is
     # whole (MIG disabled). A profile of Ng.Mgb splits each physical GPU into
     # MIG_PROFILE_SLICES[profile] independently schedulable instances.
@@ -88,6 +91,9 @@ class K8sPod:
     # nvidia.com/gpu (or amd.com/gpu) units requested by the pod's containers.
     gpu_request: int = 0
     gpu_resource: str = "nvidia.com/gpu"
+    # What READY showed before the node's hardware took it away, to put back when it returns.
+    ready_before_node: str = ""
+    ready_before_gpu: str = ""
 
     def gpu_resource_name(self) -> str:
         return self.gpu_resource or "nvidia.com/gpu"
@@ -584,18 +590,60 @@ class K8sCluster:
             self._schedule_pending_pods()
 
     def sync_hardware(self) -> None:
-        """A GPU fault of the floor server a node runs on lowers what that node can allocate, until it is repaired."""
+        """What the floor server under a node does to it, until it is repaired or powered on again. A GPU fault lowers
+        what the node can allocate and crashes the containers of the pods that hold a lost card. A server that is off,
+        or lost its network adapter or link, is a NotReady node. Other failed parts are redundant or leave the node
+        running, and show as a HardwareHealthy condition."""
         if not self.session_id:
             return
         from . import company_env, hw_faults
 
+        changed = False
         for node in self.nodes:
             host = company_env.PLACEMENT.get(node.name)
-            if node.gpu_capacity <= 0 or not host:
+            if not host:
                 continue
-            faults = [f for f in hw_faults.active(self.session_id, host) if "gpu" in f]
-            node.gpu_lost = len({f["gpu"] for f in faults if f["off_bus"]})
-            node.gpu_fault = "; ".join(f"{f['title']} ({f['stage']}) GPU {f['gpu']}" for f in faults)
+            faults = hw_faults.active(self.session_id, host)
+            gpu = [f for f in faults if "gpu" in f] if node.gpu_capacity > 0 else []
+            other = [f for f in faults if f not in gpu and "gpu" not in f]
+            lost = {f["gpu"] for f in gpu if f["off_bus"]}
+            node.gpu_lost = len(lost)
+            node.gpu_fault = "; ".join(f"{f['title']} ({f['stage']}) GPU {f['gpu']}" for f in gpu)
+            node.hw_fault = "; ".join(f"{f['title']} ({f['stage']})" for f in other)
+            self._crash_gpu_pods(node, lost)
+            down = company_env.node_outage(self.session_id, node.name) is not None \
+                or any(f["component"] == "nic" and not f["replaced"] for f in other)
+            if down and node.status == "Ready":
+                node.status, node.hw_down, changed = "NotReady", True, True
+                for pod in self.pods:
+                    if pod.node == node.name and pod.status == "Running":
+                        pod.ready_before_node = pod.ready
+                        pod.ready = "0/" + pod.ready.split("/")[-1]
+            elif not down and node.hw_down:
+                node.status, node.hw_down, changed = "Ready", False, True
+                for pod in self.pods:
+                    if pod.node == node.name and pod.ready_before_node:
+                        pod.ready, pod.ready_before_node = pod.ready_before_node, ""
+        if changed:
+            self._schedule_pending_pods()
+
+    def _crash_gpu_pods(self, node: K8sNode, lost: set[int]) -> None:
+        """Pods hold the node's cards in order. One whose card is lost stays where it is (Kubernetes does not evict
+        it), its container crashes and is restarted with back-off, until the card is back or the pod is replaced."""
+        first = 0
+        for pod in self.pods:
+            if pod.node != node.name or pod.gpu_request <= 0 or pod.status == "Pending":
+                continue
+            cards = set(range(first, first + pod.gpu_request))
+            first += pod.gpu_request
+            hit = bool(cards & lost)
+            if hit and not pod.ready_before_gpu and pod.status == "Running":
+                pod.ready_before_gpu = pod.ready
+                pod.status, pod.ready = "CrashLoopBackOff", "0/" + pod.ready.split("/")[-1]
+                pod.restarts += 1
+                pod.events.append("Warning  BackOff  Back-off restarting failed container (exit code 139)")
+            elif not hit and pod.ready_before_gpu:
+                pod.status, pod.ready, pod.ready_before_gpu = "Running", pod.ready_before_gpu, ""
 
     def _schedule_pending_pods(self) -> None:
         """Place any Pending pods onto the first Ready, schedulable worker node.
@@ -1186,7 +1234,8 @@ class K8sCluster:
             f"  {res}:         {alloc_gpu}\n"
             f"Conditions:\n"
             f"  Ready   {'True' if node.status == 'Ready' else 'False'}\n"
-            + (f"  GpuHealthy   False   HardwareFault  {node.gpu_fault}\n" if node.gpu_fault else "") +
+            + (f"  GpuHealthy   False   HardwareFault  {node.gpu_fault}\n" if node.gpu_fault else "")
+            + (f"  HardwareHealthy   False   HardwareFault  {node.hw_fault}\n" if node.hw_fault else "") +
             f"Non-terminated Pods: ({len(pods_here)} in total)\n"
             + "\n".join(f"  default   {n}" for n in pods_here)
         )

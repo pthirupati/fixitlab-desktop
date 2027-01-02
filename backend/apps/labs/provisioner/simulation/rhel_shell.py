@@ -348,7 +348,10 @@ class RHELShell:
                 or any(c in line for c in ";&<>`$")):
             return None
         try:
-            if not hw_faults.active(sid, getattr(self.state, "hostname", "")):
+            host = getattr(self.state, "hostname", "")
+            esx = name[0] == "esxcli" and hw_shell.is_esxi(hw_faults.host_of(host))
+            faulty = bool(hw_faults.active(sid, host))
+            if not faulty and not (esx and " ".join(words[words.index("esxcli") + 1:]).startswith(hw_shell.ESXCLI)):
                 return None
             answer = hw_shell.run(sid, self.state.hostname, shlex.split(line))
         except Exception:  # noqa: BLE001 - the ordinary command still answers
@@ -458,6 +461,10 @@ class RHELShell:
         # Management CLIs run against the BMC or the cloud API, not inside the guest, so they keep working while the
         # guest is off: they are how you inspect it and power it on again.
         if getattr(self.state, "_host_powered_off", False) and not line.startswith(OUT_OF_BAND):
+            home = self.state.__dict__.get("_peer_of")
+            if home is not None:  # the machine of this ssh session went off: the session ends
+                gone, self.state = self.state.hostname, home
+                return f"Connection to {gone} closed by remote host.\r\nConnection to {gone} closed."
             self.state.last_exit_code = 255
             return (
                 "Connection to Lab Server closed — host is powered off.\r\n"
@@ -4981,6 +4988,8 @@ class RHELShell:
                 self.state.last_exit_code = out.code
                 return out
         cluster = self.k8s_cluster()
+        if callable(getattr(cluster, "sync_hardware", None)):
+            cluster.sync_hardware()
         line = " ".join(p)
         out = _handle_kubectl(cluster, p, line, self)
         if out is None:
@@ -7731,6 +7740,11 @@ class RHELShell:
         sid = getattr(self.state, "session_id", "") or ""
         if not sid:
             return
+        if self.state.__dict__.get("_peer_of") is not None:
+            # An ssh session to another machine: that machine's platform, never the lab's own server.
+            if not self._tell_platform(action != "poweroff"):
+                self._report_power(self.state, action != "poweroff")
+            return
         try:
             from .vmware_bridge import record_guest_power
             record_guest_power(sid, action)
@@ -7746,6 +7760,16 @@ class RHELShell:
                 stop_cloud_instance(sid, getattr(self.state, "hostname", ""))
         except Exception:
             logger.warning("could not stop the cloud instance for %s", sid, exc_info=True)
+
+    def _tell_platform(self, reboot: bool) -> bool:
+        """A peer machine's reboot or shutdown, made on its platform. True when a platform holds that machine."""
+        from . import platform_power
+
+        self.state.__dict__["_platform_told"] = True
+        held = platform_power.apply(getattr(self.state, "session_id", None), self.state.hostname, reboot)
+        if reboot:
+            hw_faults.reset_done(self.state.session_id, self.state.hostname)
+        return held
 
     def _change_block(self, action: str) -> str | None:
         """Refusal text when this lab is under change control and ``action`` has no approved change."""
@@ -7781,7 +7805,7 @@ class RHELShell:
         self._notify_guest_power("poweroff")
         try:
             sid = getattr(self.state, "session_id", None)
-            if sid:
+            if sid and self.state.__dict__.get("_peer_of") is None:
                 from .server_identity import get_primary, set_power
                 primary = get_primary(sid)
                 if primary:
@@ -7797,7 +7821,7 @@ class RHELShell:
         self._notify_guest_power("poweroff")
         try:
             sid = getattr(self.state, "session_id", None)
-            if sid:
+            if sid and self.state.__dict__.get("_peer_of") is None:
                 from .server_identity import get_primary, set_power
                 primary = get_primary(sid)
                 if primary:

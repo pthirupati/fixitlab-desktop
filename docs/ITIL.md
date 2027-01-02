@@ -31,6 +31,8 @@ firmware, disks); AWS, Azure, GCP and OpenStack consoles and CLIs (instances, se
 database failover); Kubernetes and OpenShift (drain, delete namespace/node/volume/CRD/project, RBAC, SCC); Docker
 (volumes, swarm service/stack/node removal); Terraform destroy; databases, including Redis (flush, CONFIG SET,
 replication, ACL, restart); PAN-OS commit; the AI platform (deployment delete, gateway route and key revoke).
+Restarting or shutting down an ESXi host is held the same way in vCenter, with `esxcli system shutdown`, and on the
+data center floor's server console.
 
 A scenario's `itsm_config.change_required` removes pre-approval for the classes it lists.
 

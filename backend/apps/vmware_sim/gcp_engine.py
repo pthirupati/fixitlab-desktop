@@ -50,6 +50,7 @@ MACHINE_TYPES: dict[str, dict[str, Any]] = {
     "n2-standard-4": {"vcpus": 4, "ram_gb": 16, "family": "N2 (general purpose)"},
     "n2-highmem-2": {"vcpus": 2, "ram_gb": 16, "family": "N2 (memory optimized)"},
     "c2-standard-4": {"vcpus": 4, "ram_gb": 16, "family": "C2 (compute optimized)"},
+    "c2-standard-8": {"vcpus": 8, "ram_gb": 32, "family": "C2 (compute optimized)"},
 }
 
 

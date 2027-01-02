@@ -55,6 +55,7 @@ VM_SIZES: dict[str, dict[str, Any]] = {
     "Standard_D4s_v5": {"vcpus": 4, "ram_gb": 16, "family": "Dsv5-series (general purpose)"},
     "Standard_D8s_v5": {"vcpus": 8, "ram_gb": 32, "family": "Dsv5-series (general purpose)"},
     "Standard_E2s_v5": {"vcpus": 2, "ram_gb": 16, "family": "Esv5-series (memory optimized)"},
+    "Standard_E4s_v5": {"vcpus": 4, "ram_gb": 32, "family": "Esv5-series (memory optimized)"},
     "Standard_F2s_v2": {"vcpus": 2, "ram_gb": 4, "family": "Fsv2-series (compute optimized)"},
 }
 
