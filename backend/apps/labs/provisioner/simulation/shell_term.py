@@ -487,7 +487,7 @@ class FgWait:
     cmd: str
     duration: Optional[float] = None
     job_id: Optional[int] = None
-    started: float = field(default_factory=time.time)
+    started: float = field(default_factory=lambda: time.time())  # the clock of the moment, not of import
 
 
 def jobs(shell) -> list[dict]:

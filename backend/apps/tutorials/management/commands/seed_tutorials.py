@@ -841,6 +841,12 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        from apps.tutorials.repeatable import repeatable
+
+        with repeatable():  # a fixed clock and fixed IDs for the captured output when the catalog is built
+            self._seed(*args, **options)
+
+    def _seed(self, *args, **options):
         if options["flush"]:
             deleted, _ = Tutorial.objects.all().delete()
             self.stdout.write(self.style.WARNING(f"Flushed existing tutorials ({deleted} rows)."))

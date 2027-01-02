@@ -2,6 +2,10 @@
 
 Each lab is a project folder on the build host, one or two modelled tools that read those files, and checks that run the
 same evaluation the tool shows. The learner edits the files; the input data files must stay as they were.
+
+Each lab says what its work is in the company (``change``): the class of the change its editable files are the live
+settings of, or "" when the work is code, analysis or a plan and changes no running system. With ``apply`` the change is
+running that command, not writing the files it reads. ``product_company`` takes the labs into the CMDB from here.
 """
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from .common import lab
 from .kit import fail, install, ok, put, read, world
 
 SLUGS: dict[str, str] = {}      # slug -> linked tutorial's technology
-INFO: dict[str, dict] = {}      # slug -> tools installed on the host, for the scenario's environment block
+INFO: dict[str, dict] = {}      # slug -> tools on the host (scenario environment block), live files and change class
 _TOOLS: dict[str, dict] = {}    # command name -> {slug: function}
 
 
@@ -40,7 +44,8 @@ def write_cmd(path: str, text: str) -> str:
 
 
 def dlab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symptom: str, files: dict, tools: dict,
-         tasks: list, fix: list, hints: list, partial: list, learn: list, limits: str, damage: list | None = None,
+         tasks: list, fix: list, hints: list, partial: list, learn: list, limits: str, change: str, apply: str = "",
+         damage: list | None = None,
          editable: tuple = (), root: str = "/root/work") -> None:
     """`files` are relative to `root`; those not named in `editable` must be unchanged at the end."""
     paths = {p if p.startswith("/") else f"{root}/{p}": text if text.endswith("\n") or not text else text + "\n"
@@ -58,7 +63,7 @@ def dlab(tech: str, slug: str, difficulty: str, title: str, *, ticket: str, symp
         return (not changed), ("these input files were changed, put them back: " + ", ".join(changed))
 
     SLUGS[slug] = tech
-    INFO[slug] = {"tools": list(tools), "root": root}
+    INFO[slug] = {"tools": list(tools), "root": root, "change": change, "apply": apply, "live": sorted(mine)}
     for name, fn in tools.items():
         _register(name, slug, fn)
     lab(slug, tech, difficulty, title, summary=symptom, ticket=f"{ticket} Work in {root}.", symptom=symptom,

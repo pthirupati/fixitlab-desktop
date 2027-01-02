@@ -128,7 +128,7 @@ dlab("ansible", "ansible-molecule-idempotence", "medium", "Molecule Fails the Ag
             "Modules such as unarchive and lineinfile describe a state and change nothing when it already holds.",
             "Use ansible.builtin.unarchive, ansible.builtin.lineinfile, and set enabled: true on the service."],
      learn=["What Molecule's idempotence step proves", "Replacing shell steps with modules"],
-     limits="Molecule is modelled: it evaluates the task list of this role (module choice, creates, service settings); no containers are started.")
+     change="", limits="Molecule is modelled: it evaluates the task list of this role (module choice, creates, service settings); no containers are started.")
 
 # ------------------------------------------------------------------------------------------------ Ansible: inventory plugin
 
@@ -196,7 +196,7 @@ dlab("ansible", "ansible-dynamic-inventory-groups", "medium", "The CMDB Inventor
             "`filters` keeps records, `keyed_groups` makes groups, `compose` sets host variables.",
             "Filter env: production and status: in_service, key the groups on role with prefix role, compose ansible_host: ip."],
      learn=["How an inventory plugin builds hosts and groups", "Keeping retired systems out of plays"],
-     limits="The company.cmdb inventory plugin is invented for this lab and reads the CMDB export file; filters, keyed_groups and compose follow the Ansible plugin options.")
+     change="", limits="The company.cmdb inventory plugin is invented for this lab and reads the CMDB export file; filters, keyed_groups and compose follow the Ansible plugin options.")
 
 # ------------------------------------------------------------------------------------------------ Ansible: filter plugin
 
@@ -260,7 +260,7 @@ dlab("ansible", "ansible-custom-filter-plugin", "hard", "The upstream_block Filt
             "Each host is a dictionary with name and status; only in_service ones belong in the block.",
             "Return {'upstream_block': upstream_block}; build sorted unique names of in_service hosts; each line is `server NAME:PORT max_fails=3;`."],
      learn=["Writing an Ansible filter plugin", "Testing a filter on real data"],
-     limits="Your Python filter really runs, in the code sandbox, on the lab's host list; the rest of Ansible's templating is not run.")
+     change="", limits="Your Python filter really runs, in the code sandbox, on the lab's host list; the rest of Ansible's templating is not run.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: canary
 
@@ -313,7 +313,7 @@ dlab("devops", "devops-canary-promote-gate", "medium", "The Canary Promoted a Re
             "A gate needs a limit between healthy and broken, and enough requests to judge.",
             "steps: [5, 25, 50, 100], max_error_rate: 1, max_p95_ms: 300, min_requests: 1000."],
      learn=["Canary steps and analysis gates", "Choosing limits from a healthy baseline"],
-     limits="The rollout controller is modelled and replays recorded per-version metrics; no traffic is shifted.")
+     change="", limits="The rollout controller is modelled and replays recorded per-version metrics; no traffic is shifted.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: feature flag
 
@@ -369,7 +369,7 @@ dlab("devops", "devops-feature-flag-rollout", "easy", "The New Checkout Flag Is 
             "A rule such as {\"region\": \"eu\"} targets users; `default` decides for everyone else.",
             "default: false, rules: [{\"region\": \"eu\"}], rollout_percent: 10, enabled stays true."],
      learn=["Targeting and percentage rollout", "Keeping a kill switch"],
-     limits="The flag service is modelled: users are bucketed by a hash, as real flag services do, over a list of 200 test users.")
+     change="config", limits="The flag service is modelled: users are bucketed by a hash, as real flag services do, over a list of 200 test users.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: DORA metrics
 
@@ -415,7 +415,7 @@ dlab("devops", "devops-dora-metrics-wrong", "medium", "The Delivery Dashboard Re
             "Lead time for changes starts when the code is committed.", "Change failure rate is production changes that had to be undone.",
             "environments: [production], lead_time_from: commit, failure_field: rolled_back."],
      learn=["What the DORA measures count", "Checking a metric against its records"],
-     limits="The metric job is modelled over a small deployment export; only these three figures are computed.")
+     change="", limits="The metric job is modelled over a small deployment export; only these three figures are computed.")
 
 # ------------------------------------------------------------------------------------------------ DevOps: semantic versioning
 
@@ -462,7 +462,7 @@ dlab("devops", "devops-semver-release-bump", "easy", "A Breaking API Change Ship
             "Incompatible changes are major, new compatible features minor, fixes patch.",
             "Set breaking: major, feat: minor, fix: patch."],
      learn=["Semantic version rules", "Conventional commit messages"],
-     limits="The release tool is modelled and reads the commit subjects in commits.log.")
+     change="", limits="The release tool is modelled and reads the commit subjects in commits.log.")
 
 # ------------------------------------------------------------------------------------------------ Supply chain: CodeQL
 
@@ -535,7 +535,7 @@ dlab("devsecops-supplychain", "devsecops-codeql-taint-query", "hard", "CodeQL Re
             "Add a row to the sinkModel data extension: type db, path Member[run_raw].Argument[0], kind sql-injection.",
             "After the alert appears, fix it: put ? in the SQL and pass (term,) as the second argument."],
      learn=["Modelling a sink with a CodeQL data extension", "Fixing injection with parameters"],
-     limits="CodeQL is modelled: one taint rule over this file, switched on by the sinkModel row; no database is built.")
+     change="", limits="CodeQL is modelled: one taint rule over this file, switched on by the sinkModel row; no database is built.")
 
 # ------------------------------------------------------------------------------------------------ GitOps: Sealed Secrets
 
@@ -607,5 +607,5 @@ dlab("gitops", "gitops-sealed-secret-plaintext", "medium", "A Database Password 
             "`kubeseal -f secret.yaml -w sealedsecret.yaml` encrypts for the cluster; only the sealed file belongs in git.",
             "Change the password, seal, delete secret.yaml, then sync."],
      learn=["Sealed Secrets and their name and namespace scope", "Rotating a secret that reached git"],
-     limits="kubeseal and Argo CD are modelled; sealed values are digests that stand in for ciphertext, and git history is not modelled (a real leak also stays in history).",
+     change="", limits="kubeseal and Argo CD are modelled; sealed values are digests that stand in for ciphertext, and git history is not modelled (a real leak also stays in history).",
      damage=[["sed -i 's/sealedsecret.yaml/secret.yaml/' /root/work/repo/kustomization.yaml"]])

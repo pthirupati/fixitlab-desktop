@@ -43,9 +43,10 @@ labs' own seeded faults stay in their lab.
 The Git and Redis technologies and the platform commands added with them run in the lab terminal; they publish no
 rows and take part through their host, like other terminal labs.
 
-## Product labs
+## Product and topic labs
 
-The labs that work a product through its own commands (`labs/tracks/prod_*.py`, `vmware_sim/windows_product.py`) join the
+The labs that work a product through its own commands (`labs/tracks/prod_*.py`, `vmware_sim/windows_product.py`) and the
+topic labs that work on a project folder (`labs/tracks/dev_*.py`) join the
 company from their declarations (`labs/tracks/product_company.py`), with no list of their own.
 
 | Where | What it shows |
@@ -53,11 +54,13 @@ company from their declarations (`labs/tracks/product_company.py`), with no list
 | CMDB | Hosts and assets the lab holds are configuration items; a host the company already has is that record, not a second one. One item per lab carries its fault and depends on the company hosts the lab names |
 | Data center view | Physical hosts of a lab (bare metal, backup and storage nodes, compute nodes) are racked like any other |
 | Monitoring and ITSM | When the lab starts, the item is degraded on the event bus: an alert, and the lab's incident names the item. When every task and the constraint are true the alert clears and the incident resolves (it waits for an open change to be closed, and is left to the learner once they have taken it up) |
-| Change control | Each changing subcommand has a class and needs an approved change (`docs/ITIL.md`) |
+| Change control | Each changing subcommand, and each write of a live file of a topic lab, has a class and needs an approved change (`docs/ITIL.md`) |
 
 Limits: the items are the lab's declared objects, not machines of another console, so what a lab's command changes is
 not carried into vCenter, the cloud, storage or backup consoles, and their actions do not change the lab's objects. A
-lab's fault stays on its own item and degrades nothing else.
+lab's fault stays on its own item and degrades nothing else. Topic labs of the sandbox technologies (shell scripting,
+Java, Wireshark) have their configuration item but, by the change policy, no alert, incident or change. Coding labs are
+the learner's sandbox: they get the lab ticket every lab gets, and no incident or change.
 
 ## The shared mechanism
 

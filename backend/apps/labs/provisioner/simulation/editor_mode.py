@@ -49,6 +49,7 @@ def _after_save(shell) -> None:
     try:
         shell._run_line_hooks()
         svc_runtime.sync(shell.state)
+        shell._follow_product_lab(shell.state)
     except Exception:  # noqa: BLE001 - derived state must never lose the learner's write
         logger.warning("state refresh after an editor write failed", exc_info=True)
 
@@ -58,11 +59,10 @@ def _change_refusal(state, path: str, content: str, node: dict | None) -> str:
     sid = getattr(state, "session_id", None)
     if not sid or (node and node.get("content") == content):
         return ""
-    from apps.itsm import change, config_changes
+    from apps.itsm import change, config_changes, product_labs
 
-    if not config_changes.is_config(path):
-        return ""
-    return (change.require(sid, ["config"]) or "").replace("\n", " ")
+    wanted = ["config"] if config_changes.is_config(path) else product_labs.save_classes(state, path)
+    return (change.require(sid, wanted) or "").replace("\n", " ") if wanted else ""
 
 
 def write_as(shell, user: str, path: str, content: str, force: bool) -> str:
