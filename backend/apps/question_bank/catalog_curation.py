@@ -68,7 +68,7 @@ def shorten(sentence: str) -> str:
     text = re.sub(r" \([^()]*\)", "", text).replace("`", "").rstrip(" .!?")
     for mark in (": ", "; ", " because ", " since "):
         head = text.split(mark, 1)[0]
-        if len(head) >= 25 and _whole(head):
+        if len(head) >= 15 and _whole(head):
             text = head
     for mark in (", but ", ", so ", ", and ", ", which ", " although ", " but ", " while ", " so that ", ", ", " and ",
                  " that ", " when ", " until ", " after ", " with "):
