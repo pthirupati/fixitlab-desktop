@@ -458,26 +458,35 @@ def apply_plugin_cfg(S: dict, pp: dict) -> None:
     pp["logs"] = [ln for ln in pp.get("logs", []) if "Time-slicing" not in ln and "MIG strategy" not in ln] + extra
 
 
-def alloc_resources(S: dict) -> dict:
-    """What the node advertises: extended resources registered by the device plugin as it was configured at its last start."""
+def alloc_resources(S: dict, capacity: bool = False) -> dict:
+    """What the node advertises: extended resources registered by the device plugin as it was configured at its last start.
+    A GPU off the bus is unhealthy to the plugin: it stays in the node's capacity and leaves its allocatable."""
     pp = plugin_pod(S)
     if not (pp and pp["phase"] == "Running" and pp["ready"]):
         return {}
     cfg = pp.get("cfg") or {"replicas": 1, "mig": "none"}
-    migs = mig_gpus(S)
+    cards = [g for g in S["gpus"] if capacity or not g["off_bus"]]
+    migs = [g for g in cards if g["mig_mode"] == "Enabled"]
     res: dict = {}
     if cfg["mig"] == "none" or not migs:
-        res["nvidia.com/gpu"] = len(S["gpus"]) * cfg["replicas"]
+        res["nvidia.com/gpu"] = len(cards) * cfg["replicas"]
     elif cfg["mig"] == "single":
         res["nvidia.com/gpu"] = sum(len(g["gis"]) for g in migs)
     else:
-        plain = len(S["gpus"]) - len(migs)
+        plain = len(cards) - len(migs)
         res["nvidia.com/gpu"] = plain * cfg["replicas"]
         for g in migs:
             for gi in g["gis"]:
                 name = "nvidia.com/mig-" + M.mig_table(g)[gi["profile"]][0]
                 res[name] = res.get(name, 0) + 1
     return res
+
+
+def gpu_health(S: dict) -> str:
+    """What is wrong with the node's GPUs, or "" (the node-problem-detector's GpuHealthy condition)."""
+    lost = [f"GPU {g['idx']} off the bus" for g in S["gpus"] if g["off_bus"]]
+    hot = [f"GPU {g['idx']} at {g['floor_temp']} C" for g in S["gpus"] if not g["off_bus"] and g.get("floor_temp", 0) >= 80]
+    return "; ".join(lost + hot)
 
 
 def gpu_allocatable(S: dict) -> int:
@@ -798,7 +807,10 @@ def kubectl(S: dict, args: list[str]) -> R:
             M.note(S, "k8s-get-hpa")
             return ok("\n".join(rows))
         if kind == "events":
-            return ok("\n".join(f"{e[0]}   {e[1]}   {e[2]}" for p in k["pods"] for e in p["events"]) or "No resources found in default namespace.")
+            rows = [f"{e[0]}   {e[1]}   {e[2]}" for p in k["pods"] for e in p["events"]]
+            if gpu_health(S):
+                rows.insert(0, f"Warning   GpuHardwareFault   node/{S['host']['name']}: {gpu_health(S)}")
+            return ok("\n".join(rows) or "No resources found in default namespace.")
         return fail(f"error: the server doesn't have a resource type \"{pos[0] if pos else ''}\"", 1)
     if verb == "describe":
         kind = (pos[0] if pos else "").split("/")[0]
@@ -942,29 +954,38 @@ def kubectl(S: dict, args: list[str]) -> R:
 def node_json(S: dict, fmt: str) -> str:
     n = node(S)
     alloc = {"cpu": "126", "memory": "2051022Mi", "pods": "110"}
+    capacity = {**alloc, **{k: str(v) for k, v in alloc_resources(S, capacity=True).items()}}
     alloc.update({k: str(v) for k, v in alloc_resources(S).items()})
     if fmt.startswith("jsonpath"):
-        if "allocatable" in fmt:
-            if "{.status.allocatable}" in fmt:
-                return json.dumps(alloc).replace('"', "'")
-            key = next((k for k in alloc if k.replace(".", "\\.") in fmt or k in fmt), None)
-            return str(alloc.get(key, "")) if key else str(alloc.get("nvidia.com/gpu", ""))
+        if "allocatable" in fmt or "capacity" in fmt:
+            want = alloc if "allocatable" in fmt else capacity
+            if "{.status.allocatable}" in fmt or "{.status.capacity}" in fmt:
+                return json.dumps(want).replace('"', "'")
+            key = next((k for k in want if k.replace(".", "\\.") in fmt or k in fmt), None)
+            return str(want.get(key, "")) if key else str(want.get("nvidia.com/gpu", ""))
         if "taints" in fmt:
             return ",".join(n.get("taints", []))
         return ""
-    return json.dumps({"metadata": {"name": S["host"]["name"], "labels": n["labels"]}, "spec": {"unschedulable": n["unschedulable"]}, "status": {"allocatable": alloc, "capacity": dict(alloc)}}, indent=2)
+    status = {"allocatable": alloc, "capacity": capacity}
+    if gpu_health(S):
+        status["conditions"] = [{"type": "GpuHealthy", "status": "False", "reason": "HardwareFault", "message": gpu_health(S)}]
+    return json.dumps({"metadata": {"name": S["host"]["name"], "labels": n["labels"]}, "spec": {"unschedulable": n["unschedulable"]}, "status": status}, indent=2)
 
 
 def describe_node(S: dict, name: str) -> str:
     n = node(S)
     res = alloc_resources(S)
-    cap = "  cpu:                128\n  memory:             2113690Mi\n  pods:               110" + "".join(f"\n  {k + ':':<19} {v}" for k, v in res.items())
+    head = "  cpu:                128\n  memory:             2113690Mi\n  pods:               110"
+    cap = head + "".join(f"\n  {k + ':':<19} {v}" for k, v in alloc_resources(S, capacity=True).items())
+    allocatable = head + "".join(f"\n  {k + ':':<19} {v}" for k, v in res.items())
+    health = gpu_health(S)
+    condition = f"\nConditions:\n  Type         Status  Reason         Message\n  GpuHealthy   False   HardwareFault  {health}" if health else ""
     use = in_use(S)
     alloc_res = ("  Resource           Requests     Limits\n  --------           --------     ------\n  cpu                1200m (0%)   0 (0%)\n  memory             840Mi (0%)   0 (0%)"
                  + "".join(f"\n  {k:<18} {use.get(k, 0)}            {use.get(k, 0)}" for k in res))
     taints = ", ".join(n["taints"]) or "<none>"
     return (f"Name:               {S['host']['name']}\nRoles:              control-plane\nLabels:             " + "\n                    ".join(f"{k}={v}" for k, v in n["labels"].items())
-            + f"\nTaints:             {taints}\nUnschedulable:      {'true' if n['unschedulable'] else 'false'}\nCapacity:\n{cap}\nAllocatable:\n{cap}\nNon-terminated Pods:          ({sum(1 for p in S['k8s']['pods'] if p['phase'] == 'Running')} in total)\nAllocated resources:\n{alloc_res}\n")
+            + f"\nTaints:             {taints}\nUnschedulable:      {'true' if n['unschedulable'] else 'false'}{condition}\nCapacity:\n{cap}\nAllocatable:\n{allocatable}\nNon-terminated Pods:          ({sum(1 for p in S['k8s']['pods'] if p['phase'] == 'Running')} in total)\nAllocated resources:\n{alloc_res}\n")
 
 
 def describe_pod(S: dict, p: dict) -> str:

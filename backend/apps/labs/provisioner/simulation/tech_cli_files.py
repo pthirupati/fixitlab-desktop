@@ -53,14 +53,18 @@ def refresh_otel(shell) -> None:
 
 
 def mesh_command(shell, line: str):
-    """(ok, output) from a graded mesh lab's own cluster, or None when this lab has no mesh console."""
+    """(ok, output) from a graded mesh lab's own cluster, or None when this lab has no mesh console (or, in an academy
+    mesh lab, for the subcommands only the terminal's own istioctl has, which then read that same cluster)."""
     from apps.vmware_sim import cfglab, mesh_engine
 
     slug = _slug(shell)
-    if not (slug.startswith("mesh-") and mesh_engine.LABS.has_lab(slug)):
+    academy = slug.startswith("academy-service-mesh")
+    if not ((slug.startswith("mesh-") or academy) and mesh_engine.LABS.has_lab(slug)):
         return None
     entry = mesh_engine._ensure(_sid(shell), slug)  # noqa: SLF001
     result = mesh_engine._cmd(entry, line)  # noqa: SLF001
+    if academy and not result[0] and result[1].startswith(("usage: istioctl analyze", "Error: usage: istioctl install")):
+        return None
     cfglab.save_session(mesh_engine.PREFIX, _sid(shell), entry)
     return result
 

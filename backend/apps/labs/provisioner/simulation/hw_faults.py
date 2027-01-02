@@ -202,6 +202,12 @@ def in_service(env_id, host: str) -> str:
     """Why the machine is still carrying work, or "" when it is drained: the cluster node on it cordoned and empty,
     the ESXi host in maintenance mode with no powered-on VM."""
     host = host_of(host)
+    node = _state_of(env_id, "gpu")  # the GPU server of a GPU lab, with its own single-node cluster
+    if (node.get("host") or {}).get("name") == host and "k8s" in node:
+        row = node["k8s"]["nodes"].get(host) or {}
+        busy = [p for p in node["k8s"]["pods"] if p.get("phase") == "Running" and not p.get("daemonset") and p.get("ns") != "kube-system"]
+        if row and (not row.get("unschedulable") or busy):
+            return f"Kubernetes node {host} on this server is not drained (kubectl drain {host} --ignore-daemonsets)"
     cluster = _state_of(env_id, "kubernetes")
     if "objs" in cluster:
         from apps.vmware_sim import k8s_ctl as C

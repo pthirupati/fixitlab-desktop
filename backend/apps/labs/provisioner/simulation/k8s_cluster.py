@@ -49,6 +49,9 @@ class K8sNode:
     gpu_capacity: int = 0
     gpu_allocatable: int = 0
     gpu_resource: str = "nvidia.com/gpu"
+    # Hardware faults recorded for the floor server the node runs on (hw_faults): cards lost, and what is wrong.
+    gpu_lost: int = 0
+    gpu_fault: str = ""
     # MIG profile applied by the GPU operator, e.g. "1g.10gb". Empty means the GPU is
     # whole (MIG disabled). A profile of Ng.Mgb splits each physical GPU into
     # MIG_PROFILE_SLICES[profile] independently schedulable instances.
@@ -538,6 +541,7 @@ class K8sCluster:
         pods schedule onto it. Safe no-op for non-cross-tech clusters or when no
         VMware action has happened yet (fail-closed).
         """
+        self.sync_hardware()
         xt = getattr(self, "_xtech", None)
         if not xt or not self.session_id:
             return
@@ -578,6 +582,20 @@ class K8sCluster:
 
         if online:
             self._schedule_pending_pods()
+
+    def sync_hardware(self) -> None:
+        """A GPU fault of the floor server a node runs on lowers what that node can allocate, until it is repaired."""
+        if not self.session_id:
+            return
+        from . import company_env, hw_faults
+
+        for node in self.nodes:
+            host = company_env.PLACEMENT.get(node.name)
+            if node.gpu_capacity <= 0 or not host:
+                continue
+            faults = [f for f in hw_faults.active(self.session_id, host) if "gpu" in f]
+            node.gpu_lost = len({f["gpu"] for f in faults if f["off_bus"]})
+            node.gpu_fault = "; ".join(f"{f['title']} ({f['stage']}) GPU {f['gpu']}" for f in faults)
 
     def _schedule_pending_pods(self) -> None:
         """Place any Pending pods onto the first Ready, schedulable worker node.
@@ -694,7 +712,7 @@ class K8sCluster:
         """
         if node.gpu_allocatable <= 0:
             return 0
-        return node.gpu_allocatable * self.gpu_slices_per_device(node)
+        return max(0, node.gpu_allocatable - node.gpu_lost) * self.gpu_slices_per_device(node)
 
     def set_mig_profile(self, node_name: str, profile: str) -> str:
         """Apply (or clear, with an empty profile) a MIG geometry on a GPU node."""
@@ -1168,6 +1186,7 @@ class K8sCluster:
             f"  {res}:         {alloc_gpu}\n"
             f"Conditions:\n"
             f"  Ready   {'True' if node.status == 'Ready' else 'False'}\n"
+            + (f"  GpuHealthy   False   HardwareFault  {node.gpu_fault}\n" if node.gpu_fault else "") +
             f"Non-terminated Pods: ({len(pods_here)} in total)\n"
             + "\n".join(f"  default   {n}" for n in pods_here)
         )
