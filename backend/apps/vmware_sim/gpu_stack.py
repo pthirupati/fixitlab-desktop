@@ -783,7 +783,7 @@ def selector_ns(args: list[str]) -> tuple[str, bool, list[str]]:
 
 
 def pod_status(p: dict) -> str:
-    if p["phase"] == "Running" and not p["ready"] and p.get("reason") == "":
+    if p["phase"] == "Running" and not p["ready"] and p.get("reason") == "" and not p.get("gpu_lost"):
         return "Running"
     return "CrashLoopBackOff" if p["phase"] == "CrashLoopBackOff" or p.get("gpu_lost") else p["phase"]
 

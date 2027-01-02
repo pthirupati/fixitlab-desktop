@@ -94,7 +94,7 @@ def restore_disk(state, kept: dict, disk: str) -> None:
 
 # What the terminal remembers about its platform, kept with the rest of the machine.
 _KEPT = ("_guest_seq", "_guest_synced", "_disk_devs", "_vm_snapshots", "_machine_removed", "_host_powered_off",
-         "_first_boot_time", "_nic_devs")
+         "_first_boot_time", "_nic_devs", "_boot_source")
 
 
 def to_dict(state) -> dict:
@@ -184,10 +184,13 @@ def _apply(shell, event: dict) -> None:
         state._machine_removed = False
         state._host_powered_off = False
         _reconnect(state)
-        # Not already booted by the console's own boot sequence, or by the same restart reported by a second platform
-        # (an ESXi host is both a vCenter host and a floor server).
-        if state.boot_time < at - 5:
+        # One restart of an ESXi host is reported by two platforms (a vCenter host and a floor server): the second
+        # report is not another boot.
+        source = event.get("engine")
+        echo = state.__dict__.get("_boot_source", source) != source and at - state.boot_time < 5
+        if state.boot_time < at and not echo:  # not already booted by the console's own boot sequence
             new_boot(shell, at)
+            state.__dict__["_boot_source"] = source
     elif op == "hardware":
         state.set_hardware(cpu=event["cpu"], mem_mb=event["mem_mb"])
     elif op == "ip":

@@ -143,7 +143,7 @@ class LxdSmiTests(SimpleTestCase):
 
 
 class FloorGpuKubernetesTests(SimStoreTestCase):
-    def test_a_failed_floor_gpu_lowers_the_node_and_fails_its_pod(self):
+    def test_a_failed_floor_gpu_lowers_the_node_and_crashes_its_pod(self):
         sid = str(self._session().id)
         slug = "k8s-gpu-feature-discovery-scheduling"
         k8s_engine.get_state(sid, slug)
@@ -160,7 +160,10 @@ class FloorGpuKubernetesTests(SimStoreTestCase):
             state = k8s_engine._load_session(sid)["state"]
             node, pod = (next(o for o in k8s_kubectl.M.listing(state, kind, None) if o["metadata"]["name"] == name)
                          for kind, name in (("Node", "gpu-worker-1"), ("Pod", "holder")))
-            return node["status"]["allocatable"]["nvidia.com/gpu"], pod["status"]["phase"]
+            crashed = any((c.get("state") or {}).get("waiting", {}).get("reason") == "CrashLoopBackOff"
+                          for c in pod["status"].get("containerStatuses") or [])
+            return (node["status"]["allocatable"]["nvidia.com/gpu"],
+                    "CrashLoopBackOff" if crashed else pod["status"]["phase"])
 
         self.assertEqual(look(), ("8", "Running"))
 
@@ -171,9 +174,9 @@ class FloorGpuKubernetesTests(SimStoreTestCase):
             dc._save(sid, stored)
 
         floor("failed")
-        self.assertEqual(look(), ("7", "Failed"))
+        self.assertEqual(look(), ("7", "CrashLoopBackOff"))  # Kubernetes does not evict it
         floor("healthy")
-        self.assertEqual(look(), ("8", "Failed"))
+        self.assertEqual(look(), ("8", "Running"))
 
 
 class FloorGpuEventTests(SimStoreTestCase):
