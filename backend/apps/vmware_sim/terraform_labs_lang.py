@@ -1302,7 +1302,7 @@ def _unused():  # keeps imports honest for linters
 
 TA_TEST = "tests/bucket.tftest.hcl"
 TA_FILES = {
-    "main.tf": head() + \'\'\'
+    "main.tf": head() + '''
 resource "aws_s3_bucket" "this" {
   bucket = "fixitlab-reports"
 
@@ -1318,8 +1318,8 @@ resource "aws_s3_bucket_versioning" "this" {
     status = "Suspended"
   }
 }
-\'\'\',
-    TA_TEST: \'\'\'run "defaults" {
+''',
+    TA_TEST: '''run "defaults" {
   command = plan
 
   assert {
@@ -1327,7 +1327,7 @@ resource "aws_s3_bucket_versioning" "this" {
     error_message = "versioning must be Enabled"
   }
 }
-\'\'\',
+''',
 }
 TA_VERSIONING = 'aws_s3_bucket_versioning.this.versioning_configuration[0].status == "Enabled"'
 TA_OWNER = 'aws_s3_bucket.this.tags["owner"] == "payments"'
@@ -1347,7 +1347,7 @@ def _ta_run(p: Probe, *, module: tuple[str, str] | None = None, condition: str =
     if condition:
         for name in [n for n in files if n.endswith(".tftest.hcl")]:
             del files[name]
-        files[TA_TEST] = f'run "grade" {{\\n  command = plan\\n\\n  assert {{\\n    condition     = {condition}\\n    error_message = "not met"\\n  }}\\n}}\\n'
+        files[TA_TEST] = f'run "grade" {{\n  command = plan\n\n  assert {{\n    condition     = {condition}\n    error_message = "not met"\n  }}\n}}\n'
     return cli.run(scratch, "terraform test")
 
 
@@ -1362,12 +1362,12 @@ def _ta_owner(p: Probe):
 def _ta_covered(p: Probe):
     if _ta_run(p)[0] != 0:
         return False, "terraform test does not pass yet"
-    wrong_owner = _ta_run(p, module=(r'owner\\s*=\\s*"[^"]*"', 'owner = "someone-else"'))
+    wrong_owner = _ta_run(p, module=(r'owner\s*=\s*"[^"]*"', 'owner = "someone-else"'))
     return wrong_owner[0] != 0, "the tests still pass when the owner tag is wrong, so nothing asserts it"
 
 
 def _ta_keep(p: Probe):
-    off = _ta_run(p, module=(r'status\\s*=\\s*"[^"]*"', 'status = "Suspended"'))
+    off = _ta_run(p, module=(r'status\s*=\s*"[^"]*"', 'status = "Suspended"'))
     return off[0] != 0, "the tests no longer fail when versioning is off; the versioning assertion was removed or weakened"
 
 

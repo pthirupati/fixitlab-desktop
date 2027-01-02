@@ -1,6 +1,10 @@
 """Host profile compliance compares the settings of the attached hosts."""
+import re
+from pathlib import Path
+
 from django.test import SimpleTestCase
 
+from apps.labs import command_practice
 from apps.vmware_sim import vmware_profiles as hp
 from apps.vmware_sim.vsphere_v2_facades import apply_v2_action, seed_v2
 
@@ -13,6 +17,17 @@ def world():
 
 def act(state, action, **payload):
     return apply_v2_action(state, action, payload)
+
+
+class CommandPracticeTests(SimpleTestCase):
+    def test_the_list_matches_the_documented_one(self):
+        """docs/command-practice-labs.md is what the interface labels; a lab leaves both when it gets an engine."""
+        text = (Path(__file__).resolve().parents[2] / "docs" / "command-practice-labs.md").read_text()
+        self.assertEqual(set(re.findall(r"`([a-z0-9-]+)`", text)), set(command_practice.slugs()))
+
+    def test_labs_moved_to_an_engine_are_not_labelled(self):
+        for slug in ("vm-host-profile-drift", "na-flexclone-test-copy", "tf-test-assertions"):
+            self.assertNotIn(slug, command_practice.slugs())
 
 
 class HostProfileTests(SimpleTestCase):

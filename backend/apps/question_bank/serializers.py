@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.labs import command_practice
 from .models import Technology, Scenario, Tag, Bookmark
 from . import catalog_rules
 from .scenario_copy import public_objectives
@@ -32,6 +33,7 @@ class ScenarioListSerializer(serializers.ModelSerializer):
     ScenarioDetailSerializer — catalog cards never render them, and list pages
     can return up to page_size 200.
     """
+    command_practice = serializers.SerializerMethodField()
     technology = TechnologySerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     completion_rate = serializers.IntegerField(read_only=True, required=False)
@@ -46,11 +48,14 @@ class ScenarioListSerializer(serializers.ModelSerializer):
             "id", "slug", "title", "subtitle", "category", "difficulty",
             "scenario_type", "technology", "tags", "time_limit", "max_score",
             "is_free", "attempts_count", "completions_count", "completion_rate",
-            "is_bookmarked", "learn", "is_practice",
+            "is_bookmarked", "learn", "command_practice", "is_practice",
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "practice_set", "set_number", "set_size", "created_at",
         ]
+
+    def get_command_practice(self, scenario):
+        return scenario.slug in command_practice.slugs()
 
     def get_learn(self, scenario):
         # Cap at 2 bullets to keep the list payload light.
@@ -59,6 +64,7 @@ class ScenarioListSerializer(serializers.ModelSerializer):
 
 class ScenarioDetailSerializer(serializers.ModelSerializer):
     """Full serializer for scenario detail view (no fix spoilers)."""
+    command_practice = serializers.SerializerMethodField()
     technology = TechnologySerializer(read_only=True)
     tags = TagSerializer(many=True, read_only=True)
     hints_count = serializers.IntegerField(read_only=True, required=False)
@@ -77,8 +83,11 @@ class ScenarioDetailSerializer(serializers.ModelSerializer):
             "lab_mode", "simulation_type", "dual_terminal", "requires_companion_hosts",
             "interview_mode", "coding_mode", "cross_technology", "vmware_link", "datacenter_link",
             "consoles", "lab_servers", "linked_tutorial", "guided_mode",
-            "is_practice", "practice_set", "set_number", "set_size", "created_at", "updated_at",
+            "command_practice", "is_practice", "practice_set", "set_number", "set_size", "created_at", "updated_at",
         ]
+
+    def get_command_practice(self, scenario):
+        return scenario.slug in command_practice.slugs()
 
     def get_objectives(self, scenario):
         return public_objectives(scenario.objectives)
