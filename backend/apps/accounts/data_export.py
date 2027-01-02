@@ -253,6 +253,16 @@ def _account_data(user) -> dict:
     }
 
 
+def _command_drills(user) -> list[dict]:
+    from apps.progress.models import DrillCard
+
+    return [
+        {"drill_id": c.drill_id, "box": c.box, "due_at": c.due_at.isoformat(), "solved": c.reps,
+         "answers_shown_or_missed": c.lapses, "updated_at": c.updated_at.isoformat()}
+        for c in DrillCard.objects.filter(user=user).order_by("drill_id")
+    ]
+
+
 def build_account_export(user) -> dict:
     """Assemble the full export for `user`. Every section is user-scoped."""
     return {
@@ -272,4 +282,5 @@ def build_account_export(user) -> dict:
         "billing": _safe("billing", lambda: _billing(user)),
         "community": _safe("community", lambda: _community(user)),
         "account_data": _safe("account_data", lambda: _account_data(user)),
+        "command_drills": _safe("command_drills", lambda: _command_drills(user)),
     }

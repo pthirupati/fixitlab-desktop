@@ -76,6 +76,8 @@ where that was not true, what was done, and what remains. The probes are permane
 | Linux terminals | lsblk -f, ls -l, stat, mount | columns missing, one fixed file date, no pseudo file systems |
 | Linux (base) | rpm -q and dpkg -s for git and vim | the commands answered but the database did not list them |
 | Linux (base) | grep, find, mkdir, rm, useradd, df PATH, ps -p, uname with a bad option, tar, free -h, ss, w | exit status, message or columns differed from the manual |
+| Linux terminals | ln -s, ls -d, chown -R | ln copied the file, ls -d listed contents, chown -R changed nothing |
+| Linux terminals | tar -tzf, tar -x | absolute names listed; extraction went back to the original place instead of -C or the working directory |
 
 ## Command formats checked
 

@@ -22,7 +22,7 @@ User = get_user_model()
 
 EXPECTED_SECTIONS = {
     "profile", "preferences", "labs", "command_history",
-    "interviews", "certificates", "billing", "community",
+    "interviews", "certificates", "billing", "community", "command_drills",
 }
 
 
@@ -60,6 +60,17 @@ class ExportCompletenessTests(TestCase):
             if isinstance(payload.get(name), dict) and "error" in payload[name]
         ]
         self.assertEqual(broken, [], f"sections failed to build: {broken}")
+
+    def test_command_drill_progress_is_only_your_own(self):
+        from django.utils import timezone
+
+        from apps.progress.models import DrillCard
+
+        other = User.objects.create_user(username="other-drill", email="other-drill@example.com", password="Str0ng-Pass-1")
+        DrillCard.objects.create(user=self.user, drill_id="user-add", box=2, reps=3, due_at=timezone.now())
+        DrillCard.objects.create(user=other, drill_id="mkdir-nested", due_at=timezone.now())
+        rows = build_account_export(self.user)["command_drills"]
+        self.assertEqual([(r["drill_id"], r["box"], r["solved"]) for r in rows], [("user-add", 2, 3)])
 
     def test_profile_contains_the_identifying_fields(self):
         payload = build_account_export(self.user)
