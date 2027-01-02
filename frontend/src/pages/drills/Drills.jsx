@@ -71,7 +71,7 @@ export default function Drills() {
 
       {drill && (
         <section className="glass-card p-5 space-y-3" aria-label={`Drill: ${drill.topic}`}>
-          <p className="text-[11px] uppercase tracking-widest text-surface-500 m-0">
+          <p className="text-2xs uppercase tracking-widest text-surface-500 m-0">
             {drill.topic} · {drill.seen ? 'review' : 'new'}
           </p>
           <p className="text-sm text-white m-0">{drill.task}</p>

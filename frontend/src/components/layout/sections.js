@@ -13,7 +13,7 @@ export const SECTIONS = [
   },
   {
     key: 'practice', label: 'Practice', to: '/scenarios', icon: Target,
-    pages: [{ path: '/scenarios', label: 'Labs' }, { path: '/projects', label: 'Projects' }, { path: '/playgrounds', label: 'Playgrounds' },
+    pages: [{ path: '/scenarios', label: 'Labs' }, { path: '/drills', label: 'Command drills' }, { path: '/projects', label: 'Projects' }, { path: '/playgrounds', label: 'Playgrounds' },
       { path: '/simulators', label: 'Lab consoles' }, { path: '/kubernetes', label: 'Kubernetes cluster' }, { path: '/real-linux', label: 'Real Linux' },
       { path: '/workspaces', label: 'Workspaces' }],
   },

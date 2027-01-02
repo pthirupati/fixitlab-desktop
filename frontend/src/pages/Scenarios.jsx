@@ -442,7 +442,7 @@ export default function Scenarios() {
             >
               More practice{!filters.more && ` (+${moreCount})`}
             </button>
-            <span className="text-[11px] text-surface-500">
+            <span className="text-2xs text-surface-500">
               {filters.more ? 'Every lab, with variants and combined tickets.' : 'Showing the recommended labs. Search covers all of them.'}
             </span>
           </>
