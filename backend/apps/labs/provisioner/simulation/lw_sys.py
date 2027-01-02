@@ -113,6 +113,8 @@ def disk_unit(state, unit: str) -> tuple[Optional[str], Optional[str]]:
     """(path, composite content: main file + drop-ins) of the on-disk definition."""
     main_path, main = None, None
     for p in unit_paths(unit):
+        if (state.vfs.get(p) or {}).get("pkg_unit"):
+            continue  # the unit file an install wrote: the shell's own unit model already covers it
         c = state.read_file(p)
         if c is not None:
             main_path, main = p, c

@@ -198,6 +198,10 @@ def boot(state) -> None:
     data = rt(state)
     data["boot"] = state.boot_time
     data["journal"] = []
+    if data.get("kernel_pending"):  # a kernel installed by an update is the one that boots next
+        state.kernel = data.pop("kernel_pending")
+    from . import kmod
+    data["modules"] = kmod.boot_list(state)  # what was only modprobed is gone
     for unit, rec in data["units"].items():
         _kill(state, rec.get("pids") or [])
     data["units"] = {}
