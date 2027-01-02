@@ -88,3 +88,27 @@ test('incident record: saved as a local file that says it is practice', async ({
   expect(text).toContain('Shared Project Directory');
   expect(text).not.toContain('setfacl');
 });
+
+test('shift: queue, a page while working, an unverified close, and the handover', async ({ page }) => {
+  await open(page, '/shift');
+  await page.getByRole('button', { name: 'Start a shift' }).click();
+  const tickets = page.getByTestId('shift-ticket');
+  await expect(tickets).toHaveCount(3);
+  await tickets.first().getByRole('button', { name: 'Start work' }).click();
+  await expect(page).toHaveURL(/\/lab\//);
+  await expect(page.locator('.xterm-rows').first()).toContainText(/[#$]/);
+  await type(page, ['df -h', 'id', 'uptime']);
+  // The pager goes off on the lab screen.
+  await expect(page.getByTestId('shift-page')).toBeVisible({ timeout: 45_000 });
+  await page.getByTestId('shift-page').getByRole('button', { name: 'Leave it in the queue' }).click();
+  await expect(page.getByTestId('shift-page')).toBeHidden();
+  await open(page, '/shift');
+  await expect(tickets).toHaveCount(4);
+  await page.getByRole('button', { name: 'Close without checking' }).first().click();
+  await expect(page.getByText('Closed without a check').first()).toBeVisible();
+  await page.getByLabel('Handover note').fill('One ticket closed without a check.');
+  await page.getByRole('button', { name: 'Hand over and end the shift' }).click();
+  await expect(page.getByTestId('last-handover')).toContainText('closed without a check');
+  await page.getByRole('button', { name: 'Start a shift' }).click();
+  await expect(page.getByTestId('handover-in')).toContainText('One ticket closed without a check.');
+});

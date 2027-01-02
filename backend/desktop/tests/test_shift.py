@@ -92,3 +92,36 @@ class ShiftTests(JourneyCase):
         session = LabSession.objects.get(pk=sid)
         if terminal_door(session, line) is None:
             SimulationProvisioner().execute_command(session.container_id, line)
+
+    def test_a_fix_that_does_not_outlast_the_reboot_comes_back(self):
+        from unittest import mock
+
+        self.act("start")
+        lab = Scenario.objects.get(slug=ACL)
+        from django.db import transaction
+        with transaction.atomic():
+            stored = shift._load(self.user)
+            stored["shift"]["items"].insert(0, shift._item(lab, "ticket"))
+            shift._save(self.user, stored)
+        session = LabSession.objects.create(user=self.user, scenario=lab, status="RUNNING", provider="simulation")
+        CommandHistory.objects.create(session=session, command="setenforce 0")
+        provisioner = mock.Mock()
+        provisioner.run_validation.return_value = (False, "not after the reboot")
+        with mock.patch.object(shift, "_reference_survives", return_value=True):
+            shift.after_pass(session, provisioner, "resource")
+        provisioner.execute_command.assert_called_once_with("resource", "reboot")
+        with transaction.atomic():
+            owed = shift._load(self.user)["debts"]
+        self.assertEqual([(d["cause"], d["scenario_id"]) for d in owed], [("reboot", lab.pk)])
+        self.assertIn("setenforce 0", owed[0]["reason"])
+
+    def test_the_learner_is_not_blamed_when_the_reference_does_not_outlast_it_either(self):
+        from unittest import mock
+
+        self.act("start")
+        lab = Scenario.objects.get(slug=ACL)
+        session = LabSession.objects.create(user=self.user, scenario=lab, status="RUNNING", provider="simulation")
+        provisioner = mock.Mock()
+        with mock.patch.object(shift, "_reference_survives", return_value=False):
+            shift.after_pass(session, provisioner, "resource")
+        provisioner.execute_command.assert_not_called()
