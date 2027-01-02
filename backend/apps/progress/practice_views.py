@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 from apps.certifications.views import exam_covers
 from apps.labs.models import LabSession
 
-from . import handled, review, skills
+from . import handled, review, shift, skills
 
 
 class SkillMapView(APIView):
@@ -52,3 +52,29 @@ class HandledExportView(APIView):
         response = HttpResponse(build(rows, name), content_type=f"{kind}; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="practice-incident-record.{suffix}"'
         return response
+
+
+class ShiftView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(shift.state(request.user))
+
+    def post(self, request):
+        action, data = request.data.get("action"), request.data
+        key = str(data.get("key") or "")
+        technologies = data.get("technologies")
+        try:
+            if action == "start":
+                result = shift.start(request.user, [str(t) for t in technologies] if isinstance(technologies, list) else None)
+            elif action == "close_unverified":
+                result = shift.close_unverified(request.user, key)
+            elif action == "acknowledge":
+                result = shift.acknowledge(request.user, key)
+            elif action == "end":
+                result = shift.end(request.user, str(data.get("note") or ""))
+            else:
+                return Response({"error": "Unknown action"}, status=400)
+        except shift.ShiftError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response(result)

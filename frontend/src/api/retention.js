@@ -7,6 +7,16 @@ export const retentionApi = {
     return data // { graded_labs, min_labs, skills, next_step }
   },
 
+  async shift() {
+    const { data } = await api.get('/progress/shift/', { silentError: true })
+    return data // { active, shift: { items, handover_in, record_in }, page, last }
+  },
+
+  async shiftAction(action, body = {}) {
+    const { data } = await api.post('/progress/shift/', { action, ...body }, { silentError: true })
+    return data
+  },
+
   async handled() {
     const { data } = await api.get('/progress/handled/', { silentError: true })
     return data // { statement, summary, incidents }

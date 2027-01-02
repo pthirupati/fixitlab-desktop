@@ -43,6 +43,7 @@ from apps.hints.models import Hint, HintFeedback
 from apps.labs.completion import hint_cost
 from apps.progress.models import UserScenarioProgress, UserAchievement
 from apps.progress.attempts import record_check
+from apps.progress import shift
 from apps.progress.services import record_attempt_started
 from apps.billing.services import can_start_lab
 from apps.billing.models import TechnologySubscription
@@ -1662,6 +1663,8 @@ class ValidateLabView(APIView):
                 # later read would re-seed a fresh broken world and report every task as not done.
                 _results = _task_results_safe(provisioner, resource_id, session.scenario.slug)
                 record_check(session, True, _results)
+                if is_simulation:
+                    shift.after_pass(session, provisioner, resource_id)
                 payload = finalize_validated_session(session, request.user, provisioner)
                 payload["output"] = output
                 lines, _results = _checklist_objectives(session.scenario.objectives, _results)
